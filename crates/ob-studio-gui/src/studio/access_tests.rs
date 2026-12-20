@@ -278,6 +278,35 @@ fn every_control_has_a_label() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The HUD page once the game's HUD has been read (it reads it in the background): every control of it is
+/// labelled too. (The page-wide check above may catch it still reading; this one waits.)
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn every_control_of_the_read_hud_page_has_a_label() {
+    let dir = maps("hud-labels");
+    for size in [(1920u32, 1080u32), (1280, 800)] {
+        let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+        s.game = Some(Some(crate::testkit::game_root()));
+        s.ctx.enable_accesskit();
+        s.workspace(Workspace::Hud);
+        for _ in 0..240 {
+            frames(&mut s, size, 1.0, 1);
+            if !s.hud.parts().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        assert!(!s.hud.parts().is_empty(), "the game's HUD was read");
+        // A row chosen, so the element's fields are drawn too.
+        s.hud.focus_row(3);
+        let (out, _) = frames(&mut s, size, 1.0, 3);
+        let nodes = actionable(&out);
+        let bad: Vec<_> = nodes.iter().filter(|n| n.1.trim().is_empty()).collect();
+        assert!(nodes.len() > 10 && bad.is_empty(), "{size:?}: {} of {} unlabeled: {bad:?}", bad.len(), nodes.len());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // --- Contrast of what is drawn ----------------------------------------------------------------------------
 
 fn lin(c: u8) -> f64 {

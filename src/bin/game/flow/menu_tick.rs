@@ -16,6 +16,10 @@ impl Game {
         if matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main))) {
             self.race_flow.game_mode = 2;
         }
+        // The Online Main Menu's state and its lost connection (#769); nothing with online off.
+        if self.fe.online_main.is_some() {
+            self.online_main_tick();
+        }
         // 0x54E6F0 → 0x537E70 for a mask with bit 1 and not bit 2 starts
         // the cycle once in the career (0x51DDA0 while +0x3C is 0).
         // Its tick (0x537F60) counts the cycle down by the tick's quantised
@@ -47,8 +51,20 @@ impl Game {
             Mode::Menu(Menu::QuickRace(qr)) => qr.widget.step(real, dt, track),
             _ => {}
         }
-        if self.online_play.lan_search.is_some() {
+        if self.online_play.lan_search.is_some() || self.online_play.browse.is_some() {
             self.lan_lobby_poll();
+        }
+        if matches!(self.mode, Mode::Menu(Menu::OnlineServer(_))) {
+            self.online_server_poll();
+        }
+        if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) || self.online_play.hub.is_some() {
+            self.server_lobby_tick();
+        }
+        if self.online_play.servers_refresh.is_some() {
+            self.servers_poll();
+        }
+        if matches!(&self.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Server) {
+            self.lan_server_tick();
         }
         if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             self.lan_room_tick();
@@ -65,7 +81,7 @@ impl Game {
             // (ISP_TRY_MS = 0). Which handler moves it while 0x8500D0 = 2
             // is not traced; the clone has no network code.
             Mode::Menu(Menu::IspConnect(opened)) if now - *opened >= ISP_TRY_MS => {
-                self.mode = Mode::Menu(Menu::EaLogin(screens::EaLogin::new(now), None));
+                self.mode = self.online_after_network(now);
             }
             // The connect helper's dialog: a reopened one starts now.
             Mode::Menu(Menu::EaLogin(_, Some((_, since)))) if since.is_nan() => *since = now,

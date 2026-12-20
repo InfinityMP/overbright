@@ -22,16 +22,28 @@ mod online_save_safety;
 #[cfg(test)]
 mod online_front_end;
 mod lan_create;
+// #764: internet lobbies in the LAN tab, on a lobby server.
+#[cfg(test)]
+mod lan_internet;
 mod lan_lobby;
+mod servers;
+mod online_main;
+mod server_lobby;
+mod hub_chat;
+#[cfg(test)]
+mod online_world;
 #[cfg(test)]
 mod lan_room;
 // #754: the lobby's failure cases (wrong code, full room, host gone) and its screens with online off.
 mod lan_lobby_checks;
+// #754 (from #752): the lobby session's failure cases through the screens, each with a dialog of its own.
+mod lan_lobby_failures;
 mod room_chat;
 mod lan_room_host;
 // #751: the race from the lobby: start, leave, end.
 #[cfg(test)]
 mod online_lobby_race;
+mod online_server;
 mod online_session;
 mod dyno_audio;
 mod engine_assign;

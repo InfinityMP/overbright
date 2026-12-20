@@ -23,6 +23,10 @@ name = "verified"
 required-features = ["store"]
 
 [[test]]
+name = "config"
+required-features = ["store"]
+
+[[test]]
 name = "kit"
 required-features = ["store"]
 
@@ -49,6 +53,10 @@ rusqlite = { version = "0.37", default-features = false, features = ["bundled"],
 ob-map = { path = "../ob-map", optional = true }
 ob-verify = { path = "../ob-verify", optional = true }
 ob-verify-worker = { path = "../ob-verify-worker", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# ob-rv-probe only: a world measure opens a few files per simulated player, past a shell's usual 1024 (#793).
+libc.workspace = true
 
 [features]
 default = ["store"]

@@ -555,7 +555,7 @@ fn traffic_cars(
     sample: impl Fn(u32, CarKind, &Car, &CarState) -> (CarSample, CarLook, Exact),
 ) {
     for (i, c) in t.cars.iter().enumerate() {
-        if c.lane.is_some() {
+        if c.placed() {
             let (s, look, exact) = sample(TRAFFIC_ID + i as u32, CarKind::Traffic, &c.car, &c.state);
             cars.push((s, c.car.car_type.name.clone(), look, exact));
         }

@@ -42,3 +42,131 @@ create.other = {why}.
 # The Game Room's player options (#750): the local Mute hides a player's chat on this game only.
 room.mute = Mute Chat
 room.unmute = Unmute Chat
+#
+# Connecting to a listed server from the Online tab (#768): the server's key check and Choose profile.
+server.connecting = Connecting to {server} ...
+server.cancel = Cancel
+server.key_changed = The key of {server} changed.^It showed {seen},^you trusted {pinned}.^Connect only if its operator renewed it: your key there is then new.
+server.connect_anyway = Connect anyway
+server.back = Back
+server.choose_profile = Choose profile
+server.no_profile = You need a career profile to bring to a server. Make one in the Profile Manager first.
+server.key_unusable = Your key for this server could not be read or made. See the log.
+server.ok = OK
+# The Servers screen (#766)
+servers.title = Servers
+servers.add = Add server
+servers.remove = Remove
+servers.connect = Connect
+servers.mark_ok = OK
+servers.mark_other = Other version
+servers.mark_none = -
+servers.unknown = -
+servers.empty.1 = No servers yet.
+servers.empty.2 = Press Add server to enter the address of a server you know.
+servers.address = Server address
+servers.removed_q = Remove {addr} from the list?
+servers.remove_yes = Remove
+servers.pick_row = Pick a server in the list first.
+servers.refresh_none = Nothing to refresh: the list is empty.
+servers.connect_bad = {addr} is not an address that can be connected to.
+servers.other_version = {addr}: {why}
+servers.ok = OK
+servers.col_version = Version
+servers.col_players = Players
+servers.col_address = Address
+servers.col_ping = Ping
+servers.listed = Servers Listed:
+# Internet games on a lobby server (#764): what the server's refusals and a server that cannot be reached say
+lobby.server_failed = The server's games could not be listed: {why}
+internet.connecting = Connecting to the server ...
+internet.cancel = Cancel
+internet.no_server = No lobby server is set up. Put the join code of one in the launcher's Online page.
+internet.code_line = Join code: {code}
+internet.unreachable = The server could not be reached: {why}.
+internet.create_failed = No game was made on this network instead.
+internet.no_answer = The server did not answer in time.
+internet.dropped = The server ended the connection.
+internet.off = That server does not offer internet games.
+internet.no_such_game = That game is not on the server (any more). Check its join code.
+internet.needs_code = That game takes players with its join code only.
+internet.locked_out = Too many wrong codes from this address. Try again in {wait}.
+internet.busy = The server is checking too many codes just now. Try again in a moment.
+internet.too_fast = Too many requests. Try again in a moment.
+internet.too_many_games = This address, or the server, already holds as many games as it may.
+internet.setup = The server will not run that game: {why}
+internet.setup_other = the game's settings do not fit the server.
+internet.server_full = The server is full.
+internet.room_full = That game is full.
+internet.name_taken = That name is taken in that game: pick another.
+internet.bad_name = That name is not allowed.
+internet.bad_car = This server does not let players drive that car.
+internet.removed = You were removed from that game and cannot come back while it lasts.
+internet.refused = The server refused the request.
+#
+# The Online Main Menu (#769): the status line under the title and the lost-connection notice.
+online_main.status = {server}
+online_main.status_count = {server} - {players} players online
+online_main.lost = The connection to {server} was lost. You are back at your list of servers.
+#
+# The shared world (#771): entering it from the Online Main Menu, what stops the entry, and the note when the server is
+# lost while driving in it.
+world.entering = Entering the shared world on {server} ...
+world.cancel = Cancel
+world.ok = OK
+world.failed = Could not enter the shared world on {server}: {why}
+world.no_server = You are not on a server.
+world.lost = The connection to {server} was lost. You drive on offline.
+world.no_answer = The server did not answer in time.
+
+# The Server Lobby (#773)
+hub.title = Server Lobby
+hub.create = Create lobby
+hub.join = Join
+hub.free_roam = Free roam
+hub.players = Players
+hub.lobbies = Lobbies
+hub.connecting = Entering the Server Lobby ...
+hub.empty.1 = No open lobbies.
+hub.empty.2 = Create lobby.
+hub.players_empty.1 = Nobody else is in the Server Lobby.
+hub.players_empty.2 = Create lobby to start a game.
+hub.status.lobby = In the lobby
+hub.status.game = In a lobby
+hub.status.racing = Racing
+hub.status.roam = Free roam
+hub.where.roam = Free roam {n}
+hub.col_status = Status
+hub.col_where = Where
+hub.pick_lobby = Pick a lobby in the list first.
+hub.failed = The Server Lobby could not be entered: {why}
+hub.dropped = The connection to the Server Lobby ended: {why}
+hub.no_hub = That server has no Server Lobby.
+hub.retry = {accept}: try again. Back: leave.
+hub.no_server = No server is selected. Pick one on the Servers screen.
+#
+# Hub chat, invites and friends (#774)
+hub.status.invited = Invited you
+hub.muted = (hidden)
+hub.join_friend = Join friend
+hub.invite = Invite
+hub.chat_here = Chat here
+hub.no_chat = This server has no chat.
+hub.pick_player = Pick a player in the list first.
+hub.pick_friend = Pick a player who is in a lobby first.
+friend.not_in_lobby = {name} is not in a lobby right now.
+friend.gone = {name} left that lobby, or it closed.
+friend.full = {name}'s lobby is full.
+friend.locked = {name}'s lobby is locked. Ask {name} to invite you.
+friend.self = That is you.
+invite.received = {name} invites you to {game}.
+invite.received_plain = {name} invites you to a lobby.
+invite.accept = Accept
+invite.decline = Decline
+invite.gone = That invitation is not open any more: it ran out, or the lobby closed.
+invite.ask = Invite {name}? The invitation goes out as soon as your lobby is made.
+invite.make = Create lobby
+invite.cancel = Cancel
+invite.not_in_hub = {name} is not in the Server Lobby (waiting) right now, so cannot be invited.
+invite.self = You cannot invite yourself.
+invite.too_many = That player has too many invitations open.

@@ -167,6 +167,115 @@ launcher's Online page shows it ("A game started from the game menu is hosting a
 without hosting or joining. Leave the game first to start another. The session is released when the game ends; a game that
 crashed is let go of after ten seconds.
 
+## Internet games in the LAN tab (a lobby server)
+
+Players on different networks can use the same lobby screens through a **lobby server** that somebody runs
+(`ob-server --game-rooms`, see [the server's page](../developing/ob-server.md)). The project runs none and the game
+ships no address: you put in the join code its operator gives you, in the launcher's **Online** page, under **Internet
+games (optional)**. Empty (the default), the LAN tab is this network only, exactly as above, and nothing is looked up.
+
+With a server set up:
+
+- Opening the LAN tab (or **Refresh**) also asks the server for its open games, on a connection of its own. They are
+  listed below the games on your network, with the same columns; the Connection column is how fast the server
+  answered. If the server cannot be reached or does not answer, the list says so ("The server's games could not be
+  listed: ...") and the games on your network stay; nothing else is tried in its place.
+- **Create Game** gets one more row in Race Mode Options, **Play On**: **This Network** (as before) or **Server**.
+  **Access** works as on the network: **Open** is listed on the server, **Join Code** is not listed (it shows a lock) and
+  the server makes the game's join code. **Continue** creates the game on the server and shows **Connecting to the
+  server ...** (**Cancel** gives up); the **Game Room** opens as for any game, and its host sees **Join code:
+  XXXXX-XXXXX** to read out. If the server cannot be reached or refuses, a message says why, says that no game was made
+  on this network instead, and the lobby is back.
+- **Join Game** on a server game joins it from the list; a locked one, and **Join code**, take the ten-character code
+  (dash and case do not matter; an O is read as 0, an I or L as 1). A typo is caught before anything is sent. A code the
+  server does not know, a full game, a game that needs its code, too many wrong codes from your address (it is locked out
+  for ten minutes) and a server that runs another online version (which side is older is said) each have their own
+  message.
+- A server game is the same game as one on your network: the Game Room, the car, Ready, Start, the countdown on the
+  game's own 1/60 s clock (the same at any frame rate), the race and the results, chat. The server keeps the room, and
+  hands it to the next player when the host leaves; the game ends with its last player and its code stops working.
+- What the server and its other players see is what the note above says: your name, your car and your address.
+- On a server you picked on the Online tab, every place you go there (the Server Lobby, its lobbies, the shared world) shows the profile you chose for that server; the online name from the Online page is used only by the LAN tab's own searches and a lobby server set up in the launcher, which have no profile to go by.
+
+## The Online tab: a walk-through
+
+This is the whole way from the main menu to the shared world and back, with Online play on (Settings › Advanced › Online in
+the launcher, or the launcher's Online page; with it off none of this exists and the Online tab is the original's). Each
+step has its own section below.
+
+1. **Online** in the main menu shows "Initializing network ..." (the original's screen), then **Servers**, your own list.
+   The game ships no server: **Add server**, type the address (`IP:PORT`) and press Accept; **Refresh** asks each listed
+   server once (name, players, whether it speaks this version); **Connect** goes on ([The Servers screen](#the-servers-screen)).
+2. The game asks the server for its key. The first time it is pinned; another key than the pinned one stops at a question
+   with **Back** focused ([Connecting to a server](#connecting-to-a-server-from-the-online-tab-its-key-and-your-profile)).
+3. **Choose profile** (skipped with one profile, or when the profile you brought last time is there) brings your name, car and
+   colour. Your money and cars stay on your computer.
+4. The **Online Main Menu** names the server and its player count ([The Online tab and its main menu](#the-online-tab-and-its-main-menu)).
+   **Server Lobby** shows who is there and the lobby games (create one, join one, race it: [The Server Lobby](#the-server-lobby)).
+   **Free Run** (and **Career**, when your career is under way), or the lobby's **Free roam**, enters the server's **shared world**: "Entering the
+   shared world on ..." shows while the server answers, then you are in free roam with the other players' cars and their
+   names ([The shared world](#the-shared-world)). A refusal shows the server's own words over the Online Main Menu and loads nothing.
+5. **Quit to Main Menu** in the pause menu comes back to the Online Main Menu of the same server (the server lets you go at
+   once). **Back** there, or **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing
+   Online?" (No selected); Yes is the main menu and nothing of the session stays.
+6. If the server goes away while you are in the world, you keep driving where you are, offline, with a note, and nothing
+   of the server's stays in your save.
+
+Text boxes (the server address, names and chat lines) take the keyboard, a paste with Ctrl+V, and the on-screen keys for a
+pad; the same characters are accepted at every window size and the boxes keep their place on 4:3, 16:9, ultrawide and
+portrait windows (**choice**; held by the resolution matrix, [resolutions](../notes/graphics/resolutions.md)).
+
+**How it is checked.** The Online tab has one test-network case, `server-world`: a server and four games in containers on a
+test network walk the steps above (connect, profile, the Online Main Menu, the Server Lobby with a lobby created, joined,
+chatted in and raced by two games while the other two watch, the world with the other three players in view,
+Quit to Main Menu, Logoff), and a fourth game stays until the server is stopped and keeps driving offline with its note. Its
+screens are in the resolution matrix at every size, and with Online play off a traced run of the Online tab opens no socket
+([developing the checks](../developing/online-test-network.md#the-server-world-case-775)).
+
+## The Online tab and its main menu
+
+With **Online play** off (the default) the game's Online tab is the original's: "Initializing network ...", the EA login screens and the message that the connection to the EA server was lost. Nothing else happens and no connection is made.
+
+With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: the **Server Lobby**, the shared world's **Free Run** (and **Career**), and **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server.
+
+### The Server Lobby
+
+**Server Lobby** (the strip's first item) puts you in the server's lobby: who is on the server and what each is doing, and the
+lobby games others have made. It needs a server that runs the lobby (`hub`, [running a lobby server](../running-a-lobby-server.md));
+the page says so in the server's words when it does not.
+
+- **Lobbies** lists the open lobby games: name, mode, racers out of the most, your connection time, the course, and a lock for a
+  game that asks a code. **Players** lists the people on the server with where each is: in the lobby, in a game (with its
+  name), racing, or in the shared world (with its instance). The last button switches between the two lists.
+- **Create lobby** goes through Create Game's screens (the name, the mode, the track, the options) and ends in the Game Room on
+  the server; **Join**, or Accept on a row, joins the selected lobby (a locked one asks its code first); the Game Room is the
+  one of the LAN tab ([The Game Room](#the-game-room)): cars, Ready, chat, the host's Start Race, the race and its results.
+  Back from any of these, and the end of a race, lead back here. Players on the server see you as "in a game" and "racing"
+  meanwhile.
+- **Free roam** enters the shared world ([below](#the-shared-world)); you are then listed as in the world.
+- **Back** returns to the Online Main Menu. The connection lives only while the lobby's screens are up (**choice**).
+
+### The shared world
+
+The Online Main Menu also takes you into the server's **shared world**: a free roam with no host that the server
+keeps running, with the other players' cars and, when the server shares it, the same traffic.
+
+- **Free Run** (Quick Race's own item) drives the free roam without a career, in the car you last picked for Quick
+  Race (else your profile's car).
+- **Career** (the main menu's own item) is there when your profile's career is under way (past the opening
+  garage): your career's free roam, your car, your place and your events, as Resume Career has it. Your save stays
+  yours: the save points work as offline, and nothing the server sends (other players, the traffic, the world) is
+  ever written into it.
+
+"Entering the shared world on ..." shows while the server answers (Cancel goes back). If the server says no (it runs
+no shared world, it is full, your name or car is not allowed there, or your key is banned) its reason is shown over
+the Online Main Menu and nothing is loaded. **Quit to Main Menu** from the pause menu takes you back to the Online
+Main Menu of the same server.
+
+If the connection to the server is lost while you drive, you keep driving from where you are, offline, and a note
+says the connection was lost. The other players' cars and the traffic cars another game was running go; your own
+traffic stays. Quit to Main Menu then goes to the main menu, as offline.
+
 ## The Game Room
 
 The original game's own room screen, **Created Game Room**, for the game you host or joined:
@@ -418,6 +527,22 @@ Each game drives its own car on its own lane, with no rival and no traffic; the 
   refused and flagged ([Fair play](#fair-play)).
 - The live order at the top left shows your place (without a lap, a drag has none), as in the other timed races.
 
+## The Servers screen
+
+With Online play on, **Online** in the main menu opens **Servers**, your own list of servers, in the list look of the
+game's lobby. The game ships no server and no list. The list is the one the launcher keeps ([Verified play](#verified-play-servers-and-your-key)).
+
+- **Add server** opens a box for the address (`IP:PORT`; typing, paste with Ctrl+V and the on-screen keys). A usable address is
+  kept in one form; a name, a missing or zero port, an address already listed and a seventh server are refused with the
+  reason. Adding never connects, and a list from a server or a file is never taken in silently.
+- **Remove** asks first, then forgets the address and its pin.
+- **Refresh** asks every listed server once: whether it is there, its name, how many players it has, how long it took and
+  whether it speaks this game's online version (**OK**, **Other version**, or **-** when it did not answer). Nothing else asks a listed server anything.
+- **Connect** (or Accept on a row) goes on to the server's key check and Choose profile. A server that Refresh found on another
+  version says which side needs the update instead. The server you connected to last is preselected when the list opens, and
+  Back from the connect steps returns to the list.
+- With Online play off the Online tab is the original's connect and account-login screens.
+
 ## Verified play: servers and your key
 
 Settings › Advanced › Online (experimental) › **Verified play** is for a server that keeps your time-trial runs and
@@ -425,7 +550,15 @@ checks them. It is off by default. With it off (or Online play off) the launcher
 opens no connection, and the game is told no server.
 
 - **Add a server** by its address (`IP:PORT`, for example `203.0.113.5:27040`). The game holds no server address of its
-  own: only the ones you list are used (up to six). Adding opens no connection.
+  own: only the ones you list are used (up to six). Adding opens no connection. An address is an IP address and a
+  port; names are not taken (a name would need a lookup). The same server written two ways (for example an IPv4
+  address carried in IPv6) is kept once, port 0, "all addresses", broadcast and multicast addresses are refused, and
+  the list is kept as plain `server` lines in `online.txt`. A list entry that cannot be used is skipped when the file is
+  read; the rest stays.
+- **Refresh** is the only thing that asks a listed server anything on its own: once per row, one small question that
+  says whether the server is there and which online version it speaks. It sends no name, key or join. Nothing else
+  (opening the page, adding, removing, starting the game) contacts a listed server, so your address reaches a server
+  only when you press Test or Refresh yourself. Test is your own action: it connects and signs in.
 - **Test** connects, makes your key for that server if this is the first use, signs in and says plainly how it went
   (signed in and new there, signed in and known, no answer, the server refused and why).
 - **The server's fingerprint** (the first 16 bytes of its certificate's SHA-256, in groups of four) is pinned the first
@@ -438,6 +571,45 @@ opens no connection, and the game is told no server.
 - **Export key** writes a copy to your home folder after you confirm; anyone who gets that file can sign in as you on that
   server, so keep it private. **Delete key** removes it after you confirm and cannot be undone: the server would know
   you as a new player. **Remove server** forgets the address and its pin and leaves any key in place.
+
+## Connecting to a server from the Online tab: its key and your profile
+
+With Online play on, **Connect** on a server of your list in the game's Online tab goes through two short steps before
+the Server Lobby. With Online play off the Online tab is the original's and none of this happens.
+
+- **The server's key.** The game asks the server once for its key and compares it with the one pinned for that server
+  (the fingerprint the launcher's page shows). The first time, the key is pinned. If the server shows **another key**,
+  the game stops at a question that names both fingerprints: **Connect anyway** pins the new key and goes on, **Back**
+  (focused, and what the Back key does) returns to the server list and changes nothing. Its operator may have renewed
+  the key; then your key there is new and your old runs stay under the old one. Or something else answers at that
+  address: connect only if the operator told you. A key you pin this way is the one the launcher's page shows next
+  time; a key you trust on the page later wins.
+- **Choose profile.** Pick the career profile you bring, from the same list Load shows. A profile brings your name, car
+  and colour; money, owned cars and upgrades stay on your computer. The step is skipped when you have one profile, or
+  when the profile you brought to this server last time is still there. Picking a profile other than the loaded one
+  asks the original's load question first ("loss of any unsaved changes"); No returns to the list.
+- **Your key there.** Once both are settled, the game reads or makes your key for this server and shows its short
+  fingerprint (for example `3f2a-9c01-77de-4b10`), which you can read out to the operator.
+
+The game remembers the server you connected to last and the profile you brought to each server in
+`online-choices.txt` beside `online.txt` (readable by you only; addresses, key hashes and profile names, no secret).
+
+## In the Server Lobby: chat, friends and invitations
+
+The Server Lobby (a server that has one) shows the open lobbies and the players on the server. Under the list is a chat
+box for the players in the Server Lobby: press **Tab** (or the pad's top button, or click the box) and type, **Enter**
+sends, **Esc** leaves the box; **Page Up / Page Down** and the mouse wheel scroll it. The box is the Game Room's. Nothing
+you type is kept by the server, and the lines of other players are cleaned before they are drawn. The lobby has no host to
+silence a player: on the players page, **Button3** (or **.**) on a row hides that player's lines for you only; press it again to
+show them.
+
+On the **Players** page the buttons are **Join friend**, which joins the lobby the selected player is in, and **Invite**,
+which asks the selected player into a lobby you make next (the game asks, then Create lobby's screens follow; the invitation
+goes out as soon as your lobby is open). An invitation arrives as a question over the screen ("NAME invites you to GAME")
+with **Accept** and **Decline** (it opens on Decline, and Back declines); while it is open the sender's row says **Invited
+you**. A lobby with a join code takes you when you accept an invitation to it. A lobby that closed, is full or is locked
+says so in a short message ("NAME's lobby is full", "NAME's lobby is locked. Ask NAME to invite you."), and an invitation
+that ran out says so; you stay in the Server Lobby. With Online play off none of this exists.
 
 ## What a verified-play server gets and keeps
 
@@ -515,6 +687,16 @@ career race, a shop, the garage or a scene) is never pulled into it: that game s
 next one from free roam. Each game tells the room what its player is doing, so the room's race does not wait for a
 busy player, the others are told who sat out and why, and the results list only the players who raced.
 
+On a server that runs a shared world, the server checks every position before the others see it: a car that jumps
+across the map, drives faster than its model can or sends controls no game sends is not shown, and after repeated
+flags (three by default) the player is taken out of the world for 10 minutes. The world asks your game for your
+player key when you enter; the server's operator can ban a key or take it off the server for a while, and you are told
+which ("this server's operator banned your key", "removed by the server; you can come back in 10 min"). The server
+only knows your name, your car's model and its colour: your money, cars and upgrades stay on your machine, and a car
+the server's copy of the game does not let a player own is refused ("that server does not let players drive this
+car"). Operators can also refuse names with words they list. Everything is checked on the server, nothing on your
+game; how it works is in [Running ob-server, Trust model](../developing/ob-server.md#trust-model-and-moderation-760).
+
 ## Good to know
 
 - A join gets the time a poor connection needs: a slow or lossy link that keeps making progress is given up to 30
@@ -525,7 +707,7 @@ busy player, the others are told who sat out and why, and the results list only 
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol (0.13 speaks version 4; 0.12 spoke 3); a game with
+- All players need a release with the same online protocol (0.14 speaks version 5; 0.13 spoke 4); a game with
   another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
@@ -553,15 +735,14 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 
 - Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- Lobby races started from the game's LAN tab (Create Game's own screens, the Game Room, the race and back): #748–#752.
-  Every game in the list asks for its join code today, open or not. A list of servers, Quick match and an Online tab:
-  #738.
-- Many players at once, beyond eight: #793, #794.
+- Quick match: #738.
+- More than eight players in a race: a race grid has eight slots. The shared world holds many more players than that
+  (64 unless its operator sets another number, measured with 256: #793).
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
   ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
   not verified.
-- No collisions between players, no spectating, no voice chat, no shared traffic and no PCP or IPv6 port
-  opening: #616.
+- No collisions between players, no spectating, no voice chat, no shared traffic outside a server's shared world
+  and no PCP or IPv6 port opening: #616.
 
 ## When something does not work
 

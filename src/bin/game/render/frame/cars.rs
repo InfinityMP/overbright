@@ -235,7 +235,7 @@ pub(crate) fn car_pass_set<'a>(
 /// runs inactive on the BeltMover until the world under it loads, and a
 /// paused car (no lane) is never drawn, coasting or not.
 pub(crate) fn traffic_drawn(c: &TrafficCar) -> bool {
-    drawn(c.lane.is_some(), c.active)
+    drawn(c.placed(), c.active)
 }
 
 fn drawn(placed: bool, active: bool) -> bool {

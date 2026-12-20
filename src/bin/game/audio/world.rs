@@ -811,7 +811,7 @@ impl Game {
                 .cars
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| c.lane.is_some())
+                .filter(|(_, c)| c.placed())
                 .map(|(key, c)| {
                     let w = &c.state.wheels;
                     let taxi = matches!(c.car.name.as_str(), "TAXI" | "TAXI02");

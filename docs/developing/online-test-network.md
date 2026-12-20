@@ -37,6 +37,7 @@ rules inside a container with two interfaces.
 | `nat-forwarded` | the same topology with the port forwarded: the race is played, so `nat-blocked` fails only because of the router |
 | `rendezvous` | `ob-server --rendezvous` on the public network: a host behind a router that forwards its port registers from its listening socket, the returned address is the router's mapped address, a joiner behind another router finds it and proves the room's secret, a planted meeting server naming an attacker is refused, lookups are rate limited, the room part is gone after the host left, and behind a symmetric router the address seen has the router's port for this destination (#712) |
 | `relay` | `ob-server --relay` on the public network, host and joiners each behind a symmetric router (nothing forwarded): a direct join fails, a joiner that did not look the room up is refused a channel, and three players join through the relay and sync their clocks with the host (#713; the race itself through the relay comes with #714) |
+| `room-relay` | `ob-server --game-rooms` on the public network with low limits (4 KiB/s per player, 1024-byte messages, a 10 s idle timeout, one room per address); its players are `ob-rv-probe room-*` (the room protocol as the game speaks it, poses paced as the game's client paces them). The host behind a cone router (30 fps) creates a game, three players join it with its code (60 fps behind a symmetric router, 120 fps behind another cone router, 200 fps on the public network) and all race 30 s with everything relayed by the server: each gets the three others' poses and the server's log shows nothing of theirs dropped for the bandwidth. A second room from the host's address is refused, a flooder in the room (a full pose every 5 ms and the longest chat line every 70 ms: about 6.5 kB/s the message limits let through) is closed for the rate while the others race on, a silent player is closed by the idle timeout, and the server prints its traffic lines (#763) |
 | `nat-cone-punch` | `ob-server --relay` on the public network, host and client each behind a cone router that forwards nothing: the client joins by room code through the meeting server, the direct try fails, both punch, and a full race runs on the punched path (report `path=punched`) while the relay forwards nothing (#714) |
 | `relay-cone-symmetric` | the same with the client behind a symmetric router: the punch cannot come through, the race runs through the relay (`path=relayed`, the relay forwarded packets) |
 | `relay-symmetric` | host and client both behind symmetric routers, host 30 fps, client 200 fps: a full race through the relay |
@@ -44,12 +45,144 @@ rules inside a container with two interfaces.
 | `lan-short-code` | host and client on one network, no meeting server: the client joins with the room code alone (the host answers the local "who hosts here" question) and races (`path=direct`) |
 | `nat-upnp` | the host behind a router with no forwarded port; the router container runs miniupnpd (UPnP and NAT-PMP, nftables build, rootless). The game with port mapping on asks, the join code takes the router's reported address, a client races it, the router holds the mapping while the host runs and none after it quits. Run once per protocol (`nat-upnp-upnp`, `nat-upnp-natpmp`; the game is forced to one protocol with `OVERBRIGHT_ONLINE_PORTMAP=upnp\|natpmp`). The test network has only private addresses, so the game is told (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK=1`, tests only) to accept one as the router's public one |
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
+| `world-16` | `ob-server` with its shared world (#759, `--world --world-capacity 16`) on the public network; 16 simulated players (`ob-rv-probe world`: real QUIC clients, no game) enter it, 8 behind each of two cone routers, and drive circles sending their pose at the server's rate for 20 s (`WORLD_SECS`). Every player is in instance 1, sees all 16 in its world updates and takes poses from the 15 others; the case reports the server's CPU and peak memory and each player's bandwidth (below) |
+| `server-world` | the Online tab on a server (#775): `ob-server --world --game-rooms` on the public network and four native games (`--flow server-world`, `src/bin/game/dev/flow/server_world.rs`, keyed as a player keys it) in containers: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile, so it enters with Career), game 3 behind another cone router (120 fps) and game 4 on the public network (200 fps). Each opens Online, types the test network's address into Add server, Refreshes (the row must read the server's name), Connects (the key question, Choose profile), enters the shared world (the entering dialog, then free roam), opens the Server Lobby (game 1 creates "Friday Sprint", game 2 joins it from the list, both chat, ready up and race; games 3 and 4 see it listed with its racers, the players "in a game" and "racing", and the lobby go), takes the lobby's Free roam into the world, sees the three others by name in instance 1 for 10 s while driving, takes Quit to Main Menu back to the Online Main Menu of the same server (the session over), and logs off to the main menu. Game 4 stays; once games 1 to 3 are done the server is stopped, and game 4 must show the note, keep driving offline (it moves), have no other cars left, and reach the main menu through Quit. The server's log counts four entries and an empty world. Nothing in the player's own folders changes |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
+| `lan-lobby` | two native games on this machine (no containers, loopback, ports of their own) through the LAN lobby's screens: Create Game, the list, Join code, car and Ready, chat, countdown, Kick Player, and two races: Start Race, an AI-driven race in both games (host 30 fps, guest 200 fps), Event Results, Continue to the LAN Lobby, Create Game and Join code again, race again; results lists, go times, held ticks and green agree (#747-#752, #754) |
+| `lan-lobby-three` | three native games through the same screens, two runs: host 30 and guests 120 and 200 fps, then host 200 and guests 60 and 30 fps, each guest in another car; every game's results list is the same and each green falls on the go time (#754) |
+| `lan-discovery` | the lobby's question on machines with several adapters (#754): two internal dual-stack (IPv4 + IPv6) networks; the game (`ob-rv-probe lan-host`, the game's own answer function) on both or on one, the asking machine (`ob-rv-probe lan-find`) with two adapters and its default route out of the other one, or with a VPN-like interface (`vpn0`) holding the default route: each lists the game once at its IPv4 address. The question goes to every up network's own broadcast address as well as 255.255.255.255 (`ob_net::discovery::local_broadcasts`, Linux and other Unix). On Windows the same list comes from `GetAdaptersAddresses` (up adapters, not loopback, tunnel or PPP; the pure part is unit-tested, the listing is run under Wine). **Not covered:** a real Windows PC with a VPN or two adapters (no such machine in the test network) |
 | `socket-trace` | online off: the game under gdb makes no `socket`/`socketpair` call, in the explore shot and in the career segment (`--flow career`); the check passes only if a planted socket and the game with online on are seen by the same tracer |
 
 The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `url`, `streetx`, `drift` or `drag`; another value is an
 error, so a case naming a mode the room cannot play yet fails instead of racing a sprint) and the laps of a lapped mode
 from `OB_ONLINE_LAPS` (default 2). `OB_ONLINE_CAR` picks each game's car.
+
+## The shared world measure (#759)
+
+`scripts/checks/online_two_hosts.sh OUT world-16` (only `ob-server` and `ob-rv-probe` are built, in the container). The
+probes measure each simulated player's traffic over the 20 s after a 3 s warm-up, from the client's own byte counters
+(QUIC payload and headers both ways); the server's CPU time is read from its container's process over the whole probe
+run (joins included).
+
+Recorded 2026-12-18 (16 players in one instance, 20 s, two probes of 8 behind cone routers; the containers share one
+desktop PC with other work running, so the CPU figure is an upper bound):
+
+| Measure | Value |
+|---|---|
+| Players, instance | 16 in instance 1 (capacity 16), every one saw 16 in its updates |
+| Poses in, per player | 429.5 a second (15 others x about 28.6) |
+| Download per player | about 44.1 KB/s (353 kbit/s) |
+| Upload per player | about 6.9 KB/s (55 kbit/s) |
+| Server CPU | 4.2 % of one core over the 30 s run, joins included (about 0.26 % per player) |
+| Server peak memory | 10.6 MB |
+
+A second run on the same day, after game rooms (#762) joined version 5, gave the same picture: 16 of 16 seen,
+about 424 poses in and 43.3 KB/s down and 7.0 KB/s up per player, the server at 2.9 % of one core over 37 s and
+8.5 MB at its peak.
+
+The probes enter their players one after another: the server counts each try of its code's secret per address while
+it runs, and more than three tries under way from one address lock that address out for a while (`ob_net::pake`), so
+16 players behind one router entering at the same moment would not all get in. A game enters one player per
+address, so this concerns big groups behind one address (#760 and #782 look at the limits a world server needs).
+
+These figures were taken before interest management (#770, below): every pose then went to every other player of the
+instance, so a player's download grew with the instance: about (players - 1) x 30 poses a second x the pose datagram.
+
+## Interest management measure (#770)
+
+Since #770 a world player gets near players' poses at the full rate and far ones slower, at most `--world-pose-cap`
+poses a second (default 240; the rules are in [room protocol, The shared world](room-protocol.md#the-shared-world-version-5-the-world-feature-bit-759)).
+Two measures:
+
+- **On the Hub** (`cargo test -p ob-server --test interest`, deterministic, no network): 64 simulated players for
+  20 s, spread over eight meeting points 1.2 km apart and all in one 35 m square. The test checks every player's
+  poses a second against the cap and its pose datagrams against the cap times the largest pose datagram, and that
+  every player still gets every other one.
+- **Over real QUIC on one machine** (`ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP`: its own world server on
+  loopback, N players, one lane each, lanes SPACING_M apart, measured from the clients' own byte counters, QUIC headers
+  and acknowledgements included, over SECONDS after a 3 s warm-up).
+
+Recorded 2026-12-18 on one desktop PC with other work running (64 players, 20 s each):
+
+| Case | Poses in per player a second (mean, most) | Download per player (mean, most) | Upload per player |
+|---|---|---|---|
+| Crowd (lanes 2 m apart), cap 240 | 230.8, 232.1 | 23.7 KB/s, 24.1 KB/s | 5.2 KB/s |
+| Spread (lanes 40 m apart, 2.5 km wide), cap 240 | 231.8, 235.4 | 23.4 KB/s, 24.5 KB/s | 5.1 KB/s |
+| Crowd, no cap (`0`: all near, as every pose went before #770) | 1319.1, 1343.7 | 120.6 KB/s, 122.9 KB/s | 6.6 KB/s |
+
+A pose costs a player about 102 bytes of download on the wire, so the default cap holds a player's download at about
+24.5 KB/s (about 200 kbit/s) however many players its instance holds. Without the cap the 64 players' sends did not even
+reach the full 30 a second each on the one machine (about 1320 of 1890 a second came in), so the uncapped figure is a lower
+bound. The 256-player case and the server's CPU per player are below.
+
+## The 256-player measure (#793)
+
+The target is at least 256 players in one world instance on a small server with 2 vCPUs. Two measures:
+
+- **On the Hub** (`cargo test -p ob-server --test interest a_256_player_world`, deterministic, no network): 256
+  players for 12 s, all in one 80 m square and spread over eight meeting points 1.2 km apart. Every player stays
+  within the cap and its byte bound, hears every one of the 255 others, and never waits 2.5 s for a pose of any of
+  them (a game stops drawing a car after 3 s). One pose a second from 255 others would pass the default cap of 240,
+  so the floor is stretched to one every 1.063 s instead of dropping the farthest (room protocol, The shared world).
+  `cargo test -p ob-server --test world full_256_player_instances` fills two instances of 256: the 257th player opens
+  instance 2, the 513th is told the server is full, a freed seat in instance 1 is filled first.
+- **Over real QUIC on one machine** (`ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP [CAPACITY [INSTANCES]]`:
+  the probe and its world server in one process on loopback). Besides the `WORLD` line it prints `WORLD-CPU`: the
+  server thread's CPU time (user and system, from `/proc`) over the measured seconds as a share of one core, the same
+  per player, and the machine's load average. The server runs every room, world and its network on that one
+  thread, so one core of a 2-vCPU server is what it can use (the other is left to the system and its network
+  stack); the case passes with `WORLD-OK` and the server thread under three quarters of one core.
+
+Recorded 2026-12-19, 20 s each after a 3 s warm-up, default pose cap 240. The machines were shared with other work
+(builds and test gates), so the CPU figures are upper bounds; the load average is the one at the end of each run.
+
+| Case | Machine (load) | Poses in per player a second (mean, most) | Download per player (mean, most) | Upload per player | Server thread, share of one core | Server CPU per player |
+|---|---|---|---|---|---|---|
+| 256 in one instance, crowd (lanes 2 m apart) | 16-thread desktop (load 159) | 239.9, 242.4 | 23.9 KB/s, 24.5 KB/s | 4.8 KB/s | 48.1 % | 0.19 % (1.9 ms a second) |
+| 256 in one instance, spread (lanes 40 m apart, 10 km wide) | 16-thread desktop (load 149) | 240.1, 242.5 | 23.7 KB/s, 24.2 KB/s | 4.7 KB/s | 51.4 % | 0.20 % (2.0 ms a second) |
+| 256 in two instances of 128 | 16-thread desktop (load 138) | 227.5, 230.4 | 22.6 KB/s, 23.4 KB/s | 4.8 KB/s | 46.2 % | 0.18 % (1.8 ms a second) |
+| 300: instance 1 full at 256, 44 sent to instance 2 | 16-thread desktop (load 85) | 234.9, 242.3 | 23.3 KB/s, 24.6 KB/s | 4.6 KB/s | 58.7 % | 0.20 % (2.0 ms a second) |
+| 256 in one instance, crowd (lanes 2 m apart) | 12-thread machine, shared with other builds (load 33) | 239.2, 240.2 | 24.4 KB/s, 24.9 KB/s | 5.2 KB/s | 63.9 % | 0.25 % (2.5 ms a second) |
+Every run ended with `WORLD-OK`: every player knew every other player of its instance and had poses from each.
+For comparison, 64 and 128 players on the same desktop took 11.2 % and 20.6 % of one core: about 0.16 to 0.20 % of
+a core per player, growing a little faster than the player count (each plan sorts every player's neighbours).
+A player's download stays at about 24 KB/s (about 200 kbit/s) whatever the instance's size, so a 256-player
+instance sends about 6.1 MB/s (49 Mbit/s) and takes about 1.2 MB/s (10 Mbit/s); the operator's uplink, not the
+CPU, is the first limit on a small server.
+
+What the measure found and fixed:
+
+- **Players vanishing past 240.** With the default cap, one pose a second from each of 255 others did not fit, so
+  the 15 farthest got nothing and their cars would have disappeared. The floor now stretches (above).
+- **The server's socket overflowing.** All players' poses and acknowledgements come in on one socket, about 40 000
+  datagrams a second at 300 players; the system's usual 208 KB receive buffer overflowed (some 190 000 datagrams
+  dropped on the server's socket in 40 s), and joins past about 240 players timed out in three of four 300-player
+  runs. Servers now ask for 4 MB each way (`ob_net::SERVER_SOCKET_BUFFER`; Linux caps it at `net.core.rmem_max`
+  and `wmem_max`, and the server logs what it got at `RUST_LOG=ob_net=info`); the next three 300-player runs all
+  passed. On a busy machine the socket still drops some datagrams when the server thread is not scheduled for a
+  while; an operator can raise `net.core.rmem_max` for more room.
+- **A full queue.** A connection whose control messages back up past its queue is dropped as before; the server now
+  logs it (`connection N dropped: it does not take its control messages`) instead of doing it silently.
+
+## The server-world case (#775)
+
+`online_two_hosts.sh OUT server-world` runs the walk of [the player's guide](../playing/online.md#the-online-tab-a-walk-through)
+on the test network with the real screens. Each game writes a report (`OB_SW_REPORT`, key=value lines) that the case reads:
+`servers_screen`, `listed` (the address typed), `row` (what Refresh showed), `profile_chosen`, `status` (the Online Main Menu's
+line), `career`, `entering_dialog`, `entered`, `others` (names in the feed), `world_players`, `instance`, `drove_m`,
+`back_on_online_main`, `session_ended`, `logoff_question`, `logoff`; game 4 reports `lost_note`, `lost_others`,
+`lost_still_driving`, `lost_moved_m` and `left_to_main` instead of the last four. `SW_HOLD` (seconds in the world, default 10) and
+`SW_TIMEOUT` (default 900) tune the run. Before the world every game opens the Server Lobby (`ob-server --hub`, `OB_SW_HUB=1`): report keys `hub_entered`, `hub_players` (all four names),
+game 1's `lobby_room`, `chat_ok` and `r1_*` (the race's keys, as `--flow lan-lobby`'s), game 2's `hub_row` and `lobby_joined`, games 3 and 4's
+`hub_saw_in_game`, `hub_saw_racing`, `hub_lobby_racers`, then `hub_all_back` and `free_roam_from_hub` (the lobby's Free roam button is how
+the world is entered). Every game also says a line in the Server Lobby's chat (with a control character and a `^` typed into it) and must show the three others' lines cleaned (`hub_chat_ok`); invitations and Join friend are checked by the in-process tests, not here.
+
+The Online tab's screens are in the resolution matrix at every size and aspect ratio ([resolutions](../notes/graphics/resolutions.md)):
+the Servers screen (empty, listed, the address box with its on-screen keys, its refusal, Remove), the key question, a changed
+key, Choose profile and its load question, the key that could not be made, the Online Main Menu, its Logoff question and
+the lost-server screen, the world's entering and refused dialogs and the free-roam note after a lost server
+(`online_world_note`). With online off, `online_off.sh` also traces `--flow server-world` with `OB_SW_OFF=1`: the Online tab is the
+original's EA login, no Servers screen opens, and the run makes no socket call.
 
 ## The wine image
 

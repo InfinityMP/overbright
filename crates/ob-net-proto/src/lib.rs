@@ -20,6 +20,7 @@
 //! No game types and no simulation: positions are plain metres, the game maps them.
 
 pub mod codec;
+pub mod game_code;
 mod msg;
 pub mod query;
 mod validate;
@@ -39,8 +40,16 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// feature bits in the server's hello and the join, the native font's characters only in remote text, at most
 /// [`limits::MAX_ROOM_PLAYERS`] players in a room state; typed chat behind [`features::CHAT`], #756: `Chat`,
 /// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down; what each player is doing, #767: `Activity`'s
-/// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). Planned: 5 in 0.14 (the shared world room).
-pub const PROTOCOL_VERSION: u16 = 4;
+/// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). 5: 0.14 (game
+/// rooms on a server, #762, behind [`features::GAME_ROOMS`]: `ListGames`, `CreateGame`, `JoinGame` up, `GameList`,
+/// `GameCreated`, `GameRefused` down; the shared world room, #759, behind [`features::WORLD`]: `JoinWorld`, `WorldList` up, `World`, `Worlds`
+/// down, `RefuseReason::NoWorld`, `ErrorCode::InWorld` and `NoWorld`; shared traffic, #864, behind
+/// [`features::TRAFFIC`]: `TrafficTake`, `TrafficGive` up, `Traffic`, `TrafficCars` down, the datagrams
+/// `DatagramUp::Traffic` and `DatagramDown::Traffic`; the Server Lobby, #772, behind [`features::HUB`]:
+/// `EnterHub`, `Invite`, `AnswerInvite` up, `HubEntered`, `Presence`, `Lobbies`, `Invited`, `InviteSent`,
+/// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`; trust and moderation, #760: `RefuseReason::BadCar`,
+/// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). Every version 4 message keeps its bytes.
+pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
 /// on top of the version. A feature is used only when both sides have its bit; a bit a side does not know is ignored
@@ -50,10 +59,23 @@ pub mod features {
     pub const SERVER_QUERY: u32 = 1 << 0;
     /// Typed chat in the room, with the server's limits (#756).
     pub const CHAT: u32 = 1 << 1;
+    /// Game rooms (version 5, #762): the server lists its lobby games, makes one for a host with a join code of its
+    /// own and resolves the code for a joiner ([`crate::ClientMsg::ListGames`], [`crate::ClientMsg::CreateGame`],
+    /// [`crate::ClientMsg::JoinGame`]).
+    pub const GAME_ROOMS: u32 = 1 << 2;
+    /// The server runs a shared world: free roam with no host, in instances (version 5, #759).
+    pub const WORLD: u32 = 1 << 3;
+    /// Shared traffic in free roam (version 5, #864): the server groups the players whose traffic areas touch, one game
+    /// of each group runs the traffic and the server passes its cars on ([`crate::ServerMsg::Traffic`],
+    /// [`crate::DatagramUp::Traffic`]).
+    pub const TRAFFIC: u32 = 1 << 4;
+    /// The Server Lobby (version 5, #772): presence, the pushed list of lobby games and invites
+    /// ([`crate::ClientMsg::EnterHub`], [`crate::ClientMsg::Invite`], [`crate::ClientMsg::AnswerInvite`]).
+    pub const HUB: u32 = 1 << 5;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB;
 }
 
 /// Which side of a version refusal is older.
@@ -88,6 +110,17 @@ pub fn version_words(other: &str, theirs: u16) -> String {
         ),
         None => format!("{} speaks the same online version ({ours}).", capitalised(other)),
     }
+}
+
+/// The version refusal's words in `text` (a connection error may carry them after "could not connect: "), or `None` when
+/// `text` is not one: [`version_words`], or the words a joiner speaking another version than this build's (a test) gets.
+/// The game shows these in a dialog of their own (#754).
+pub fn version_words_in(text: &str) -> Option<&str> {
+    let words = text.strip_prefix("could not connect: ").unwrap_or(text);
+    let is = words.starts_with("This game is older than ")
+        || words.contains(" is older than this game (online version ")
+        || words.contains("runs another Overbright version");
+    is.then_some(words)
 }
 
 fn capitalised(s: &str) -> String {
@@ -132,6 +165,30 @@ pub mod limits {
     pub const CHAT_CHARS: usize = 120;
     /// Players a room's mute list names at once ([`crate::ServerMsg::ChatMuted`]).
     pub const MAX_MUTED: usize = MAX_ROOM_PLAYERS;
+    /// Games in one [`crate::ServerMsg::GameList`] (version 5); a longer list is asked for page by page.
+    pub const MAX_LISTED_GAMES: usize = 32;
+    /// The highest game join code ([`crate::game_code`], version 5): 45 bits.
+    pub const MAX_GAME_CODE: u64 = (1 << crate::game_code::CODE_BITS) - 1;
+    /// Players one world update names, new or changed and left each (version 5): a joiner gets a big instance in
+    /// several updates, so none comes near [`MAX_CONTROL`](crate::MAX_CONTROL) (the longest is measured in
+    /// `tests/fuzz.rs`). A world instance itself has no fixed cap: its capacity is the operator's setting.
+    pub const WORLD_BATCH: usize = 32;
+    /// World instances one [`crate::ServerMsg::Worlds`] lists (version 5).
+    pub const MAX_WORLD_LIST: usize = 64;
+    /// Shared traffic cars in one traffic datagram (version 5, #864): the largest batch fits [`MAX_DATAGRAM`](crate::MAX_DATAGRAM)
+    /// (measured in `tests/fuzz.rs`).
+    pub const TRAFFIC_BATCH: usize = 9;
+    /// Shared traffic cars in one [`crate::ServerMsg::TrafficCars`] (version 5).
+    pub const MAX_TRAFFIC_CARS: usize = 64;
+    /// Shared traffic cars in one [`crate::ClientMsg::TrafficGive`] (version 5).
+    pub const TRAFFIC_GIVE: usize = 16;
+    /// Players a [`crate::TrafficRole`] names as its group (version 5).
+    pub const MAX_TRAFFIC_GROUP: usize = 32;
+    /// Held cars a [`crate::TrafficRole`] names (version 5).
+    pub const MAX_TRAFFIC_HELD: usize = 16;
+    /// Players one Server Lobby presence update names, new or changed and left each (version 5); a bigger list goes
+    /// out in several updates.
+    pub const HUB_BATCH: usize = 32;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

@@ -366,6 +366,8 @@ pub struct McList {
     /// window, moved by 0x542E00 only when the selection leaves it.
     pub top: usize,
     pub opened: f32,
+    /// A title in place of the operation's (the Online tab's Choose profile, #768, in this list's look).
+    pub heading: Option<String>,
 }
 
 /// The name field's caret after `ticks` FE ticks (0x540AC0: the counter
@@ -389,10 +391,13 @@ pub mod mc_list {
 
 impl McList {
     pub fn new(op: McOp, names: Vec<String>, now: f32) -> McList {
-        McList { op, names, selected: 0, top: 0, opened: now }
+        McList { op, names, selected: 0, top: 0, opened: now, heading: None }
     }
 
     pub fn title(&self, assets: &Assets) -> String {
+        if let Some(h) = &self.heading {
+            return h.clone();
+        }
         match self.op {
             McOp::Load => assets.strings.get(fe_ids::LOAD).unwrap_or("Load").to_string(),
             McOp::Delete => assets.strings.get(fe_ids::MEMCARD_DELETE).unwrap_or("Delete").to_string(),

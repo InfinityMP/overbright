@@ -68,8 +68,19 @@ def run_one(out, name, exe, wine, run):
     t = time.time()
     with open(log, "w") as f:
         rc = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT, timeout=1800).returncode
-    ok = rc == 0 and "test result: ok. 1 passed" in open(log, errors="replace").read() and os.path.exists(tsv)
+    ok = judge(rc, open(log, errors="replace").read(), open(tsv, errors="replace").read() if os.path.exists(tsv) else None)
     return run, name, ok, rc, time.time() - t
+
+
+def judge(rc, log, tsv):
+    """Whether a run counts: the test passed and wrote its whole table (ending in the `end` line). Exit status 0, or
+    -9 (SIGKILL) after all of that: a run that has already printed its verdict and written its table can be killed
+    from outside while the process is still exiting (seen once in some thousands of Wine runs, at load 60-90 with the
+    swap full; nothing in the gate or the project's tools sends it, and the kernel log shows no OOM kill). The kill
+    changes no result: the verdict and the table are all the comparison reads. A kill before the test finished (no
+    verdict, no `end` line), any other exit status, and a failed test still fail."""
+    done = "test result: ok. 1 passed" in log and tsv is not None and tsv.rstrip("\n").rsplit("\n", 1)[-1].startswith("end\t")
+    return done and rc in (0, -9)
 
 
 def cmd_run(out, repo, builds):
@@ -86,6 +97,8 @@ def cmd_run(out, repo, builds):
     t0 = time.time()
     with ThreadPoolExecutor(jobs) as ex:
         for run, name, ok, rc, s in ex.map(lambda a: run_one(out, *a), [(n, e, w, r) for n, e, w in bs for r in rs]):
+            if ok and rc != 0:
+                print(f"NOTE: crossbuild {label(run)} {name}: finished (verdict and whole table written), then killed from outside (rc {rc}); counted")
             if not ok:
                 bad += 1
                 print(f"FAIL: crossbuild {label(run)} {name}: the run failed (rc {rc}; "
@@ -339,6 +352,16 @@ def selfcheck(out):
                 fails.append(f"compare {name}: failed runs {bad}, want {want}")
             if name == "hash" and compare_tables(base, planted) != "tick 57 differs (the world's state hash)":
                 fails.append(f"compare hash: names {compare_tables(base, planted)!r}, want tick 57")
+        # A run's verdict: killed (SIGKILL) after its verdict and its whole table still counts; killed before them, a
+        # failed test, a short table and any other status do not.
+        okl, tab = "test result: ok. 1 passed; 0 failed", "1\ta\tb\tc\nend\tb\tc\n"
+        for what, rc, log, t, want in [
+                ("clean run", 0, okl, tab, True), ("killed after finishing", -9, okl, tab, True),
+                ("killed before the verdict", -9, "running", tab, False), ("killed before the end line", -9, okl, "1\ta\tb\tc\n", False),
+                ("killed before any table", -9, okl, None, False), ("a failed test", 101, "test result: FAILED. 0 passed", tab, False),
+                ("a crash after finishing", -11, okl, tab, False), ("a clean exit without verdict", 0, "", tab, False)]:
+            if judge(rc, log, t) != want:
+                fails.append(f"judge: {what}: want {want}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if fails:
@@ -347,7 +370,7 @@ def selfcheck(out):
         return 1
     print("CROSSBUILD selfcheck: ok (planted C math calls fail the symbol check, out of line and inlined; tests, "
           "loaders and exact functions pass; a planted hash difference, a short table, a changed end and a missing "
-          "run fail the comparison)")
+          "run fail the comparison; a run killed after its verdict and table counts, one killed before them does not)")
     return 0
 
 

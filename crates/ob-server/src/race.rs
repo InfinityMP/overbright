@@ -5,7 +5,7 @@
 //! when "go" is, which reported times it believes, and the order.
 
 use crate::hub::{ConnId, Hub};
-use crate::plausible::{Limits, Watch};
+use crate::plausible::Watch;
 use ob_net_proto::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,11 +314,8 @@ impl Hub {
 
     /// Holds a pose a racer sent against the checks, while the race runs.
     pub(crate) fn watch_pose(&mut self, pid: u32, pose: &Pose, now: u64) {
-        let lim = Limits {
-            max_speed_mps: self.cfg.max_speed_mps,
-            slack_m: self.cfg.jump_slack_m,
-            max_resets: self.cfg.max_resets,
-        };
+        // The player's car's own top speed when the server has the car table (#760).
+        let lim = self.pose_limits(pid);
         let window = self.cfg.watch_window_us;
         let Some(room) = self.players.get(&pid).map(|p| p.room.clone()) else { return };
         let Some(race) = self.rooms.get_mut(&room).and_then(|r| r.race.as_mut()) else { return };

@@ -193,7 +193,7 @@ impl Game {
         // The Game Room's chat box (#757): Tab focuses it, typed text goes into its line while it has the focus (the
         // letters' own key events must not act on the room), Ctrl+V pastes with On-Screen Keys and Paste on, Page Up /
         // Down scroll the history.
-        if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
+        if self.chat_screen() {
             let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
             let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
                 || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));

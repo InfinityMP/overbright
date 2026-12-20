@@ -41,6 +41,153 @@ pub fn answer_for(question: &[u8], room: RoomId, listen_port: u16) -> Option<Vec
     Some(a)
 }
 
+/// The directed-broadcast address of an IPv4 address on a network with `prefix` network bits, or none for a network
+/// that has no such address for hosts: /0 (no real network) and /32 (a single address, nothing to broadcast to).
+fn broadcast_of(addr: Ipv4Addr, prefix: u8) -> Option<Ipv4Addr> {
+    if prefix == 0 || prefix >= 32 {
+        return None;
+    }
+    Some(Ipv4Addr::from(u32::from(addr) | (u32::MAX >> prefix)))
+}
+
+/// The prefix length of an IPv4 netmask, or none when the mask is not a run of ones followed by zeros.
+#[cfg(any(unix, test))]
+fn prefix_of_mask(mask: u32) -> Option<u8> {
+    (mask.leading_ones() + mask.trailing_zeros() == 32).then(|| mask.leading_ones() as u8)
+}
+
+/// The broadcast addresses for a list of (address, prefix length) pairs of the up networks that take broadcasts, in
+/// order, without repeats. Shared by the Unix and Windows interface listings so both ask the same networks.
+fn broadcasts_of(nets: impl IntoIterator<Item = (Ipv4Addr, u8)>) -> Vec<Ipv4Addr> {
+    let mut out = Vec::new();
+    for (addr, prefix) in nets {
+        if addr.is_loopback() || addr.is_unspecified() {
+            continue;
+        }
+        if let Some(b) = broadcast_of(addr, prefix) {
+            if !out.contains(&b) {
+                out.push(b);
+            }
+        }
+    }
+    out
+}
+
+/// The directed-broadcast address of every up IPv4 network of this machine that has one (Wi-Fi, Ethernet, a bridge; not
+/// loopback, a point-to-point link such as a VPN tunnel, or a /32). A question sent only to 255.255.255.255 leaves by
+/// the default route's network, so a game on another adapter's network, or on the network while a VPN holds the default
+/// route, is never asked (#754). Unix lists the interfaces with `getifaddrs`, Windows with `GetAdaptersAddresses`; a
+/// failed listing gives none: the limited broadcast and loopback still go out.
+pub fn local_broadcasts() -> Vec<Ipv4Addr> {
+    #[cfg(unix)]
+    {
+        let mut nets = Vec::new();
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        // SAFETY: `getifaddrs` fills a list that stays valid until `freeifaddrs`; every pointer read below is checked
+        // for null first and belongs to that list.
+        unsafe {
+            if libc::getifaddrs(&mut list) != 0 {
+                return Vec::new();
+            }
+            let mut cur = list;
+            while !cur.is_null() {
+                let i = &*cur;
+                cur = i.ifa_next;
+                let flags = i.ifa_flags as libc::c_int;
+                let wanted = flags & libc::IFF_UP != 0
+                    && flags & libc::IFF_BROADCAST != 0
+                    && flags & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) == 0;
+                if !wanted || i.ifa_addr.is_null() || i.ifa_netmask.is_null() || (*i.ifa_addr).sa_family as libc::c_int != libc::AF_INET {
+                    continue;
+                }
+                let addr = u32::from_be((*(i.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr);
+                let mask = u32::from_be((*(i.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr);
+                if let Some(prefix) = prefix_of_mask(mask) {
+                    nets.push((Ipv4Addr::from(addr), prefix));
+                }
+            }
+            libc::freeifaddrs(list);
+        }
+        broadcasts_of(nets)
+    }
+    #[cfg(windows)]
+    {
+        broadcasts_of(windows_nets())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Vec::new()
+    }
+}
+
+/// The up IPv4 networks of this Windows machine: (address, prefix length) of every preferred unicast address of an
+/// adapter that is up and is not loopback, a tunnel or a PPP/VPN link (those have no broadcast).
+#[cfg(windows)]
+fn windows_nets() -> Vec<(Ipv4Addr, u8)> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IF_TYPE_PPP,
+        IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    const ERROR_BUFFER_OVERFLOW: u32 = 111;
+    const IF_OPER_STATUS_UP: i32 = 1;
+    const DAD_PREFERRED: i32 = 4;
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    // 8-byte units so the buffer is aligned for the adapter structs.
+    let mut buf: Vec<u64> = vec![0; 4096];
+    let mut len = (buf.len() * 8) as u32;
+    let mut rc = 0;
+    for _ in 0..3 {
+        // SAFETY: the buffer is `len` bytes long and 8-aligned; the call writes at most `len` bytes and reports the
+        // size it needs when that is too small.
+        rc = unsafe { GetAdaptersAddresses(AF_INET as u32, flags, std::ptr::null(), buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH, &mut len) };
+        if rc != ERROR_BUFFER_OVERFLOW {
+            break;
+        }
+        buf = vec![0; (len as usize).div_ceil(8) + 64];
+        len = (buf.len() * 8) as u32;
+    }
+    let mut out = Vec::new();
+    if rc != 0 {
+        return out;
+    }
+    // SAFETY: on success the buffer holds a linked list of adapters with their address lists, all inside `buf`, which
+    // outlives this loop; every pointer is checked for null before it is read.
+    unsafe {
+        let mut ad = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while !ad.is_null() {
+            let a = &*ad;
+            ad = a.Next;
+            if a.OperStatus != IF_OPER_STATUS_UP || matches!(a.IfType, IF_TYPE_SOFTWARE_LOOPBACK | IF_TYPE_TUNNEL | IF_TYPE_PPP) {
+                continue;
+            }
+            let mut u = a.FirstUnicastAddress;
+            while !u.is_null() {
+                let ua = &*u;
+                u = ua.Next;
+                let sa = ua.Address.lpSockaddr;
+                if sa.is_null() || (*sa).sa_family != AF_INET || ua.DadState != DAD_PREFERRED {
+                    continue;
+                }
+                let ip = u32::from_be((*(sa as *const SOCKADDR_IN)).sin_addr.S_un.S_addr);
+                out.push((Ipv4Addr::from(ip), ua.OnLinkPrefixLength));
+            }
+        }
+    }
+    out
+}
+
+/// Where a discovery question goes: the limited broadcast, this machine, and every network's own broadcast address.
+fn question_targets() -> Vec<Ipv4Addr> {
+    let mut to = vec![Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST];
+    for b in local_broadcasts() {
+        if !to.contains(&b) {
+            to.push(b);
+        }
+    }
+    to
+}
+
 /// Asks the local network (and this machine) for the host of room `room` on `port` and collects the answers for
 /// `wait`: the addresses players would connect to.
 pub fn find_hosts(room: RoomId, port: u16, wait: Duration) -> Result<Vec<SocketAddr>, NetError> {
@@ -52,7 +199,7 @@ pub fn find_hosts(room: RoomId, port: u16, wait: Duration) -> Result<Vec<SocketA
     let mut q = ASK.to_vec();
     q.extend_from_slice(&nonce);
     q.extend_from_slice(&room.bits().to_be_bytes()[1..]);
-    for to in [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST] {
+    for to in question_targets() {
         let _ = s.send_to(&q, SocketAddr::new(IpAddr::V4(to), port));
     }
     let end = Instant::now() + wait;
@@ -382,7 +529,7 @@ pub fn find_games(port: u16, wait: Duration) -> Result<Vec<FoundGame>, NetError>
     let mut nonce = [0u8; 4];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut nonce);
     let q = games_question(nonce);
-    for to in [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST] {
+    for to in question_targets() {
         let _ = s.send_to(&q, SocketAddr::new(IpAddr::V4(to), port));
     }
     let asked = Instant::now();
@@ -423,6 +570,52 @@ pub fn find_games(port: u16, wait: Duration) -> Result<Vec<FoundGame>, NetError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every network's own broadcast address is asked besides the limited one (#754): never loopback, never a /32, and
+    /// the list has no repeats.
+    #[test]
+    fn a_question_goes_to_every_networks_broadcast_address() {
+        let to = question_targets();
+        eprintln!("question targets: {to:?}");
+        assert_eq!(to[..2], [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST]);
+        for (i, b) in to.iter().enumerate() {
+            assert!(!to[..i].contains(b), "{b} twice");
+            if i >= 2 {
+                assert!(!b.is_loopback() && !b.is_unspecified() && *b != Ipv4Addr::BROADCAST, "{b}");
+                assert_eq!(u32::from(*b) & 1, 1, "{b} is a broadcast address of a network that holds hosts");
+            }
+        }
+    }
+
+    /// The shared list: broadcast of each network, no loopback, no /0, no /32, no repeats, odd masks ignored.
+    #[test]
+    fn broadcast_addresses_come_from_address_and_prefix() {
+        let ip = |a, b, c, d| Ipv4Addr::new(a, b, c, d);
+        assert_eq!(broadcast_of(ip(192, 168, 1, 23), 24), Some(ip(192, 168, 1, 255)));
+        assert_eq!(broadcast_of(ip(10, 1, 2, 3), 8), Some(ip(10, 255, 255, 255)));
+        assert_eq!(broadcast_of(ip(172, 16, 5, 9), 20), Some(ip(172, 16, 15, 255)));
+        assert_eq!(broadcast_of(ip(192, 168, 1, 4), 31), Some(ip(192, 168, 1, 5)));
+        assert_eq!(broadcast_of(ip(192, 168, 1, 4), 32), None);
+        assert_eq!(broadcast_of(ip(192, 168, 1, 4), 0), None);
+        let got = broadcasts_of([
+            (ip(127, 0, 0, 1), 8),
+            (ip(0, 0, 0, 0), 24),
+            (ip(192, 168, 1, 23), 24),
+            (ip(192, 168, 1, 77), 24),
+            (ip(10, 8, 0, 2), 32),
+            (ip(10, 1, 2, 3), 16),
+        ]);
+        assert_eq!(got, [ip(192, 168, 1, 255), ip(10, 1, 255, 255)]);
+    }
+
+    #[test]
+    fn a_netmask_becomes_a_prefix_length() {
+        assert_eq!(prefix_of_mask(0xFFFF_FF00), Some(24));
+        assert_eq!(prefix_of_mask(0xFFFF_F000), Some(20));
+        assert_eq!(prefix_of_mask(u32::MAX), Some(32));
+        assert_eq!(prefix_of_mask(0), Some(0));
+        assert_eq!(prefix_of_mask(0xFF00_FF00), None);
+    }
 
     #[test]
     fn only_a_question_is_answered_and_the_answer_is_not_longer() {

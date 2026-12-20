@@ -34,8 +34,10 @@ scripts/checks/determinism.sh clock|dirs|pin|maps|all [repo]   # the environment
 scripts/checks/original_readers.sh [repo]        # the original-encoding ratchet: no crate off original-readers.txt reads the original's file encodings through ob-formats' parsers, none reads a module it is not listed for, and the list only shrinks as kinds graduate (docs/modding/asset-format/import.md §4.2); in fast and full
 scripts/checks/stray_opens.sh [repo]            # the stray-open lint: no direct `std::fs` open of a path in production code beyond the counts of stray-opens.txt (a game file is read through `game_fs`, which the asset layer answers); in fast and full
 scripts/checks/docs_later.sh [repo]               # the deferral lint: every "comes later", "not yet", "planned", "(preview)" ... in README.md and the public docs (phrases: docs-later-phrases.txt; lab-record folders: docs-later-skip.txt) names an open issue (`#123` or an issues URL) in its list item, table row or paragraph, or is listed in docs-later-allow.txt (history or a state of the code; one line per wording); in fast and full
+scripts/checks/shipped_addresses.sh [repo]         # nothing that ships carries a server address (#783): the public docs, release notes, deploy samples and the client crates' non-test code hold no public IP address, no IPv6 address outside the private and documentation ranges and no `host.name:port`; reviewed exceptions in shipped-addresses-allow.txt; it plants an address in a temporary tree first to show it fails on one; in fast and full
 scripts/checks/studio_checks.sh [repo] [part]    # Studio's dependency budget, lint and registry coverage ("Studio checks"; in fast and full)
 scripts/checks/wasm32.sh [repo]                  # the packages on crate-layers.txt's `wasm` line build for wasm32 (part of crate_layers.sh; WASM32_REQUIRED=1 fails where the target is missing)
+scripts/checks/guard.sh LIMIT CMD...                  # a step's limit: wall seconds, or `cpu:N` (CPU seconds of its tree + a no-progress stall; "Limits that load cannot trip")
 scripts/checks/crate_tests.sh [repo]                 # every crate's own unit tests, one crate at a time (`cargo test -p <crate> --lib`; catches tests that only pass with another crate's dev-harness unified in; run by hand and in the nightly set, not in fast)
 scripts/checks/soak_images.sh <game> <outdir> [runs]   # the gate's image dumps N times with one binary (run-to-run flakes; "Image soak")
 scripts/checks/memsoak.sh <game> <outdir>       # the memory soak: shops, car changes and races cycled, the held and the GPU memory must not grow ("Memory soak"; in full)
@@ -134,6 +136,37 @@ failed one, so the accounting above reads it unchanged; its last line `test_par:
 W s wall, S s of binaries; slowest: ...` names the slowest. Per-binary output: `chk/test-par/out/`. `TEST_JOBS=1`: one
 at a time through the runner; `TEST_JOBS=0`: plain `cargo test`.
 
+**Shards of the long binaries (`TEST_SHARDS`).** One binary, the game's own tests (~550, 700-1000 s), is longer than all
+the others together, so it sets the step's time. A binary whose last run took more than `TEST_SHARD_MIN` seconds
+(default 300; `<target>/.test-par-times.json` holds the seconds of its shards added, so it stays "long"; without
+history, a test binary over `TEST_SHARD_SIZE_MB`, default 40) is run as `TEST_SHARDS`-times-2 processes, `TEST_JOBS` at a time
+(`TEST_SHARDS` default 3; `1` = off, the binary runs whole as before; more groups than slots, longest first, so a group
+weighed wrong does not hold the step back). `test_par.py` lists its tests (`--list`), splits them into groups of about equal time
+(per-test seconds of the last run, from `--report-time`, in `<target>/.test-par-test-times.json`, a test's wait for
+`exclusive()` included; an unknown test counts as the median; the first run splits by order) and runs each group as its own process with `--exact` names, Process-wide state (settings, packs, `test_isolation::exclusive()`) is now per shard
+process; `exclusive()` still excludes only the tests of its own process, which is all it ever did. The shards' outputs are
+put together under the one `Running` line: the same `test ... ok` lines, the failure blocks, one summed `test result`
+line, so `tests: N passed, M failed, K ignored; B test binaries, R results` and the data-test counts are those of plain
+cargo. Every listed test must appear exactly once in the shards' output; a missing or doubled test, or a shard without a
+result, fails the binary (`error: test_par: shards of ...`). A binary run with arguments of its own (a filter) is not
+split. The last lines of the log name the shards (`test_par: game in 3 shards of N/N/N tests, S/S/S s each`);
+per-shard output: `chk/test-par/out/<binary>.shardN.log`. Shards run with `RUSTC_BOOTSTRAP=1` so libtest accepts
+`--report-time`; nothing in the game's tests starts cargo or rustc.
+
+**Network tests stay in one process (`TEST_SHARD_TOGETHER`).** The game's isolation (the settings lock, the memory
+slots, the lobby tests' `SERIAL` lock) lives inside one process, and LAN discovery is a broadcast that reaches every process of
+the run, so tests that host or join rooms must not run in two shards at once. The tests whose names contain one of
+`tests::online_ tests::lan_ tests::lobby_results tests::room_chat tests::trials_e2e` (about 95 of the game's 604; the
+list is `TEST_SHARD_TOGETHER`, space separated, name pieces) are always one group, which runs as one process (in the
+checks, inside the one private network of the run, as before). Only the other tests are spread over the remaining groups.
+
+**Leaving tests out (`TEST_SKIP`).** `TEST_SKIP="path::of::test other::test"` (exact full names, as `--list` prints them)
+leaves those tests out of every test binary that has them, sharded or not: they are not run and not counted (libtest
+reports them as `filtered out`), and the log says `test_par: skipped by TEST_SKIP: NAME` after that binary's output. A
+name no binary has changes nothing. The remote gate (`gate-remote.sh`) sets it for the ray-traced test
+(`tests::first_use::the_ray_traced_rows_are_ready_before_their_first_frame`), because the second PC's card has no ray
+queries; that test runs in the local gate only. A caller's own `TEST_SKIP` is kept.
+
 ### Steps side by side (lanes, `CHECKS_LANES`; parity beside the checks, `GATE_PARALLEL`)
 
 While the test binaries run, the steps that need nothing of theirs run in background lanes, each lane one step after
@@ -149,7 +182,15 @@ command that differs from its run line, a lane that died, or a lane step whose p
 The crate-layer check (`crate_layers.sh`) keeps its `cargo tree` outputs per hash of the manifests, the lock file,
 cargo's config and the toolchain (`<target folder>/crate-layers-cache`, `CRATE_LAYERS_CACHE=off`: none), and reads the
 shipped packages' features from one workspace tree (the per-package inverted trees only when that tree holds a
-`dev-harness` feature, to name the package); its limit is 300 s on a quiet machine, up to 900 s at load.
+`dev-harness` feature, to name the package). The web build (`wasm32.sh`) has a build folder of its own
+(`<target folder>/wasm32-check`, `WASM32_TARGET_DIR`): in the gate's folder it stood in line for cargo's build lock
+behind the test build, which took the whole of its limit at load although its result was fine.
+
+**Limits that load cannot trip.** A step that compiles (`crate_layers`, `release_features`) has a limit of CPU seconds
+of its process tree (`cpu:N`, `scripts/checks/guard.sh`), not wall seconds: at load 100 a 45 CPU-second compile takes
+a quarter of an hour, and failing it for that fails the machine, not the code. A runaway (a build script that never
+ends) hits the CPU limit; a hang (no CPU and no output for 15 minutes, `GUARD_STALL`) ends too; a starved but working
+tree is neither. The reason is in the step's log ("guard: …"). Steps without compile work keep a plain wall limit.
 
 gate.sh runs the parity part (base and new release builds, the online-off check against the base, perf.sh parity)
 beside checks.sh; its lines follow the checks' lines as before (`parity-part.out`), and a parity part that stops early
@@ -755,6 +796,13 @@ second world in the same process would start from the first one's counters.
 
 Every build must give every run every tick's two hashes and the end equal to the `glibc` build's; the first tick
 that differs is named with its column.
+
+A run counts when its test printed `test result: ok. 1 passed` and its table ends in the `end` line, with exit
+status 0 or SIGKILL (-9, `crossbuild.py judge`). A run that has finished both and is then killed from outside while
+the process exits (seen once in some thousands of Wine runs at high load; the gate's tools and the kernel's OOM
+killer did not send it) is reported as a `NOTE:` line and counted: the kill changes neither the verdict nor the
+table. A kill before the verdict or the `end` line, any other status and a failed test fail the run. The self-check
+covers each case.
 
 **The symbol check.** In the `glibc` runner, every reference to a C library math function whose last bit differs
 between libraries (`sin cos tan asin acos atan atan2` and the hyperbolic ones, `exp exp2 exp10 expm1 log log2 log10

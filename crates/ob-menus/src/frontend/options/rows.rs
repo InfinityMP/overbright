@@ -248,6 +248,8 @@ pub enum RowId {
     /// Create Game's own rows (#748): Access (open or by join code) and Maximum Players.
     LobbyAccess,
     LobbyMaxPlayers,
+    /// Create Game's "Play On" (#764): this network or the lobby server; only with a lobby server set up.
+    LobbyWhere,
 }
 
 pub(crate) fn on_off(v: bool) -> Option<Value> {

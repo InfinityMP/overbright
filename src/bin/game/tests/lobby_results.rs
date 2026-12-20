@@ -224,3 +224,26 @@ fn continue_lands_on_the_lan_lobby_with_online_on() {
     TEST_DISCOVERY.with(|c| c.set(None));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A race of a lobby made on a server (the Online Main Menu holds the server): Continue ends at its Server Lobby, not the
+/// LAN lobby (#775).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn continue_after_a_server_lobby_race_lands_on_the_server_lobby() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut game = Game::new().unwrap();
+    let link = crate::menus::online_main::ServerLink { addr: "203.0.113.5:27040".parse().unwrap(), cert: [0; 32], key: None };
+    let state = crate::menus::online_main::OnlineMainState {
+        server: "203.0.113.5:27040".into(),
+        players: None,
+        profile: "ANN".into(),
+        connected: true,
+        link: Some(link),
+    };
+    game.mode = game.online_main_enter(state);
+    let (lines, sat_out) = recorded();
+    let now = game.now();
+    game.lobby_results_open(&lines, &sat_out, now);
+    game.menu_key(Key::Accept).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::ServerLobby(_))), "Continue: the Server Lobby");
+}

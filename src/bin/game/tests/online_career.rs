@@ -4,7 +4,8 @@
 //! autosave) runs twice with the same inputs: offline, and inside a room on a loopback server whose two other players
 //! (bots) drive circles round the guest's car the whole time. Per tick its state hashes and at its end every file in
 //! its data folder (the save, the options) must be the same, at 30, 60, 120 and 200 fps. The offline run opens no
-//! socket (`ob_net::network_attempts_here`). The offline runs of the four rates equal each other too (tick hashes, files). The third run, online off against master's build, is the sim gate's
+//! socket (`ob_net::network_attempts_here`). The offline runs of the four rates equal each other too (tick hashes, files). The room's server runs the Local
+//! traffic mode (#864): shared traffic changes the traffic of players near each other by design. The third run, online off against master's build, is the sim gate's
 //! `--flow career` (scripts/perf/perf.sh, base against new).
 
 use super::online_busy::Room;
@@ -310,7 +311,8 @@ fn files_under(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<(Str
 /// What a segment run adds to the plain one (#786).
 #[derive(Default)]
 pub(super) struct Opts {
-    /// Durable Saves on or off for the run (else the game's own).
+    /// Durable Saves on or off for the run (else the game's own). Needs no exclusive hold of the settings: the save
+    /// options are read per thread (`qol::durable_saves`), so another test's game is not touched by them.
     pub(super) durable: Option<bool>,
     /// The guest joins through a wire the faults can cut (else straight to the room).
     pub(super) wire: bool,
@@ -651,6 +653,8 @@ fn segment_here(hz: u32, room: Option<Lobby>, opts: Opts) -> (Run, Option<Lobby>
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_career_segment_with_a_room_attached_equals_it_offline_at_30_60_120_and_200_fps() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // The room's traffic is each player's own (`Room::open`, #864's Local mode); the shared traffic's own tests are
+    // crates/ob-world/tests/test_city_shared_traffic.rs and crates/ob-server/tests/traffic.rs.
     let mut room = Some(Room::open());
     let mut first: Option<(u32, Run)> = None;
     for hz in [30u32, 60, 120, 200] {

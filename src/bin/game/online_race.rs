@@ -178,19 +178,40 @@ pub(crate) struct OnlinePlay {
     /// The same players as the results screen lists them (#752's Event Results after a lobby race).
     pub(crate) sat_out_lines: Vec<crate::menus::lobby_results::SatOutLine>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
+    /// The Servers screen's Refresh running (#766): one question per listed server, answers still to come.
+    /// The Server Lobby screen's connection (#773), while the screen is up.
+    pub(crate) hub: Option<crate::menus::server_lobby::HubSession>,
+    /// The players the Server Lobby's Invite asked for (number, name): invited once the lobby it makes is open (#774).
+    pub(crate) pending_invite: Vec<(u32, String)>,
+    /// The friend whose lobby Join friend is joining (name), for the words of a failure (#774).
+    pub(crate) friend: Option<String>,
+    pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
+    /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
+    /// The lobby server's games being looked up for the LAN lobby's list (#764); `None` without a lobby server and
+    /// once the list is in.
+    pub(crate) browse: Option<crate::online_internet::Browse>,
+    /// What the last network search and the last server look-up gave, as list rows (kept apart so each can come first).
+    pub(crate) lan_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
+    pub(crate) server_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
+    /// Why the lobby server's games are not in the list (shown over it).
+    pub(crate) server_failed: Option<String>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
     pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
     /// The Game Room the car select was opened from (#749): the select's pick or Back returns to it.
     pub(crate) room_car: Option<Box<screens::GameRoom>>,
     /// A fixed room and the player it is shown to, for a Game Room drawn with no session (the shots).
     pub(crate) room_shot: Option<(ob_net_proto::RoomState, u32)>,
+    /// The join code a shot's room shows (#764).
+    pub(crate) room_shot_code: Option<String>,
     /// Create Game's screens are up (#748): the name, the options' own rows, the lobby to return to.
     pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
     /// The Game Room's chat box and what goes with it (#757).
     pub(crate) chat: crate::menus::room_chat::GameChat,
     /// The host took this player out of the room (#750): the room says so over the lobby when the session is gone.
     pub(crate) kicked: bool,
+    /// A visit to a server's shared world (#771), from its entry until the player leaves or the server is lost.
+    pub(crate) world: Option<crate::online_world::WorldVisit>,
 }
 
 impl OnlinePlay {
@@ -201,6 +222,12 @@ impl OnlinePlay {
 
     pub(crate) fn note(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), Instant::now()));
+    }
+
+    /// A note for a shot (#775): stamped an hour ahead, so a slow render does not outlast its six seconds.
+    #[cfg(feature = "dev-harness")]
+    pub(crate) fn note_for_shot(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), Instant::now() + Duration::from_secs(3600)));
     }
 
     /// The notice on screen now (its text), if any.
@@ -349,6 +376,8 @@ impl Game {
             self.online_play.lobby_setup = None;
         }
         self.online_lobby_tick();
+        self.online_traffic_tick();
+        self.online_lobby_load_timeout_tick();
         if self.online_play.setup.is_some() {
             self.online_order_tick();
         }
@@ -569,11 +598,21 @@ impl Game {
             NetEvent::Notice(t) => self.online_play.note(t),
             // The connection ended and nobody carries the room on (a takeover keeps the feed): the session is over,
             // the remote players' feed with it, so the player plays on offline (#786).
+            // A lobby race (held, running or waiting for the results) ends at the LAN Lobby with a dialog (#754): the
+            // original's "connection has been lost", as the loading or the race itself.
+            NetEvent::Closed(_) if self.online_play.from_lobby => self.online_lobby_lost(),
+            // The shared world (#771): a refused entry stops at its words, a lost server leaves the player offline.
+            NetEvent::Closed(t) if self.online_play.world.is_some() => {
+                self.online_world_closed(&t);
+            }
             NetEvent::Closed(t) => {
                 self.online_play.note(t);
                 self.online.detach();
             }
             // Kicked by the host (#750): the session is over as for a closed connection, and the room says why.
+            NetEvent::Kicked if self.online_play.world.is_some() => {
+                self.online_world_closed(crate::online_net::KICKED_WORDS);
+            }
             NetEvent::Kicked => {
                 self.online_play.kicked = true;
                 self.online_play.note(crate::online_net::KICKED_WORDS);

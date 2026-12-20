@@ -11,6 +11,8 @@ pub enum Action {
     QuickRace,
     Online,
     Lan,
+    /// The Online Main Menu's Lobby item (UI_OLMAIN, #773): the Server Lobby hub screen.
+    ServerLobby,
     Customize,
     ProfileManager,
     Options,
@@ -83,6 +85,9 @@ pub enum Action {
     LetBackIn,
     /// The host lets the nth listed player back in.
     LetBackInPlayer(usize),
+    /// The Online Main Menu's free roam in the server's shared world (#771): the career's (`true`, with a profile whose
+    /// career is under way) or Free Run's (`false`, no career).
+    EnterWorld(bool),
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

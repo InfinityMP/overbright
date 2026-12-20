@@ -69,6 +69,43 @@ fn picture(game: &mut Game) -> Vec<u8> {
     ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), SIZE.0, SIZE.1)
 }
 
+/// The main menu's first six frames in a game of its own: its scene made
+/// while the title is up (`ahead`) or by the menu itself.
+fn menu_frames(ahead: bool) -> Vec<Vec<u8>> {
+    let mut game = Game::new().unwrap();
+    let mut p = Profile::new("SCENE_AHEAD_TEST");
+    p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+    game.profile = Some(p);
+    super::tick_effects::offscreen_window(&mut game, SIZE.0, SIZE.1);
+    game.pacing.clock = Some(0.0);
+    if ahead {
+        game.mode = game.boot_screen(BootStep::Splash);
+        assert!(game.loads.garage_ahead.is_some(), "made while the title is up");
+        // The title's seconds: the scene is done before the menu.
+        let t = std::time::Instant::now();
+        while !game.loads.garage_ahead.as_ref().unwrap().is_done() {
+            assert!(t.elapsed().as_secs() < 60, "the scene ahead never ended");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    game.mode = game.icon_menu(MenuKind::Main);
+    let mut frames = Vec::new();
+    for n in 0..6 {
+        game.pacing.clock = Some(n as f64 / 60.0);
+        game.step_for(1.0 / 60.0).unwrap();
+        game.draw().unwrap();
+        frames.push(picture(&mut game));
+        if n == 0 {
+            assert!(game.loads.garage_ahead.is_none(), "taken or dropped by the first tick");
+            assert_eq!(game.loads.garage_ahead_taken, u32::from(ahead), "taken");
+            let g = game.render.garage.as_ref().expect("the menu's scene");
+            assert!(g.car.as_ref().is_some_and(|c| c.3.is_some()), "its FE car and renderer");
+            assert!(g.renderer.is_some(), "its platform renderer");
+        }
+    }
+    frames
+}
+
 /// The main menu's garage scene read while the title is up (platform,
 /// lights, FE car) is taken by the menu's first tick, and the menu's
 /// frames are the same pictures as a menu that made its scene itself.
@@ -80,44 +117,41 @@ fn the_main_menus_scene_made_during_the_title_draws_the_same() {
     // are process-wide, and another test's garage scenes or window size
     // between the two games' first ticks would change their pictures.
     super::test_isolation::exclusive();
-    let menu_frames = |ahead: bool| {
-        let mut game = Game::new().unwrap();
-        let mut p = Profile::new("SCENE_AHEAD_TEST");
-        p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
-        game.profile = Some(p);
-        super::tick_effects::offscreen_window(&mut game, SIZE.0, SIZE.1);
-        game.pacing.clock = Some(0.0);
-        if ahead {
-            game.mode = game.boot_screen(BootStep::Splash);
-            assert!(game.loads.garage_ahead.is_some(), "made while the title is up");
-            // The title's seconds: the scene is done before the menu.
-            let t = std::time::Instant::now();
-            while !game.loads.garage_ahead.as_ref().unwrap().is_done() {
-                assert!(t.elapsed().as_secs() < 60, "the scene ahead never ended");
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        }
-        game.mode = game.icon_menu(MenuKind::Main);
-        let mut frames = Vec::new();
-        for n in 0..6 {
-            game.pacing.clock = Some(n as f64 / 60.0);
-            game.step_for(1.0 / 60.0).unwrap();
-            game.draw().unwrap();
-            frames.push(picture(&mut game));
-            if n == 0 {
-                assert!(game.loads.garage_ahead.is_none(), "taken or dropped by the first tick");
-                assert_eq!(game.loads.garage_ahead_taken, u32::from(ahead), "taken");
-                let g = game.render.garage.as_ref().expect("the menu's scene");
-                assert!(g.car.as_ref().is_some_and(|c| c.3.is_some()), "its FE car and renderer");
-                assert!(g.renderer.is_some(), "its platform renderer");
-            }
-        }
-        frames
-    };
     let own = menu_frames(false);
     let ahead = menu_frames(true);
     for (n, (a, b)) in own.iter().zip(&ahead).enumerate() {
         assert!(a == b, "frame {n}: the pictures differ");
     }
     assert!(own.iter().any(|f| f.iter().any(|&v| v != 0)), "something drawn");
+}
+
+/// The front end's garage draws with the fog its own game's last drive
+/// left (0x89E850; `Visuals::fog_row`), not with what another game in the
+/// same process wrote: the tests run many games at once, and a drive in
+/// another test between this test's two menus changed every pixel of the
+/// second's fog (the flaky `the_main_menus_scene_made_during_the_title_draws_the_same`).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn another_games_drive_leaves_the_main_menus_fog_alone() {
+    testkit::game();
+    super::test_isolation::exclusive();
+    let before = menu_frames(false);
+    // Another game drives (as a test running beside this one does).
+    let mut other = Game::new().unwrap();
+    let mut p = Profile::new("FOG_OTHER_GAME");
+    p.skip_intro(&other.game_data.career, &other.game_data.root, "PEUGOT", &mut other.rng);
+    other.profile = Some(p);
+    super::tick_effects::offscreen_window(&mut other, SIZE.0, SIZE.1);
+    other.explore(None).unwrap();
+    for _ in 0..8 {
+        other.step_for(1.0 / 60.0).unwrap();
+        other.draw().unwrap();
+    }
+    let row = other.visuals.fog_row.expect("a drive in Bayview samples the fog");
+    assert_eq!(Some(row), other.sim.view.as_ref().and_then(|v| v.fog.last_sample()), "the drive's own sample kept");
+    drop(other);
+    let after = menu_frames(false);
+    for (n, (a, b)) in before.iter().zip(&after).enumerate() {
+        assert!(a == b, "frame {n}: another game's drive changed the menu's picture");
+    }
 }

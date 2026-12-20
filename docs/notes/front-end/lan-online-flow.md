@@ -241,6 +241,14 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   session and opens the LAN Lobby with the reason on its list (screen 8: the original's quit and a lost connection end
   at the LAN Lobby; that a cancel ends there too is **inferred**: a cancelled lobby race was not observed).
 
+- **Overbright** (#754, `menus/lan_failure.rs`): a lobby session that ends by itself leaves for the LAN Lobby under a
+  one-button OK dialog of its own: a **version mismatch** on the join (the words say which side is older), the
+  **connection lost** ("The connection has been lost", the words of screen 8, **observed**; the string id was not found),
+  the connection lost **while the race loads or is held** and a **load timeout** (the server started the race without this
+  game; **inferred**: the original's behaviour was not observed). A host that leaves while a successor carries the race on
+  is no failure: the race goes on and the results list the host as "Disconnected". A refusal on the way in stays a note on
+  the list.
+
 - **Overbright, chat** (#757, `crates/ob-menus/src/frontend/screens/room_chat.rs`, `src/bin/game/menus/room_chat.rs`):
   the package's chat area is the image 0xA949C6E9 (542 × 95, left 38, top 322 on the 640 × 480 canvas; the room's INIT →
   HIDE chain hides it) with the string 0x759898CB "Chat Here" (label 0xA94D67F4, scale 0.6) as the typing prompt
@@ -355,3 +363,51 @@ xdotool, shots through the session's window; nothing was audible.
   about every 3 s, the server ping 20 s / 30 s (`server.cfg`).
 - Return path: after results, after quitting a race and after a lost connection, every player lands in the
   **LAN Lobby** through "Connecting to lobby...", never in the game room.
+
+## Server Lobby (#773): the shared list-and-panel component
+
+The Server Lobby hub screen (`crates/ob-menus/src/frontend/screens/server_lobby.rs`) is drawn in the lobby's package
+(`PC_OL_Lobby`) by one shared component, `screens/list_panel.rs`: the focus, selection, window, keys and mouse hooks of
+"four buttons above a list" (`ListPanel`) and one function that draws the rows, the band, the lock, the scroll bar, the
+counters and the headers (`panel_quads` with a `PanelView`). Nothing in it is specific to the server.
+
+- **Everything about the hub screen is inferred**: the original has no server lobby. Its look is the LAN lobby's (frame 06).
+  The buttons read Create lobby, Join, Free roam and a page switch (Players / Lobbies); the panels share the list, the two
+  counters (Players Online, Games Created) stay in view. An empty lobbies list says "No open lobbies." / "Create lobby.".
+  The players page shows name, status (In the lobby, In a lobby, Racing, Free roam) and where (the lobby's name, or the
+  world instance). Back is Logoff (the main menu).
+- **#777 (the LAN tab on the component)**: `LanLobby` and `Servers` keep their own copies of the focus and list logic from
+  before the component. Moving them over replaces their `focus` / `selected` / `top` / `key` / `hover_*` / `step` with a
+  `ListPanel` field and their `quads` body with a `PanelView` (rows are `PanelRow`s: five cells and a lock); the package,
+  the rows and the look do not change, and the existing tests keep their assertions.
+- **The connection** (`src/bin/game/menus/server_lobby.rs`) lives only while the screen is up (`GameAsk::Hub`: the greeting,
+  then `EnterHub`), and is dropped for Create lobby, Join and the room, which use the lobby server's existing game flow
+  (`lan_create_open`, `lan_server_go`) over a `LanLobby` that carries the hub screen (`LanLobby::hub`) so Back and the
+  room's end return to it. Free roam (#771) is not on the screen yet.
+
+## Server Lobby (#774): chat, invitations and friends
+
+All **inferred** (the original has no server lobby); the look is the lobby's (`PC_OL_Lobby`), the dialogs are the
+original's generic ones (one button, or Accept / Decline), the chat box is the Game Room's (`RoomChat`, #757).
+
+- **Chat.** The Game Room's box and rules, on the lobby's own channel (`room-protocol.md`, "Chat in the lobby"). It sits in
+  the empty strip under the list (`HUB_CHAT_AREA`, one history row and the typing line, "Chat here" while idle). Tab, the
+  pad's Button1 or a click give it the focus, Enter sends, Esc leaves, Page Up / Page Down and the wheel scroll; the pad's
+  triggers keep paging the list. **Button3** (or `.`) on a row of the players page hides that player's lines for this
+  player only ("(hidden)" in the row): the lobby has no host, so there is no server mute. The box starts empty at every
+  visit and is emptied when a game's room opens. Every line is cleaned again before it is drawn (`chat_safe`).
+- **Players page.** The buttons are **Create lobby, Join friend, Invite, Lobbies**. **Join friend** takes the selected
+  player's lobby (the server lists it by number: `JoinGame { Listed }`); the server decides, and a refusal is a dialog
+  in the friend's name: gone ("left that lobby, or it closed"), full, locked ("Ask NAME to invite you": a code lobby's
+  invitation is its admission). A player that is not in a lobby, or has left the list, says so; nothing is sent.
+- **Invite.** Invitations are sent from inside a lobby game (server rule), so **Invite** asks "Invite NAME? The invitation
+  goes out as soon as your lobby is made." with Create lobby / Cancel; Create lobby runs Create Game's screens, and the
+  invitation goes out with the room's `Joined` (`Net::invite_after_join`). The room's notes say "NAME was invited" and
+  "NAME declined your invitation", and the server's refusals (too many, a pause after a decline). **Not built:** inviting
+  from inside a room the player is in already: the server pushes no presence list to a member in a game, so such a list
+  would be stale (a protocol question for a later slice).
+- **Invited.** An invitation shows as a dialog over the screen at once ("NAME invites you to GAME." Accept / Decline; Back
+  declines) and, while open, the row of the inviter says **Invited you**. Accept joins the game on the lobby's own
+  connection (`AnswerInvite`, the server joins it, a code lobby too); one that ran out says so ("not open any more").
+  An invitation that arrives while the player is in Create lobby's screens or a room is kept until it expires and is
+  not shown.

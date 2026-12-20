@@ -28,19 +28,95 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--no-long-codes` | off | A long code (pinned certificate) then only takes a dropped player's slot back with its resume token. Without this option long codes join as new players without the secret, so anybody who can reach the server can join; use it when the room code's secret should protect the server. |
 | `--name TEXT` | none | The server's name in the answer to the server-info query (up to 24 characters the game's font draws: Latin letters with accents, digits, punctuation; no space at either end). The query says nothing else about you. |
 | `--no-query` | off | Do not answer the server-info query and do not offer its feature bit. Players' Servers screen then shows "no answer" for this server until they join. |
-| `--max-players N` | 64 | Most players connected at once. |
+| `--max-players N` | 64 (with `--world`: 64 plus the world's seats) | Most players connected at once. |
 | `--room-capacity N` | 8 | Most players in a room. 8 is also the highest: a race grid has eight slots, so the server refuses a larger value at start and a room never takes a ninth player (the joining game says "the room is full (8 players at most)"). `--max-players` counts all rooms together. |
 | `--countdown SECS` | 14 | Seconds from "everyone is ready" to the green. A game plays the sprint's start scene and countdown (about 11 s) before the green, so a value under about 12 starts the race late. Range 1 to 120. |
 | `--no-chat` | off | Offer no typed chat: the hello leaves the `CHAT` feature bit out and every chat line is refused. With chat on, a room's host can mute players; the server relays a line and keeps none ([room protocol, Chat](room-protocol.md#chat-version-4-the-chat-feature-bit)). |
 | `--chat-ban FINGERPRINT` | none | Refuse chat from the key with this fingerprint (four groups of four hex digits, as the log writes it when the key tries to chat or is muted); repeat for more keys. The player can still race. A player with a new key is a new player. |
+| `--game-rooms` | off | Game rooms (protocol version 5, #762): hosts create lobby games on this server, each with a ten-character join code the server makes and resolves (nowhere else), and players see the server's list of games. Wrong codes lock an address out (5 within 10 minutes: 10 minutes), the whole server takes at most a burst of 20 wrong codes and then one every 2 seconds, an address holds at most 2 games, and a game's code ends when its room closes ([room protocol, Game rooms](room-protocol.md#game-rooms-version-5-the-game_rooms-feature-bit)). Without it the server offers no `GAME_ROOMS` feature bit. |
+| `--max-games N` | 16 | With `--game-rooms`: most rooms at once (game rooms and named rooms together). |
+| `--rooms-per-address N` | 2 | With `--game-rooms`: most rooms one address holds open (the games it created and the named rooms it opened; an IPv6 address counts by its /64). |
+| `--player-bandwidth KIB` | 8 | KiB per second each connection may send, every message its rate limits take counted at its size on the wire, with a burst of twice that (at least 4; an honest game sends under 2.6). Past it messages are dropped, and after 60 the connection is closed. Each connection's bytes are logged when it goes. The server relays all lobby and race traffic of its rooms, so what it sends is the players' traffic times the others in their rooms. |
+| `--max-message BYTES` | 4096 | The longest control message taken (1024 to 4096; the longest a game sends is under 512). A longer one counts as malformed. |
+| `--idle-timeout SECS` | 60 | Close a connection the server heard nothing from for this long (0: never; otherwise at least 10). A game pings twice a second, so this only ends clients that hold a place without playing. A game that hosts has no idle timeout. |
+| `--world` | off | The shared world (protocol version 5, #759): players can enter a free roam the server keeps, with no host ([room protocol, The shared world](room-protocol.md#the-shared-world-version-5-the-world-feature-bit-759)). Without it the hello leaves the `WORLD` feature bit out and a world join is refused (`NoWorld`); a game that hosts never runs one. |
+| `--world-capacity N` | 64 | With `--world`: most players in one world instance (1 to 65535; no fixed cap in the project: the bandwidth and CPU it takes are the operator's to judge; 256 players in one instance are measured in [online-test-network.md](online-test-network.md#the-256-player-measure-793)). |
+| `--world-pose-cap N` | 240 | With `--world`: most poses a second one player is sent (interest management, #770): near players come at the full rate, far ones slower, and a crowd is cut to this many, nearest first ([room protocol, The shared world](room-protocol.md#the-shared-world-version-5-the-world-feature-bit-759)). 0: no cap. The download it allows per player is measured in [online-test-network.md](online-test-network.md#the-shared-world-measure-759). |
+| `--world-instances N` | 4 | With `--world`: most world instances. A new player goes into the lowest-numbered instance with room; when every running one is full a new one starts; when all are running and full, the server is full for world players. `--max-players` counts world and room players together: left out, it becomes 64 plus every world seat (capacity x instances), so every instance can fill; given smaller than the world's seats, it is kept and the server says at start that the last instances cannot fill (#793). |
+| `--traffic MODE` | `shared` | Free roam's traffic for players driving near each other (protocol version 5, #864; [room protocol, Shared traffic](room-protocol.md#shared-traffic-version-5-the-traffic-feature-bit-864)): `shared`, the same cars for all of a group, one game running them; `ghost`, shared, but players' cars go through them; `local`, every player runs its own, as offline. Rooms and the shared world alike. |
+| `--hub` | off | The Server Lobby (protocol version 5, #772): who is on the server and what each is doing (in the lobby, in a game, racing, in the shared world), the lobby games pushed to the lobby, and invites into lobby games ([room protocol, The Server Lobby](room-protocol.md#the-server-lobby-version-5-the-hub-feature-bit-772)). Only players that entered the lobby are listed. Invites are held to 3 at once and 6 a minute per player, 8 open per player each way, and a 2-minute pause after a decline. Lobby members count against `--max-players`. Without it the hello leaves the `HUB` feature bit out; a game that hosts never runs one. |
+| `--world-key-wait SECS` | 10 | With `--world`: how long a player has to prove its player key after entering the world (`KickReason::NoKey` after it). 0: no key is asked, and then no ban by key holds in the world. See [Trust model](#trust-model-and-moderation-760). |
+| `--ban FINGERPRINT` | none | Take the key with this fingerprint off the server (rooms, game rooms and the world) whenever it proves itself (`KickReason::Banned`); repeat for more. Unlike `--chat-ban`, the player cannot stay to race. |
+| `--ban-file FILE` | none | The ban file, read at the start (a mistake stops the start with its line) and again within 2 s of every change: `FINGERPRINT [note]` bans a key, `kick FINGERPRINT [note]` takes the key off the server once, when the line is new, and bars it for 10 minutes (`KickReason::Barred`); `#` starts a comment. A file that does not read later keeps the last list in force and says so in the log. |
+| `--name-filter FILE` | none | Words a player name may not contain, one per line, `#` comments. Case, spaces, punctuation and anything but letters and digits are ignored on both sides ("R.u.d-e" contains "rude"). A join is refused (`BadName`), a name change answered `Error(BadName)`. |
+
+Every 10 seconds while players are on, the server prints `traffic: P players in R rooms, X B/s in, Y B/s out`: the
+messages it took and relayed (without QUIC's own bytes); when a connection goes, its log line says its bytes, its
+rate and what was dropped for the bandwidth or the size. The limits and how a game room is relayed:
+[room protocol, Game rooms](room-protocol.md#game-rooms-version-5-the-game_rooms-feature-bit).
+
+Every option below can also be written in a config file (`--config FILE`, checked with `--check-config`, plus the rate-limit
+settings, `--chat-ban-file` and the chat limits that only the file and these flags carry): see
+[Running a lobby and world server](../running-a-lobby-server.md).
 
 Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
+
+## Trust model and moderation (#760)
+
+Nothing is checked on the client. The server takes what a game says (its name, car number and colour, its poses, its
+finish report) as a claim and checks it with its own clock and its own data; the game's own checks are only there to
+spare an honest player a refusal. What this does and does not give:
+
+- **A profile is identity and look only.** It carries a name, a car number and a colour. Money, owned cars and
+  upgrades stay on the player's machine; the server never asks for them and never believes a performance figure from
+  a client. What a car can do is the server's **car table** (`ob_server::CarTable`), made with `--game-dir` from the
+  operator's own copy of the game: every car a player can own (the car lots' cars and SUVs; no traffic car), each with
+  its fastest believable speed: its drag-limited top speed (where the drag passes the acceleration curve, 0x5B5940)
+  with every performance package fitted at level 3, or stock if higher (`OperatorData::car_top_speeds`; 91 to 101
+  m/s for the 31 ownable cars of the PC copy), plus a quarter and 10 m/s for nitrous, downhill runs, slipstream and
+  bumps (`CarTable::believable`: 124 to 136 m/s; the margin is **inferred**, no honest drive was measured against
+  it). A join or a profile change with a car not in the table
+  is refused (`RefuseReason::BadCar`, `ErrorCode::BadCar`); every pose of the player, in a race and in the world, is
+  held to its car's speed (never above `max_speed_mps`, 150 m/s). Without game data the server knows no car: every
+  car number is taken and the server-wide limit holds.
+- **Poses** are range checked on decoding (finite, coordinates within 100 km, speeds within 1000 m/s, rpm, spin; a
+  pose that fails is a malformed message) and on the server: in the shared world, steering outside -1..1, pedals
+  outside 0..1 (the game clamps both before it sends) or an orientation that is not a unit quaternion
+  (`Violation::Range`), a speed above the car's, a jump farther than the speed allows in the time since on the
+  server's clock (a teleport), and more than `world_reset_burst` resets (10, back at 10 a minute) are flagged. A
+  flagged world pose is not relayed. Flags count at most once per `flag_cooldown_us` (1 s), so a burst of glitches is
+  one flag; at `max_flags` (3) the player is taken out of the world (`Removed(Flagged)`) and its name and key are
+  barred from the world for `world_bar_us` (10 minutes; `Refused(Removed)`, `Kicked(Barred)`). Races keep their own
+  checks ([Fair play](../playing/online.md#fair-play)): there a flagged pose is still relayed and the result is marked.
+- **Rates.** Every connection has its own limits: control messages (15 a second, a burst of 30; 60 over the limit is
+  a kick), poses (the hello's rate and a little more; eight times the rate for a second is a kick), clock pings,
+  lobby messages, quick chat and chat lines. Joins have a step budget and a cap, addresses a handshake and a try
+  limit (three join-code tries under way or wrong from one address lock it out for 10 minutes), game codes a lockout.
+- **Results** come from the server's clock and its view of the race: the go time is the server's, a finish time is
+  held to the time since go (`finish_tolerance_ms`, `finish_drift_permille`), to the track's minimum lap time and the
+  distance the positions covered, a drift score to `max_score_per_s`. Boards built from them are this server's only,
+  not verified worldwide (verified play is a different thing: [Verified-play server](#verified-play-server---verified)).
+- **Keys.** A game proves a player key on its connection by signing the connection's TLS binding
+  (`ClientMsg::ChatKey`; one key per connection, a second proof is ignored, a proof for another connection is a
+  strike). Rooms see a key when chat is on; the shared world asks every player for one within `--world-key-wait`.
+  A key on the ban list (`--ban`, the ban file) is taken off the server as soon as it proves itself, and at once when
+  it is banned while connected; a kicked key is barred for `kick_bar_us` (10 minutes). **A new key is a new player**:
+  a ban stops a key, not a person, and a player who makes a new key comes back as a stranger. A room's host keeps
+  its own tools (kick, mute, let back in); the operator's work on the whole server.
+- **Names** pass the remote-text rule (the native font's characters) and, with `--name-filter`, the operator's word
+  list. A name is not an identity: two servers, or one server on two days, can see the same name for two people.
+
+`crates/ob-server/tests/trust.rs` holds these rules: out-of-range poses, teleports and removal with the bar, a burst
+of bad poses as one flag, speeds against the car table, the reset rate, pose and message floods, the car table and the
+name filter on every way in, bans from the config, the ban file's bans and kicks while the server runs, the world's
+key wait and one key per connection. `crates/ob-operator/tests/time_trial.rs` builds the car table from a real copy.
 
 ## Network
 
 - UDP only (QUIC). Open or forward the chosen port; nothing else is needed. The same port also answers the server-info query (a single padded UDP packet, rate limited per address, never answered with more bytes than it was asked with: [the room protocol](room-protocol.md#the-server-info-query-version-4-feature-server_query)); `--no-query` turns that off.
 - The certificate is self-signed. A short code proves the server by a secret (SPAKE2 whose confirmations cover the TLS session's exported key and the certificate: `crates/ob-net/src/pake.rs`; new connections are rate-limited per address, 3 wrong tries per address, and after 5 wrong tries in all the code is renewed while the players in stay; see [How the code keeps the wrong host out](../playing/online.md#how-the-code-keeps-the-wrong-host-out)); a 0.10.0 long code carries the certificate's fingerprint and the client accepts only that one. UDP port 27021 answers the local network's "who hosts room R" broadcast with the listening port, for the current room part only, and the lobby query with the room's lobby game (name, mode, track, racers, state; #744); both answers go to private addresses only, are rate limited and never larger than the question ([room-protocol.md](room-protocol.md#the-local-networks-questions-port-27021)).
 - A join has a step budget, not one fixed time: `ServerConfig::hello_timeout_us` (default 5 s) is how long each step (QUIC handshake, the code's proof, the hello and join) may take, plus 8 round trips of the joiner's measured link; each completed step starts a fresh budget, so a slow or lossy link that keeps progressing is not cut off, while a joiner that stalls is dropped after about one step. The QUIC handshake, whose link is not measured yet, gets three steps. `ServerConfig::join_cap_us` (default 30 s) caps the whole join however well the steps go. Per-address handshake limits are unchanged. The client waits to match: `ClientOptions::connect_timeout` defaults to `ob_net::CONNECT_TIMEOUT` (30 s, the cap) for each wait while the link keeps progressing, a host that does not answer at all is given up on after QUIC's idle timeout (6 s) with "could not reach the host", and dropping the client while it connects cancels at once. The game's host (`ServerConfig::default()`) uses the same numbers; the meeting server and relay forward packets or answer lookups and have their own limits.
+- A connection that has said hello but not joined is cut by the join budget above even if it only asks `ListGames`, so a client must not park one. The game's lobby (`online_internet.rs`, `Browse`) opens a new connection for each look-up (the list opening and each Refresh), takes the answer, pages up to four pages and closes it, so no browse outlives a few seconds (each look-up is one handshake of the address's budget, 8 at once and 12 a minute by default, so a Refresh pressed in quick succession is refused with the server's "refused to accept a new connection" and the lobby says the list could not be loaded); the test `a_lobby_browsing_for_over_thirty_seconds_keeps_listing` refreshes for 35 s against a real server.
 - The server keeps its own clock; clients sync to it, and the sprint's go time and finish times are on it. A
   finish is accepted when its reported time is within a drift allowance of the server's own measure
   (`ServerConfig::finish_tolerance_ms`, `finish_drift_permille`).
@@ -123,6 +199,13 @@ burst, then 1,800 a minute. Per key: 10 submissions in a burst, then 60 an hour,
   protocol's own cap is 16 MiB); at most 32 runs are received at once in all, so held bytes stay bounded. The hello
   and the sign-in must come within 10 s; a signed-in connection silent for 60 s is closed.
 - **Launcher.** The Online page lists servers and drives `ob_net::verified::probe` (connect, pin, sign in) on a worker only when the player presses Test; `KeyStore::export` and `delete` back the page's Export and Delete.
+- **Game, Online tab (#768).** The Servers screen's Connect hands a row to `Game::online_server_connect`
+  (`src/bin/game/menus/online_server.rs`): one `ob_net::verified::probe` without sign-in on a worker, then
+  `ob_net::server_choice::key_check` against the pin in force (the launcher's `@CERT`, or the game's own pin from
+  `online-choices.txt` while the launcher still passes the pin it replaced). A changed key is a blocking dialog (Connect
+  anyway / Back, Back focused); Choose profile follows `server_choice::profile_step`; then `KeyStore::key_for` and the
+  hand-over `Game::online_server_entered` (the Server Lobby, #769). The launcher applies the game's pins when it reads
+  `online.txt` (`online::apply_game_pins`).
 - **Online off.** Nothing of this runs in the game: the game links `ob-server` without its `store` feature, opens no
   verified-play connection and reads or makes no key (`ob_net::player_key::key_store_uses()`, checked by the game's
   Online-off tests beside `network_attempts()`).
@@ -463,3 +546,5 @@ cargo test --release -p ob-net-proto -p ob-net -p ob-server -p ob-presence   # o
 connections on loopback, including a lossy link. The game's end-to-end tests are in
 `src/bin/game/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races games on a test network of
 containers and routers (docs/developing/online-test-network.md).
+
+- `--accept-build B` (repeatable, #783): a test server takes only build B (the hello's build string); another build is refused with `Refused(Other(words))` naming the builds wanted. `--reset-notice-file F`: on stop, the first line of F is sent as `Kicked(Other(text))` in place of `ServerClosing`. Config keys `accept-build` and `reset-notice-file`; `ob-rv-probe smoke JOIN_CODE [BUILD]` is the smoke case ([running a test server](../testing-an-online-test-server.md)).

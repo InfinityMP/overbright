@@ -464,7 +464,7 @@ pub fn media_audio(b: &[u8]) {
 /// A pack's movie file (IVF, WebM, Matroska): the container read to its end, and the AV1 pictures of its first packets decoded.
 pub fn media_movie(b: &[u8]) {
     let l = ob_assets::media::Limits::MOVIE;
-    let opts = ob_assets::media::player::Options { threads: 1, frame_delay: 1, limits: l, stall: ob_assets::media::player::STALL_LIMIT };
+    let opts = ob_assets::media::player::Options { threads: 1, frame_delay: 1, limits: l, stall: ob_assets::media::player::STALL_LIMIT, open: ob_assets::media::player::STALL_LIMIT };
     if let Ok(mut m) = ob_assets::media::player::Av1Movie::open_bytes(b.to_vec(), None, &opts) {
         m.set_lockstep(true);
         let mut rgba = Vec::new();

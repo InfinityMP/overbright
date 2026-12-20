@@ -367,26 +367,8 @@ impl Game {
             | McAct::Cover(..) => unreachable!("handled above"),
             McAct::To(kind) => self.icon_menu(kind),
             McAct::List(op) => self.mc_list(op),
-            McAct::Load(name) => match profiles::load(&name) {
+            McAct::Load(name) => match self.profile_load(&name) {
                 Ok(_) => {
-                    self.save_flow.autosaved = false;
-                    self.drop_snapshot();
-                    self.profile = Profile::load();
-                    if let Some(p) = self.profile.as_mut() {
-                        p.upgrade_save(&self.game_data.career);
-                        // The open events are not in the save (career +0x71C8 holds
-                        // event-record pointers) and the load picks none: the
-                        // original makes no slot-event draw at a profile load or at
-                        // Resume, its first after the load is the city start's
-                        // 0x527D40 (**measured**, the sequence log, docs/original/rng.md).
-                    }
-                    self.settings = options::Settings::load();
-                    // The profile's EA Trax list in force (0x5344E0 / 0x515AA0 →
-                    // 0x479220): the pools refill, the song goes on.
-                    if let Some(a) = self.audio.as_mut() {
-                        a.streams.reset_playlist();
-                    }
-                    self.apply_pad_maps();
                     self.race_flow.game_mode = 0;
                     let text = self.mc_text(profiles::mc_text::LOAD_DONE, &name);
                     // From the boot's list on to UI_Main, else back to
@@ -501,4 +483,31 @@ pub(crate) struct SaveFlow {
     /// (0x5243E0) — once per opening; cleared when the screen is left
     /// (`Game::tick_fe_lines`).
     pub(crate) fe_screen: Option<u32>,
+}
+
+impl Game {
+    /// Loads the profile `name` as Load does (the state Load sets, without its messages): Load's own path and the Online
+    /// tab's Choose profile (#768) share it.
+    pub(crate) fn profile_load(&mut self, name: &str) -> Result<()> {
+        profiles::load(name)?;
+        self.save_flow.autosaved = false;
+        self.drop_snapshot();
+        self.profile = Profile::load();
+        if let Some(p) = self.profile.as_mut() {
+            p.upgrade_save(&self.game_data.career);
+            // The open events are not in the save (career +0x71C8 holds
+            // event-record pointers) and the load picks none: the
+            // original makes no slot-event draw at a profile load or at
+            // Resume, its first after the load is the city start's
+            // 0x527D40 (**measured**, the sequence log, docs/original/rng.md).
+        }
+        self.settings = options::Settings::load();
+        // The profile's EA Trax list in force (0x5344E0 / 0x515AA0 →
+        // 0x479220): the pools refill, the song goes on.
+        if let Some(a) = self.audio.as_mut() {
+            a.streams.reset_playlist();
+        }
+        self.apply_pad_maps();
+        Ok(())
+    }
 }

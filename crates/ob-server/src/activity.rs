@@ -26,7 +26,11 @@ impl Hub {
         p.activity = activity;
         if p.lobby.take(now) {
             p.activity_unsent = false;
-            self.send_room(room);
+            if self.rooms.get(room).is_some_and(|r| r.world.is_some()) {
+                self.world_changed(room, pid);
+            } else {
+                self.send_room(room);
+            }
         } else {
             p.activity_unsent = true;
         }
@@ -35,16 +39,24 @@ impl Hub {
     /// Activities that waited for the lobby allowance go out once it has a message again (each tick).
     pub(crate) fn flush_activities(&mut self, now: u64) {
         let mut rooms: Vec<String> = Vec::new();
+        let mut world: Vec<(String, u32)> = Vec::new();
         for p in self.players.values_mut() {
             if p.activity_unsent && p.lobby.take(now) {
                 p.activity_unsent = false;
-                if !rooms.contains(&p.room) {
+                if self.rooms.get(&p.room).is_some_and(|r| r.world.is_some()) {
+                    // A world player's change (activity or look) is an update of that player alone (#759).
+                    world.push((p.room.clone(), p.id));
+                } else if !rooms.contains(&p.room) {
                     rooms.push(p.room.clone());
                 }
             }
         }
         for r in rooms {
             self.send_room(&r);
+        }
+        world.sort_unstable();
+        for (r, pid) in world {
+            self.world_changed(&r, pid);
         }
     }
 

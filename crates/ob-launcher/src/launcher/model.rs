@@ -469,6 +469,10 @@ pub struct VpUi {
     pub keys: Vec<VpKey>,
     /// The last note per server address.
     pub notes: Vec<(String, VpNote)>,
+    /// What Refresh learned per server address (the version question only; kept for this launcher run, never saved).
+    pub refreshed: Vec<(String, super::servers::Refreshed)>,
+    /// A Refresh is running.
+    pub refreshing: bool,
 }
 
 impl VpUi {
@@ -482,6 +486,9 @@ impl VpUi {
     pub fn clear_note(&mut self, addr: &str) {
         self.notes.retain(|(a, _)| a != addr);
     }
+    pub fn refreshed(&self, addr: &str) -> Option<&super::servers::Refreshed> {
+        self.refreshed.iter().find(|(a, _)| a == addr).map(|(_, r)| r)
+    }
     pub fn testing(&self) -> bool {
         self.notes.iter().any(|(_, n)| *n == VpNote::Testing)
     }
@@ -494,6 +501,9 @@ pub struct VpProbeReq {
     pub pinned: Option<[u8; 32]>,
     pub name: String,
 }
+
+/// One server's answer to Refresh (the address text it was for).
+pub type RefreshDone = (String, super::servers::Refreshed);
 
 /// A finished connection test: the address text it was for and the result in words.
 pub type VpProbeDone = (String, Result<ob_net::verified::Probe, String>);
@@ -893,6 +903,7 @@ thread_local! {
     /// The keys the fake data holds (certificate hashes of the servers they are for) and how many connection tests
     /// were started (tests).
     pub static FAKE_VP_KEYS: std::cell::RefCell<Vec<[u8; 32]>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static FAKE_REFRESHES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static FAKE_VP_TESTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// How many times the page read a key (tests: none with verified play off).
     pub static FAKE_VP_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -1696,6 +1707,12 @@ pub trait Env {
     }
     /// Starts a connection test on a worker (only the player's press on Test calls it, and only with verified play on).
     fn vp_probe(&self, _req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
+        std::sync::mpsc::channel().1
+    }
+    /// Refresh: asks each address, one after the other and once each, only whether it is there and which online
+    /// version it speaks (`ob_net::query::ask`; no join, no key, nothing about the player). Only the player's press on
+    /// Refresh calls it, and only with Online and Verified play on. The channel closes when the last one is done.
+    fn server_refresh(&self, _addrs: Vec<std::net::SocketAddr>) -> std::sync::mpsc::Receiver<RefreshDone> {
         std::sync::mpsc::channel().1
     }
     /// The session a game holds now (the one session file, `ob_net::session`).
@@ -2554,7 +2571,22 @@ impl Env for RealEnv {
 
     fn online(&self) -> super::online::OnlinePrefs {
         let f = super::dirs::data_dir().join(super::online::OnlinePrefs::FILE);
-        std::fs::read_to_string(f).map(|t| super::online::OnlinePrefs::parse(&t)).unwrap_or_default()
+        // Untrusted: at most FILE_MAX bytes are read (a larger file is not ours: the defaults), invalid text is lossy.
+        let read = std::fs::File::open(f).and_then(|f| {
+            let mut buf = Vec::new();
+            std::io::Read::read_to_end(&mut std::io::Read::take(f, super::servers::FILE_MAX + 1), &mut buf).map(|_| buf)
+        });
+        match read {
+            Ok(b) if b.len() as u64 <= super::servers::FILE_MAX => {
+                let mut p = super::online::OnlinePrefs::parse(&String::from_utf8_lossy(&b));
+                // A server key the game's Online tab pinned (its first contact, or Connect anyway, #768) is the pin in force.
+                if p.on {
+                    super::online::apply_game_pins(&mut p, &ob_net::server_choice::Remembered::load(&super::dirs::data_dir()));
+                }
+                p
+            }
+            _ => Default::default(),
+        }
     }
 
     fn save_online(&self, p: &super::online::OnlinePrefs) -> Result<(), String> {
@@ -2600,6 +2632,26 @@ impl Env for RealEnv {
         });
         if spawned.is_err() {
             log::warn!("verified play: could not start the connection test");
+        }
+        rx
+    }
+
+    fn server_refresh(&self, addrs: Vec<std::net::SocketAddr>) -> std::sync::mpsc::Receiver<RefreshDone> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        #[cfg(test)]
+        let socket = super::online::net_socket();
+        let spawned = std::thread::Builder::new().name("server-refresh".into()).spawn(move || {
+            #[cfg(test)]
+            let _socket = socket;
+            for a in addrs {
+                let r = super::servers::ask_version(a);
+                if tx.send((a.to_string(), r)).is_err() {
+                    break;
+                }
+            }
+        });
+        if spawned.is_err() {
+            log::warn!("server list: could not start Refresh");
         }
         rx
     }
@@ -3370,6 +3422,21 @@ impl Env for FakeEnv {
             }
         };
         let _ = tx.send((req.addr.to_string(), r));
+        rx
+    }
+
+    fn server_refresh(&self, addrs: Vec<std::net::SocketAddr>) -> std::sync::mpsc::Receiver<RefreshDone> {
+        use super::servers::Refreshed;
+        let (tx, rx) = std::sync::mpsc::channel();
+        for a in addrs {
+            FAKE_REFRESHES.with(|n| n.borrow_mut().push(a.to_string()));
+            let r = match a.port() {
+                27040 => Refreshed::Fits,
+                27041 => Refreshed::OtherVersion("The server needs an update.".into()),
+                _ => Refreshed::NoAnswer(format!("No answer from {a}.")),
+            };
+            let _ = tx.send((a.to_string(), r));
+        }
         rx
     }
 

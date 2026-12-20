@@ -201,53 +201,59 @@ fn the_opt_ins_held_off_online_come_back_when_the_connection_ends() {
     use crate::*;
     use std::net::{IpAddr, Ipv4Addr};
     use std::time::Duration;
-    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    std::thread::scope(|sc| {
-        sc.spawn(|| {
-            let mut game = Game::new().unwrap();
-            game.quick.car = Some("350Z".into());
-            game.profile = Some(Profile::new("Guest"));
-            game.explore(None).unwrap();
-            let own = game.settings.enh;
-            assert!(game.settings.enh.parse("enh.free_purge", "1") && game.settings.enh.parse("enh.outrun_road_gap", "1"));
-            game.settings.apply_enhancements();
-            let held = |g: &Game| (g.pacing.tick_settings.free_purge, g.pacing.tick_settings.outrun_road_gap);
-            // One step of 0.1 s holds several ticks (a 1/60 s step may hold none: the tick clock carries the rest).
-            let tick = |g: &mut Game| g.step_for(0.1).unwrap();
-            tick(&mut game);
-            assert_eq!(held(&game), (true, true), "the player's own choice offline");
-            let mut room = Room::open();
-            let code = room.server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
-            game.online_net_begin(OnlineConfig {
-                name: "Guest".into(),
-                role: Role::Join(ob_net::JoinTarget::Direct(code)),
-                rendezvous: None,
-                relay: true,
-                connection_file: None,
-            });
-            let end = Instant::now() + Duration::from_secs(30);
-            while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
-                tick(&mut game);
-                room.pump();
-                std::thread::sleep(Duration::from_millis(8));
-            }
-            assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "joined");
-            tick(&mut game);
-            assert_eq!(held(&game), (false, false), "held off in the room");
-            let Room { server, ann, cid, .. } = room;
-            server.stop();
-            drop((ann, cid));
-            let end = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))) {
-                tick(&mut game);
-                std::thread::sleep(Duration::from_millis(8));
-            }
-            assert!(game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))), "the connection ended");
-            tick(&mut game);
-            assert_eq!(held(&game), (true, true), "the player's own choice is back in the ticks after the connection ended");
-            assert!(!game.online.active(), "the remote players' feed is gone");
-            game.settings.enh = own;
-            game.settings.apply_enhancements();
-        });
+    // Free Nitrous Purge and Outrun Road Gap are the process's values in force: this test alone while it changes them
+    // (docs/developing/test-determinism.md), on its own thread (a game made on another thread would wait for the
+    // shared hold this one excludes), and without an online slot (nothing else runs beside it; a slot's holders may
+    // wait for the shared hold this one excludes).
+    super::test_isolation::exclusive();
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.profile = Some(Profile::new("Guest"));
+    game.explore(None).unwrap();
+    let own = game.settings.enh;
+    assert!(game.settings.enh.parse("enh.free_purge", "1") && game.settings.enh.parse("enh.outrun_road_gap", "1"));
+    game.settings.apply_enhancements();
+    let held = |g: &Game| (g.pacing.tick_settings.free_purge, g.pacing.tick_settings.outrun_road_gap);
+    // One step of 0.1 s holds several ticks (a 1/60 s step may hold none: the tick clock carries the rest).
+    let tick = |g: &mut Game| g.step_for(0.1).unwrap();
+    tick(&mut game);
+    assert_eq!(held(&game), (true, true), "the player's own choice offline");
+    let mut room = Room::open();
+    let code = room.server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    game.online_net_begin(OnlineConfig {
+        name: "Guest".into(),
+        role: Role::Join(ob_net::JoinTarget::Direct(code)),
+        rendezvous: None,
+        relay: true,
+        connection_file: None,
     });
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
+        tick(&mut game);
+        room.pump();
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "joined");
+    tick(&mut game);
+    assert_eq!(held(&game), (false, false), "held off in the room");
+    let Room { server, ann, cid, .. } = room;
+    server.stop();
+    drop((ann, cid));
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))) {
+        tick(&mut game);
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert!(game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))), "the connection ended");
+    // Back within the next ticks; waited for (up to 10 s of game time) rather than counted, so a slow machine's
+    // thread order cannot fail it.
+    let mut steps = 0;
+    while held(&game) != (true, true) && steps < 100 {
+        tick(&mut game);
+        steps += 1;
+    }
+    assert_eq!(held(&game), (true, true), "the player's own choice is back in the ticks after the connection ended ({steps} steps of 0.1 s)");
+    assert!(!game.online.active(), "the remote players' feed is gone");
+    game.settings.enh = own;
+    game.settings.apply_enhancements();
 }

@@ -46,6 +46,8 @@ pub struct Request {
     /// Tests: a seeded lossy link for the clients made here.
     pub link: Option<ob_net::LinkProfile>,
     pub deadline: Duration,
+    /// Take shared traffic on the new connection (`ClientOptions::traffic`, #864), as the game did on the old one.
+    pub traffic: bool,
 }
 
 /// How this player carries on.
@@ -137,7 +139,7 @@ fn await_join(client: &Client, patience: Duration, deadline: Instant) -> Attempt
 }
 
 fn start_successor(req: Request, started: Instant) -> Result<Outcome, FailoverError> {
-    let Request { state, me, profile, room, build, mut server, link, deadline, .. } = req;
+    let Request { state, me, profile, room, build, mut server, link, deadline, traffic, .. } = req;
     let identity = state.identity.clone().ok_or(FailoverError::NoSuccessor)?;
     let roster = state.roster.clone().ok_or(FailoverError::NoRoster)?;
     // The room code the players hold; without it (a host that could not say) the room gets a new one and only players
@@ -172,6 +174,7 @@ fn start_successor(req: Request, started: Instant) -> Result<Outcome, FailoverEr
         connect_timeout: Duration::from_secs(5),
         // The host itself is never the successor of its own room.
         reach: Some(Reach::unreachable()),
+        traffic,
         ..ClientOptions::default()
     };
     let join = JoinRequest { room, profile, resume: Some(me) };
@@ -196,6 +199,7 @@ fn reconnect(req: Request, info: SuccessorInfo, started: Instant) -> Result<Outc
         link: req.link,
         connect_timeout: Duration::from_secs(8),
         pin: Some(info.fingerprint),
+        traffic: req.traffic,
         ..ClientOptions::default()
     };
     // Direct addresses the successor named (a local network, a mapped port), then the meeting server's way. The code a

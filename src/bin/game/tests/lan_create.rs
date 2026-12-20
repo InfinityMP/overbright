@@ -120,7 +120,31 @@ fn pick_mode(game: &mut Game, mode: screens::QrMode) {
 /// From the lobby (Create Game focused) through every screen by keys: the notice when it shows, the name typed over
 /// (None: the online name kept), the mode, the track Quick Race has for it, Access and Maximum Players, Continue.
 pub(super) fn create(game: &mut Game, name: Option<&str>, mode: screens::QrMode, by_code: bool, players: u8) {
+    create_with(game, name, mode, by_code, false, players);
+}
+
+/// [`create`], with "Play On: Server" chosen when `on_server` (a lobby server must be set up: the row is there then).
+pub(super) fn create_with(
+    game: &mut Game,
+    name: Option<&str>,
+    mode: screens::QrMode,
+    by_code: bool,
+    on_server: bool,
+    players: u8,
+) {
     key(game, Key::Accept);
+    create_from_name(game, name, mode, by_code, on_server, players);
+}
+
+/// [`create_with`] from where Create Game's first screen (the notice, or the name box) is up already.
+pub(super) fn create_from_name(
+    game: &mut Game,
+    name: Option<&str>,
+    mode: screens::QrMode,
+    by_code: bool,
+    on_server: bool,
+    players: u8,
+) {
     if page(game) == Some(LanPage::Notice) {
         key(game, Key::Accept);
     }
@@ -137,6 +161,11 @@ pub(super) fn create(game: &mut Game, name: Option<&str>, mode: screens::QrMode,
     assert!(options(game).lobby.is_some(), "Race Mode Options");
     if by_code {
         key(game, Key::Right); // Access is the first row
+    }
+    if on_server {
+        key(game, Key::Down);
+        assert_eq!(option_rows(game)[options(game).selected], RowId::LobbyWhere);
+        key(game, Key::Right);
     }
     for _ in 0..8 {
         key(game, Key::Down);
@@ -211,7 +240,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     assert_eq!(rows.first(), Some(&RowId::LobbyAccess));
     assert_eq!(rows.last(), Some(&RowId::LobbyMaxPlayers));
     assert!(!rows.contains(&RowId::QrLaps) && !rows.contains(&RowId::QrOpponents));
-    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: false, max_players: 4 }));
+    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: false, max_players: 4, ..Default::default() }));
     key(&mut game, Key::Back);
     assert!(matches!(game.mode, Mode::Menu(Menu::QuickRace(_))), "Options' Back: the track list");
     key(&mut game, Key::Accept);
@@ -221,7 +250,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     }
     key(&mut game, Key::Right);
     key(&mut game, Key::Right); // 6 players
-    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: true, max_players: 6 }));
+    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: true, max_players: 6, ..Default::default() }));
     let track = game.settings.qr[ob_menus::frontend::quick_race::race_type(screens::QrMode::Sprint)].track;
     key(&mut game, Key::Accept);
     assert!(in_room(&game), "Continue hosts: {:?}", game.online_play.notice_text());
@@ -329,10 +358,10 @@ fn settings_the_game_cannot_run_are_refused_with_a_message() {
     game.settings.qr[ty].track = kept;
     assert!(game.online_play.net.is_none(), "nothing hosted");
     // The checks themselves: a mode a lobby does not race, too many players, too many laps.
-    let rows = LobbyRows { by_code: false, max_players: 4 };
+    let rows = LobbyRows { by_code: false, max_players: 4, ..Default::default() };
     assert!(game.lan_create_setup(screens::QrMode::Drag, rows).unwrap_err().contains("not raced in a lobby"));
     assert!(game.lan_create_setup(screens::QrMode::Drift, rows).unwrap_err().contains("not raced in a lobby"));
-    let nine = LobbyRows { by_code: false, max_players: 9 };
+    let nine = LobbyRows { by_code: false, max_players: 9, ..Default::default() };
     assert!(game.lan_create_setup(screens::QrMode::Circuit, nine).unwrap_err().contains("2 to 8 players"));
     game.settings.qr[ty].laps = 11;
     assert!(game.lan_create_setup(screens::QrMode::Circuit, rows).unwrap_err().contains("laps"));

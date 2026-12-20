@@ -224,6 +224,8 @@ pub struct App<'e> {
     pub update_rx: Option<std::sync::mpsc::Receiver<UpdateMsg>>,
     /// The Online page's connection test on its worker (verified play).
     pub vp_rx: Option<std::sync::mpsc::Receiver<super::model::VpProbeDone>>,
+    /// Refresh's answers, one per listed server, until the worker is done.
+    pub refresh_rx: Option<std::sync::mpsc::Receiver<super::model::RefreshDone>>,
 }
 
 /// What the update worker sends back.
@@ -2743,6 +2745,7 @@ impl<'e> App<'e> {
             saves_ctx: None,
             update_rx: None,
             vp_rx: None,
+            refresh_rx: None,
         };
         a.rebuild(fonts);
         a
@@ -4640,7 +4643,7 @@ impl<'e> App<'e> {
             self.rebuild(fonts);
             return true;
         }
-        if self.poll_vp() {
+        if self.poll_vp() | self.poll_refresh() {
             self.rebuild(fonts);
             return true;
         }
@@ -5356,6 +5359,27 @@ fn build_online(b: &mut Builder, m: &Model) {
         "Chat messages are visible to everyone in the room and to the server operator, and are not kept beyond the session \
          unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
     );
+    b.section_a("Internet games (optional)");
+    b.buttons(
+        Align::Left,
+        vec![Ctrl::Field {
+            id: "online_lobby",
+            text: o.lobby_server.clone(),
+            placeholder: "The join code of a server that offers internet games".into(),
+        }],
+    );
+    match o.lobby_server_problem() {
+        Some(why) => b.message(Mark::Warn, "Lobby server", &why),
+        None if o.lobby_server.trim().is_empty() => b.row_note(
+            "Empty: the game's LAN tab lists and creates games on this network only. Put in the join code a server's operator \
+             gave you (the project runs no server and the game ships no address) to also list that server's games, create \
+             games on it and join them by their code.",
+        ),
+        None => b.row_note(
+            "The LAN tab also lists this server's games and can create games on it. Nothing connects until you open the LAN \
+             tab; the server sees your name, car and address.",
+        ),
+    }
     b.section_a("Meeting server (optional)");
     b.buttons(
         Align::Left,
@@ -5506,6 +5530,7 @@ fn build_verified(b: &mut Builder, m: &Model) {
          them the fingerprint of your key. The game shows the same notice before its first connection.",
     );
     b.section_a("Add a server");
+    b.row_note("The game asks no listed server anything until you press Refresh; then it asks each one once, only whether it is there and which online version it speaks.");
     b.buttons(
         Align::Left,
         vec![
@@ -5520,8 +5545,19 @@ fn build_verified(b: &mut Builder, m: &Model) {
         b.row_note("No servers yet. The game holds no server address: it is told only the ones you list here.");
     }
     let busy = m.vp.testing();
+    if !o.servers.is_empty() {
+        b.buttons(Align::Left, vec![Ctrl::Button { id: "vp_refresh", text: "Refresh".into(), primary: false, enabled: !m.vp.refreshing && !busy }]);
+    }
     for (i, s) in o.servers.iter().enumerate().take(MAX_SERVERS) {
         b.section_a(&format!("Server {}: {}", i + 1, s.addr));
+        use super::servers::Refreshed;
+        match m.vp.refreshed(&s.addr) {
+            Some(Refreshed::Fits) => b.status(Mark::Ok, "Refresh: it answered and speaks your game's online version."),
+            Some(Refreshed::OtherVersion(w)) => b.status(Mark::Warn, w),
+            Some(Refreshed::NoAnswer(w)) => b.status(Mark::Info, w),
+            None if m.vp.refreshing => b.status(Mark::Info, "Refresh: asking ..."),
+            None => {}
+        }
         match &s.cert {
             Some(c) => b.status(Mark::Ok, &format!("Server fingerprint (pinned): {}", server_fingerprint(c))),
             None => b.status(Mark::Info, "Not contacted yet. Its fingerprint is pinned the first time you test it."),
@@ -5702,6 +5738,30 @@ impl App<'_> {
         true
     }
 
+    /// Takes Refresh's answers as they come; the worker's end (its channel closing) ends the refresh.
+    fn poll_refresh(&mut self) -> bool {
+        let Some(rx) = &self.refresh_rx else { return false };
+        let mut got = false;
+        loop {
+            match rx.try_recv() {
+                Ok((addr, r)) => {
+                    // An answer for a server removed meanwhile is dropped.
+                    if self.model.online.servers.iter().any(|s| s.addr == addr) {
+                        self.model.vp.refreshed.retain(|(a, _)| *a != addr);
+                        self.model.vp.refreshed.push((addr, r));
+                    }
+                    got = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return got,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.refresh_rx = None;
+                    self.model.vp.refreshing = false;
+                    return true;
+                }
+            }
+        }
+    }
+
     fn save_online_prefs(&mut self) {
         if let Err(e) = self.env.save_online(&self.model.online) {
             self.model.message = Some((Mark::Error, format!("Online settings not saved: {e}")));
@@ -5733,7 +5793,6 @@ impl App<'_> {
 
     /// The verified-play buttons of the Online page (Online and Verified play on; the switch itself is handled first).
     fn vp_event(&mut self, e: &Event) {
-        use super::online::{MAX_SERVERS, VpServer, check_server_address};
         if let Event::Edit("vp_add", ed) = e {
             apply_edit(&mut self.model.vp.add, &mut self.st.cursor, ed);
             self.model.vp.add = self.model.vp.add.chars().filter(|c| !c.is_whitespace()).take(64).collect();
@@ -5743,24 +5802,26 @@ impl App<'_> {
         let Event::Activate(id) = e else { return };
         let at = |ids: &[Id; 6]| ids.iter().position(|x| x == id).filter(|i| *i < self.model.online.servers.len());
         if matches!(*id, "vp_add" | "vp_add_btn") {
-            let r = check_server_address(&self.model.vp.add).and_then(|a| {
-                let addr = a.to_string();
-                if self.model.online.servers.iter().any(|s| s.addr == addr) {
-                    Err("That server is already in the list.".to_string())
-                } else if self.model.online.servers.len() >= MAX_SERVERS {
-                    Err(format!("The list holds at most {MAX_SERVERS} servers. Remove one first."))
-                } else {
-                    Ok(addr)
-                }
-            });
+            let typed = self.model.vp.add.clone();
+            let r = super::servers::add(&mut self.model.online.servers, &typed);
             match r {
-                Ok(addr) => {
-                    self.model.online.servers.push(VpServer { addr, cert: None });
+                Ok(()) => {
                     self.model.vp.add.clear();
                     self.model.vp.add_problem = None;
                     self.save_online_prefs();
                 }
                 Err(w) => self.model.vp.add_problem = Some(w),
+            }
+        } else if *id == "vp_refresh" {
+            // The only place a listed server is asked anything: one question per row, only the version.
+            if self.refresh_rx.is_some() || self.vp_rx.is_some() {
+                return;
+            }
+            let addrs: Vec<std::net::SocketAddr> = self.model.online.servers.iter().filter_map(|s| s.addr.parse().ok()).collect();
+            if !addrs.is_empty() {
+                self.model.vp.refreshed.clear();
+                self.model.vp.refreshing = true;
+                self.refresh_rx = Some(self.env.server_refresh(addrs));
             }
         } else if let Some(i) = at(&VP_TEST) {
             if self.vp_rx.is_some() {
@@ -5779,6 +5840,7 @@ impl App<'_> {
         } else if let Some(i) = at(&VP_REMOVE) {
             let s = self.model.online.servers.remove(i);
             self.model.vp.clear_note(&s.addr);
+            self.model.vp.refreshed.retain(|(a, _)| *a != s.addr);
             self.save_online_prefs();
             self.st.focus = Some("vp_add");
         } else if let Some(i) = at(&VP_TRUST) {
@@ -5819,6 +5881,10 @@ impl App<'_> {
                 self.model.online.name = n;
             }
             Event::Edit("online_addr", ed) => apply_edit(&mut self.model.online.address, &mut self.st.cursor, ed),
+            Event::Edit("online_lobby", ed) => {
+                apply_edit(&mut self.model.online.lobby_server, &mut self.st.cursor, ed);
+                self.model.online.lobby_server = self.model.online.lobby_server.chars().filter(|c| !c.is_whitespace()).take(80).collect();
+            }
             Event::Edit("online_rv", ed) => {
                 apply_edit(&mut self.model.online.rendezvous, &mut self.st.cursor, ed);
                 self.model.online.rendezvous = self.model.online.rendezvous.chars().filter(|c| !c.is_whitespace()).take(64).collect();

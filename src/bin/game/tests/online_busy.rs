@@ -67,10 +67,18 @@ struct BotRace {
 }
 
 impl Room {
+    /// The bots have no world and run no traffic, so the room's traffic is each player's own (#864's Local mode):
+    /// in the default Shared mode a guest near a bot would draw the traffic of a bot's game, which runs none.
     pub(super) fn open() -> Room {
+        Room::open_with(ob_net_proto::TrafficMode::Local)
+    }
+
+    /// A room whose server runs free roam's traffic in `traffic` mode (#864).
+    pub(super) fn open_with(traffic: ob_net_proto::TrafficMode) -> Room {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
         // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
         s.discovery = Some(0);
+        s.config.traffic = traffic;
         s.config.countdown_us = 600_000;
         s.config.load_timeout_us = 3_000_000;
         let server = s.start().expect("server starts");

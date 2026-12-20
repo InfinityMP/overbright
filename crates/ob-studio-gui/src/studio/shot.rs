@@ -31,8 +31,15 @@ pub fn frames(s: &mut Studio, size: (u32, u32), scale: f32, n: usize) -> (egui::
         h.app.fixed_clock = true;
     }
     let mut out = None;
-    for i in 0..n.max(1) {
+    let (mut i, mut left) = (0, n.max(1));
+    while left > 0 {
         out = Some(s.frame(raw_input(size, scale, i, vec![])));
+        i += 1;
+        left -= 1;
+        // A page that reads the game in the background (the HUD) is drawn once its read has ended, then settles.
+        if s.hud.wait_read(std::time::Duration::from_secs(120)) {
+            left = left.max(2);
+        }
     }
     let layout = s.last.clone().unwrap_or_else(|| super::layout::layout(1.0, 1.0, &s.want()));
     (out.unwrap_or_default(), layout)

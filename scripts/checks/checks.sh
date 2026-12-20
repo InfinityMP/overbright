@@ -102,7 +102,7 @@ run() {
   local name=$1 to=$2; shift 2
   if [ -n "${LANE_OF[$name]:-}" ]; then lane_wait "$name" "$to" "$@"; return; fi
   local t=$(date +%s)
-  timeout "$to" "$@" > "$O/$name.log" 2>&1 &
+  "$HERE/guard.sh" "$to" "$@" > "$O/$name.log" 2>&1 &
   local pid=$!; echo "$pid $name" >> "$O/pids.log"; wait $pid; RC=$?
   STEP_S[$name]=$(( $(date +%s) - t ))
 }
@@ -125,7 +125,7 @@ lane_start() {
     for n in "${LANE_NAMES[@]}"; do
       [ "${LANE_OF[$n]}" = "$l" ] || continue
       t=$(date +%s); echo "$t" > "$O/lanes/$n.start"
-      eval "timeout ${LANE_SPEC[$n]}" > "$O/$n.log" 2>&1; rc=$?
+      eval "\"$HERE/guard.sh\" ${LANE_SPEC[$n]}" > "$O/$n.log" 2>&1; rc=$?
       echo "$rc $(( $(date +%s) - t ))" > "$O/lanes/$n.part"; mv "$O/lanes/$n.part" "$O/lanes/$n.done"
     done
   ) &
@@ -158,14 +158,15 @@ step_limit() {
   f=$(awk -v l="$load" -v c="$cores" 'BEGIN { f = int((l + c - 1) / c); if (f < 1) f = 1; if (f > 3) f = 3; print f }')
   echo $(( base * f ))
 }
-# explain_rc NAME LIMIT: what a step's rc means, in words (a bare 143 says nothing). 124 is the step's own timeout;
+# explain_rc NAME LIMIT: what a step's rc means, in words (a bare 143 says nothing). 124 is the step's own timeout
+# (or guard.sh's cpu: limit, which says in the step's log whether a runaway or a hang ended it);
 # 137/143 below the limit is a SIGKILL/SIGTERM from outside (not this script: nothing here signals a step), with
 # the load and free memory at the end and any kernel OOM line of the last hour (journalctl, when readable).
 explain_rc() {
   local name=$1 lim=$2 s=${STEP_S[$1]:-0} load mem oom
   load=$(cut -d' ' -f1-3 /proc/loadavg 2> /dev/null); mem=$(awk '/MemAvailable/ { printf "%d MB", $2 / 1024 }' /proc/meminfo 2> /dev/null)
   case $RC in
-    124) say "  $name: timed out after $s s (limit $lim s) at load $load, $mem available" ;;
+    124) say "  $name: timed out after $s s (limit $lim, see the guard line in its log) at load $load, $mem available" ;;
     137|143)
       oom=$(journalctl --since "1 hour ago" --no-pager -k 2> /dev/null | grep -i -E 'out of memory|oom-kill|Killed process' | tail -2 | tr '\n' ' ')
       say "  $name: $([ $RC = 143 ] && echo SIGTERM || echo SIGKILL) after $s s (limit $lim s, so not this step's timeout) from outside, at load $load, $mem available${oom:+; kernel: $oom}${oom:-; no OOM line in the kernel log}" ;;
@@ -233,9 +234,13 @@ if [ $HRC != 0 ] || [ "$HARNESS" != "dev-harness: on" ]; then
 fi
 fi
 
-# The crate-layer check's limit: 300 s on a quiet machine, up to 3 times that at load (its cargo calls wait for cargo's
-# locks behind every other build); taken once here, so its lane and its run line name the same limit.
-CL_LIMIT=$(step_limit 300)
+# The crate-layer check's limit (guard.sh): CPU seconds of its process tree, not wall time. Measured 45 CPU s with
+# the wasm32 build cold, a few seconds warm; 300 CPU s ends a runaway, and a tree that uses no CPU and writes nothing for
+# 15 minutes is hung. Its wall time at load 100+ (900 s and more) is the machine's, not the check's.
+CL_LIMIT=cpu:300
+# release_features: three cargo checks of the whole workspace, cold ~710 CPU s (11 CPU minutes; 75 minutes of wall at
+# load 100 with the disk drain pausing compilers): 2400 CPU s, about three times its work.
+RF_LIMIT=cpu:2400
 # The snapshot gate runs with the tests, when they reach the world crate (scoped: ob-world among them); decided here,
 # before the tests, since it may run in a lane beside them.
 SNAP_ON=0
@@ -284,9 +289,10 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
       lane side original_readers 60 "$HERE/original_readers.sh" "$REPO"
       lane side test_cache 60 "$HERE/test_cache.sh" "$REPO"
       lane side docs_later 60 "$HERE/docs_later.sh" "$REPO"
+      lane side shipped_addresses 60 "$HERE/shipped_addresses.sh" "$REPO"
       lane side studio_checks 240 "$HERE/studio_checks.sh" "$REPO"
     fi
-    if [ -z "${CK_NO_FEATURES:-}" ]; then lane cargo release_features 1800 "$HERE/release_features.sh"; fi
+    if [ -z "${CK_NO_FEATURES:-}" ]; then lane cargo release_features "$RF_LIMIT" "$HERE/release_features.sh"; fi
     mkdir -p "$O/test-par"
     lane_start xb; lane_start side; lane_start cargo "$O/test-par/cargo-done"
   fi
@@ -364,9 +370,14 @@ if [ "$SET" != shots ]; then
   # The online-off check (online_off.sh, docs/developing/checks.md "Online off", #746): this game under the socket tracer on
   # the play and on the two tabs of the LAN and Online menus makes no socket call (witnessed by a planted socket and the game
   # with online on). The gate adds ONLINE_OFF_BASE-less runs of its own against master's build (shots byte for byte).
+  # CK_NO_ONLINE_OFF=1 (selfcheck.sh's stub cases): not run; the stub game is a shell script the tracer cannot follow, so the
+  # step would always fail on it. It says nothing about a stub; one selfcheck case runs it on purpose and expects the FAIL.
+  if [ -n "${CK_NO_ONLINE_OFF:-}" ]; then say "online_off: skipped (CK_NO_ONLINE_OFF, a selfcheck stub case)"
+  else
   run online_off 900 "$HERE/online_off.sh" "$O/online_off" "$BIN" ${ONLINE_OFF_BASE:-}
   say "online_off rc=$RC ${STEP_S[online_off]} s: $(tail -1 "$O/online_off/online_off.txt" 2> /dev/null | cut -c1-200)"
   [ $RC = 0 ] || { grep -E 'FAIL' "$O/online_off/online_off.txt" 2> /dev/null | cut -c1-400 | head -5 | tee -a "$OUT"; fail online_off; }
+  fi
 fi
 
 # ---- the game on a generated test set (test_set.sh, docs/developing/checks.md "The test city", issue #92) ----
@@ -599,6 +610,10 @@ elif [ "$SET" != shots ]; then
   run docs_later 60 "$HERE/docs_later.sh" "$REPO"
   say "docs_later rc=$RC: $(grep -E '^DOCS LATER: ok' "$O/docs_later.log" | cut -c13-160)"
   [ $RC = 0 ] || { grep -vE '^DOCS LATER: ok' "$O/docs_later.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail docs_later; }
+  # Nothing that ships carries a server address (shipped_addresses.py, shipped-addresses-allow.txt, #783).
+  run shipped_addresses 60 "$HERE/shipped_addresses.sh" "$REPO"
+  say "shipped_addresses rc=$RC: $(grep -E '^SHIPPED ADDRESSES: ok' "$O/shipped_addresses.log" | cut -c20-160)"
+  [ $RC = 0 ] || { grep -vE '^SHIPPED ADDRESSES: ok' "$O/shipped_addresses.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail shipped_addresses; }
   # The Studio preview's checks (studio_checks.py, studio-checks.txt): dependency budget, lint, every registry command
   # documented and tested.
   run studio_checks 240 "$HERE/studio_checks.sh" "$REPO"
@@ -663,7 +678,7 @@ fi
 if [ -n "${CK_NO_FEATURES:-}" ]; then say "release_features: skipped (CK_NO_FEATURES, a selfcheck stub case)"
 elif [ "$SCOPE_NONE" = 1 ]; then say "release_features: not run (scope: only documentation that no code reads changed; it compiles the base's sources)"
 else
-  run release_features 1800 "$HERE/release_features.sh"
+  run release_features "$RF_LIMIT" "$HERE/release_features.sh"
   say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
   [ $RC = 0 ] || { grep -E '^error' -A6 "$O/release_features.log" | head -30 | tee -a "$OUT"; fail release_features; }
 fi

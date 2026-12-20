@@ -20,6 +20,44 @@ pub struct JoinRequest {
     pub resume: Option<Resume>,
 }
 
+/// What to say when entering a server's shared world (protocol version 5, #759) instead of a room.
+#[derive(Clone, Debug)]
+pub struct WorldJoin {
+    pub profile: Profile,
+    /// From an earlier [`ServerMsg::Joined`], to take the old place back (in the same instance when it has room).
+    pub resume: Option<Resume>,
+    /// The instance to enter (a friend's, from [`ServerMsg::Worlds`] or [`ServerMsg::World`]); `None`: the server's
+    /// pick.
+    pub instance: Option<u16>,
+}
+
+/// A room or the shared world.
+#[derive(Clone, Debug)]
+enum Joining {
+    Room(JoinRequest),
+    World(WorldJoin),
+}
+
+impl Joining {
+    fn profile(&self) -> &Profile {
+        match self {
+            Joining::Room(j) => &j.profile,
+            Joining::World(w) => &w.profile,
+        }
+    }
+
+    fn msg(&self, features: u32) -> ClientMsg {
+        match self {
+            Joining::Room(j) => {
+                ClientMsg::Join { room: j.room.clone(), profile: j.profile.clone(), resume: j.resume, features }
+            }
+            Joining::World(w) => {
+                ClientMsg::JoinWorld { profile: w.profile.clone(), resume: w.resume, instance: w.instance, features }
+            }
+        }
+    }
+}
+
 /// Connection options.
 #[derive(Clone, Debug)]
 pub struct ClientOptions {
@@ -46,9 +84,35 @@ pub struct ClientOptions {
     pub pin: Option<[u8; crate::FINGERPRINT_LEN]>,
     /// Take typed chat ([`features::CHAT`]) when the server offers it. Off by default: a game asks for it.
     pub chat: bool,
+    /// Take shared traffic ([`features::TRAFFIC`], #864) when the server offers it. Off by default: a game that runs
+    /// free roam's traffic asks for it (a client without a world would be grouped and run no cars for the others).
+    pub traffic: bool,
     /// The key to chat under (its proof for this connection is sent after the join). `None`: a key made for this
     /// client alone, in memory, so mutes and bans by key last only as long as the client.
     pub chat_key: Option<Arc<crate::player_key::PlayerKey>>,
+    /// Game rooms on a server (version 5, #764): instead of joining a room by name, ask the server for its lobby games
+    /// as soon as it has said hello. `None` (the default): the room join of every other path.
+    pub games: Option<GameAsk>,
+}
+
+/// What a client of a server's game rooms asks first (version 5, #762/#764): sent in the place of the room join, once the
+/// server's hello is in, with the features this client takes. The player's own name, car and colour are
+/// [`JoinRequest::profile`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameAsk {
+    /// The server's open games from number `from` on ([`ClientMsg::ListGames`]); the connection stays outside any
+    /// room, so more can be asked with [`Client::send`].
+    List { from: u32 },
+    /// Make a lobby game with this setup and be its host ([`ClientMsg::CreateGame`]).
+    Create { setup: LobbySetup },
+    /// Join a lobby game by its number in the list or its join code ([`ClientMsg::JoinGame`]).
+    Join { target: GameTarget },
+    /// Enter the server's Server Lobby ([`ClientMsg::EnterHub`], #772): presence, the pushed lobby list and invites;
+    /// the connection stays outside any room, so a game can still be made or joined on it with [`Client::send`].
+    Hub,
+    /// Accept an invite ([`ClientMsg::AnswerInvite`], #774): only on the Server Lobby's connection, where the server
+    /// joins the game the invite names as it does for [`ClientMsg::JoinGame`].
+    Accept { invite: u32 },
 }
 
 /// A room code joined through a meeting server.
@@ -62,7 +126,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, chat_key: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, traffic: false, chat_key: None, games: None }
     }
 }
 
@@ -77,6 +141,9 @@ pub enum ClientEvent {
     /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Every pose is passed
     /// on, also one that overtook a newer one on the way: the receiver orders them by `seq` and `sent_us`.
     Pose { player: u32, pose: Pose, local_us: u64 },
+    /// Shared traffic cars from the group's game that runs them (version 5, #864), as the server picked them for this
+    /// player.
+    Traffic { batch: TrafficBatch, local_us: u64 },
     /// The connection ended (the text is for the player; no secrets). The last event.
     Closed(String),
 }
@@ -84,6 +151,7 @@ pub enum ClientEvent {
 enum Cmd {
     Control(ClientMsg),
     Pose(Pose),
+    Traffic(TrafficBatch),
     Close,
     Abandon,
 }
@@ -167,6 +235,17 @@ impl Client {
     /// Starts connecting to the server in `code` and, once it says hello, joins as `join` says. Returns at once;
     /// progress arrives as [`ClientEvent`]s.
     pub fn connect(code: &JoinCode, join: JoinRequest, opts: ClientOptions) -> Result<Client, NetError> {
+        Self::start(code, Joining::Room(join), opts)
+    }
+
+    /// [`Client::connect`] for the server's shared world (#759): once the server says hello, enters a world instance as
+    /// `join` says. The server must offer [`features::WORLD`]; one that does not refuses the join
+    /// ([`RefuseReason::NoWorld`]).
+    pub fn connect_world(code: &JoinCode, join: WorldJoin, opts: ClientOptions) -> Result<Client, NetError> {
+        Self::start(code, Joining::World(join), opts)
+    }
+
+    fn start(code: &JoinCode, join: Joining, opts: ClientOptions) -> Result<Client, NetError> {
         crate::note_attempt();
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let shared = Arc::new(Shared {
@@ -227,6 +306,13 @@ impl Client {
         pose.seq = self.shared.next_seq.fetch_add(1, Ordering::Relaxed) as u16;
         pose.sent_us = self.server_time_us() as u32;
         self.cmd.send(Cmd::Pose(pose)).is_ok()
+    }
+
+    /// Sends shared traffic cars this game runs for its group (#864), at most `limits::TRAFFIC_BATCH` a call (more are
+    /// cut off). Unreliable, as poses: the next send replaces a lost one.
+    pub fn send_traffic(&self, mut batch: TrafficBatch) -> bool {
+        batch.cars.truncate(ob_net_proto::limits::TRAFFIC_BATCH);
+        self.cmd.send(Cmd::Traffic(batch)).is_ok()
     }
 
     /// Sends a control message (`Say`, `PickRace`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
@@ -432,7 +518,7 @@ async fn write_frame(send: &mut quinn::SendStream, msg: &ClientMsg) -> Result<()
 
 async fn run(
     code: JoinCode,
-    join: JoinRequest,
+    join: Joining,
     opts: ClientOptions,
     sh: Arc<Shared>,
     mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
@@ -527,6 +613,11 @@ async fn run(
                         }
                     }
                 }
+                Some(Cmd::Traffic(t)) => {
+                    if let Ok(b) = encode_datagram(&DatagramUp::Traffic(t)) {
+                        let _ = conn.send_datagram(b.into());
+                    }
+                }
             },
             r = recv.read(&mut buf) => match r {
                 Ok(Some(n)) => {
@@ -546,13 +637,31 @@ async fn run(
                                             if !opts.chat {
                                                 take &= !features::CHAT;
                                             }
+                                            if !opts.traffic {
+                                                take &= !features::TRAFFIC;
+                                            }
                                             sh.server_features.store(*offered, Ordering::Relaxed);
                                             sh.features.store(take & *offered, Ordering::Relaxed);
-                                            let j = ClientMsg::Join {
-                                                room: join.room.clone(),
-                                                profile: join.profile.clone(),
-                                                resume: join.resume,
-                                                features: take,
+                                            let j = match &opts.games {
+                                                None => join.msg(take),
+                                                Some(GameAsk::List { from }) => ClientMsg::ListGames { from: *from },
+                                                Some(GameAsk::Create { setup }) => ClientMsg::CreateGame {
+                                                    profile: join.profile().clone(),
+                                                    setup: setup.clone(),
+                                                    features: take,
+                                                },
+                                                Some(GameAsk::Accept { invite }) => {
+                                                    ClientMsg::AnswerInvite { invite: *invite, accept: true }
+                                                }
+                                                Some(GameAsk::Hub) => ClientMsg::EnterHub {
+                                                    profile: join.profile().clone(),
+                                                    features: take,
+                                                },
+                                                Some(GameAsk::Join { target }) => ClientMsg::JoinGame {
+                                                    target: *target,
+                                                    profile: join.profile().clone(),
+                                                    features: take,
+                                                },
                                             };
                                             if let Err(e) = write_frame(&mut send, &j).await {
                                                 result = Err(e);
@@ -568,8 +677,10 @@ async fn run(
                                                     break 'main;
                                                 }
                                             }
-                                            // Chat: prove the key for this connection before the first line.
-                                            if sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
+                                            // Chat: prove the key for this connection before the first line. The
+                                            // shared world asks for the key whether or not there is chat (#760).
+                                            let world = matches!(join, Joining::World(_));
+                                            if world || sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
                                                 if chat_key.is_none() {
                                                     chat_key = crate::player_key::PlayerKey::generate().ok().map(Arc::new);
                                                 }
@@ -596,6 +707,22 @@ async fn run(
                                                 if let Err(e) = write_frame(&mut send, &ClientMsg::SuccessorKey { fingerprint }).await {
                                                     result = Err(e);
                                                     break 'main;
+                                                }
+                                            }
+                                        }
+                                        ServerMsg::HubEntered { .. } => {
+                                            // The Server Lobby's chat (#774): the same key proof, on this connection, before the first line.
+                                            if sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
+                                                if chat_key.is_none() {
+                                                    chat_key = crate::player_key::PlayerKey::generate().ok().map(Arc::new);
+                                                }
+                                                let proof = chat_key.as_ref().zip(crate::player_key::room_binding(&conn));
+                                                if let Some((k, b)) = proof {
+                                                    let m = ClientMsg::ChatKey(crate::player_key::prove_room_key(k, &b));
+                                                    if let Err(e) = write_frame(&mut send, &m).await {
+                                                        result = Err(e);
+                                                        break 'main;
+                                                    }
                                                 }
                                             }
                                         }
@@ -658,6 +785,10 @@ async fn run(
                                 let local_us = sh.origin.elapsed().as_micros() as u64;
                                 let _ = ev.send(ClientEvent::Pose { player, pose, local_us });
                             }
+                        }
+                        Ok(DatagramDown::Traffic(batch)) => {
+                            let local_us = sh.origin.elapsed().as_micros() as u64;
+                            let _ = ev.send(ClientEvent::Traffic { batch, local_us });
                         }
                         Ok(DatagramDown::ClockPong { client_us, server_us, .. }) => {
                             let t3 = sh.origin.elapsed().as_micros() as u64;

@@ -93,6 +93,8 @@ pub struct LobbyRow {
     pub racing: bool,
     /// Where its host answered from (what Join Game connects to).
     pub addr: Option<std::net::SocketAddr>,
+    /// A game of the lobby server (#764): its number on the server (what Join Game asks for); no `addr`.
+    pub game: Option<u32>,
 }
 
 /// What the focus is on: one of the four buttons, or the list.
@@ -127,6 +129,10 @@ pub struct LanLobby {
     pub searching: bool,
     /// Why the last search did not run, or a word for the player (shown in the empty list's place).
     pub notice: Option<String>,
+    /// The Server Lobby (#773) this lobby stands in for while Create lobby's or Join's screens and dialogs run over
+    /// it: they carry a `LanLobby` as the screen Back returns to, and a lobby with this set returns to the Server
+    /// Lobby instead. `None` on the LAN tab.
+    pub hub: Option<Box<super::ServerLobby>>,
 }
 
 impl LanLobby {
@@ -141,6 +147,7 @@ impl LanLobby {
             top: 0,
             searching: true,
             notice: None,
+            hub: None,
         }
     }
 
@@ -325,6 +332,7 @@ mod tests {
             locked: false,
             racing: false,
             addr: None,
+            game: None,
         }
     }
 

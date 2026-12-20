@@ -139,7 +139,8 @@ fn addr_hand(w: W) -> W {
     w.u(0).raw(&[203, 0, 113, 9]).u(27020)
 }
 
-fn vectors() -> Vec<V> {
+/// Version 4's vectors (0.13), in their order: their digest is the version 4 row and never changes.
+fn v4_vectors() -> Vec<V> {
     let carry = RaceCarry {
         setup: setup(),
         stage: CarryStage::Running { go_at_us: 20_000_000, first_finish_us: Some(70_000_000) },
@@ -493,6 +494,388 @@ fn vectors() -> Vec<V> {
     v
 }
 
+/// Every vector of the current version: version 4's, then what version 5 appended (game rooms, #762; the shared
+/// world room, #759).
+fn vectors() -> Vec<V> {
+    let mut v = v4_vectors();
+    v.extend(v5_vectors());
+    v.extend(world_vectors());
+    v.extend(traffic_vectors());
+    v.extend(hub_vectors());
+    v.extend(trust_vectors());
+    v
+}
+
+const ALL_INVITE_ENDS: [InviteEnd; 6] = [
+    InviteEnd::Accepted,
+    InviteEnd::Declined,
+    InviteEnd::Expired,
+    InviteEnd::Left,
+    InviteEnd::GameClosed,
+    InviteEnd::NotJoined,
+];
+const INVITE_END_NAMES: [&str; 6] = [
+    "invite-ended-accepted",
+    "invite-ended-declined",
+    "invite-ended-expired",
+    "invite-ended-left",
+    "invite-ended-game-closed",
+    "invite-ended-not-joined",
+];
+const ALL_INVITE_REFUSALS: [InviteRefusal; 11] = [
+    InviteRefusal::Off,
+    InviteRefusal::NotInHub,
+    InviteRefusal::NoSuchPlayer,
+    InviteRefusal::Yourself,
+    InviteRefusal::NotInGame,
+    InviteRefusal::AlreadyThere,
+    InviteRefusal::AlreadyInvited,
+    InviteRefusal::TooFast,
+    InviteRefusal::TooMany,
+    InviteRefusal::Cooldown,
+    InviteRefusal::NoSuchInvite,
+];
+const INVITE_REFUSAL_NAMES: [&str; 11] = [
+    "invite-refused-off",
+    "invite-refused-not-in-hub",
+    "invite-refused-no-such-player",
+    "invite-refused-yourself",
+    "invite-refused-not-in-game",
+    "invite-refused-already-there",
+    "invite-refused-already-invited",
+    "invite-refused-too-fast",
+    "invite-refused-too-many",
+    "invite-refused-cooldown",
+    "invite-refused-no-such-invite",
+];
+
+fn invite_end_index(e: &InviteEnd) -> usize {
+    ALL_INVITE_ENDS.iter().position(|x| x == e).unwrap()
+}
+fn invite_refusal_index(r: &InviteRefusal) -> usize {
+    ALL_INVITE_REFUSALS.iter().position(|x| x == r).unwrap()
+}
+fn presence_state_index(s: &PresenceState) -> usize {
+    match s {
+        PresenceState::InHub => 0,
+        PresenceState::InGame { .. } => 1,
+        PresenceState::Racing { .. } => 2,
+        PresenceState::FreeRoam { .. } => 3,
+    }
+}
+
+/// Version 5's additions for the Server Lobby (#772): presence, the pushed list of lobby games, invites.
+fn hub_vectors() -> Vec<V> {
+    let entry = GameEntry { game: 5, setup: lobby_setup(), racers: 2, phase: GamePhase::Waiting };
+    let entry_hand = |w: W| lobby_setup_hand(w.u(5)).byte(2).u(0);
+    let pe = |id: u32, state: PresenceState| PresenceEntry { id, profile: profile(), state };
+    let presence = PresenceUpdate {
+        count: 40,
+        players: vec![
+            pe(3, PresenceState::InHub),
+            pe(4, PresenceState::InGame { game: Some(5) }),
+            pe(300, PresenceState::Racing { game: None }),
+            pe(6, PresenceState::FreeRoam { instance: 2 }),
+        ],
+        left: vec![9],
+    };
+    let mut ph = W::default().u(27).u(40).u(4);
+    ph = profile_hand(ph.u(3)).u(0);
+    ph = profile_hand(ph.u(4)).u(1).byte(1).u(5);
+    ph = profile_hand(ph.u(300)).u(2).byte(0);
+    ph = profile_hand(ph.u(6)).u(3).u(2);
+    ph = ph.u(1).u(9);
+    let mut v = vec![
+        up(
+            "up-enter-hub",
+            ClientMsg::EnterHub { profile: profile(), features: features::HUB | features::GAME_ROOMS },
+            profile_hand(W::default().u(29)).u(36),
+        ),
+        up("up-invite", ClientMsg::Invite { player: 300 }, W::default().u(30).u(300)),
+        up("up-answer-invite-accept", ClientMsg::AnswerInvite { invite: 7, accept: true }, W::default().u(31).u(7).b(true)),
+        up("up-answer-invite-decline", ClientMsg::AnswerInvite { invite: 7, accept: false }, W::default().u(31).u(7).b(false)),
+        down("down-hub-entered", ServerMsg::HubEntered { player: 300 }, W::default().u(26).u(300)),
+        down("down-presence", ServerMsg::Presence(presence), ph),
+        down(
+            "down-presence-left",
+            ServerMsg::Presence(PresenceUpdate { count: 0, players: vec![], left: vec![3] }),
+            W::default().u(27).u(0).u(0).u(1).u(3),
+        ),
+        down(
+            "down-lobbies",
+            ServerMsg::Lobbies(LobbyUpdate { count: 3, games: vec![entry.clone()], closed: vec![6] }),
+            entry_hand(W::default().u(28).u(3).u(1)).u(1).u(6),
+        ),
+        down(
+            "down-lobbies-none",
+            ServerMsg::Lobbies(LobbyUpdate { count: 0, games: vec![], closed: vec![] }),
+            W::default().u(28).u(0).u(0).u(0),
+        ),
+        down(
+            "down-invited",
+            ServerMsg::Invited(InviteInfo { invite: 7, from: 4, game: entry }),
+            entry_hand(W::default().u(29).u(7).u(4)),
+        ),
+        down("down-invite-sent", ServerMsg::InviteSent { invite: 7, to: 300 }, W::default().u(30).u(7).u(300)),
+    ];
+    for (i, e) in ALL_INVITE_ENDS.iter().enumerate() {
+        v.push(down(INVITE_END_NAMES[i], ServerMsg::InviteEnded { invite: 7, why: *e }, W::default().u(31).u(7).u(i as u64)));
+    }
+    for (i, r) in ALL_INVITE_REFUSALS.iter().enumerate() {
+        v.push(down(INVITE_REFUSAL_NAMES[i], ServerMsg::InviteRefused(*r), W::default().u(32).u(i as u64)));
+    }
+    v.push(down("down-hub-refused-full", ServerMsg::HubRefused(RefuseReason::RoomFull), W::default().u(33).u(2)));
+    v.push(refused("refused-no-hub", RefuseReason::NoHub, W::default().u(9)));
+    v.push(down("down-hub-refused-no-hub", ServerMsg::HubRefused(RefuseReason::NoHub), W::default().u(33).u(9)));
+    v
+}
+
+fn shared_car(id: u32) -> SharedCar {
+    SharedCar {
+        id,
+        model: 12,
+        flags: car_flags::HIT | car_flags::BRAKE,
+        position: [100.5, -20.25, 3.0],
+        orientation: [0.0, 0.0, 0.5, 0.75],
+        velocity: [20.0, 0.0, -0.5],
+    }
+}
+fn shared_car_hand(w: W, id: u64) -> W {
+    let c = shared_car(0);
+    let mut w = w.u(id).u(12).byte(3);
+    for v in c.position.iter().chain(&c.orientation).chain(&c.velocity) {
+        w = w.f(*v);
+    }
+    w
+}
+
+/// Version 5's additions for shared traffic (#864), after the shared world's.
+fn traffic_vectors() -> Vec<V> {
+    let id = 3 * 65536 + 70_000 % 65536;
+    let batch = TrafficBatch { group: 4, epoch: 300, sent_us: 4_000_000, cars: vec![shared_car(id), shared_car(id + 1)] };
+    let batch_hand = |w: W| {
+        let w = w.u(4).u(300).u(4_000_000).u(2);
+        shared_car_hand(shared_car_hand(w, u64::from(id)), u64::from(id + 1))
+    };
+    let role = TrafficRole {
+        mode: TrafficMode::Ghost,
+        group: 4,
+        epoch: 300,
+        owner: 3,
+        members: vec![3, 300],
+        held: vec![TrafficHold { car: id, player: 300 }],
+    };
+    vec![
+        up("up-traffic-take", ClientMsg::TrafficTake { epoch: 300, car: id }, W::default().u(27).u(300).u(u64::from(id))),
+        up(
+            "up-traffic-give",
+            ClientMsg::TrafficGive { epoch: 300, cars: vec![shared_car(id)] },
+            shared_car_hand(W::default().u(28).u(300).u(1), u64::from(id)),
+        ),
+        down(
+            "down-traffic-role",
+            ServerMsg::Traffic(role),
+            W::default().u(24).u(1).u(4).u(300).u(3).u(2).u(3).u(300).u(1).u(u64::from(id)).u(300),
+        ),
+        down(
+            "down-traffic-alone-shared",
+            ServerMsg::Traffic(TrafficRole::default()),
+            W::default().u(24).u(0).u(0).u(0).u(0).u(0).u(0),
+        ),
+        down(
+            "down-traffic-alone-local",
+            ServerMsg::Traffic(TrafficRole { mode: TrafficMode::Local, ..Default::default() }),
+            W::default().u(24).u(2).u(0).u(0).u(0).u(0).u(0),
+        ),
+        down(
+            "down-traffic-cars",
+            ServerMsg::TrafficCars { epoch: 301, cars: vec![shared_car(id)] },
+            shared_car_hand(W::default().u(25).u(301).u(1), u64::from(id)),
+        ),
+        V {
+            name: "dg-up-traffic",
+            bytes: postcard::to_stdvec(&DatagramUp::Traffic(batch.clone())).unwrap(),
+            msg: M::DgUp(DatagramUp::Traffic(batch.clone())),
+            hand: batch_hand(W::default().u(2)).done(),
+        },
+        V {
+            name: "dg-down-traffic",
+            bytes: postcard::to_stdvec(&DatagramDown::Traffic(batch.clone())).unwrap(),
+            msg: M::DgDown(DatagramDown::Traffic(batch)),
+            hand: batch_hand(W::default().u(2)).done(),
+        },
+    ]
+}
+
+fn traffic_mode_index(m: &TrafficMode) -> usize {
+    match m {
+        TrafficMode::Shared => 0,
+        TrafficMode::Ghost => 1,
+        TrafficMode::Local => 2,
+    }
+}
+
+/// Version 5's new messages (0.14): game rooms on a server (#762).
+fn v5_vectors() -> Vec<V> {
+    const CODE: u64 = 0x1234_5678_9AB;
+    let entry = |game: u32, racers: u8, phase: GamePhase| GameEntry { game, setup: lobby_setup(), racers, phase };
+    let entry_hand = |w: W, game: u64, racers: u8, phase: u64| lobby_setup_hand(w.u(game)).byte(racers).u(phase);
+    let mut v = vec![
+        up("up-list-games", ClientMsg::ListGames { from: 300 }, W::default().u(22).u(300)),
+        up(
+            "up-create-game",
+            ClientMsg::CreateGame { profile: profile(), setup: lobby_setup(), features: 7 },
+            lobby_setup_hand(profile_hand(W::default().u(23))).u(7),
+        ),
+        up(
+            "up-join-game-listed",
+            ClientMsg::JoinGame { target: GameTarget::Listed { game: 5 }, profile: profile(), features: 4 },
+            profile_hand(W::default().u(24).u(0).u(5)).u(4),
+        ),
+        up(
+            "up-join-game-code",
+            ClientMsg::JoinGame { target: GameTarget::Code { code: CODE }, profile: profile(), features: 4 },
+            profile_hand(W::default().u(24).u(1).u(CODE)).u(4),
+        ),
+        down(
+            "down-game-list",
+            ServerMsg::GameList {
+                games: vec![
+                    entry(5, 1, GamePhase::Waiting),
+                    entry(6, 2, GamePhase::Countdown),
+                    entry(300, 4, GamePhase::Racing),
+                ],
+                more: true,
+            },
+            entry_hand(entry_hand(entry_hand(W::default().u(19).u(3), 5, 1, 0), 6, 2, 1), 300, 4, 2).byte(1),
+        ),
+        down("down-game-list-empty", ServerMsg::GameList { games: vec![], more: false }, W::default().u(19).u(0).byte(0)),
+        down("down-game-created", ServerMsg::GameCreated { game: 5, code: CODE }, W::default().u(20).u(5).u(CODE)),
+    ];
+    for (i, r) in ALL_GAME_REFUSALS.iter().enumerate() {
+        let hand = W::default().u(21).u(i as u64);
+        let hand = match r {
+            GameRefusal::LockedOut { seconds } => hand.u(u64::from(*seconds)),
+            GameRefusal::Setup(e) => hand.u(error_index(e) as u64),
+            _ => hand,
+        };
+        v.push(down(GAME_REFUSAL_NAMES[i], ServerMsg::GameRefused(*r), hand));
+    }
+    v
+}
+
+const ALL_GAME_REFUSALS: [GameRefusal; 8] = [
+    GameRefusal::Off,
+    GameRefusal::NoSuchGame,
+    GameRefusal::NeedsCode,
+    GameRefusal::LockedOut { seconds: 600 },
+    GameRefusal::Busy,
+    GameRefusal::TooFast,
+    GameRefusal::TooManyGames,
+    GameRefusal::Setup(ErrorCode::TrackNotInstalled),
+];
+const GAME_REFUSAL_NAMES: [&str; 8] = [
+    "game-refused-off",
+    "game-refused-no-such-game",
+    "game-refused-needs-code",
+    "game-refused-locked-out",
+    "game-refused-busy",
+    "game-refused-too-fast",
+    "game-refused-too-many-games",
+    "game-refused-setup",
+];
+
+fn game_refusal_index(r: &GameRefusal) -> usize {
+    match r {
+        GameRefusal::Off => 0,
+        GameRefusal::NoSuchGame => 1,
+        GameRefusal::NeedsCode => 2,
+        GameRefusal::LockedOut { .. } => 3,
+        GameRefusal::Busy => 4,
+        GameRefusal::TooFast => 5,
+        GameRefusal::TooManyGames => 6,
+        GameRefusal::Setup(_) => 7,
+    }
+}
+fn game_phase_index(p: &GamePhase) -> usize {
+    match p {
+        GamePhase::Waiting => 0,
+        GamePhase::Countdown => 1,
+        GamePhase::Racing => 2,
+    }
+}
+fn game_target_index(t: &GameTarget) -> usize {
+    match t {
+        GameTarget::Listed { .. } => 0,
+        GameTarget::Code { .. } => 1,
+    }
+}
+
+/// Version 5's additions for the shared world room (#759): the hello at version 5, the shared world's messages, refusal and errors.
+fn world_vectors() -> Vec<V> {
+    let world = WorldUpdate {
+        instance: 2,
+        count: 17,
+        capacity: 64,
+        players: vec![WorldPlayer { id: 300, profile: profile(), activity: Activity::Shop }],
+        left: vec![7],
+    };
+    let world_hand = profile_hand(W::default().u(22).u(2).u(17).u(64).u(1).u(300)).u(4).u(1).u(7);
+    let gone = WorldUpdate { instance: 1, count: 0, capacity: 64, players: vec![], left: vec![300] };
+    vec![
+        up("up-hello-v5", ClientMsg::Hello { version: 5, build: "ob".into() }, W::default().u(0).u(5).s("ob")),
+        down(
+            "down-hello-v5",
+            ServerMsg::Hello { version: 5, server_time_us: 5_000_000, pose_hz: 30, features: features::WORLD },
+            W::default().u(0).u(5).u(5_000_000).byte(30).u(8),
+        ),
+        refused("refused-version-v5", RefuseReason::VersionMismatch { server: 5 }, W::default().u(0).u(5)),
+        up(
+            "up-join-world",
+            ClientMsg::JoinWorld { profile: profile(), resume: None, instance: Some(2), features: features::WORLD },
+            profile_hand(W::default().u(25)).byte(0).byte(1).u(2).u(8),
+        ),
+        up(
+            "up-join-world-any",
+            ClientMsg::JoinWorld {
+                profile: profile(),
+                resume: Some(Resume { player: 3, token: [9; 16] }),
+                instance: None,
+                features: features::WORLD | features::CHAT,
+            },
+            profile_hand(W::default().u(25)).byte(1).u(3).raw(&[9; 16]).byte(0).u(10),
+        ),
+        up("up-world-list", ClientMsg::WorldList, W::default().u(26)),
+        down("down-world", ServerMsg::World(world), world_hand),
+        down("down-world-left", ServerMsg::World(gone), W::default().u(22).u(1).u(0).u(64).u(0).u(1).u(300)),
+        down(
+            "down-worlds",
+            ServerMsg::Worlds {
+                capacity: 64,
+                instances: vec![WorldInstance { instance: 1, players: 64 }, WorldInstance { instance: 2, players: 17 }],
+            },
+            W::default().u(23).u(64).u(2).u(1).u(64).u(2).u(17),
+        ),
+        down("down-worlds-none", ServerMsg::Worlds { capacity: 8, instances: vec![] }, W::default().u(23).u(8).u(0)),
+        refused("refused-no-world", RefuseReason::NoWorld, W::default().u(8)),
+        error("error-in-world", ErrorCode::InWorld, 17),
+        error("error-no-world", ErrorCode::NoWorld, 18),
+    ]
+}
+
+/// Version 5's additions for trust and moderation (#760), after the shared world's: the car refusal, the operator's
+/// ban and bar, the world's missing key, and the profile errors.
+fn trust_vectors() -> Vec<V> {
+    vec![
+        refused("refused-bad-car", RefuseReason::BadCar, W::default().u(10)),
+        kicked("kicked-banned", KickReason::Banned, W::default().u(6)),
+        kicked("kicked-barred", KickReason::Barred { secs: 600 }, W::default().u(7).u(600)),
+        kicked("kicked-no-key", KickReason::NoKey, W::default().u(8)),
+        error("error-bad-name", ErrorCode::BadName, 19),
+        error("error-bad-car", ErrorCode::BadCar, 20),
+    ]
+}
+
 /// The server-info query's vectors (#758), kept in their own block at the end: the question (padded to 96 bytes) and
 /// two answers. The hand-written bytes follow the spec's layout and nothing of the crate's encoder.
 fn query_vectors() -> Vec<V> {
@@ -609,9 +992,19 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::ChatMute { .. } => 19,
         ClientMsg::SetActivity(_) => 20,
         ClientMsg::Kick { .. } => 21,
+        ClientMsg::ListGames { .. } => 22,
+        ClientMsg::CreateGame { .. } => 23,
+        ClientMsg::JoinGame { .. } => 24,
+        ClientMsg::JoinWorld { .. } => 25,
+        ClientMsg::WorldList => 26,
+        ClientMsg::TrafficTake { .. } => 27,
+        ClientMsg::TrafficGive { .. } => 28,
+        ClientMsg::EnterHub { .. } => 29,
+        ClientMsg::Invite { .. } => 30,
+        ClientMsg::AnswerInvite { .. } => 31,
     }
 }
-const UP_VARIANTS: usize = 22;
+const UP_VARIANTS: usize = 32;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -634,9 +1027,24 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::Chat { .. } => 16,
         ServerMsg::ChatRefused(_) => 17,
         ServerMsg::ChatMuted { .. } => 18,
+        ServerMsg::GameList { .. } => 19,
+        ServerMsg::GameCreated { .. } => 20,
+        ServerMsg::GameRefused(_) => 21,
+        ServerMsg::World(_) => 22,
+        ServerMsg::Worlds { .. } => 23,
+        ServerMsg::Traffic(_) => 24,
+        ServerMsg::TrafficCars { .. } => 25,
+        ServerMsg::HubEntered { .. } => 26,
+        ServerMsg::Presence(_) => 27,
+        ServerMsg::Lobbies(_) => 28,
+        ServerMsg::Invited(_) => 29,
+        ServerMsg::InviteSent { .. } => 30,
+        ServerMsg::InviteEnded { .. } => 31,
+        ServerMsg::InviteRefused(_) => 32,
+        ServerMsg::HubRefused(_) => 33,
     }
 }
-const DOWN_VARIANTS: usize = 19;
+const DOWN_VARIANTS: usize = 34;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -648,6 +1056,9 @@ fn refusal_index(r: &RefuseReason) -> usize {
         RefuseReason::Protocol => 5,
         RefuseReason::Other(_) => 6,
         RefuseReason::Removed => 7,
+        RefuseReason::NoWorld => 8,
+        RefuseReason::NoHub => 9,
+        RefuseReason::BadCar => 10,
     }
 }
 fn kick_index(k: &KickReason) -> usize {
@@ -658,6 +1069,9 @@ fn kick_index(k: &KickReason) -> usize {
         KickReason::Replaced => 3,
         KickReason::ServerClosing => 4,
         KickReason::Other(_) => 5,
+        KickReason::Banned => 6,
+        KickReason::Barred { .. } => 7,
+        KickReason::NoKey => 8,
     }
 }
 fn error_index(e: &ErrorCode) -> usize {
@@ -679,6 +1093,10 @@ fn error_index(e: &ErrorCode) -> usize {
         ErrorCode::BadLaps => 14,
         ErrorCode::TooManyPlayers => 15,
         ErrorCode::TooFast => 16,
+        ErrorCode::InWorld => 17,
+        ErrorCode::NoWorld => 18,
+        ErrorCode::BadName => 19,
+        ErrorCode::BadCar => 20,
     }
 }
 fn event_index(e: &RaceEvent) -> usize {
@@ -739,15 +1157,21 @@ fn digest(v: &[V]) -> String {
 fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
-    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 5], [0; 5]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 11], [0; 9], [0; 21], [0; 5], [0; 5]);
+    let (mut invite_ends, mut invite_refusals, mut presence_states) = ([0; 6], [0; 11], [0; 4]);
     let mut activities = [0; 7];
-    let (mut dg_up, mut dg_down, mut chat) = ([0; 2], [0; 2], [0; 5]);
+    let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);
+    let mut traffic_modes = [0; 3];
+    let (mut game_refusals, mut phases, mut targets) = ([0; 8], [0; 3], [0; 2]);
     for x in &v {
         match &x.msg {
             M::Up(m) => {
                 up[up_index(m)] += 1;
                 if let ClientMsg::SetActivity(a) = m {
                     activities[activity_index(a)] += 1;
+                }
+                if let ClientMsg::JoinGame { target, .. } = m {
+                    targets[game_target_index(target)] += 1;
                 }
             }
             M::Down(m) => {
@@ -759,6 +1183,14 @@ fn every_message_has_a_vector() {
                     ServerMsg::Race(e) => events[event_index(e)] += 1,
                     ServerMsg::Room(r) => r.players.iter().for_each(|p| states[state_index(&p.state)] += 1),
                     ServerMsg::ChatRefused(r) => chat[chat_refusal_index(r)] += 1,
+                    ServerMsg::GameRefused(r) => game_refusals[game_refusal_index(r)] += 1,
+                    ServerMsg::GameList { games, .. } => games.iter().for_each(|g| phases[game_phase_index(&g.phase)] += 1),
+                    ServerMsg::Traffic(r) => traffic_modes[traffic_mode_index(&r.mode)] += 1,
+                    ServerMsg::InviteEnded { why, .. } => invite_ends[invite_end_index(why)] += 1,
+                    ServerMsg::InviteRefused(r) => invite_refusals[invite_refusal_index(r)] += 1,
+                    ServerMsg::Presence(u) => {
+                        u.players.iter().for_each(|p| presence_states[presence_state_index(&p.state)] += 1)
+                    }
                     _ => {}
                 }
             }
@@ -766,6 +1198,8 @@ fn every_message_has_a_vector() {
             M::DgUp(DatagramUp::ClockPing { .. }) => dg_up[1] += 1,
             M::DgDown(DatagramDown::Pose { .. }) => dg_down[0] += 1,
             M::DgDown(DatagramDown::ClockPong { .. }) => dg_down[1] += 1,
+            M::DgUp(DatagramUp::Traffic(_)) => dg_up[2] += 1,
+            M::DgDown(DatagramDown::Traffic(_)) => dg_down[2] += 1,
             M::QueryQ(_) | M::QueryA(_) => {}
         }
     }
@@ -779,6 +1213,13 @@ fn every_message_has_a_vector() {
         ("LobbyState", &states[..]),
         ("Activity", &activities[..]),
         ("ChatRefusal", &chat[..]),
+        ("GameRefusal", &game_refusals[..]),
+        ("GamePhase", &phases[..]),
+        ("GameTarget", &targets[..]),
+        ("TrafficMode", &traffic_modes[..]),
+        ("InviteEnd", &invite_ends[..]),
+        ("InviteRefusal", &invite_refusals[..]),
+        ("PresenceState", &presence_states[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),
     ] {
@@ -822,11 +1263,19 @@ fn the_hello_and_the_version_refusal_never_change() {
     assert!(w.starts_with("The server is older than this game"), "{w}");
     let w = version_words("the host", PROTOCOL_VERSION + 1);
     assert!(w.starts_with("This game is older than the host"), "{w}");
+    // The game's dialog finds the words in a connection error and in a bare refusal, and nothing else (#754).
+    for words in [version_words("the host", PROTOCOL_VERSION + 1), version_words("the server", PROTOCOL_VERSION - 1)] {
+        assert_eq!(ob_net_proto::version_words_in(&words), Some(words.as_str()));
+        let wrapped = format!("could not connect: {words}");
+        assert_eq!(ob_net_proto::version_words_in(&wrapped), Some(words.as_str()));
+    }
+    assert_eq!(ob_net_proto::version_words_in("the room is full (8 players at most)"), None);
+    assert_eq!(ob_net_proto::version_words_in("could not connect: timed out"), None);
 }
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 4, "a new version needs its own vectors and a row in the spec's table");
+    assert_eq!(PROTOCOL_VERSION, 5, "a new version needs its own vectors and a row in the spec's table");
     assert_eq!(ALPN, b"overbright/1");
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
@@ -862,6 +1311,17 @@ fn the_spec_names_this_versions_digest() {
     }
 }
 
+/// Version 4 shipped in 0.13: its vectors keep their bytes, so the digest of version 4's own vectors still equals
+/// its row of the spec's table.
+#[test]
+fn version_4_vectors_are_byte_identical() {
+    let d = digest(&v4_vectors());
+    let spec = spec();
+    let row = spec.lines().find(|l| l.starts_with("| 4 |")).expect("the spec's version table has a row for version 4");
+    assert!(row.contains(&format!("sha256:{d}")), "a version 4 vector changed (digest now {d}); row: {row}");
+    assert_eq!(d, "eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769");
+}
+
 #[test]
 fn the_spec_limits_table_equals_the_constants() {
     let spec = spec();
@@ -884,12 +1344,23 @@ fn the_spec_limits_table_equals_the_constants() {
         ("MAX_SCORE", u64::from(MAX_SCORE)),
         ("CHAT_CHARS", CHAT_CHARS as u64),
         ("MAX_MUTED", MAX_MUTED as u64),
+        ("MAX_LISTED_GAMES", MAX_LISTED_GAMES as u64),
+        ("MAX_GAME_CODE", MAX_GAME_CODE),
+        ("WORLD_BATCH", WORLD_BATCH as u64),
+        ("MAX_WORLD_LIST", MAX_WORLD_LIST as u64),
+        ("HUB_BATCH", HUB_BATCH as u64),
     ];
     for (n, val) in rows {
         let want = format!("| `{n}` | {val} |");
         assert!(spec.contains(&want), "the spec's limits table lacks `{want}`");
     }
-    for (n, bit) in [("SERVER_QUERY", features::SERVER_QUERY), ("CHAT", features::CHAT)] {
+    for (n, bit) in [
+        ("SERVER_QUERY", features::SERVER_QUERY),
+        ("CHAT", features::CHAT),
+        ("GAME_ROOMS", features::GAME_ROOMS),
+        ("WORLD", features::WORLD),
+        ("HUB", features::HUB),
+    ] {
         let want = format!("| `{n}` | {bit} |");
         assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");
     }

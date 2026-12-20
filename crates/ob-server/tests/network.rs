@@ -114,6 +114,7 @@ impl Bot {
                 ClientEvent::Pose { player, pose, local_us } => {
                     self.poses.entry(player).or_default().push((pose, local_us))
                 }
+                ClientEvent::Traffic { .. } => {}
                 ClientEvent::Closed(why) => self.closed = Some(why),
             }
         }

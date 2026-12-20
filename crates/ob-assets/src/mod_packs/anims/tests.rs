@@ -192,3 +192,22 @@ fn credits_and_save_texts_come_from_the_pack() {
     assert_eq!(t::memcard(&root, "memcard/LOCALE_ENGLISH.loc"), native);
     assert!(t::check_mod(&pack.0)[0].1.is_err());
 }
+
+/// Two spellings of a unit's folder (possible on Linux): the pack's file is found in the same one whatever order
+/// the file system lists them in (the smallest name, as `dir_order` says), not in whichever came first.
+#[test]
+fn two_spellings_of_a_units_folder_find_the_same_files_in_any_listing_order() {
+    use ob_core::dir_order::{Order, set_order};
+    let pack = Pack::new("spellings");
+    std::fs::create_dir_all(pack.0.join("world/l4ra/anim")).unwrap();
+    pack.put("world/L4RA/anim/mine.banks.toml", "");
+    let mut seen = Vec::new();
+    for order in [Order::Native, Order::Reverse, Order::Shuffle(1), Order::Shuffle(2), Order::Shuffle(3)] {
+        set_order(order);
+        // The unit's name in any case: a spelling that exists exactly wins; else the smallest.
+        seen.push(files_of(&pack.0, &["world", "l4Ra", "anim"], ".banks.toml").len());
+        seen.push(files_of(&pack.0, &["world", "L4RA", "anim"], ".banks.toml").len());
+    }
+    set_order(Order::Native);
+    assert_eq!(seen, vec![1; 10], "{seen:?}");
+}

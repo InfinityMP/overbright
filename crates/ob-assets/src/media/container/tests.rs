@@ -1,6 +1,5 @@
 use super::*;
 use crate::media::audio::tests::{fixture, rng};
-use std::sync::atomic::Ordering;
 
 fn all(mut d: Box<dyn Demuxer>) -> (Vec<Packet>, Option<String>) {
     let mut v = Vec::new();
@@ -90,7 +89,7 @@ fn webm_and_matroska_give_video_and_audio_packets_in_file_order() {
 
 #[test]
 fn damaged_and_cut_containers_are_errors_never_panics() {
-    let before = crate::media::CAUGHT_PANICS.load(Ordering::Relaxed);
+    let before = crate::media::caught_panics_here();
     let mut next = rng(0xC0FFEE);
     let names: &[&str] = if cfg!(feature = "av1") { &["bars.ivf", "bars.webm", "bars.mkv"] } else { &["bars.ivf"] };
     for name in names {
@@ -112,5 +111,5 @@ fn damaged_and_cut_containers_are_errors_never_panics() {
             }
         }
     }
-    assert_eq!(crate::media::CAUGHT_PANICS.load(Ordering::Relaxed), before, "a container reader panicked on a damaged file");
+    assert_eq!(crate::media::caught_panics_here(), before, "a container reader panicked on a damaged file");
 }

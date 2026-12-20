@@ -4221,6 +4221,54 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     assert_eq!(ob_net::network_attempts(), net0, "the launcher itself opens no socket");
 }
 
+/// Refresh (#765): the only thing that asks a listed server anything, once per row and only the version question.
+#[test]
+fn refresh_asks_each_listed_server_once_and_nothing_else_does() {
+    use super::model::{FAKE_REFRESHES, FAKE_VP_TESTS};
+    use super::servers::Refreshed;
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let texts = |a: &App| -> Vec<String> { a.ui.widgets.iter().flat_map(|w| w.texts.iter().map(|t| t.text.clone())).collect() };
+    let has = |a: &App, s: &str| texts(a).iter().any(|t| t.contains(s));
+    FAKE_REFRESHES.with(|r| r.borrow_mut().clear());
+    FAKE_VP_TESTS.with(|n| n.set(0));
+    let net0 = ob_net::network_attempts();
+    let mut a = super::headless::state_app(&env, &fonts, "online-vp-servers", 1280, 720, 1.0).unwrap();
+    assert!(a.model.online.on && a.model.online.verified && a.model.online.servers.len() >= 2);
+    let n = a.model.online.servers.len();
+    // Opening the page, rebuilding, polling, adding and removing ask nobody.
+    a.refresh_online_code_for_test();
+    a.rebuild(&fonts);
+    assert!(!a.poll_jobs(&fonts));
+    a.model.vp.add = "203.0.113.9:27040".into();
+    a.event(&Event::Activate("vp_add_btn"));
+    a.event(&Event::Activate(format!("vp_remove_{}", n).leak()));
+    a.rebuild(&fonts);
+    assert!(FAKE_REFRESHES.with(|r| r.borrow().is_empty()), "nothing is probed before Refresh");
+    assert_eq!(FAKE_VP_TESTS.with(|c| c.get()), 0);
+    // Refresh: one question per row, in list order.
+    a.event(&Event::Activate("vp_refresh"));
+    assert!(a.model.vp.refreshing);
+    let asked: Vec<String> = a.model.online.servers.iter().map(|s| s.addr.clone()).collect();
+    assert_eq!(FAKE_REFRESHES.with(|r| r.borrow().clone()), asked);
+    a.event(&Event::Activate("vp_refresh"));
+    assert_eq!(FAKE_REFRESHES.with(|r| r.borrow().len()), n, "a second press while it runs asks nobody again");
+    while a.model.vp.refreshing {
+        a.poll_jobs(&fonts);
+    }
+    a.rebuild(&fonts);
+    assert_eq!(a.model.vp.refreshed.len(), n);
+    assert!(a.model.vp.refreshed.iter().any(|(_, r)| *r == Refreshed::Fits));
+    assert!(has(&a, "speaks your game's online version"));
+    // The pins and the list are untouched by it, and nothing else was asked afterwards.
+    assert!(a.model.online.servers.iter().all(|s| asked.contains(&s.addr)));
+    a.rebuild(&fonts);
+    a.poll_jobs(&fonts);
+    assert_eq!(FAKE_REFRESHES.with(|r| r.borrow().len()), n);
+    assert_eq!(FAKE_VP_TESTS.with(|c| c.get()), 0, "Refresh signs nobody in");
+    assert_eq!(ob_net::network_attempts(), net0);
+}
+
 /// Every verified-play state fits and stays operable at the resolution matrix (nothing lies outside the window, every
 /// button can be reached by the keys).
 #[test]
@@ -4235,7 +4283,7 @@ fn the_verified_play_states_fit_every_size_and_every_button_can_be_reached() {
             }
             let order = a.ui.focus_order();
             if state == "online-vp-servers" {
-                for id in ["vp_on", "vp_add", "vp_add_btn", "vp_test_0", "vp_export_0", "vp_delete_0", "vp_remove_0", "vp_trust_2", "vp_keep_2", "vp_test_3"] {
+                for id in ["vp_on", "vp_refresh", "vp_add", "vp_add_btn", "vp_test_0", "vp_export_0", "vp_delete_0", "vp_remove_0", "vp_trust_2", "vp_keep_2", "vp_test_3"] {
                     assert!(order.contains(&id), "{state} {w}x{h}: {id} cannot be focused: {order:?}");
                 }
             }

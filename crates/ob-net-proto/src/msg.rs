@@ -228,6 +228,101 @@ pub enum ClientMsg {
     /// its name and its connection for the rest of the room's life, until the host lets it in again
     /// ([`ClientMsg::LetRejoin`]). Not the host itself.
     Kick { player: u32 },
+    /// Game rooms (version 5, [`features::GAME_ROOMS`](crate::features::GAME_ROOMS)): the server's lobby games from
+    /// game number `from` on, at most [`limits::MAX_LISTED_GAMES`] ([`ServerMsg::GameList`]). Asked before a join (or
+    /// in a room); the server rate limits it.
+    ListGames { from: u32 },
+    /// Game rooms (version 5): make a new lobby game on this server with this player as its host and `setup` staged.
+    /// The answer is [`ServerMsg::Joined`], the room state and [`ServerMsg::GameCreated`] with the game's join code, or
+    /// [`ServerMsg::GameRefused`] (the connection stays, not in a room). `features` as in [`ClientMsg::Join`].
+    CreateGame { profile: Profile, setup: LobbySetup, features: u32 },
+    /// Game rooms (version 5): join a lobby game of this server, by its number from the list (an open game only) or
+    /// by its join code (any game; the server resolves it). The answer is a join's, or [`ServerMsg::GameRefused`].
+    JoinGame { target: GameTarget, profile: Profile, features: u32 },
+    /// Enter the server's shared world (version 5, [`features::WORLD`](crate::features::WORLD), #759): a free roam with
+    /// no host, in one of the server's world instances. `instance`: the one to enter (numbered from 1), or `None` for
+    /// the server's pick (the lowest-numbered one with room, a new one when every one is full). The server answers
+    /// [`ServerMsg::Joined`] and the world's players ([`ServerMsg::World`]), or a refusal (no world on this server,
+    /// the picked instance full, every instance full, the name taken). `features`: as in [`ClientMsg::Join`].
+    JoinWorld { profile: Profile, resume: Option<Resume>, instance: Option<u16>, features: u32 },
+    /// Ask for the server's world instances and how full each is (version 5, world): the answer is
+    /// [`ServerMsg::Worlds`]. Taken after the hello, joined or not.
+    WorldList,
+    /// Shared traffic (version 5, [`features::TRAFFIC`](crate::features::TRAFFIC), #864): this player's car hit the
+    /// group's shared traffic car `car` (its [`SharedCar::id`]) and runs it from now on in its own game, as offline
+    /// after a hit, sending its states up in its own [`DatagramUp::Traffic`]. `epoch`: the [`TrafficRole::epoch`] the
+    /// player holds; a stale one, a car already held or one the group does not have is ignored. The group learns who
+    /// holds it from the next [`ServerMsg::Traffic`].
+    TrafficTake { epoch: u16, car: u32 },
+    /// Shared traffic (version 5): cars this player held (or ran as the group's owner until a moment ago) go back to
+    /// the group's owner with their last states, at most [`limits::TRAFFIC_GIVE`]. The server hands them on in
+    /// [`ServerMsg::TrafficCars`].
+    TrafficGive { epoch: u16, cars: Vec<SharedCar> },
+    /// Enter the server's Server Lobby (version 5, [`features::HUB`](crate::features::HUB), #772): from a greeted
+    /// connection that is in no room. The player is listed in the lobby's presence under `profile` and gets
+    /// [`ServerMsg::HubEntered`], then the presence list ([`ServerMsg::Presence`]) and the open lobbies
+    /// ([`ServerMsg::Lobbies`]), then their changes. A second one in the lobby changes the profile. Refusals are
+    /// [`ServerMsg::HubRefused`] and keep the connection.
+    EnterHub { profile: Profile, features: u32 },
+    /// Invite a player of the Server Lobby's presence list (its number there) into the lobby game this player is in
+    /// (version 5, hub). The answer is [`ServerMsg::InviteSent`] or [`ServerMsg::InviteRefused`].
+    Invite { player: u32 },
+    /// Accept or decline an invite ([`ServerMsg::Invited`]) by its number (version 5, hub). Accepting joins the game as
+    /// [`ClientMsg::JoinGame`] does (also a code game: the invite is the admission), from the Server Lobby only.
+    AnswerInvite { invite: u32, accept: bool },
+}
+
+/// Which game a [`ClientMsg::JoinGame`] means (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GameTarget {
+    /// The game's number in [`ServerMsg::GameList`]: an [`Access::Open`] game only.
+    Listed { game: u32 },
+    /// The game's join code (its [`CODE_BITS`](crate::game_code::CODE_BITS) bits, see [`crate::game_code`]).
+    Code { code: u64 },
+}
+
+/// One lobby game in a [`ServerMsg::GameList`] (version 5): what the LAN tab's list shows. Nothing about the players
+/// but how many there are; a code game shows its lock (its `setup.access`), never its code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameEntry {
+    /// The game's number on this server (counts up, never reused while the server runs).
+    pub game: u32,
+    pub setup: LobbySetup,
+    /// Players in it now, at most `setup.max_players`.
+    pub racers: u8,
+    pub phase: GamePhase,
+}
+
+/// Where a listed game is (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GamePhase {
+    /// Players are in the game room.
+    Waiting,
+    /// The host's Start counts down.
+    Countdown,
+    /// A race is loading or running.
+    Racing,
+}
+
+/// Why the server did not list, make or join a game (version 5). The connection stays as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GameRefusal {
+    /// The server has no game rooms, or the request did not take [`features::GAME_ROOMS`](crate::features::GAME_ROOMS).
+    Off,
+    /// No game has this number or this code (a wrong code counts as a miss against the asker's address).
+    NoSuchGame,
+    /// The game takes players with its join code only.
+    NeedsCode,
+    /// Too many wrong codes from this address: no code is looked up for it for this many more seconds.
+    LockedOut { seconds: u16 },
+    /// Too many wrong codes on the whole server just now: no code is looked up for anybody for a moment.
+    Busy,
+    /// Lists or new games asked too fast.
+    TooFast,
+    /// This address holds as many games as it may, or the server as many rooms as it may.
+    TooManyGames,
+    /// The game's setup was refused (the track, the mode).
+    Setup(ErrorCode),
 }
 
 /// A key and its Ed25519 signature (the signature's two 32-byte halves, R and S) of what the receiver names.
@@ -336,6 +431,14 @@ pub enum RefuseReason {
     Other(String),
     /// The server removed this player from the room (repeated flagged results); the host can let it in again.
     Removed,
+    /// The server runs no shared world (version 5, [`ClientMsg::JoinWorld`]).
+    NoWorld,
+    /// The server has no Server Lobby, or the request did not take [`features::HUB`](crate::features::HUB) (version 5,
+    /// [`ClientMsg::EnterHub`]).
+    NoHub,
+    /// The profile's car is not one this server's car table lets a player drive (version 5, #760): an unknown car
+    /// number, or a car no player can own (traffic). Only a server that has the operator's game data checks this.
+    BadCar,
 }
 
 /// Why the server removed a client.
@@ -351,6 +454,14 @@ pub enum KickReason {
     Replaced,
     ServerClosing,
     Other(String),
+    /// The key this connection proved is on the operator's ban list (version 5, #760).
+    Banned,
+    /// The operator took this key off the server, or the server took it out of the shared world for flagged poses
+    /// (version 5, #760): the key and the name may come back after `secs` seconds.
+    Barred { secs: u32 },
+    /// The shared world needs a proven player key ([`ClientMsg::ChatKey`]) soon after the join and none came
+    /// (version 5, #760).
+    NoKey,
 }
 
 /// A request the server did not act on (the connection stays).
@@ -385,6 +496,15 @@ pub enum ErrorCode {
     TooManyPlayers,
     /// Lobby messages faster than the server takes them.
     TooFast,
+    /// A request a shared world room has no use for (version 5): it has no host, no lobby game, no race and no
+    /// handover.
+    InWorld,
+    /// The server runs no shared world (version 5): its operator turned it off, or it never offers one.
+    NoWorld,
+    /// A new name the server's name filter refuses (version 5, #760).
+    BadName,
+    /// A new car this server's car table does not let a player drive (version 5, #760).
+    BadCar,
 }
 
 /// How far a room's race is.
@@ -624,6 +744,253 @@ pub enum ServerMsg {
     /// The players of the room the host muted (version 4, chat), at most [`limits::MAX_MUTED`]; sent to the room's
     /// chat players when it changes and to a joiner when it is not empty.
     ChatMuted { players: Vec<u32> },
+    /// Game rooms (version 5): the server's lobby games from the asked number on, by number, at most
+    /// [`limits::MAX_LISTED_GAMES`]; `more` when there are games past the last one (ask again from its number + 1).
+    GameList { games: Vec<GameEntry>, more: bool },
+    /// Game rooms (version 5), to the host of a game it just made: the game's number and its join code (the server
+    /// makes it; it ends when the game's room closes). Only the host gets it.
+    GameCreated { game: u32, code: u64 },
+    /// Game rooms (version 5): the list, the new game or the join was refused, and why.
+    GameRefused(GameRefusal),
+    /// The players of this player's world instance (version 5, world): who is new or changed (name, car, colour,
+    /// activity) and who left, with the instance's number and how full it is. A joiner gets the whole instance in
+    /// updates of at most [`limits::WORLD_BATCH`] players (itself in the first); then every member gets one update
+    /// per change. A world has no room state ([`ServerMsg::Room`] is never sent in one).
+    World(WorldUpdate),
+    /// The server's world instances (version 5, world), the answer to [`ClientMsg::WorldList`]: each one that has
+    /// players, by number, at most [`limits::MAX_WORLD_LIST`], and the capacity every instance has.
+    Worlds { capacity: u16, instances: Vec<WorldInstance> },
+    /// Shared traffic (version 5, [`features::TRAFFIC`](crate::features::TRAFFIC), #864): this player's part in the
+    /// shared traffic now. Sent when it changes (joining, a group forming, merging or splitting, a new owner, a car
+    /// taken or given back) and to a joiner in free roam.
+    Traffic(TrafficRole),
+    /// Shared traffic (version 5), to a group's owner: cars it runs from now on, with their last states (the previous
+    /// owner's cars when it left or its group merged into this one, cars a player gave back), at most
+    /// [`limits::MAX_TRAFFIC_CARS`]. `epoch` is the group's.
+    TrafficCars { epoch: u16, cars: Vec<SharedCar> },
+    /// The answer to a good [`ClientMsg::EnterHub`] (version 5, hub): this player's number in the presence list (the
+    /// number it plays under in the games and the world it enters from the lobby).
+    HubEntered { player: u32 },
+    /// The Server Lobby's players and what each is doing (version 5, hub): to a player in the lobby, the whole list
+    /// when it enters (in updates of at most [`limits::HUB_BATCH`]), then the changes, at most one round a second.
+    Presence(PresenceUpdate),
+    /// The server's lobby games (version 5, hub): to a player in the lobby, every game when it enters (in updates of at
+    /// most [`limits::MAX_LISTED_GAMES`]), then the changes, at most one round a second.
+    Lobbies(LobbyUpdate),
+    /// An invite into a lobby game for this player (version 5, hub). Answer with [`ClientMsg::AnswerInvite`].
+    Invited(InviteInfo),
+    /// To the inviter: the invite went out under this number (version 5, hub).
+    InviteSent { invite: u32, to: u32 },
+    /// An invite ended (version 5, hub): an answer goes to the inviter; an expiry, a side leaving or the game closing to
+    /// both sides still there.
+    InviteEnded { invite: u32, why: InviteEnd },
+    /// An invite or an answer the server did not act on, and why (version 5, hub). The connection stays.
+    InviteRefused(InviteRefusal),
+    /// A join from the Server Lobby (a game, the world, an invite's) or the lobby's own entry was refused (version 5,
+    /// hub): unlike [`ServerMsg::Refused`] the connection stays, in the lobby where it was.
+    HubRefused(RefuseReason),
+}
+
+/// How a room or world shares its traffic (version 5, #864), the operator's or host's setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrafficMode {
+    /// Players whose traffic areas touch share one traffic: one game runs it, the others draw it, and a car hit by one
+    /// player moves for all.
+    #[default]
+    Shared,
+    /// As [`Shared`](TrafficMode::Shared), but shared cars pass through the players that do not run them.
+    Ghost,
+    /// Every game runs its own traffic, as offline.
+    Local,
+}
+
+/// A player's part in the shared traffic (version 5, [`ServerMsg::Traffic`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficRole {
+    pub mode: TrafficMode,
+    /// The player's traffic group: 0 when it is alone (or the mode is `Local`), and then it runs its own traffic as
+    /// offline; else a number the server does not reuse while it runs.
+    pub group: u32,
+    /// Counts up with every change of the group (members, owner, held cars); traffic messages carry it.
+    pub epoch: u16,
+    /// The player whose game runs the group's traffic (0 when alone).
+    pub owner: u32,
+    /// The group's players, ascending, at most [`limits::MAX_TRAFFIC_GROUP`] (none when alone).
+    pub members: Vec<u32>,
+    /// Shared cars a player other than the owner runs after hitting them, at most [`limits::MAX_TRAFFIC_HELD`].
+    pub held: Vec<TrafficHold>,
+}
+
+/// A shared car one player runs (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficHold {
+    pub car: u32,
+    pub player: u32,
+}
+
+/// Bits of [`SharedCar::flags`].
+pub mod car_flags {
+    /// The car was hit and rolls free (the game's MeloMvr), off its lane.
+    pub const HIT: u8 = 1;
+    pub const BRAKE: u8 = 2;
+    pub const HEADLIGHTS: u8 = 4;
+    /// All defined bits; a message with another bit set is malformed.
+    pub const ALL: u8 = 7;
+}
+
+/// One shared traffic car at one moment (version 5, #864): what another game needs to draw it and to meet it.
+/// Units as in [`Pose`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharedCar {
+    /// The car's identity in the server's session: the number of the player whose game placed it times 65536 plus
+    /// that game's count of placements (a car placed again is a new car).
+    pub id: u32,
+    /// The car's model: the game's car type number.
+    pub model: u16,
+    /// [`car_flags`] bits.
+    pub flags: u8,
+    pub position: [f32; 3],
+    /// Unit quaternion x, y, z, w.
+    pub orientation: [f32; 4],
+    pub velocity: [f32; 3],
+}
+
+/// Shared traffic cars at one moment (version 5, the datagrams [`DatagramUp::Traffic`] and
+/// [`DatagramDown::Traffic`]): at most [`limits::TRAFFIC_BATCH`], so a batch fits a datagram.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TrafficBatch {
+    pub group: u32,
+    pub epoch: u16,
+    /// When the states were taken: microseconds of the server clock (as the sender estimates it), modulo 2^32.
+    pub sent_us: u32,
+    pub cars: Vec<SharedCar>,
+}
+
+/// What a player of the Server Lobby's presence list is doing (version 5, hub). The server derives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PresenceState {
+    /// In the Server Lobby itself.
+    InHub,
+    /// In a lobby game (its number in the lobby list; `None`: a room that is not a listed game).
+    InGame { game: Option<u32> },
+    /// Racing in a lobby game's race.
+    Racing { game: Option<u32> },
+    /// In the shared world, in this instance (from 1).
+    FreeRoam { instance: u16 },
+}
+
+/// One player of the Server Lobby's presence list (version 5, hub).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceEntry {
+    pub id: u32,
+    pub profile: Profile,
+    pub state: PresenceState,
+}
+
+/// A change of the Server Lobby's presence list (version 5, hub): see [`ServerMsg::Presence`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceUpdate {
+    /// Players in the presence list now.
+    pub count: u16,
+    /// New or changed players, at most [`limits::HUB_BATCH`]; a known number replaces what the receiver had.
+    pub players: Vec<PresenceEntry>,
+    /// Players that left the list, at most [`limits::HUB_BATCH`].
+    pub left: Vec<u32>,
+}
+
+/// A change of the Server Lobby's list of lobby games (version 5, hub): see [`ServerMsg::Lobbies`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbyUpdate {
+    /// Games on the server now.
+    pub count: u16,
+    /// New or changed games, at most [`limits::MAX_LISTED_GAMES`]; a known number replaces what the receiver had.
+    pub games: Vec<GameEntry>,
+    /// Games that closed, at most [`limits::MAX_LISTED_GAMES`].
+    pub closed: Vec<u32>,
+}
+
+/// An invite for this player (version 5, hub): see [`ServerMsg::Invited`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteInfo {
+    pub invite: u32,
+    /// The inviter's number in the presence list.
+    pub from: u32,
+    /// The game, as the lobby list shows it.
+    pub game: GameEntry,
+}
+
+/// How an invite ended (version 5, hub).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InviteEnd {
+    /// The invited player accepted and is in the game.
+    Accepted,
+    Declined,
+    /// Nobody answered in time.
+    Expired,
+    /// The other side left (the server, the Server Lobby, or the inviter its game).
+    Left,
+    /// The game closed.
+    GameClosed,
+    /// The invited player accepted but the join was refused (the game full, its name taken there, removed).
+    NotJoined,
+}
+
+/// Why the server did not act on an invite or an answer (version 5, hub).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InviteRefusal {
+    /// The server has no Server Lobby, or this player did not enter it.
+    Off,
+    /// Accepting is taken from the Server Lobby only (leave the game or the world first).
+    NotInHub,
+    /// No player of the presence list has this number.
+    NoSuchPlayer,
+    /// An invite for oneself.
+    Yourself,
+    /// The inviter is in no lobby game.
+    NotInGame,
+    /// The invited player is in the game already.
+    AlreadyThere,
+    /// An invite from this player to that one is open already.
+    AlreadyInvited,
+    /// Invites sent faster than the server's allowance.
+    TooFast,
+    /// The inviter has as many open invites as it may, or the invited player as many as it may get.
+    TooMany,
+    /// That player declined this inviter's invite a short while ago.
+    Cooldown,
+    /// No open invite for this player has this number.
+    NoSuchInvite,
+}
+
+/// One player of a shared world instance (version 5, world): what the others draw and list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldPlayer {
+    pub id: u32,
+    pub profile: Profile,
+    pub activity: Activity,
+}
+
+/// A change of a world instance's players (version 5, world): see [`ServerMsg::World`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldUpdate {
+    /// The instance's number, from 1.
+    pub instance: u16,
+    /// The players in the instance now (never above `capacity`).
+    pub count: u16,
+    /// The most players the instance takes (the operator's setting).
+    pub capacity: u16,
+    /// Players that are new or changed, at most [`limits::WORLD_BATCH`]; a known number replaces what the receiver had.
+    pub players: Vec<WorldPlayer>,
+    /// Players that left, at most [`limits::WORLD_BATCH`].
+    pub left: Vec<u32>,
+}
+
+/// One world instance in [`ServerMsg::Worlds`] (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldInstance {
+    /// From 1.
+    pub instance: u16,
+    pub players: u16,
 }
 
 /// How far the carried race was.
@@ -722,7 +1089,7 @@ pub enum RemovedReason {
 }
 
 /// Client to server, as datagrams.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DatagramUp {
     Pose(Pose),
     /// Clock sync: `client_us` is the client's own clock, echoed back.
@@ -730,10 +1097,14 @@ pub enum DatagramUp {
         id: u16,
         client_us: u64,
     },
+    /// Shared traffic (version 5, #864): the cars this player's game runs for its group (the owner's, or the ones
+    /// it holds), at most [`limits::TRAFFIC_BATCH`] a datagram; the server passes each car on to the members that are
+    /// near it.
+    Traffic(TrafficBatch),
 }
 
 /// Server to client, as datagrams.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DatagramDown {
     Pose {
         player: u32,
@@ -745,4 +1116,7 @@ pub enum DatagramDown {
         client_us: u64,
         server_us: u64,
     },
+    /// Shared traffic (version 5, #864): the group's cars near this player, from the game that runs them, as the
+    /// server picked them for this player (nearer cars more often, within the player's allowance).
+    Traffic(TrafficBatch),
 }

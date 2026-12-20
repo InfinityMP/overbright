@@ -72,8 +72,14 @@ pub(crate) enum Menu {
     LanServers(f32, bool),
     /// The LAN tab's Host Game / Join Game / Leave Game (online play on only, #745).
     LanOnline(Box<crate::menus::lan_online::LanOnline>),
+    /// Connecting to a listed server from the Online tab (online play on, #768): its key check and Choose profile.
+    OnlineServer(Box<crate::menus::online_server::OnlineServer>),
     /// PC_OL_Lobby, the LAN tab with online play on (#747): the games on this network.
     LanLobby(Box<screens::LanLobby>),
+    /// The Servers screen (#766): the player's own list, from UI_Main's Online with online play on.
+    Servers(Box<screens::Servers>),
+    /// The Server Lobby hub (#773): the open lobbies and the players on the server the player connected to.
+    ServerLobby(Box<screens::ServerLobby>),
     /// Event Results after a race from the LAN lobby (#752): UI_PostRaceResults in its online form.
     // Opened by the end of a race from the lobby (#751, `online_lobby_results`), the tests and the shots.
     #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]
@@ -299,6 +305,8 @@ pub(crate) enum MenuKind {
     Trials,
     TrialActions,
     TrialCars,
+    /// The Online Main Menu (UI_OLMAIN in game mode 8, #769): the frame of the Server Lobby with the items that work.
+    OnlineMain,
     Options,
     Rewards,
     Profile,
@@ -344,6 +352,7 @@ impl MenuKind {
             | MenuKind::Trials
             | MenuKind::TrialActions
             | MenuKind::TrialCars => "UI_QRModeSelect",
+            MenuKind::OnlineMain => "UI_OLMAIN",
             MenuKind::Options => "UI_OptionsMain",
             MenuKind::Rewards => "UI_CribRewardOptionsMain",
             MenuKind::Profile => "UI_ProfileManager",

@@ -2517,7 +2517,7 @@ dependencies = [
 
 [[package]]
 name = "nfsu2"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -2684,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "ob-asset-format"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -2707,7 +2707,7 @@ dependencies = [
 
 [[package]]
 name = "ob-assets"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -2743,7 +2743,7 @@ dependencies = [
 
 [[package]]
 name = "ob-audio"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "cpal",
  "glam",
@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "ob-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2779,7 +2779,7 @@ dependencies = [
 
 [[package]]
 name = "ob-formats"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "ob-launcher"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "ab_glyph",
  "cpal",
@@ -2835,11 +2835,11 @@ dependencies = [
 
 [[package]]
 name = "ob-look"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "ob-map"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -2855,7 +2855,7 @@ dependencies = [
 
 [[package]]
 name = "ob-menus"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2879,7 +2879,7 @@ dependencies = [
 
 [[package]]
 name = "ob-net"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "libc",
  "log",
@@ -2892,11 +2892,12 @@ dependencies = [
  "sha2",
  "spake2",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "ob-net-proto"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "postcard",
  "serde",
@@ -2905,7 +2906,7 @@ dependencies = [
 
 [[package]]
 name = "ob-operator"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -2919,7 +2920,7 @@ dependencies = [
 
 [[package]]
 name = "ob-pad"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "gilrs",
  "libc",
@@ -2933,11 +2934,11 @@ dependencies = [
 
 [[package]]
 name = "ob-presence"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "ob-render"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "ash",
@@ -2964,11 +2965,12 @@ dependencies = [
 
 [[package]]
 name = "ob-server"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "env_logger",
  "getrandom 0.3.4",
  "glam",
+ "libc",
  "log",
  "ob-core",
  "ob-map",
@@ -2986,7 +2988,7 @@ dependencies = [
 
 [[package]]
 name = "ob-settings"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "env_logger",
  "glam",
@@ -2998,7 +3000,7 @@ dependencies = [
 
 [[package]]
 name = "ob-sim"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3022,7 +3024,7 @@ dependencies = [
 
 [[package]]
 name = "ob-studio"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -3048,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "ob-studio-gui"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3082,7 +3084,7 @@ dependencies = [
 
 [[package]]
 name = "ob-testcity"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "glam",
  "ob-formats",
@@ -3090,11 +3092,11 @@ dependencies = [
 
 [[package]]
 name = "ob-testkit"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "ob-verify"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "glam",
  "ob-assets",
@@ -3109,7 +3111,7 @@ dependencies = [
 
 [[package]]
 name = "ob-verify-worker"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "glam",
  "landlock",
@@ -3128,7 +3130,7 @@ dependencies = [
 
 [[package]]
 name = "ob-world"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "glam",

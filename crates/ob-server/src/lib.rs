@@ -13,16 +13,20 @@
 //! capped and validated by `ob-net-proto` before it gets here, every client is rate limited, and a client that sends
 //! garbage or floods is removed.
 
+pub mod config;
 pub mod failover;
 mod activity;
 mod chat;
+mod games;
 mod handover;
 mod hub;
+mod interest;
 mod lobby;
 #[cfg(feature = "store")]
 pub mod kit;
 pub mod operator;
 mod plausible;
+mod presence;
 pub mod query;
 mod race;
 mod race_carry;
@@ -31,14 +35,26 @@ pub mod rendezvous;
 #[cfg(feature = "store")]
 pub mod run_store;
 mod server;
+mod traffic;
+pub mod smoke;
 #[cfg(feature = "store")]
 pub mod trials;
+mod trust;
+mod world;
 #[cfg(feature = "store")]
 pub mod verified;
 pub mod witness;
 
-pub use hub::{ALL_MODES, ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable, mode_bit, native_race_type};
+pub use games::GameLimits;
+pub use interest::InterestLimits;
+pub use traffic::TrafficLimits;
+pub use presence::HubLimits;
+pub use hub::{
+    ALL_MODES, ConnId, Hub, MIN_MESSAGE_CAP, MIN_PLAYER_BYTES_PER_SEC, Out, ServerConfig, TrackRules, TrackTable, Traffic, mode_bit,
+    native_race_type,
+};
 pub use query::{QueryLimiter, QueryLimits, QueryState};
 pub use relay::{RelayConfig, RelayState, RelayStats};
 pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
+pub use trust::{CarRules, CarTable, Moderation, fingerprint_ok as trust_fingerprint_ok, parse_name_filter};
 pub use server::{RvStatus, Server, ServerError, ServerHandle};
