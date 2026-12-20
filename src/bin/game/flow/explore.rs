@@ -274,7 +274,7 @@ impl Game {
             ob_world::traffic::place::traffic_fill_apply(&d.world, t, plan, false, None);
         }
         self.placed_traffic_renderers(
-            traffic.iter().flat_map(|t| t.cars.iter().filter(|c| c.lane.is_some()).map(|c| (&c.id, &*c.car))),
+            traffic.iter().flat_map(|t| t.cars.iter().filter(|c| c.placed()).map(|c| (&c.id, &*c.car))),
         );
         self.sim.traffic = traffic;
         // The world generator in the world's car field.

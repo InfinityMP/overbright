@@ -1,6 +1,7 @@
 use crate::*;
 
 pub mod place;
+pub mod shared;
 pub mod think;
 
 /// One traffic car (see docs/formats.md, "Traffic"): its model, where it
@@ -61,9 +62,20 @@ pub struct TrafficCar {
     /// once the car is [`TRAFFIC_LOCATOR_STEP`] from where it was last
     /// asked.
     pub coord: Option<ob_formats::formats::road_data::Locator>,
+    /// Online shared traffic (#864; 0 offline, never read there): the car's identity in its group, set when this game
+    /// placed it (a placement clears it, `place_traffic`) or took it over.
+    pub shared_id: u32,
+    /// Online shared traffic: another game runs this car and this one draws and meets it where that game says
+    /// ([`shared::SharedTraffic`]); no lane, think or mover of its own. Always false offline.
+    pub remote: bool,
 }
 
 impl TrafficCar {
+    /// On the road and drawn: placed on a lane (offline, `lane`), or a shared car another game runs (`remote`).
+    pub fn placed(&self) -> bool {
+        self.lane.is_some() || self.remote
+    }
+
     /// A road object for the other cars' road entries (0x6148F0 keeps a
     /// node's car when its +0x550 is set, `active`): placed and active. A
     /// pooled or paused car keeps its last place and velocity but is no
@@ -187,6 +199,12 @@ pub struct Traffic {
     /// 3 (0x430310 / 0x408CA0). The clone hides the race's traffic during
     /// the start scene's camera.
     pub paused: bool,
+    /// Online shared traffic (#864): None offline and when the game runs its own traffic alone, so nothing of it
+    /// reaches a native step.
+    pub shared: Option<Box<shared::SharedTraffic>>,
+    /// Online shared traffic: the pool's own size while it holds cars it took over (they go once parked,
+    /// [`shared::trim_pool`]); None offline.
+    pub pool_cap: Option<usize>,
 }
 
 impl Traffic {
@@ -262,6 +280,8 @@ impl Traffic {
             fill_step,
             filled: false,
             paused: false,
+            shared: None,
+            pool_cap: None,
         })
     }
     /// The pool's cars (0x412BE0, Traffic_AssignModels): each given a
@@ -329,6 +349,8 @@ impl Traffic {
                 held: false,
                 coast: None,
                 coord: None,
+                shared_id: 0,
+                remote: false,
             });
         }
         Ok(())
@@ -370,7 +392,7 @@ pub fn load_cars(root: &std::path::Path, names: &[&str]) -> Vec<Result<Car>> {
 pub fn traffic_lift_cars(traffic: Option<&Traffic>) -> Vec<ob_sim::chase::LiftCar> {
     traffic
         .into_iter()
-        .flat_map(|t| t.cars.iter().filter(|c| c.lane.is_some()))
+        .flat_map(|t| t.cars.iter().filter(|c| c.placed()))
         .filter_map(|c| lift_car(&c.car, &c.state))
         .collect()
 }

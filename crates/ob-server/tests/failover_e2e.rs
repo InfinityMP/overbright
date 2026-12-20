@@ -94,6 +94,7 @@ fn request(p: &P, bind_port: u16, deadline: Duration) -> Request {
         server,
         link: None,
         deadline,
+        traffic: false,
     }
 }
 

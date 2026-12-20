@@ -40,10 +40,24 @@ pub fn step_explore_traced(
         crate::step_drive(d, &crate::TickInputs { controls: player, dt }, rng, sounds);
         return;
     }
-    let racers: Vec<ob_sim::ai::traffic::Other> = e
+    // Online shared traffic (#864): None offline and alone, and then nothing below differs from the native step.
+    let shared = t.as_deref().and_then(|t| t.shared.as_deref()).map(|s| (s.owner, s.ghost));
+    if shared.is_some()
+        && let Some(t) = t.as_deref_mut()
+    {
+        crate::traffic::shared::shared_pre(t, dt);
+    }
+    let mut racers: Vec<ob_sim::ai::traffic::Other> = e
         .as_deref()
         .map_or(Vec::new(), |e| e.cars.iter().filter(|c| c.active).map(|c| traffic_body(&c.car, &c.state)).collect());
-    let before = t.as_deref_mut().map(|t| {
+    // The group's other players, as the owner's traffic sees human racers.
+    if shared.is_some_and(|s| s.0)
+        && let Some(s) = t.as_deref().and_then(|t| t.shared.as_deref())
+    {
+        racers.extend(s.humans());
+    }
+    // A member runs no placer and no thinks: the owner's cars come from the network.
+    let before = t.as_deref_mut().filter(|_| shared.is_none_or(|s| s.0)).map(|t| {
         traffic_think(
             &d.world,
             t,
@@ -60,6 +74,12 @@ pub fn step_explore_traced(
     });
     let placed: Vec<usize> =
         t.as_deref().map_or(Vec::new(), |t| (0..t.cars.len()).filter(|&i| t.cars[i].lane.is_some()).collect());
+    // The traffic's bodies in the step: the placed cars, and shared cars another game runs unless they pass through
+    // (Ghost). Offline the same as `placed`.
+    let ghost = shared.is_some_and(|s| s.1);
+    let bodies: Vec<usize> = t.as_deref().map_or(Vec::new(), |t| {
+        (0..t.cars.len()).filter(|&i| t.cars[i].lane.is_some() || (t.cars[i].remote && !ghost)).collect()
+    });
     // The slice's cars by identity, so the field's pairs follow their cars
     // as traffic is placed and parked.
     let ids: Vec<u64> = std::iter::once(0)
@@ -68,7 +88,7 @@ pub fn step_explore_traced(
                 .into_iter()
                 .flat_map(|e| e.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(j, _)| 1 + j as u64)),
         )
-        .chain(placed.iter().map(|&i| TRAFFIC_ID + i as u64))
+        .chain(bodies.iter().map(|&i| TRAFFIC_ID + i as u64))
         .collect();
     match (t.as_deref_mut(), e.as_deref_mut()) {
         (Some(t), _) => t.field.bind(&ids),
@@ -151,7 +171,7 @@ pub fn step_explore_traced(
             history = Some(&mut e.road_prev);
         }
         if let Some(t) = t.as_deref_mut() {
-            for c in t.cars.iter_mut().filter(|c| c.lane.is_some()) {
+            for c in t.cars.iter_mut().filter(|c| c.lane.is_some() || (c.remote && !ghost)) {
                 let input = if c.belt.belt.is_some() {
                     Input::Belt(c.controls)
                 } else if c.mover.is_some() {
@@ -200,6 +220,13 @@ pub fn step_explore_traced(
     if let (Some(t), Some(before)) = (t.as_deref_mut(), before) {
         traffic_settle(&d.world, &mut t.cars, &placed, &before, dt);
         traffic_contact_log(t.clock, &t.field, e.as_deref().map_or(0, |e| e.cars.len()));
+    }
+    if let Some(t) = t.as_deref_mut() {
+        if shared.is_some() {
+            crate::traffic::shared::shared_post(&d.world, t, d.state.position, dt);
+        } else if t.pool_cap.is_some() {
+            crate::traffic::shared::trim_pool(t);
+        }
     }
     d.state.finish_world_update(player_sample);
     d.impact_trigger();

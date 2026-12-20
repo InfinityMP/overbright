@@ -159,6 +159,8 @@ pub fn place_traffic(
         w.on_ground = true;
     }
     c.lane = Some(lane);
+    // A new placement is a new car for the shared traffic (#864; unused offline).
+    c.shared_id = 0;
     c.coast = None;
     c.coord = None;
     c.mover = Some(TrafficMover { position: at.truncate(), heading, speed });

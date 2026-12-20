@@ -531,9 +531,11 @@ pub const JAM_REACH: f32 = 250.0;
 /// The spacing itself (0x418240, [`spacing`]) is drawn once a pass for each
 /// human racer before the slots are walked (0x42F910), whether or not a car
 /// is then tried.
-pub fn placer_try_draws(rng: &mut GameRng, humans: u32) {
-    rng.below(humans);
+/// Returns the human racer drawn (0 for one alone).
+pub fn placer_try_draws(rng: &mut GameRng, humans: u32) -> u32 {
+    let pick = rng.below(humans);
     rng.unit(1.0);
+    pick
 }
 
 /// 0x42E9F0's measure of a try's point in a coordinate race (

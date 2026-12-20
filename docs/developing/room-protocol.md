@@ -19,7 +19,7 @@ is `crates/ob-net/src/pake.rs`.
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
-| 5 | 0.14 | `overbright/1` | sha256:00740f111d2e3062fe7fa1ab71c690b92ce0c31d1743954ccf2a0a4018be4edd |
+| 5 | 0.14 | `overbright/1` | sha256:a6d48c87100ac0e12f9615cdd536fbd8d39698405e94dc630431106a6699a5e4 |
 
 Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762)
 and the shared world room (#759); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
@@ -57,8 +57,9 @@ and its bytes, in the test's order).
 | `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
 | `GAME_ROOMS` | 4 | version 5: the server lists its lobby games, makes one for a host with a join code of its own and resolves the code for a joiner (#762) |
 | `WORLD` | 8 | version 5: the server runs a shared world (#759, below) |
+| `TRAFFIC` | 16 | version 5: shared traffic in free roam (#864, below) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS` and `WORLD`; each feature's change
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD` and `TRAFFIC`; each feature's change
 sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
 `ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
 game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
@@ -96,6 +97,12 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 - `ServerMsg::World(WorldUpdate)` (22) and `Worlds { capacity, instances }` (23), appended.
 - `RefuseReason::NoWorld` (8); `ErrorCode::InWorld` (17) and `NoWorld` (18), appended.
 - Limits `WORLD_BATCH` and `MAX_WORLD_LIST`; the feature bit `WORLD` (8). Rules: "The shared world" below.
+- Shared traffic (#864), after the world's: `ClientMsg::TrafficTake { epoch, car }` (27) and `TrafficGive { epoch,
+  cars }` (28); `ServerMsg::Traffic(TrafficRole)` (24) and `TrafficCars { epoch, cars }` (25); the datagrams
+  `DatagramUp::Traffic(TrafficBatch)` and `DatagramDown::Traffic(TrafficBatch)` (2 both); the types `TrafficMode`,
+  `TrafficRole`, `TrafficHold`, `SharedCar`, `TrafficBatch` and the flags `car_flags`. Limits `TRAFFIC_BATCH`,
+  `MAX_TRAFFIC_CARS`, `TRAFFIC_GIVE`, `MAX_TRAFFIC_GROUP`, `MAX_TRAFFIC_HELD`; the feature bit `TRAFFIC` (16). The
+  datagram enums are no longer `Copy` (a batch holds a list). Rules: "Shared traffic" below.
 - A version 4 build (0.13) is refused at the hello with the version refusal every version keeps, so its own dialog says "This game is older than the server (online version 4
   here, 5 there): update Overbright to play with it."; this build at a version 4 server says "The server is older
   than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
@@ -158,6 +165,11 @@ constants.
 | `MAX_GAME_CODE` | 35184372088831 | a game's join code, 45 bits (version 5) |
 | `WORLD_BATCH` | 32 | players one world update names, new or changed and left each (version 5) |
 | `MAX_WORLD_LIST` | 64 | world instances one `Worlds` answer lists (version 5) |
+| `TRAFFIC_BATCH` | 9 | shared traffic cars in one datagram (version 5; the largest such datagram is 456 bytes) |
+| `MAX_TRAFFIC_CARS` | 64 | cars one `TrafficCars` hands over (version 5) |
+| `TRAFFIC_GIVE` | 16 | cars one `TrafficGive` gives back (version 5) |
+| `MAX_TRAFFIC_GROUP` | 32 | players one traffic group lists (version 5) |
+| `MAX_TRAFFIC_HELD` | 16 | cars of a group held by members (version 5) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -539,6 +551,60 @@ whole rule, every question length from 0 to the datagram cap, name rules, the si
 (a real server on loopback: content, size on the wire, silence, the rate limit, the operator's switch, a join beside
 queries) and `src/query.rs` of both crates.
 
+## Shared traffic (version 5, the `TRAFFIC` feature bit, #864)
+
+Players driving free roam near each other see the same traffic cars at the same places. One game of a group runs the
+traffic for all (the owner); the others draw its cars. Code: `crates/ob-server/src/traffic.rs` (groups, owners,
+passing cars on), `crates/ob-world/src/traffic/shared.rs` (a game's part), `src/bin/game/online_traffic.rs` (the
+game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four games),
+`crates/ob-world/tests/test_city_shared_traffic.rs` (two games on the test city at 30, 60, 120 and 200 fps).
+
+- **Who shares.** Players that took the `TRAFFIC` bit and say `FreeRoam` in their pose. A client takes the bit only
+  when asked (`ClientOptions::traffic`): the game does, a client without a world (a probe, a test's bot) does not, so
+  it is never made the owner of cars it cannot run. Two such players of one room or
+  world instance within `join_m` (500 m) of each other are in one group, chained (A near B near C is one group); a
+  group keeps a member until it is `keep_m` (600 m) from every other member, so a pair at the edge does not flicker in
+  and out. The server looks again every `regroup` (250 ms). A player alone, racing, in a shop or a menu has no group
+  and runs its own traffic, exactly the original's.
+- **The role.** `ServerMsg::Traffic(TrafficRole { mode, group, epoch, owner, members, held })` tells a player its part
+  whenever it changes: group 0 means alone. The owner is the member with the lowest number. `epoch` counts the
+  group's changes; a take or give of an older epoch is still taken (a car is named by its identity). `held` lists
+  cars a member runs after hitting them, and who runs each.
+- **Car identity.** `id = player × 65536 + n`: the number of the game that placed the car and its own count of
+  placements. A placement is a new identity, so a car is never confused with the one that was there before.
+- **The owner's cars.** Every sixth tick of 1/60 s (10 a second) the owner sends its placed cars as
+  `DatagramUp::Traffic(TrafficBatch { group, epoch, sent_us, cars })`, nine a datagram, `sent_us` the server time of
+  the tick. The server passes each car on to each other member by distance from that member: within `near_m` (150 m)
+  every send, within `far_m` (400 m) about every 250 ms, past that not at all; nearest first, under the member's
+  allowance (`budget_per_s` 250 cars a second, a burst of 50). The owner's own sends are under an allowance of their
+  own (120 a second, a burst of 40). The server keeps the last state of every car it was sent. Cars do not go
+  through the poses' interest management (#770, "Poses" above): they use the same near and far bands, but their
+  own allowance, so a crowded instance's poses never push out the cars a member is about to meet, and a group
+  stays within `keep_m` (600 m) anyway.
+- **Drawing.** A member draws each car at the server time 0.2 s ago, between the two sends around it (cubic in place
+  from both places and speeds, the turn in between), extrapolating at most 0.15 s past the last; a car without a send
+  for 1.5 s is gone. The traffic's avoidance and placer see the other members' cars, drawn the same way. Every game
+  steps its world on the fixed 1/60 s tick, so the same sends give the same drawing at any frame rate.
+- **Hits.** A member whose car hits a shared car takes it: `ClientMsg::TrafficTake { epoch, car }`. The server lists it
+  under `held` for everybody; from then on only the holder's sends of it pass on (to the owner too), and the owner
+  draws it. The holder runs it as its own traffic runs a hit car (the MeloMvr; **choice**: a shared car is the hitter's
+  until it rests), and gives it back when it has rested (below 0.5 m/s for
+  2 s) or is 150 m behind: `TrafficGive { epoch, cars }` with its state; the server hands it to the owner in
+  `TrafficCars`, and the owner puts it back on a lane where it is. A second take of a held car changes nothing.
+- **The owner leaving, a merge.** When the owner leaves or its group splits or merges, the new owner gets
+  `TrafficCars { epoch, cars }` with every car the server last saw of the group, and takes them over where it draws
+  them: on the nearest lane its way at its speed, or rolling when no lane fits. A game that becomes alone takes over
+  every car it drew. Nothing pops: the cars are already in its world.
+- **A late joiner** near a group is told its role at the next look and gets the cars near it at the next send.
+- **Modes.** The server's `ServerConfig::traffic`: `Shared` (default), `Ghost` (the cars are shared but a player's car
+  goes through them; nobody takes a car), `Local` (every player runs its own traffic, as offline; nobody is grouped).
+- **Validation.** A receiver refuses a car with a coordinate or speed out of the world's range, an orientation that is
+  not near a unit quaternion or unknown flags; a list past its limit or with an identity twice; a batch of group 0;
+  a role whose members are not ascending, whose owner is not a member, whose holder is the owner or not a member, a
+  held car twice, or with group 0 and members, held cars or an owner, or a `Local` role with a group.
+- **Offline** nothing of this runs: a world whose traffic was never shared has no shared state, and its traffic is the
+  original's to the bit (the test city's and the parity's checks).
+
 ## Messages and vectors
 
 Every message, error, refusal, kick reason, race event, lobby state and activity with its golden bytes and size (the payload,
@@ -690,3 +756,16 @@ Version 5 (the shared world room, #759), after the game rooms' vectors:
 | `refused-no-world` | 2 | `0208` |
 | `error-in-world` | 2 | `0611` |
 | `error-no-world` | 2 | `0612` |
+
+Version 5 (shared traffic, #864), after the shared world's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-traffic-take` | 6 | `1bac02f0a20c` |
+| `up-traffic-give` | 49 | `1cac0201f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+| `down-traffic-role` | 16 | `180104ac02030203ac0201f0a20cac02` |
+| `down-traffic-alone-shared` | 7 | `18000000000000` |
+| `down-traffic-alone-local` | 7 | `18020000000000` |
+| `down-traffic-cars` | 49 | `19ad0201f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+| `dg-up-traffic` | 99 | `0204ac028092f40102f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bff1a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+| `dg-down-traffic` | 99 | `0204ac028092f40102f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bff1a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |

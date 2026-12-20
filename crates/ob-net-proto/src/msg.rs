@@ -248,6 +248,16 @@ pub enum ClientMsg {
     /// Ask for the server's world instances and how full each is (version 5, world): the answer is
     /// [`ServerMsg::Worlds`]. Taken after the hello, joined or not.
     WorldList,
+    /// Shared traffic (version 5, [`features::TRAFFIC`](crate::features::TRAFFIC), #864): this player's car hit the
+    /// group's shared traffic car `car` (its [`SharedCar::id`]) and runs it from now on in its own game, as offline
+    /// after a hit, sending its states up in its own [`DatagramUp::Traffic`]. `epoch`: the [`TrafficRole::epoch`] the
+    /// player holds; a stale one, a car already held or one the group does not have is ignored. The group learns who
+    /// holds it from the next [`ServerMsg::Traffic`].
+    TrafficTake { epoch: u16, car: u32 },
+    /// Shared traffic (version 5): cars this player held (or ran as the group's owner until a moment ago) go back to
+    /// the group's owner with their last states, at most [`limits::TRAFFIC_GIVE`]. The server hands them on in
+    /// [`ServerMsg::TrafficCars`].
+    TrafficGive { epoch: u16, cars: Vec<SharedCar> },
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
@@ -720,6 +730,89 @@ pub enum ServerMsg {
     /// The server's world instances (version 5, world), the answer to [`ClientMsg::WorldList`]: each one that has
     /// players, by number, at most [`limits::MAX_WORLD_LIST`], and the capacity every instance has.
     Worlds { capacity: u16, instances: Vec<WorldInstance> },
+    /// Shared traffic (version 5, [`features::TRAFFIC`](crate::features::TRAFFIC), #864): this player's part in the
+    /// shared traffic now. Sent when it changes (joining, a group forming, merging or splitting, a new owner, a car
+    /// taken or given back) and to a joiner in free roam.
+    Traffic(TrafficRole),
+    /// Shared traffic (version 5), to a group's owner: cars it runs from now on, with their last states (the previous
+    /// owner's cars when it left or its group merged into this one, cars a player gave back), at most
+    /// [`limits::MAX_TRAFFIC_CARS`]. `epoch` is the group's.
+    TrafficCars { epoch: u16, cars: Vec<SharedCar> },
+}
+
+/// How a room or world shares its traffic (version 5, #864), the operator's or host's setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrafficMode {
+    /// Players whose traffic areas touch share one traffic: one game runs it, the others draw it, and a car hit by one
+    /// player moves for all.
+    #[default]
+    Shared,
+    /// As [`Shared`](TrafficMode::Shared), but shared cars pass through the players that do not run them.
+    Ghost,
+    /// Every game runs its own traffic, as offline.
+    Local,
+}
+
+/// A player's part in the shared traffic (version 5, [`ServerMsg::Traffic`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficRole {
+    pub mode: TrafficMode,
+    /// The player's traffic group: 0 when it is alone (or the mode is `Local`), and then it runs its own traffic as
+    /// offline; else a number the server does not reuse while it runs.
+    pub group: u32,
+    /// Counts up with every change of the group (members, owner, held cars); traffic messages carry it.
+    pub epoch: u16,
+    /// The player whose game runs the group's traffic (0 when alone).
+    pub owner: u32,
+    /// The group's players, ascending, at most [`limits::MAX_TRAFFIC_GROUP`] (none when alone).
+    pub members: Vec<u32>,
+    /// Shared cars a player other than the owner runs after hitting them, at most [`limits::MAX_TRAFFIC_HELD`].
+    pub held: Vec<TrafficHold>,
+}
+
+/// A shared car one player runs (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficHold {
+    pub car: u32,
+    pub player: u32,
+}
+
+/// Bits of [`SharedCar::flags`].
+pub mod car_flags {
+    /// The car was hit and rolls free (the game's MeloMvr), off its lane.
+    pub const HIT: u8 = 1;
+    pub const BRAKE: u8 = 2;
+    pub const HEADLIGHTS: u8 = 4;
+    /// All defined bits; a message with another bit set is malformed.
+    pub const ALL: u8 = 7;
+}
+
+/// One shared traffic car at one moment (version 5, #864): what another game needs to draw it and to meet it.
+/// Units as in [`Pose`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharedCar {
+    /// The car's identity in the server's session: the number of the player whose game placed it times 65536 plus
+    /// that game's count of placements (a car placed again is a new car).
+    pub id: u32,
+    /// The car's model: the game's car type number.
+    pub model: u16,
+    /// [`car_flags`] bits.
+    pub flags: u8,
+    pub position: [f32; 3],
+    /// Unit quaternion x, y, z, w.
+    pub orientation: [f32; 4],
+    pub velocity: [f32; 3],
+}
+
+/// Shared traffic cars at one moment (version 5, the datagrams [`DatagramUp::Traffic`] and
+/// [`DatagramDown::Traffic`]): at most [`limits::TRAFFIC_BATCH`], so a batch fits a datagram.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TrafficBatch {
+    pub group: u32,
+    pub epoch: u16,
+    /// When the states were taken: microseconds of the server clock (as the sender estimates it), modulo 2^32.
+    pub sent_us: u32,
+    pub cars: Vec<SharedCar>,
 }
 
 /// One player of a shared world instance (version 5, world): what the others draw and list.
@@ -849,7 +942,7 @@ pub enum RemovedReason {
 }
 
 /// Client to server, as datagrams.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DatagramUp {
     Pose(Pose),
     /// Clock sync: `client_us` is the client's own clock, echoed back.
@@ -857,10 +950,14 @@ pub enum DatagramUp {
         id: u16,
         client_us: u64,
     },
+    /// Shared traffic (version 5, #864): the cars this player's game runs for its group (the owner's, or the ones
+    /// it holds), at most [`limits::TRAFFIC_BATCH`] a datagram; the server passes each car on to the members that are
+    /// near it.
+    Traffic(TrafficBatch),
 }
 
 /// Server to client, as datagrams.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DatagramDown {
     Pose {
         player: u32,
@@ -872,4 +969,7 @@ pub enum DatagramDown {
         client_us: u64,
         server_us: u64,
     },
+    /// Shared traffic (version 5, #864): the group's cars near this player, from the game that runs them, as the
+    /// server picked them for this player (nearer cars more often, within the player's allowance).
+    Traffic(TrafficBatch),
 }

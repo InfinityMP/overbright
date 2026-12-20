@@ -273,6 +273,7 @@ impl Validate for ClientMsg {
                 }
                 profile.validate()
             }
+            ClientMsg::TrafficGive { cars, .. } => shared_cars_ok(cars, TRAFFIC_GIVE),
             _ => Ok(()),
         }
     }
@@ -351,6 +352,7 @@ impl Validate for DatagramUp {
         match self {
             DatagramUp::Pose(p) => p.validate(),
             DatagramUp::ClockPing { .. } => Ok(()),
+            DatagramUp::Traffic(b) => b.validate(),
         }
     }
 }
@@ -360,7 +362,89 @@ impl Validate for DatagramDown {
         match self {
             DatagramDown::Pose { pose, .. } => pose.validate(),
             DatagramDown::ClockPong { .. } => Ok(()),
+            DatagramDown::Traffic(b) => b.validate(),
         }
+    }
+}
+
+impl Validate for SharedCar {
+    fn validate(&self) -> Result<(), &'static str> {
+        if !finite_within(&self.position, MAX_COORD) {
+            return Err("position");
+        }
+        if !finite_within(&self.velocity, MAX_SPEED) {
+            return Err("velocity");
+        }
+        if !finite_within(&self.orientation, 1.5) {
+            return Err("orientation");
+        }
+        let n2: f32 = self.orientation.iter().map(|x| x * x).sum();
+        if !(0.5..=1.5).contains(&n2) {
+            return Err("orientation not a unit quaternion");
+        }
+        if self.flags & !car_flags::ALL != 0 {
+            return Err("car flags");
+        }
+        Ok(())
+    }
+}
+
+/// At most `max` cars, each valid, no identity twice.
+fn shared_cars_ok(cars: &[SharedCar], max: usize) -> Result<(), &'static str> {
+    if cars.len() > max {
+        return Err("too many cars");
+    }
+    cars.iter().try_for_each(Validate::validate)?;
+    let mut ids: Vec<u32> = cars.iter().map(|c| c.id).collect();
+    ids.sort_unstable();
+    if ids.windows(2).any(|w| w[0] == w[1]) {
+        return Err("car twice");
+    }
+    Ok(())
+}
+
+impl Validate for TrafficBatch {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.group == 0 {
+            return Err("group 0");
+        }
+        shared_cars_ok(&self.cars, TRAFFIC_BATCH)
+    }
+}
+
+impl Validate for TrafficRole {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.members.len() > MAX_TRAFFIC_GROUP || self.held.len() > MAX_TRAFFIC_HELD {
+            return Err("too many players");
+        }
+        if self.members.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("members not ascending");
+        }
+        if self.group == 0 {
+            // Alone: nobody else, nothing held.
+            if self.owner != 0 || !self.members.is_empty() || !self.held.is_empty() {
+                return Err("alone with a group");
+            }
+            return Ok(());
+        }
+        if self.mode == TrafficMode::Local {
+            return Err("a local traffic has no group");
+        }
+        if !self.members.contains(&self.owner) {
+            return Err("owner not in the group");
+        }
+        let mut cars: Vec<u32> = Vec::with_capacity(self.held.len());
+        for h in &self.held {
+            if !self.members.contains(&h.player) || h.player == self.owner {
+                return Err("held by a player outside the group");
+            }
+            cars.push(h.car);
+        }
+        cars.sort_unstable();
+        if cars.windows(2).any(|w| w[0] == w[1]) {
+            return Err("car held twice");
+        }
+        Ok(())
     }
 }
 
@@ -457,6 +541,8 @@ impl Validate for ServerMsg {
             ServerMsg::GameCreated { code, .. } if *code > MAX_GAME_CODE => Err("game code"),
             ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: 0 }) => Err("lockout"),
             ServerMsg::World(w) => w.validate(),
+            ServerMsg::Traffic(r) => r.validate(),
+            ServerMsg::TrafficCars { cars, .. } => shared_cars_ok(cars, MAX_TRAFFIC_CARS),
             ServerMsg::Worlds { capacity, instances } => {
                 if *capacity == 0 {
                     return Err("capacity");

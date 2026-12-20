@@ -84,6 +84,9 @@ pub struct ClientOptions {
     pub pin: Option<[u8; crate::FINGERPRINT_LEN]>,
     /// Take typed chat ([`features::CHAT`]) when the server offers it. Off by default: a game asks for it.
     pub chat: bool,
+    /// Take shared traffic ([`features::TRAFFIC`], #864) when the server offers it. Off by default: a game that runs
+    /// free roam's traffic asks for it (a client without a world would be grouped and run no cars for the others).
+    pub traffic: bool,
     /// The key to chat under (its proof for this connection is sent after the join). `None`: a key made for this
     /// client alone, in memory, so mutes and bans by key last only as long as the client.
     pub chat_key: Option<Arc<crate::player_key::PlayerKey>>,
@@ -117,7 +120,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, chat_key: None, games: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, traffic: false, chat_key: None, games: None }
     }
 }
 
@@ -132,6 +135,9 @@ pub enum ClientEvent {
     /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Every pose is passed
     /// on, also one that overtook a newer one on the way: the receiver orders them by `seq` and `sent_us`.
     Pose { player: u32, pose: Pose, local_us: u64 },
+    /// Shared traffic cars from the group's game that runs them (version 5, #864), as the server picked them for this
+    /// player.
+    Traffic { batch: TrafficBatch, local_us: u64 },
     /// The connection ended (the text is for the player; no secrets). The last event.
     Closed(String),
 }
@@ -139,6 +145,7 @@ pub enum ClientEvent {
 enum Cmd {
     Control(ClientMsg),
     Pose(Pose),
+    Traffic(TrafficBatch),
     Close,
     Abandon,
 }
@@ -293,6 +300,13 @@ impl Client {
         pose.seq = self.shared.next_seq.fetch_add(1, Ordering::Relaxed) as u16;
         pose.sent_us = self.server_time_us() as u32;
         self.cmd.send(Cmd::Pose(pose)).is_ok()
+    }
+
+    /// Sends shared traffic cars this game runs for its group (#864), at most `limits::TRAFFIC_BATCH` a call (more are
+    /// cut off). Unreliable, as poses: the next send replaces a lost one.
+    pub fn send_traffic(&self, mut batch: TrafficBatch) -> bool {
+        batch.cars.truncate(ob_net_proto::limits::TRAFFIC_BATCH);
+        self.cmd.send(Cmd::Traffic(batch)).is_ok()
     }
 
     /// Sends a control message (`Say`, `PickRace`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
@@ -593,6 +607,11 @@ async fn run(
                         }
                     }
                 }
+                Some(Cmd::Traffic(t)) => {
+                    if let Ok(b) = encode_datagram(&DatagramUp::Traffic(t)) {
+                        let _ = conn.send_datagram(b.into());
+                    }
+                }
             },
             r = recv.read(&mut buf) => match r {
                 Ok(Some(n)) => {
@@ -611,6 +630,9 @@ async fn run(
                                             let mut take = features::THIS_BUILD;
                                             if !opts.chat {
                                                 take &= !features::CHAT;
+                                            }
+                                            if !opts.traffic {
+                                                take &= !features::TRAFFIC;
                                             }
                                             sh.server_features.store(*offered, Ordering::Relaxed);
                                             sh.features.store(take & *offered, Ordering::Relaxed);
@@ -732,6 +754,10 @@ async fn run(
                                 let local_us = sh.origin.elapsed().as_micros() as u64;
                                 let _ = ev.send(ClientEvent::Pose { player, pose, local_us });
                             }
+                        }
+                        Ok(DatagramDown::Traffic(batch)) => {
+                            let local_us = sh.origin.elapsed().as_micros() as u64;
+                            let _ = ev.send(ClientEvent::Traffic { batch, local_us });
                         }
                         Ok(DatagramDown::ClockPong { client_us, server_us, .. }) => {
                             let t3 = sh.origin.elapsed().as_micros() as u64;

@@ -78,7 +78,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]] [--traffic shared|ghost|local]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -118,7 +118,8 @@ fn usage() -> ! {
          --world            run the shared world: free roam with no host, in instances\n  \
          --world-capacity N  with --world: most players in one world instance (default 64)\n  \
          --world-instances N  with --world: most instances; a full one sends new players to the next (default 4)\n  \
-         --world-pose-cap N  with --world: most poses a second one player is sent, nearest players first (default 240, 0: no cap)"
+         --world-pose-cap N  with --world: most poses a second one player is sent, nearest players first (default 240, 0: no cap)\n  \
+         --traffic MODE     free roam's traffic for nearby players: shared (default; the same cars for all), ghost\n                     (shared, but cars go through each other) or local (each player its own, as offline)"
     );
     std::process::exit(2)
 }
@@ -286,6 +287,14 @@ fn main() {
             "--world-pose-cap" => cfg.interest.max_per_s = val().parse().ok().unwrap_or_else(|| usage()),
             "--world-instances" => {
                 cfg.world_instances = val().parse().ok().filter(|n| (1..=usize::from(u16::MAX)).contains(n)).unwrap_or_else(|| usage())
+            }
+            "--traffic" => {
+                cfg.traffic = match val().as_str() {
+                    "shared" => ob_net_proto::TrafficMode::Shared,
+                    "ghost" => ob_net_proto::TrafficMode::Ghost,
+                    "local" => ob_net_proto::TrafficMode::Local,
+                    _ => usage(),
+                }
             }
             "--chat-ban" => {
                 let fp = val().to_ascii_lowercase();

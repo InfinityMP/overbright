@@ -362,6 +362,7 @@ impl Game {
             self.online_play.lobby_setup = None;
         }
         self.online_lobby_tick();
+        self.online_traffic_tick();
         if self.online_play.setup.is_some() {
             self.online_order_tick();
         }

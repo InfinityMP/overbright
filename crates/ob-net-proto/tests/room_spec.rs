@@ -500,7 +500,93 @@ fn vectors() -> Vec<V> {
     let mut v = v4_vectors();
     v.extend(v5_vectors());
     v.extend(world_vectors());
+    v.extend(traffic_vectors());
     v
+}
+
+fn shared_car(id: u32) -> SharedCar {
+    SharedCar {
+        id,
+        model: 12,
+        flags: car_flags::HIT | car_flags::BRAKE,
+        position: [100.5, -20.25, 3.0],
+        orientation: [0.0, 0.0, 0.5, 0.75],
+        velocity: [20.0, 0.0, -0.5],
+    }
+}
+fn shared_car_hand(w: W, id: u64) -> W {
+    let c = shared_car(0);
+    let mut w = w.u(id).u(12).byte(3);
+    for v in c.position.iter().chain(&c.orientation).chain(&c.velocity) {
+        w = w.f(*v);
+    }
+    w
+}
+
+/// Version 5's additions for shared traffic (#864), after the shared world's.
+fn traffic_vectors() -> Vec<V> {
+    let id = 3 * 65536 + 70_000 % 65536;
+    let batch = TrafficBatch { group: 4, epoch: 300, sent_us: 4_000_000, cars: vec![shared_car(id), shared_car(id + 1)] };
+    let batch_hand = |w: W| {
+        let w = w.u(4).u(300).u(4_000_000).u(2);
+        shared_car_hand(shared_car_hand(w, u64::from(id)), u64::from(id + 1))
+    };
+    let role = TrafficRole {
+        mode: TrafficMode::Ghost,
+        group: 4,
+        epoch: 300,
+        owner: 3,
+        members: vec![3, 300],
+        held: vec![TrafficHold { car: id, player: 300 }],
+    };
+    vec![
+        up("up-traffic-take", ClientMsg::TrafficTake { epoch: 300, car: id }, W::default().u(27).u(300).u(u64::from(id))),
+        up(
+            "up-traffic-give",
+            ClientMsg::TrafficGive { epoch: 300, cars: vec![shared_car(id)] },
+            shared_car_hand(W::default().u(28).u(300).u(1), u64::from(id)),
+        ),
+        down(
+            "down-traffic-role",
+            ServerMsg::Traffic(role),
+            W::default().u(24).u(1).u(4).u(300).u(3).u(2).u(3).u(300).u(1).u(u64::from(id)).u(300),
+        ),
+        down(
+            "down-traffic-alone-shared",
+            ServerMsg::Traffic(TrafficRole::default()),
+            W::default().u(24).u(0).u(0).u(0).u(0).u(0).u(0),
+        ),
+        down(
+            "down-traffic-alone-local",
+            ServerMsg::Traffic(TrafficRole { mode: TrafficMode::Local, ..Default::default() }),
+            W::default().u(24).u(2).u(0).u(0).u(0).u(0).u(0),
+        ),
+        down(
+            "down-traffic-cars",
+            ServerMsg::TrafficCars { epoch: 301, cars: vec![shared_car(id)] },
+            shared_car_hand(W::default().u(25).u(301).u(1), u64::from(id)),
+        ),
+        V {
+            name: "dg-up-traffic",
+            bytes: postcard::to_stdvec(&DatagramUp::Traffic(batch.clone())).unwrap(),
+            msg: M::DgUp(DatagramUp::Traffic(batch.clone())),
+            hand: batch_hand(W::default().u(2)).done(),
+        },
+        V {
+            name: "dg-down-traffic",
+            bytes: postcard::to_stdvec(&DatagramDown::Traffic(batch.clone())).unwrap(),
+            msg: M::DgDown(DatagramDown::Traffic(batch)),
+            hand: batch_hand(W::default().u(2)).done(),
+        },
+    ]
+}
+
+fn traffic_mode_index(m: &TrafficMode) -> usize {
+    match m {
+        TrafficMode::Shared => 0,
+        TrafficMode::Ghost => 1,
+        TrafficMode::Local => 2,
+    }
 }
 
 /// Version 5's new messages (0.14): game rooms on a server (#762).
@@ -772,9 +858,11 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::JoinGame { .. } => 24,
         ClientMsg::JoinWorld { .. } => 25,
         ClientMsg::WorldList => 26,
+        ClientMsg::TrafficTake { .. } => 27,
+        ClientMsg::TrafficGive { .. } => 28,
     }
 }
-const UP_VARIANTS: usize = 27;
+const UP_VARIANTS: usize = 29;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -802,9 +890,11 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::GameRefused(_) => 21,
         ServerMsg::World(_) => 22,
         ServerMsg::Worlds { .. } => 23,
+        ServerMsg::Traffic(_) => 24,
+        ServerMsg::TrafficCars { .. } => 25,
     }
 }
-const DOWN_VARIANTS: usize = 24;
+const DOWN_VARIANTS: usize = 26;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -912,7 +1002,8 @@ fn every_message_has_a_vector() {
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
     let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 9], [0; 6], [0; 19], [0; 5], [0; 5]);
     let mut activities = [0; 7];
-    let (mut dg_up, mut dg_down, mut chat) = ([0; 2], [0; 2], [0; 5]);
+    let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);
+    let mut traffic_modes = [0; 3];
     let (mut game_refusals, mut phases, mut targets) = ([0; 8], [0; 3], [0; 2]);
     for x in &v {
         match &x.msg {
@@ -936,6 +1027,7 @@ fn every_message_has_a_vector() {
                     ServerMsg::ChatRefused(r) => chat[chat_refusal_index(r)] += 1,
                     ServerMsg::GameRefused(r) => game_refusals[game_refusal_index(r)] += 1,
                     ServerMsg::GameList { games, .. } => games.iter().for_each(|g| phases[game_phase_index(&g.phase)] += 1),
+                    ServerMsg::Traffic(r) => traffic_modes[traffic_mode_index(&r.mode)] += 1,
                     _ => {}
                 }
             }
@@ -943,6 +1035,8 @@ fn every_message_has_a_vector() {
             M::DgUp(DatagramUp::ClockPing { .. }) => dg_up[1] += 1,
             M::DgDown(DatagramDown::Pose { .. }) => dg_down[0] += 1,
             M::DgDown(DatagramDown::ClockPong { .. }) => dg_down[1] += 1,
+            M::DgUp(DatagramUp::Traffic(_)) => dg_up[2] += 1,
+            M::DgDown(DatagramDown::Traffic(_)) => dg_down[2] += 1,
             M::QueryQ(_) | M::QueryA(_) => {}
         }
     }
@@ -959,6 +1053,7 @@ fn every_message_has_a_vector() {
         ("GameRefusal", &game_refusals[..]),
         ("GamePhase", &phases[..]),
         ("GameTarget", &targets[..]),
+        ("TrafficMode", &traffic_modes[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),
     ] {

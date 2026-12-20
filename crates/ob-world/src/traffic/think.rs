@@ -91,6 +91,12 @@ fn traffic_place_pass(
 ) {
     use ob_sim::ai::traffic::{DESPAWN, JAM_CAR, JAM_PLAYER, JAM_REACH, PLACE_DRAG, PLACE_INTERVAL, PLACE_INTERVAL_DRAG, TrafficLane, spacing};
     let me = player.position;
+    // Online shared traffic (#864): the group's other players, which the owner's placer treats as the original treats
+    // more human racers (empty offline and in a race, so nothing below changes there).
+    let peers: Vec<ob_sim::ai::traffic::Other> = match (road, t.shared.as_deref()) {
+        (None, Some(s)) if s.owner => s.humans(),
+        _ => Vec::new(),
+    };
     let dist = |a: Vec2, b: Vec2| match road {
         Some(r) => a.distance(b).max(r.difference(r.locate_once(a), r.locate_once(b)).abs()),
         None => a.distance(b),
@@ -134,6 +140,16 @@ fn traffic_place_pass(
                 }
         });
     let gap = spacing(&t.zones, &t.spacing, t.level, me.truncate(), jammed, &mut t.field.rng);
+    // 0x42F910 draws a spacing for each human racer in turn (the loop over 0x8900BC, **verified**); the jam test is
+    // each one's own speed (0x4112A0 on that racer, **inferred**: the clone's jam test is the player's).
+    let peer_gaps: Vec<Option<f32>> = peers
+        .iter()
+        .map(|h| {
+            let jam = h.velocity.length() < JAM_PLAYER
+                && t.cars.iter().any(|c| c.lane.is_some() && c.state.velocity.length() < JAM_CAR);
+            spacing(&t.zones, &t.spacing, t.level, h.position, jam, &mut t.field.rng)
+        })
+        .collect();
     let mut tries = 0;
     // Round-robin from the slot after the last one looked at (+0x04);
     // until 2026-10-31 the clone stepped from the moving cursor, so a
@@ -159,6 +175,11 @@ fn traffic_place_pass(
             (Some(road), Some(mc)) => road.difference(t.cars[i].race_coord(road), mc).abs() < DESPAWN,
             _ => dist(t.cars[i].state.position.truncate(), me.truncate()) <= DESPAWN,
         };
+        // A shared car another game runs is not this placer's; one near another member stays as near the player.
+        if t.cars[i].remote {
+            continue;
+        }
+        let near = near || peers.iter().any(|h| t.cars[i].state.position.truncate().distance(h.position) <= DESPAWN);
         if t.cars[i].lane.is_some() && near {
             continue;
         }
@@ -175,7 +196,24 @@ fn traffic_place_pass(
         // under 1.0, or 0.35 under 20 m/s), both drawn before the spacing
         // is looked at; 0x42E790 then returns at once (no teleporters in
         // the retail routes, 0x883DC8 = 0: no draw).
-        ob_sim::ai::traffic::placer_try_draws(&mut t.field.rng, 1);
+        let pick = ob_sim::ai::traffic::placer_try_draws(&mut t.field.rng, 1 + peers.len() as u32) as usize;
+        // The human this try places for (0x42F817: 0x8900B4[pick]'s car), with its spacing (0x42F888).
+        let (me, forward, speed, gap) = match pick.checked_sub(1).and_then(|k| peers.get(k).map(|h| (h, peer_gaps[k]))) {
+            Some((h, g)) => (h.position.extend(h.z), h.forward.extend(0.0), h.velocity.length(), g),
+            None => (me, forward, speed, gap),
+        };
+        // Every human's place is refused within the despawn distance (0x418110 → 0x409840 → 0x5F0FC0: the least
+        // distance to any world player slot, **verified**): the chosen one's by the placement's own test, the others'
+        // here by the measure to the chosen one.
+        let humans: Vec<Vec2> = std::iter::once(player.position.truncate()).chain(peers.iter().map(|h| h.position)).collect();
+        let me_flat = me.truncate();
+        let dist = |a: Vec2, b: Vec2| {
+            if !peers.is_empty() && b == me_flat {
+                humans.iter().map(|&h| dist(a, h)).fold(f32::MAX, f32::min)
+            } else {
+                dist(a, b)
+            }
+        };
         // 0x42E9F0's keep-side rule reads the car's race coordinate while it
         // is not parked (+0x77C; the clone's parked car has no lane).
         let own =
@@ -742,7 +780,8 @@ pub fn traffic_others(
     others.extend(racers.iter().enumerate().map(|(k, r)| Other { traffic: None, id: usize::MAX - 1 - k, ..*r }));
     // Only active cars (+0x550, 0x6148F0; see `TrafficCar::active`); a
     // car's own entry is taken from its own state when it is not listed.
-    others.extend(t.cars.iter().enumerate().filter(|(_, c)| c.road_object()).map(|(j, c)| Other {
+    // A shared car another game runs (#864; never offline) is met as a placed one.
+    others.extend(t.cars.iter().enumerate().filter(|(_, c)| c.road_object() || c.remote).map(|(j, c)| Other {
         position: c.state.position.truncate(),
         z: c.state.position.z,
         velocity: c.mover.map_or(c.state.velocity.truncate(), |m| Vec2::from_angle(m.heading) * m.speed),
