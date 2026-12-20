@@ -17,7 +17,7 @@ use crate::online_net::ResultLine;
 use crate::online_race::Stage;
 use crate::*;
 use career::online::{CareerLine, HumanLine, counted_result};
-use ob_net_proto::FinishStatus;
+use ob_net_proto::{FinishStatus, Scoring};
 
 impl Game {
     /// The room's results of a race that counts for this player's career (`online_play.career_pick`): worked out from
@@ -52,9 +52,10 @@ impl Game {
                 flagged: l.flagged,
                 place: l.place,
                 time: l.time_ms.map(|ms| ms as f32 / 1000.0),
+                score: l.score().map(|s| s as f32),
             })
             .collect();
-        let Some(r) = counted_result(&human, my_time, dropped) else { return false };
+        let Some(r) = counted_result(&human, my_time, dropped, setup.mode.scoring() == Scoring::Score) else { return false };
         let Some(event) = self.game_data.career.events.iter().find(|e| e.unlock == hash).cloned() else { return false };
         let outcome = self.career_race_apply(&event, r.won, r.margin, r.time);
         self.online_play.career_applied_at = Some(self.pacing.clocks.tick);

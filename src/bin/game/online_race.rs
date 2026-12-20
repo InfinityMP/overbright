@@ -765,6 +765,8 @@ impl Game {
             OnlineKind::Circuit => RaceMode::Circuit,
             OnlineKind::Url => RaceMode::Url,
             OnlineKind::StreetX => RaceMode::StreetX,
+            OnlineKind::Drag => RaceMode::Drag,
+            OnlineKind::Drift => RaceMode::Drift,
         };
         let reversible = self.game_data.career.tracks.get(&r.track).is_some_and(|t| t.reversible);
         Some(RaceSetup {
@@ -792,6 +794,8 @@ impl Game {
                 career::online::OnlineKind::Circuit => ("Circuit", screens::QrMode::Circuit),
                 career::online::OnlineKind::Url => ("URL", screens::QrMode::Url),
                 career::online::OnlineKind::StreetX => ("Street X", screens::QrMode::StreetX),
+                career::online::OnlineKind::Drag => ("Drag", screens::QrMode::Drag),
+                career::online::OnlineKind::Drift => ("Drift", screens::QrMode::Drift),
             };
             names.push(format!("{label}: {}", career.track_title(e.track)));
             modes.push(mode);
@@ -828,8 +832,8 @@ impl Game {
             RaceMode::Circuit => OnlineKind::Circuit,
             RaceMode::Url => OnlineKind::Url,
             RaceMode::StreetX => OnlineKind::StreetX,
-            // A mode with no career events online: nothing to say.
-            RaceMode::Drag | RaceMode::Drift => return Some(career::online::CareerLine::Plain),
+            RaceMode::Drag => OnlineKind::Drag,
+            RaceMode::Drift => OnlineKind::Drift,
         };
         let race = career::online::OnlineRace {
             kind,
