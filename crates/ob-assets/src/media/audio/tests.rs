@@ -1,6 +1,4 @@
 use super::*;
-use crate::media::CAUGHT_PANICS;
-use std::sync::atomic::Ordering;
 
 pub(crate) fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media").join(name)).unwrap()
@@ -122,7 +120,7 @@ pub(crate) fn rng(seed: u64) -> impl FnMut() -> u64 {
 
 #[test]
 fn damaged_and_cut_files_are_errors_never_panics() {
-    let before = CAUGHT_PANICS.load(Ordering::Relaxed);
+    let before = crate::media::caught_panics_here();
     let mut next = rng(0x5EED);
     for name in ["tone.flac", "tone.ogg", "tone.opus", "tone.mp3"] {
         let good = fixture(name);
@@ -146,5 +144,5 @@ fn damaged_and_cut_files_are_errors_never_panics() {
         bad[(next() as usize) % 44] = next() as u8;
         let _ = decode_bytes(bad[..44 + i % 10].to_vec(), &Limits::SOUND);
     }
-    assert_eq!(CAUGHT_PANICS.load(Ordering::Relaxed), before, "a decoder panicked on a damaged file");
+    assert_eq!(crate::media::caught_panics_here(), before, "a decoder panicked on a damaged file");
 }
