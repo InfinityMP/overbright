@@ -774,6 +774,7 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         })
         .collect();
     let track = {
+        #[allow(clippy::disallowed_methods, reason = "sorted right after")]
         let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().filter(|&t| game.game_data.career.tracks[&t].reversible).collect();
         t.sort_unstable();
         t.first().copied().unwrap_or(0)
@@ -782,6 +783,7 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         name: "Bayview Night".into(),
         race: if cx.screen == "lan_room_host_drift" {
             // The lowest-numbered drift track: the tracks sit in a HashMap, whose order changes from run to run.
+            #[allow(clippy::disallowed_methods, reason = "min over every match: order-free")]
             let drift = game.game_data.career.tracks.values().filter(|t| !t.hidden && t.runs_race_type(3));
             let t = drift.map(|t| t.number).min().unwrap_or(track);
             RaceSetup { mode: RaceMode::Drift, track: u32::from(t), laps: 1, options: 0 }
@@ -946,6 +948,7 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
         return l;
     }
     let tracks: Vec<u32> = {
+        #[allow(clippy::disallowed_methods, reason = "sorted right after")]
         let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().collect();
         t.sort_unstable();
         t.into_iter().map(u32::from).collect()

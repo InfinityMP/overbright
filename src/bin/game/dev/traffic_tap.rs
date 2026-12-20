@@ -6,6 +6,7 @@
 //!
 //! Lines: `S <sent_us> <id> <hash> <x> <y> <vx> <vy>` the cars this game sent, `R …` the cars it received, `D <grid_us>
 //! <id> <hash> <x> <y>` a car as drawn at a time on a 100 ms grid of the server's clock, `E <server_us> <text>` an event.
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 
 use ob_net_proto::SharedCar;
 use ob_world::traffic::shared::SharedCarState;

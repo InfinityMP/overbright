@@ -12,14 +12,19 @@ RULE=${1:-}; REPO=${2:-$(cd "$HERE/../.." && pwd)}
 maps() {
   cd "$REPO" || return 2
   [ -f clippy.toml ] || { echo "DETERMINISM maps: no clippy.toml (the list of banned hash-order methods)"; return 1; }
-  # The deny attribute must stand at the root of every part of the simulation, or the lint does nothing there.
+  # The deny attribute must stand at the root of every part under the audit, or the lint does nothing there.
+  # The simulation, and the dev harness code whose output is compared between runs (shots, flows and their
+  # parity lines, state hashes, traffic traces, the generated test set, the career bot's log).
   local miss=0 f
-  for f in crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs src/bin/game/sim/mod.rs src/bin/game/update/mod.rs; do
-    [ -f "$f" ] || continue
+  for f in crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs src/bin/game/sim/mod.rs src/bin/game/update/mod.rs \
+      src/bin/game/dev/shot/mod.rs src/bin/game/dev/flow/mod.rs src/bin/game/dev/parity.rs src/bin/game/dev/state_hash.rs \
+      src/bin/game/dev/traffic_tap.rs src/bin/game/dev/testset.rs src/bin/game/dev/playthrough.rs; do
+    [ -f "$f" ] || { echo "DETERMINISM maps: $f is missing (an audited root; update scripts/checks/determinism.sh)"; miss=1; continue; }
     grep -q '^#!\[deny(clippy::disallowed_methods)\]' "$f" || { echo "DETERMINISM maps: $f lacks #![deny(clippy::disallowed_methods)]"; miss=1; }
   done
   [ $miss = 0 ] || return 1
-  local pk=${MAPS_PACKAGES:--p ob-sim -p ob-assets -p nfsu2 --bins --lib}
+  # The dev harness is a feature: without it the dev code is not compiled and the lint never sees it.
+  local pk=${MAPS_PACKAGES:--p ob-sim -p ob-assets -p nfsu2 --bins --lib --features nfsu2/dev-harness}
   # --no-deps: only the simulation's own packages are linted; -A clippy::all: only this one lint is a finding.
   # shellcheck disable=SC2086
   local out; out=$(cargo clippy -j "${CARGO_BUILD_JOBS:-6}" --no-deps $pk -- -A clippy::all 2>&1); local rc=$?
