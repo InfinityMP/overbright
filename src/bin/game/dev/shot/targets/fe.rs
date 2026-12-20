@@ -88,6 +88,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_lobby_empty", lan_lobby),
     Target::name("lan_lobby_list", lan_lobby),
     Target::name("lan_lobby_join", lan_lobby),
+    Target::name("lan_lobby_quick", lan_lobby),
     Target::name("lan_lobby_code", lan_lobby),
     Target::name("servers_empty", servers),
     Target::name("servers_list", servers),
@@ -633,7 +634,7 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 
 /// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with
 /// an open, a racing and a code game and a row selected (`lan_lobby_list`), the join code box for a picked game over it
-/// (`lan_lobby_join`) and the Join code box (`lan_lobby_code`). The games are made up: no socket opens.
+/// (`lan_lobby_join`), the Join code box (`lan_lobby_code`) and Join Game as Quick match, nothing chosen (`lan_lobby_quick`, #777). The games are made up: no socket opens.
 pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let at = shot_ms();
     let lobby = lan_lobby_shot(game, cx.screen, at);
@@ -970,8 +971,12 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
         ]
     };
     l.found(game.lan_lobby_rows(&found));
-    if screen != "lan_lobby_empty" {
+    if screen == "lan_lobby_quick" {
+        // Join Game with no game chosen yet: the button reads Quick match (#777).
+        l.panel.focus = screens::LobbyFocus::Button(1);
+    } else if screen != "lan_lobby_empty" {
         l.panel.focus = screens::LobbyFocus::List;
+        l.panel.visited = true;
         l.panel.selected = 2.min(l.rows.len().saturating_sub(1));
     }
     l

@@ -23,6 +23,7 @@
 //! **Inferred**: the buttons' focus look: the focused button runs "Init_Pulse" (the hover pulse, observed under Wine on
 //! the hovered Refresh, frame 06) and its label "Highlight".
 
+use super::server_lobby::{HubGame, QuickChoice, quick_choice};
 use super::list_panel::{ListPanel, PanelKey, PanelRow, PanelView, panel_quads};
 use super::*;
 use crate::frontend::online_text as tx;
@@ -127,8 +128,10 @@ pub use super::list_panel::PanelFocus as LobbyFocus;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyAction {
     Create,
-    /// Join Game (or Accept on a row): the selected row, None when the list is empty.
+    /// Join Game on a row the player chose (or Accept on a row): the row.
     Join(Option<usize>),
+    /// Join Game with no row chosen (#777): the best game found, or a new one ([`lan_quick_choice`]).
+    QuickMatch,
     Refresh,
     JoinCode,
     Back,
@@ -199,7 +202,12 @@ impl LanLobby {
             PanelKey::Back => LobbyAction::Back,
             PanelKey::Row(i) => LobbyAction::Join(Some(i)),
             PanelKey::Button(0) => LobbyAction::Create,
-            PanelKey::Button(1) => LobbyAction::Join((!self.rows.is_empty()).then_some(self.panel.selected)),
+            // No row chosen yet: the button is Quick match; once the focus has been in the list it joins the chosen row
+            // (the Server Lobby's rule, #776).
+            PanelKey::Button(1) => match self.rows.get(self.panel.selected).filter(|_| self.panel.visited) {
+                Some(_) => LobbyAction::Join(Some(self.panel.selected)),
+                None => LobbyAction::QuickMatch,
+            },
             PanelKey::Button(2) => LobbyAction::Refresh,
             PanelKey::Button(_) => LobbyAction::JoinCode,
         })
@@ -240,7 +248,12 @@ impl LanLobby {
             title: &label(LAN_LOBBY),
             counters,
             // The fourth button: Join code (Filter in the original).
-            labels: [None, None, None, Some(tx::get("lobby.join_code").to_string())],
+            labels: [
+                None,
+                (!self.panel.visited).then(|| tx::get("hub.quick").to_string()),
+                None,
+                Some(tx::get("lobby.join_code").to_string()),
+            ],
             headers: [None, None, None, None],
             rows: &rows,
             texts: Vec::new(),
@@ -248,6 +261,28 @@ impl LanLobby {
         };
         panel_quads(assets, &self.panel, &view, self.opened, now)
     }
+}
+
+/// The best game found on this network for a Quick match (#777), by the Server Lobby's rules ([`quick_choice`], #776): a
+/// free slot, no code needed, not started, the mode of the last choice; the fullest first, then the one found first (a
+/// found game has no age, so its place in the list stands for its number). `Join(i)` is the row's index; with none that
+/// fits the answer is to make one.
+pub fn lan_quick_choice(rows: &[LobbyRow], last: Option<LobbyMode>) -> QuickChoice {
+    let games: Vec<HubGame> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| HubGame {
+            id: i as u32,
+            name: r.name.clone(),
+            mode: r.mode,
+            racers: r.racers,
+            max_players: r.max_players,
+            course: r.course.clone(),
+            locked: r.locked,
+            racing: r.racing,
+        })
+        .collect();
+    quick_choice(&games, last)
 }
 
 #[cfg(test)]
@@ -293,7 +328,7 @@ mod tests {
         assert_eq!(l.key(Key::Down, 1.0), None);
         assert_eq!(l.panel.focus, LobbyFocus::Button(0), "an empty list takes no focus");
         l.key(Key::Right, 1.0);
-        assert_eq!(l.key(Key::Accept, 1.0), Some(LobbyAction::Join(None)));
+        assert_eq!(l.key(Key::Accept, 1.0), Some(LobbyAction::QuickMatch), "no game chosen: Quick match");
         l.key(Key::Right, 1.0);
         assert_eq!(l.key(Key::Accept, 1.0), Some(LobbyAction::Refresh));
         l.key(Key::Right, 1.0);
@@ -314,6 +349,37 @@ mod tests {
         assert_eq!(l.panel.focus, LobbyFocus::Button(1), "up from the first row: Join Game");
         assert_eq!(l.key(Key::Accept, 3.0), Some(LobbyAction::Join(Some(0))));
         assert_eq!(l.key(Key::Back, 3.0), Some(LobbyAction::Back));
+    }
+
+    #[test]
+    fn join_game_is_quick_match_until_a_row_was_chosen() {
+        let mut l = LanLobby::new(0.0);
+        l.found((0..3).map(row).collect());
+        l.key(Key::Right, 1.0);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(LobbyAction::QuickMatch), "games listed, none chosen");
+        l.key(Key::Down, 1.0);
+        l.key(Key::Up, 1.0);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(LobbyAction::Join(Some(0))), "a row was chosen");
+        l.found(Vec::new());
+        assert!(!l.panel.visited, "an emptied list forgets the choice");
+    }
+
+    #[test]
+    fn lan_quick_match_follows_the_server_lobbys_rules() {
+        let g = |i: usize, mode, racers, max| LobbyRow { mode, racers, max_players: max, ..row(i) };
+        let rows = vec![
+            LobbyRow { locked: true, ..g(0, LobbyMode::Circuit, 3, 4) },
+            LobbyRow { racing: true, ..g(1, LobbyMode::Circuit, 3, 4) },
+            g(2, LobbyMode::Circuit, 4, 4),
+            g(3, LobbyMode::Circuit, 2, 4),
+            g(4, LobbyMode::Circuit, 3, 8),
+            g(5, LobbyMode::Sprint, 3, 8),
+        ];
+        assert_eq!(lan_quick_choice(&rows, Some(LobbyMode::Circuit)), QuickChoice::Join(4), "fullest that fits, locked, started and full never");
+        assert_eq!(lan_quick_choice(&rows, Some(LobbyMode::Sprint)), QuickChoice::Join(5), "the last mode decides");
+        assert_eq!(lan_quick_choice(&rows, None), QuickChoice::Join(4), "the same fullness: the one found first");
+        assert_eq!(lan_quick_choice(&rows, Some(LobbyMode::Drag)), QuickChoice::Create, "none of that mode: make one");
+        assert_eq!(lan_quick_choice(&[], None), QuickChoice::Create, "no game found: make one");
     }
 
     #[test]
