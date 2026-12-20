@@ -12,6 +12,10 @@ The protocol is written down in [the verified-play protocol](developing/verified
 [ob-server.md](developing/ob-server.md), [trials.md](developing/trials.md) and
 [the verify worker](developing/verify-worker.md).
 
+A lobby and world server can offer the same on its own address: see
+[challenges and rankings on the same address](running-a-lobby-server.md#challenges-and-rankings-on-the-same-address).
+This page is for a server that offers verified play only.
+
 ## What you need
 
 - A Linux machine you control (a small VPS is enough: one or two cores, 1 GB of memory, a few GB of disk), with
@@ -43,6 +47,35 @@ Say this on your server's page, because players will read a board as more than i
 
 The protocol's own account is in [the verified-play protocol](developing/verified-protocol.md#witnessed-runs) and
 [the trials guide](developing/trials.md).
+
+## Challenges and boards: what the server offers and keeps
+
+Players reach your trials in two places: Quick Race's Time Trials (the launcher's verified-play list) and, for a server they
+entered from the Online tab, the **Challenges** and **Rankings** items of the Online Main Menu
+([for players](playing/online.md#challenges-and-rankings-in-the-online-tab)). Both ask the same service, so there is nothing
+to switch on for the Online tab: the address players type there must be your verified-play server's.
+
+- **What is offered** depends only on `--game-dir`: with your game copy the server lists every route and car class as a
+  trial plus one **daily run**, and keeps one board for each; without it the server stores runs but offers no trials and
+  the boards stay empty. The start line says what is offered.
+- **The daily run** changes at 00:00 UTC and is picked from the server's seed (`--daily-seed`, or the one the store keeps
+  from the first start). Two servers with different seeds have different daily runs. Yesterday's board stays readable.
+- **A board** holds each player's best verified time on a trial, ordered by time (equal times share a place), with the mark
+  **verified** or **witnessed**. The game labels every board "This server only, not verified worldwide": a time is
+  your server's and nobody else's. Banning a key takes its times off the boards at once; deleting a player removes them.
+- **What is stored** for boards: the SQLite store (`--store`) holds each player's key and chosen name, the run files
+  they submitted, the attempts handed out (trial, token, time), the verify worker's result for each run (verified or not,
+  the time, the reason when refused) and the ghosts of board runs. No address, e-mail or game file is stored; addresses are in
+  the log's refusal lines only (see Logs).
+- **Configuration** is the settings table below: `--game-dir` (trials on or off), `--daily-seed` (which daily runs),
+  `--retain-days` (how long inactive players and their times stay), and the limits. There is no per-board setting: every
+  trial has a board.
+- **Wiping the boards.** Stop the server, take a backup if you may want it back, and move the store file away together with
+  its `-wal` and `-shm` files; the next start makes an empty store: every board is empty, the players sign in again with the
+  same keys as new players, and the daily seed is made again (give `--daily-seed` the old one to keep the same daily runs).
+  To remove one player only, use `ob-server delete` ([below](#players-data-export-delete-ban)); to keep one key off the boards without
+  deleting its data, `ob-server ban`. Keep the identity file (`--identity`) when you wipe, or every player's game asks
+  whether to trust the new key.
 
 ## Set up on a VPS
 

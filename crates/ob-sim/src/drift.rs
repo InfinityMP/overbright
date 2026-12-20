@@ -740,8 +740,14 @@ pub fn board_place(board: &[BoardEntry], racer: usize) -> Option<usize> {
 /// = 5): the first node's score over the second's − 1, × 100; 100 with
 /// no runner-up score.
 pub fn board_margin(board: &[BoardEntry]) -> f32 {
-    match (board.first(), board.get(1)) {
-        (Some(a), Some(b)) if b.score > 0.0 => (a.score / b.score - 1.0) * 100.0,
+    score_margin(board.first().map(|e| e.score), board.get(1).map(|e| e.score))
+}
+
+/// [`board_margin`] on the first two scores themselves (an online race that counts for the career has no board of nodes,
+/// only the room's scores): the first over the second − 1, × 100; 100 with no runner-up score.
+pub fn score_margin(first: Option<f32>, second: Option<f32>) -> f32 {
+    match (first, second) {
+        (Some(a), Some(b)) if b > 0.0 => (a / b - 1.0) * 100.0,
         _ => 100.0,
     }
 }

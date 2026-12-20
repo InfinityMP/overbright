@@ -260,7 +260,7 @@ impl Game {
         if !(p.from_lobby && p.holds_race() && matches!(self.mode, Mode::Race(_))) {
             return;
         }
-        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        let Some(font) = self.game_data.assets.tt21i_font() else { return };
         const TITLE: [f32; 4] = [0.75, 0.95, 0.3, 0.95];
         const TEXT: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
         const FRAME: [f32; 4] = [0.75, 0.9, 0.55, 0.8];

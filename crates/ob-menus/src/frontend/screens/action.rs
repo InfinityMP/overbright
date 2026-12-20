@@ -58,6 +58,10 @@ pub enum Action {
     SavedRaces,
     /// The nth preset of that list.
     SavedRace(usize),
+    /// Clone extra (#787): the host's Online Race strip's "Career" entry, the list of the host's open career events.
+    OnlineCareer,
+    /// The nth event of that list.
+    OnlineCareerEvent(usize),
     /// Clone extra (Time Trials, listed in the mode strip only with verified play on and a server listed): the
     /// server's trials.
     TimeTrials,
@@ -71,6 +75,13 @@ pub enum Action {
     TrialCar(usize),
     /// The nth row of the board: race its ghost.
     TrialRow(usize),
+    /// The Online Main Menu's Challenges (#780): the server's daily run and time trials, the Time Trials screens
+    /// reached from the server the player is on.
+    OnlineChallenges,
+    /// The Online Main Menu's Rankings (#780): the server's boards, in the original's rankings screen.
+    OnlineRankings,
+    /// The nth trial of the Rankings strip: its board.
+    RankTrial(usize),
     // UI_OptionsMain (0x4B6240)
     Setting(u32),
     // UI_PauseOptionsMain (0x4C3000): the same handlers (0x49A620…) set
@@ -88,6 +99,14 @@ pub enum Action {
     /// The Online Main Menu's free roam in the server's shared world (#771): the career's (`true`, with a profile whose
     /// career is under way) or Free Run's (`false`, no career).
     EnterWorld(bool),
+    /// The pause menu's Challenge (#779, online only, the server taking player challenges): the players to challenge.
+    Challenge,
+    /// Challenge the nth listed player: the race is picked next.
+    ChallengePlayer(usize),
+    /// The pause menu's Report Player (#761, online only, the server taking reports): the players to report.
+    Report,
+    /// Report the nth listed player: the confirm dialog says what is sent.
+    ReportPlayer(usize),
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

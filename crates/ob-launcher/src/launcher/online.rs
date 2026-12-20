@@ -91,9 +91,13 @@ pub struct OnlinePrefs {
     pub portmap: bool,
     /// Keep a text file of the room's chat on this computer (#757). Off by default.
     pub chat_log: bool,
+    /// Hide the words of the player's own list in chat lines (#761). Off by default.
+    pub chat_filter: bool,
     /// The lobby server for internet games in the game's LAN tab (#764): the join code its operator gives out (empty:
     /// none, the default: the LAN tab is this network only, and the game holds no server address).
     pub lobby_server: String,
+    /// "Online races count for my career" (#787). Off by default.
+    pub career: bool,
     /// The meeting server (`IP:PORT`, empty: none, the default: the game holds no server address).
     pub rendezvous: String,
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
@@ -107,7 +111,7 @@ pub struct OnlinePrefs {
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, lobby_server: String::new(), rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, chat_filter: false, lobby_server: String::new(), career: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
     }
 }
 
@@ -117,7 +121,7 @@ impl OnlinePrefs {
 
     pub fn text(&self) -> String {
         let mut out = format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\nlobbyserver {}\n",
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\nchatfilter {}\nlobbyserver {}\ncareer {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
@@ -128,7 +132,9 @@ impl OnlinePrefs {
             if self.relay { "on" } else { "off" },
             if self.verified { "on" } else { "off" },
             if self.chat_log { "on" } else { "off" },
+            if self.chat_filter { "on" } else { "off" },
             one_line(&self.lobby_server),
+            if self.career { "on" } else { "off" },
         );
         for sv in &self.servers {
             out.push_str(&format!("server {}{}\n", one_line(&sv.addr).replace(' ', ""), sv.cert.map_or(String::new(), |c| format!(" {}", hex32(&c)))));
@@ -151,7 +157,9 @@ impl OnlinePrefs {
                 Some(("relay", v)) => p.relay = v.trim() != "off",
                 Some(("verified", v)) => p.verified = v.trim() == "on",
                 Some(("chatlog", v)) => p.chat_log = v.trim() == "on",
+                Some(("chatfilter", v)) => p.chat_filter = v.trim() == "on",
                 Some(("lobbyserver", v)) => p.lobby_server = v.trim().chars().filter(|c| !c.is_whitespace()).take(80).collect(),
+                Some(("career", v)) => p.career = v.trim() == "on",
                 _ => {}
             }
         }
@@ -273,7 +281,9 @@ impl OnlinePrefs {
             relay: self.relay,
             portmap: self.portmap,
             chat_log: self.chat_log,
+            chat_filter: self.chat_filter,
             lobby_server: self.lobby_server.trim().to_string(),
+            career_counts: self.career,
             address: self.address.trim().to_string(),
             identity: identity.to_path_buf(),
             session: ob_net::session::SessionFile::beside(identity).path().to_path_buf(),
@@ -466,6 +476,12 @@ pub(crate) fn net_socket() -> Option<NetSocket> {
 mod tests {
     use super::*;
 
+    /// `dir`/`name` as the launcher writes it on this platform (`/x\name` on Windows: the separator joined is the
+    /// platform's, the directory is as given).
+    fn beside(dir: &str, name: &str) -> String {
+        Path::new(dir).join(name).display().to_string()
+    }
+
     #[test]
     fn off_by_default_and_the_game_is_told_nothing() {
         let p = OnlinePrefs::default();
@@ -489,8 +505,8 @@ mod tests {
             (ENV_ON, "1"),
             (ENV_NAME, "Ann"),
             (ENV_JOIN, code.as_str()),
-            (ENV_CONNECTION, "/x/online-connection.txt"),
-            (ENV_SESSION, "/x/online-session.txt"),
+            (ENV_CONNECTION, beside("/x", "online-connection.txt").as_str()),
+            (ENV_SESSION, beside("/x", "online-session.txt").as_str()),
             (ENV_IDENTITY, "/x/id"),
         ] {
             assert!(env.contains(&(k.to_string(), v.to_string())), "{k}: {env:?}");
@@ -505,7 +521,7 @@ mod tests {
         assert_eq!(OnlinePrefs::parse(&m.text()), m);
         let env = game_env(&m, Path::new("/x/id"));
         assert!(env.contains(&(ENV_PORTMAP.to_string(), "on".to_string())));
-        assert!(env.contains(&(ENV_STATUS.to_string(), "/x/online-status.txt".to_string())));
+        assert!(env.contains(&(ENV_STATUS.to_string(), beside("/x", "online-status.txt"))));
         let j = OnlinePrefs { mode: Mode::Join, ..m };
         assert!(game_env(&j, Path::new("/x/id")).iter().all(|(k, _)| k != ENV_PORTMAP), "only a host asks the router");
     }
@@ -551,7 +567,7 @@ mod tests {
         let env = game_env(&two, Path::new("/data/online-host.id"));
         let want = format!("203.0.113.5:27040@{};[2001:db8::1]:27040", "ab".repeat(32));
         assert!(env.contains(&(ENV_VERIFIED.to_string(), want)));
-        assert!(env.contains(&(ENV_KEYS.to_string(), "/data/online-keys".to_string())));
+        assert!(env.contains(&(ENV_KEYS.to_string(), beside("/data", "online-keys"))));
         // The choices round trip; a damaged line is dropped, duplicates and the sixth-plus are ignored.
         assert_eq!(OnlinePrefs::parse(&two.text()), two);
         let junk = format!("verified on\nserver nonsense\nserver 1.2.3.4:5 zz\nserver 1.2.3.4:5\nserver 1.2.3.4:5\n{}", (6..12).map(|i| format!("server 10.0.0.{i}:1\n")).collect::<String>());
@@ -710,7 +726,8 @@ mod tests {
         let p = OnlinePrefs { on: true, name: "Ann".into(), verified: true, servers: vec![sv], ..Default::default() };
         assert!(p.problem().unwrap().contains("join code"));
         let id = Path::new("/data/online-host.id");
-        let trials = [(ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, "/data/online-keys")];
+        let keys = beside("/data", "online-keys");
+        let trials = [(ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, keys.as_str())];
         let want: Vec<_> = trials.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let env = game_env(&p, id);
         assert!(env.ends_with(&want) && env.iter().all(|(k, _)| k != ENV_JOIN && k != ENV_HOST), "{env:?}");

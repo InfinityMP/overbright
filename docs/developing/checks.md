@@ -186,11 +186,22 @@ shipped packages' features from one workspace tree (the per-package inverted tre
 (`<target folder>/wasm32-check`, `WASM32_TARGET_DIR`): in the gate's folder it stood in line for cargo's build lock
 behind the test build, which took the whole of its limit at load although its result was fine.
 
-**Limits that load cannot trip.** A step that compiles (`crate_layers`, `release_features`) has a limit of CPU seconds
+**Limits that load cannot trip.** A step that compiles (`crate_layers`, `release_features`, `det_maps`, clippy) has a limit of CPU seconds
 of its process tree (`cpu:N`, `scripts/checks/guard.sh`), not wall seconds: at load 100 a 45 CPU-second compile takes
 a quarter of an hour, and failing it for that fails the machine, not the code. A runaway (a build script that never
 ends) hits the CPU limit; a hang (no CPU and no output for 15 minutes, `GUARD_STALL`) ends too; a starved but working
-tree is neither. The reason is in the step's log ("guard: …"). Steps without compile work keep a plain wall limit.
+tree is neither. The reason is in the step's log ("guard: …"). The cargo steps (build, tests, the generator build, the
+cross-build, the snapshot gate, the release, fresh-machine, devprobe and fuzz steps) take `cpu_cap BASE` in `checks.sh`: their
+old quiet-machine wall limit times the core count, as CPU seconds. `provenance` (a Python scan, 0.2 CPU s) has
+`PROV_LIMIT=cpu:60`: it failed at its 120 s wall limit on a loaded PC, where a scan of that size has no CPU to run in.
+`test_set` (the generator plus four short laps of the game, 2.3 CPU s) has `TS_LIMIT=cpu:300` and `selfcheck` (259 cases, 177 CPU s) has
+`SC_LIMIT=cpu:1800`: its nested `checks.sh` runs are inside the limit, since `guard.sh` counts the CPU of every descendant of the command,
+also those in sessions of their own (a nested `guard.sh`). The nested runs reuse the gate's test-set generator (`CK_GEN`, set by `selfcheck.sh`;
+it builds the generator once itself when none is there) instead of each building it again in a folder of its own: that build was 590 s
+of wall at load 20-45 (110 CPU s), once per nested `fast` case. `selfcheck.sh` proves the limits: the same cheap nested run on one core shared with
+four busy loops trips a 4 s wall limit and passes the CPU limit, and a runaway below a nested `guard.sh` ends the outer guard.
+Steps that do little work and run no cargo (the lints under a minute of CPU) keep a plain wall limit; so do the game runs
+and the timing runs, whose time is frames and GPU, not CPU (not converted yet).
 
 gate.sh runs the parity part (base and new release builds, the online-off check against the base, perf.sh parity)
 beside checks.sh; its lines follow the checks' lines as before (`parity-part.out`), and a parity part that stops early
@@ -1029,7 +1040,7 @@ case above); a change in a crate the game depends on costs the full gate.
 ## Self-test of the gates (`selfcheck.sh`)
 
 `scripts/checks/selfcheck.sh OUTDIR [case]` (part of `checks.sh full`, or
-`SELFCHECK=1`): ~20 s, no GPU, no game data. The game is replaced by
+`SELFCHECK=1`): about 6 minutes at load 20 (177 CPU s), no GPU, no game data. The game is replaced by
 `selfcheck_stub.py` (writes PNGs, dump sets, bench JSON, WAVs, state hashes
 and the adapter line; faults from a `faults` file next to it); the real
 pixdiff compares. Every case must give the expected verdict (the count is on the

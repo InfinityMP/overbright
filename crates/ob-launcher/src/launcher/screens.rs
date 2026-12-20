@@ -5356,8 +5356,22 @@ fn build_online(b: &mut Builder, m: &Model) {
     );
     b.toggle("online_chat_log", "Keep chat log (a text file on this computer)", o.chat_log);
     b.row_note(
-        "Chat messages are visible to everyone in the room and to the server operator, and are not kept beyond the session \
-         unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
+        "Chat messages are visible to everyone in the room and to the server operator. A server whose operator takes \
+         reports keeps each player's last few lines for a while, so a player's Report can send them; nothing else is kept \
+         beyond the session unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
+    );
+    b.toggle("online_chat_filter", "Filter chat words (a list you edit)", o.chat_filter);
+    if o.chat_filter {
+        b.buttons(Align::Left, vec![Ctrl::Button { id: "online_chat_words", text: "Edit word list".into(), primary: false, enabled: true }]);
+    }
+    b.row_note(
+        "Words on your list are shown as *** in chat. The list stays on this computer and nothing is sent; \
+         one word per line, word* also hides longer words.",
+    );
+    b.toggle("online_career", "Online races count for my career", o.career);
+    b.row_note(
+        "Off by default. With it on, a career event the host picks that is open in your own career is marked \
+         \"Counts for your career\" while it loads; any other race is a plain online race. An online race does not change your save yet.",
     );
     b.section_a("Internet games (optional)");
     b.buttons(
@@ -5871,6 +5885,12 @@ impl App<'_> {
             Event::Toggle("vp_on") if self.model.online.on => self.model.online.verified = !self.model.online.verified,
             Event::Toggle("online_portmap") => self.model.online.portmap = !self.model.online.portmap,
             Event::Toggle("online_chat_log") => self.model.online.chat_log = !self.model.online.chat_log,
+            Event::Toggle("online_chat_filter") => self.model.online.chat_filter = !self.model.online.chat_filter,
+            Event::Activate("online_chat_words") => match self.env.open_chat_words() {
+                Ok(p) => self.model.message = Some((Mark::Info, format!("Your chat word list: {}", p.display()))),
+                Err(e) => self.model.message = Some((Mark::Info, format!("The chat word list could not be opened: {e}"))),
+            },
+            Event::Toggle("online_career") => self.model.online.career = !self.model.online.career,
             Event::Step("online_mode", _) => {
                 let o = &mut self.model.online;
                 o.mode = if o.mode == Mode::Host { Mode::Join } else { Mode::Host };

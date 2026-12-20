@@ -3,6 +3,7 @@
 //! lobby with the player invited, the invited player gets the Accept / Decline dialog, the row's "Invited you" marker
 //! and a room on Accept (the decline reaches the inviter's box); Join friend joins the friend's lobby, and each failure
 //! (the player left, the lobby is full, the lobby is locked, the invitation ran out) is a dialog in its own words.
+use super::Wait;
 use super::lan_create::{create_from_name, create_with, dir, key};
 use super::online_e2e::SERIAL;
 use super::server_lobby::{entered, game_in_hub, in_room};
@@ -24,6 +25,7 @@ fn server(game: &Game, push_us: u64) -> (ob_server::ServerHandle, String) {
         hub_limits: ob_server::HubLimits { push_us, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)
@@ -37,17 +39,17 @@ thread_local! {
 /// The rates the cases run at (the world updates on its own cadence whatever they are).
 const RATES: [f32; 4] = [30.0, 60.0, 120.0, 200.0];
 
-fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+pub(super) fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
+    let mut end = Wait::secs(10);
     let dt = 1.0 / FPS.with(|f| f.get());
     while !done(game) {
-        assert!(std::time::Instant::now() < end, "timed out waiting for {what} at {} fps", FPS.with(|f| f.get()));
+        assert!(!end.out(), "timed out waiting for {what} at {} fps", FPS.with(|f| f.get()));
         game.step_for(dt).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
 
-fn screen(g: &Game) -> &ServerLobby {
+pub(super) fn screen(g: &Game) -> &ServerLobby {
     match &g.mode {
         Mode::Menu(Menu::ServerLobby(l)) => l,
         _ => panic!("not the Server Lobby"),
@@ -66,7 +68,7 @@ fn on_screen(g: &Game) -> bool {
 }
 
 /// The lines of the chat box as (kind, who, text).
-fn lines(g: &Game) -> Vec<(ChatKind, String, String)> {
+pub(super) fn lines(g: &Game) -> Vec<(ChatKind, String, String)> {
     g.online_play.chat.chat.lines.iter().map(|l| (l.kind, l.who.clone(), l.text.clone())).collect()
 }
 
@@ -75,7 +77,7 @@ fn says(g: &Game, text: &str) -> bool {
 }
 
 /// The players page with the row of `name` selected and the focus on button `button`.
-fn pick_player(g: &mut Game, name: &str, button: usize) {
+pub(super) fn pick_player(g: &mut Game, name: &str, button: usize) {
     let now = g.now();
     let Mode::Menu(Menu::ServerLobby(l)) = &mut g.mode else { panic!("not the hub") };
     l.set_page(LobbyPage::Players, now);
@@ -84,7 +86,7 @@ fn pick_player(g: &mut Game, name: &str, button: usize) {
 }
 
 /// What `g` says into the chat box: Tab, the text, Enter.
-fn say(g: &mut Game, text: &str) {
+pub(super) fn say(g: &mut Game, text: &str) {
     if !g.lan_room_chat_focused() {
         g.key_down(KeyCode::Tab, None, false);
     }
@@ -190,9 +192,9 @@ fn invite_player_makes_a_lobby_the_invited_player_accepts_or_declines_case() {
     until(&mut a, "the lobby again", on_screen);
     assert_eq!(a.online_play.hub.as_ref().map(|h| h.version > 0), Some(true));
     until(&mut b, "the room's note of the invitation", |g| lines(g).iter().any(|l| l.0 == ChatKind::Note && l.2 == "Ann was invited"));
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while !lines(&b).iter().any(|l| l.0 == ChatKind::Note && l.2 == "Ann declined your invitation") {
-        assert!(std::time::Instant::now() < end, "no decline note: Bob's box {:?}, Ann's mode dialog {:?}", lines(&b), dialog(&a));
+        assert!(!end.out(), "no decline note: Bob's box {:?}, Ann's mode dialog {:?}", lines(&b), dialog(&a));
         b.step_for(1.0 / 60.0).unwrap();
         a.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -216,9 +218,9 @@ fn invite_player_makes_a_lobby_the_invited_player_accepts_or_declines_case() {
     until(&mut a, "Create lobby's name box", |g| matches!(&g.mode, Mode::Menu(Menu::LanOnline(_))));
     create_from_name(&mut a, Some("Ann's lobby"), screens::QrMode::Circuit, false, false, 4);
     until(&mut a, "Ann's room", in_room);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while dialog(&b).is_none() {
-        assert!(std::time::Instant::now() < end, "Bob got no invitation: Ann's box {:?}, Bob's mode on screen {}", lines(&a), on_screen(&b));
+        assert!(!end.out(), "Bob got no invitation: Ann's box {:?}, Bob's mode on screen {}", lines(&a), on_screen(&b));
         a.step_for(1.0 / 60.0).unwrap();
         b.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -257,13 +259,13 @@ fn an_invitation_that_ran_out_and_a_player_who_left_say_so() {
     assert_eq!(dialog(&a).unwrap(), tx::fill("friend.gone", &[("name", "That player")]));
     key(&mut a, Key::Accept);
     until(&mut a, "the lobby back", on_screen);
-    // Nobody picked: the notice, no dialog.
+    // No lobby chosen: the Join button is Quick match (#776), which starts a game (no notice, no dialog).
     if let Mode::Menu(Menu::ServerLobby(l)) = &mut a.mode {
         l.page = LobbyPage::Lobbies;
         l.panel.focus = PanelFocus::Button(1);
     }
     key(&mut a, Key::Accept);
-    assert!(screen(&a).notice.is_some() && dialog(&a).is_none());
+    assert!(matches!(&a.mode, Mode::Menu(Menu::LanOnline(_))) && dialog(&a).is_none());
     let _ = std::fs::remove_dir_all(&d);
 }
 

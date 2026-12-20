@@ -9,6 +9,7 @@
 //!   connection, no other player, no shared traffic remains. A career profile's save is not touched.
 //! - A refusal (a server with no world) stops at the server's words over the Online Main Menu with nothing loaded.
 
+use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::online_main::{OnlineMainState, ServerLink};
 use crate::online_net::Link;
@@ -30,6 +31,7 @@ fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::S
     s.config.hub = true;
     s.config.traffic = traffic;
     s.max_per_ip = 32;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let addr = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr;
     // The key check keeps the certificate's whole SHA-256; its first bytes are the pin (the rest is not checked here).
@@ -64,6 +66,10 @@ struct Other {
     me: Option<u32>,
     /// The names of the world's players the server told this client of.
     names: Vec<String>,
+    /// The same players by number (#779's challenges name a player by it).
+    ids: Vec<(u32, String)>,
+    /// Challenge events this client was sent.
+    challenges: Vec<ob_net_proto::ChallengeEvent>,
 }
 
 impl Other {
@@ -72,13 +78,39 @@ impl Other {
         let opts = ClientOptions { build: "test".into(), ..ClientOptions::default() };
         let join =
             WorldJoin { profile: NetProfile { name: "Bo".into(), car: 0, color: 1 }, resume: None, instance: None };
-        Other { c: Client::connect_world(&code, join, opts).expect("client starts"), me: None, names: Vec::new() }
+        Other {
+            c: Client::connect_world(&code, join, opts).expect("client starts"),
+            me: None,
+            names: Vec::new(),
+            ids: Vec::new(),
+            challenges: Vec::new(),
+        }
+    }
+    /// The same player, taking player challenges.
+    fn enter_challenging(link: &ServerLink) -> Other {
+        let code = ob_net::JoinCode { addr: link.addr, auth: ob_net::Auth::Fingerprint(link.pin()) };
+        let opts = ClientOptions { build: "test".into(), challenges: true, ..ClientOptions::default() };
+        let join =
+            WorldJoin { profile: NetProfile { name: "Bo".into(), car: 0, color: 1 }, resume: None, instance: None };
+        Other {
+            c: Client::connect_world(&code, join, opts).expect("client starts"),
+            me: None,
+            names: Vec::new(),
+            ids: Vec::new(),
+            challenges: Vec::new(),
+        }
     }
     fn pump(&mut self) {
         for e in self.c.poll_events() {
             match e {
                 ClientEvent::Msg(ServerMsg::Joined { player, .. }) => self.me = Some(player),
-                ClientEvent::Msg(ServerMsg::World(u)) => self.names.extend(u.players.into_iter().map(|p| p.profile.name)),
+                ClientEvent::Msg(ServerMsg::World(u)) => {
+                    for p in u.players {
+                        self.ids.push((p.id, p.profile.name.clone()));
+                        self.names.push(p.profile.name);
+                    }
+                }
+                ClientEvent::Msg(ServerMsg::Challenge(ev)) => self.challenges.push(ev),
                 _ => {}
             }
         }
@@ -118,8 +150,8 @@ fn enter(g: &mut Game, hz: u32, other: &mut Other) -> (u64, u64) {
     assert!(matches!(g.mode, Mode::Menu(Menu::Dialog(..))), "{hz} fps: the entering dialog");
     assert!(g.online_play.world.as_ref().is_some_and(|v| !v.entered && v.kind == WorldKind::FreeRun));
     let mut online_tick = None;
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && !matches!(g.mode, Mode::Explore) {
+    let mut end = Wait::secs(20);
+    while !end.out() && !matches!(g.mode, Mode::Explore) {
         other.pump();
         frame(g, hz, &mut |g| {
             let up = g
@@ -143,9 +175,9 @@ fn enter(g: &mut Game, hz: u32, other: &mut Other) -> (u64, u64) {
 /// Drives with the throttle held until the other player is known (or a second has passed).
 fn drive_with(g: &mut Game, hz: u32, other: &mut Other) {
     g.hold_next(KeyCode::ArrowUp, true);
-    let end = Instant::now() + Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     let mut frames = 0;
-    while Instant::now() < end && (frames < hz || !g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)) {
+    while !end.out() && (frames < hz || !g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)) {
         other.pump();
         frame(g, hz, &mut |_| {});
         frames += 1;
@@ -180,8 +212,8 @@ fn enter_and_leave_the_shared_world_at_30_60_120_and_200_fps() {
         assert!(g.online_play.net.is_none() && g.online_play.world.is_none(), "{hz} fps: the session ended");
         assert!(!g.online.active(), "{hz} fps: no other player kept");
         // The server let the player go: only the other player is left in its world.
-        let end = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < end && h.players() != 1 {
+        let mut end = Wait::secs(10);
+        while !end.out() && h.players() != 1 {
             other.pump();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -206,9 +238,9 @@ fn a_lost_server_leaves_the_player_driving_offline_at_30_60_120_and_200_fps() {
         let mut last = car_at(&g).expect("a car");
         let mut worst = 0.0f32;
         let mut lost_tick = None;
-        let end = Instant::now() + Duration::from_secs(30);
+        let mut end = Wait::secs(30);
         let mut after = 0;
-        while Instant::now() < end && after < hz {
+        while !end.out() && after < hz {
             frame(&mut g, hz, &mut |g| {
                 let now = car_at(g).expect("the car stays");
                 let step = now.0.distance(last.0) - now.1.max(last.1) / 60.0 * 1.5;
@@ -272,8 +304,8 @@ fn career_drive(
             assert!(g.shared_world_career());
             assert_eq!(g.shared_world_default(), WorldKind::Career);
             g.act(Action::EnterWorld(true), MenuKind::OnlineMain).unwrap();
-            let end = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < end && !matches!(g.mode, Mode::Explore) {
+            let mut end = Wait::secs(20);
+            while !end.out() && !matches!(g.mode, Mode::Explore) {
                 other.pump();
                 frame(&mut g, 60, &mut |_| {});
             }
@@ -282,8 +314,8 @@ fn career_drive(
             let from = g.online_play.world.as_ref().and_then(|v| v.entered_tick).expect("entered") + 1;
             start_seen = from;
             g.hold_next(KeyCode::ArrowUp, true);
-            let wall = Instant::now() + Duration::from_secs(60);
-            while g.next_tick() < from + ticks && Instant::now() < wall {
+            let mut wall = Wait::secs(60);
+            while g.next_tick() < from + ticks && !wall.out() {
                 other.pump();
                 if g.next_tick() >= from + lose_after
                     && let Some(h) = server.take()
@@ -365,7 +397,7 @@ fn a_career_profile_enters_its_career_free_roam_and_keeps_its_save() {
     );
 }
 
-/// A fresh profile (D-Day not won) has no career to bring: Career falls back to Free Run, and the strip offers the Server Lobby, Free Run and Options.
+/// A fresh profile (D-Day not won) has no career to bring: Career falls back to Free Run, and the strip offers the Server Lobby, Free Run, the server's Challenges and Rankings (#780) and Options.
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn without_a_career_under_way_only_free_run_is_offered() {
@@ -377,7 +409,10 @@ fn without_a_career_under_way_only_free_run_is_offered() {
     assert_eq!(g.shared_world_default(), WorldKind::FreeRun);
     let Mode::Menu(Menu::Icons(m, MenuKind::OnlineMain)) = g.icon_menu(MenuKind::OnlineMain) else { unreachable!() };
     let actions: Vec<_> = m.options.iter().map(|o| o.action).collect();
-    assert_eq!(actions, [Action::ServerLobby, Action::EnterWorld(false), Action::Options]);
+    assert_eq!(
+        actions,
+        [Action::ServerLobby, Action::EnterWorld(false), Action::OnlineChallenges, Action::OnlineRankings, Action::Options]
+    );
 }
 
 /// A server that runs no world refuses the entry: its words over the Online Main Menu, nothing loaded, offline.
@@ -388,8 +423,8 @@ fn a_server_with_no_world_refuses_with_its_words() {
     let (h, link) = server(false);
     let mut g = game_on_server("noworld", &link);
     g.act(Action::EnterWorld(false), MenuKind::OnlineMain).unwrap();
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && g.online_play.world.is_some() {
+    let mut end = Wait::secs(20);
+    while !end.out() && g.online_play.world.is_some() {
         frame(&mut g, 60, &mut |_| {});
     }
     let Mode::Menu(Menu::Dialog(d, then)) = &g.mode else { panic!("a dialog: {:?}", std::mem::discriminant(&g.mode)) };
@@ -455,14 +490,15 @@ fn the_servers_trust_checks_refuse_the_entry_with_their_words() {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
         s.config.world = true;
         setup(&mut s.config);
+        s.config = super::patient_cfg(std::mem::take(&mut s.config));
         let h = s.start().expect("server starts");
         let mut cert = [0u8; 32];
         cert[..ob_net::FINGERPRINT_LEN].copy_from_slice(&h.fingerprint());
         let link = ServerLink { addr: h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr, cert, key: Some(key.clone()) };
         let mut g = game_on_server(&format!("trust-{tag}"), &link);
         g.act(Action::EnterWorld(false), MenuKind::OnlineMain).unwrap();
-        let end = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < end && g.online_play.world.is_some() {
+        let mut end = Wait::secs(20);
+        while !end.out() && g.online_play.world.is_some() {
             frame(&mut g, 60, &mut |_| {});
         }
         let Mode::Menu(Menu::Dialog(d, then)) = &g.mode else { panic!("{tag}: a dialog") };
@@ -487,12 +523,12 @@ fn the_hub_and_the_shared_world_show_the_same_profile_name() {
     g.fe.online_main.as_mut().unwrap().profile = "ROADRUNNER".into();
     // The Server Lobby: its presence list holds the profile name.
     g.act(Action::ServerLobby, MenuKind::OnlineMain).unwrap();
-    let end = Instant::now() + Duration::from_secs(20);
+    let mut end = Wait::secs(20);
     let hub_names = |g: &Game| match &g.mode {
         Mode::Menu(Menu::ServerLobby(l)) => l.players.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
         _ => Vec::new(),
     };
-    while Instant::now() < end && !hub_names(&g).iter().any(|n| n == "ROADRUNNER") {
+    while !end.out() && !hub_names(&g).iter().any(|n| n == "ROADRUNNER") {
         other.pump();
         frame(&mut g, 60, &mut |_| {});
     }
@@ -500,8 +536,8 @@ fn the_hub_and_the_shared_world_show_the_same_profile_name() {
     assert!(hub.iter().any(|n| n == "ROADRUNNER") && !hub.iter().any(|n| n == "Ann"), "hub presence: {hub:?}");
     // The shared world, entered from there: the other player's list of the world has the same name.
     enter(&mut g, 60, &mut other);
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end && !other.names.iter().any(|n| n == "ROADRUNNER") {
+    let mut end = Wait::secs(10);
+    while !end.out() && !other.names.iter().any(|n| n == "ROADRUNNER") {
         other.pump();
         frame(&mut g, 60, &mut |_| {});
     }
@@ -524,5 +560,84 @@ fn the_key_question_is_answered_by_a_world_server() {
     assert!(matches!(probe_game(link.addr, Some(cert), wait), Ok(Probe::Reached { cert: c }) if c == cert));
     let other = [0x5A; 32];
     assert!(matches!(probe_game(link.addr, Some(other), wait), Ok(Probe::CertChanged { seen }) if seen == cert));
+    h.stop();
+}
+
+/// #779, #761 in the shared world (found by the server-challenge case, #781): the pause menu's Challenge and Report Player
+/// list the other players of the world instance. A world session has no room, so the lists came from the room's players
+/// only and were empty in the world.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_pause_menu_offers_challenge_and_report_in_the_shared_world() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (h, link) = server(true);
+    let mut other = Other::enter(&link);
+    let mut g = game_on_server("challenge-list", &link);
+    enter(&mut g, 60, &mut other);
+    drive_with(&mut g, 60, &mut other);
+    let n = g.online_play.net.as_ref().expect("connected");
+    assert!(n.challenges_on(), "the world server takes challenges");
+    assert!(g.challenge_offered(), "Challenge is offered with another player in the world");
+    let ids = g.challenge_candidates();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(g.online_play.net.as_ref().unwrap().name_of(ids[0]), "Bo");
+    g.mode = g.icon_menu(MenuKind::ExplorePause);
+    let Mode::Menu(Menu::Icons(m, _)) = &g.mode else { panic!("the pause menu") };
+    assert!(m.options.iter().any(|o| o.action == Action::Challenge), "the pause menu lists Challenge");
+    h.stop();
+}
+
+/// #779 in the shared world (found by the server-challenge case, #781): a challenge from another player of the instance
+/// reaches the game as the original's popup over free roam (the game knows the sender from the world's player list, not
+/// a room's), and the Back key declines it: the challenger is told.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_challenge_in_the_shared_world_opens_the_popup_and_a_decline_goes_back() {
+    use ob_net_proto::{ChallengeEnd, ChallengeEvent, ChallengeRace, ClientMsg, Direction, RaceMode};
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (h, link) = server(true);
+    let mut other = Other::enter_challenging(&link);
+    let mut g = game_on_server("challenge-popup", &link);
+    enter(&mut g, 60, &mut other);
+    drive_with(&mut g, 60, &mut other);
+    // The challenger says it is in free roam (a game does each tick) and challenges the game's player.
+    other.c.send(ClientMsg::SetActivity(ob_net_proto::Activity::FreeRoam));
+    let mut end = Wait::secs(10);
+    while !end.out() && !other.ids.iter().any(|(_, n)| n.eq_ignore_ascii_case("ann")) {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    let ann = other.ids.iter().find(|(_, n)| n.eq_ignore_ascii_case("ann")).expect("the game's player is in the world's list").0;
+    let track = g.quick_track_select(screens::QrMode::Sprint, 0.0).expect("a Sprint track").tracks[0].number;
+    let race = ChallengeRace { mode: RaceMode::Sprint, track: track as u32, laps: 1, direction: Direction::Forward };
+    g.mode = Mode::Explore;
+    // Busy while the game's activity is still on its way to the server: asked again every two seconds, as a player would.
+    let mut end = Wait::secs(20);
+    let mut asked = Instant::now() - Duration::from_secs(5);
+    while !end.out() && !matches!(g.mode, Mode::Menu(Menu::PlayerChallenge(..))) {
+        if asked.elapsed() > Duration::from_secs(2) {
+            asked = Instant::now();
+            other.c.send(ClientMsg::Challenge { to: ann, race });
+        }
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    let Mode::Menu(Menu::PlayerChallenge(p, under)) = &g.mode else {
+        panic!("no popup: {:?} / {:?}", g.online_play.notice_text(), other.challenges)
+    };
+    assert_eq!(p.name, "Bo");
+    assert!(matches!(**under, Mode::Explore));
+    g.menu_key(Key::Back).unwrap();
+    assert!(matches!(g.mode, Mode::Explore), "the popup closed");
+    let mut end = Wait::secs(10);
+    while !end.out() && !other.challenges.iter().any(|e| matches!(e, ChallengeEvent::Ended { why: ChallengeEnd::Declined, .. })) {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    assert!(
+        other.challenges.iter().any(|e| matches!(e, ChallengeEvent::Ended { why: ChallengeEnd::Declined, .. })),
+        "the challenger is told: {:?}",
+        other.challenges
+    );
     h.stop();
 }

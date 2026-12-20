@@ -26,8 +26,22 @@ pub struct BoardText {
     pub time: String,
 }
 
+/// Which of the original's screens draws the board.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoardLook {
+    /// The post-race results table (Quick Race's Time Trials, #734).
+    #[default]
+    Results,
+    /// The Online tab's rankings screen (UI_OLRankings_Overall, #780), with the label that says the board is this
+    /// server's only.
+    Rankings,
+}
+
 #[derive(Clone, Debug)]
 pub struct TrialBoard {
+    pub look: BoardLook,
+    /// The line under the table (the rankings look): what the board is and is not.
+    pub label: String,
     /// The trial's title.
     pub title: String,
     pub rows: Vec<BoardText>,
@@ -40,11 +54,30 @@ pub struct TrialBoard {
 impl TrialBoard {
     /// The rows visible at once (the results screen's six).
     pub const ROWS: usize = 6;
+    /// The rankings screen's ten rows (RANK_TEXT_1..10).
+    pub const RANKING_ROWS: usize = 10;
+
+    /// The rows the table shows at once.
+    pub fn window(&self) -> usize {
+        match self.look {
+            BoardLook::Results => Self::ROWS,
+            BoardLook::Rankings => Self::RANKING_ROWS,
+        }
+    }
+
+    /// The board in the Online tab's rankings look, with its label.
+    pub fn rankings(mut self, label: String) -> TrialBoard {
+        self.look = BoardLook::Rankings;
+        self.label = label;
+        self.top = 0;
+        self.scroll();
+        self
+    }
 
     /// The board with `selected` (the player's own row, say) in the window.
     pub fn new(title: String, rows: Vec<BoardText>, selected: usize, now: f32) -> TrialBoard {
         let selected = selected.min(rows.len().saturating_sub(1));
-        let mut b = TrialBoard { title, rows, selected, top: 0, opened: now };
+        let mut b = TrialBoard { look: BoardLook::Results, label: String::new(), title, rows, selected, top: 0, opened: now };
         b.scroll();
         b
     }
@@ -53,8 +86,8 @@ impl TrialBoard {
     fn scroll(&mut self) {
         if self.selected < self.top {
             self.top = self.selected;
-        } else if self.selected >= self.top + Self::ROWS {
-            self.top = self.selected + 1 - Self::ROWS;
+        } else if self.selected >= self.top + self.window() {
+            self.top = self.selected + 1 - self.window();
         }
     }
 
@@ -74,9 +107,11 @@ impl TrialBoard {
         match key {
             Key::Up => self.selected = self.selected.saturating_sub(1),
             Key::Down => self.selected = (self.selected + 1).min(last),
-            Key::LTrigger => self.selected = self.selected.saturating_sub(Self::ROWS),
-            Key::RTrigger => self.selected = (self.selected + Self::ROWS).min(last),
-            Key::Accept if !self.rows.is_empty() => return Some(BoardKey::Pick(self.selected)),
+            Key::LTrigger => self.selected = self.selected.saturating_sub(self.window()),
+            Key::RTrigger => self.selected = (self.selected + self.window()).min(last),
+            Key::Accept if !self.rows.is_empty() && self.look == BoardLook::Results => {
+                return Some(BoardKey::Pick(self.selected));
+            }
             Key::Back => return Some(BoardKey::Back),
             _ => {}
         }
@@ -87,13 +122,16 @@ impl TrialBoard {
     /// The title, with the rows up when the board is longer than the window.
     pub fn heading(&self) -> String {
         let n = self.rows.len();
-        if n <= Self::ROWS {
+        if n <= self.window() {
             return self.title.clone();
         }
-        format!("{}  ({}-{} of {n})", self.title, self.top + 1, (self.top + Self::ROWS).min(n))
+        format!("{}  ({}-{} of {n})", self.title, self.top + 1, (self.top + self.window()).min(n))
     }
 
     pub fn quads(&self, assets: &Assets, now: f32) -> Vec<Quad> {
+        if self.look == BoardLook::Rankings {
+            return self.ranking_quads(assets, now);
+        }
         let Some(package) = assets.package("UI_PostRaceResults") else { return Vec::new() };
         let mut state = ScreenState::default();
         footer(&mut state, package, "Select");

@@ -199,7 +199,7 @@ impl Hub {
                 self.send_room(&room);
                 continue;
             }
-            self.start_race(&room, setup, racers, now);
+            self.start_race(&room, setup, None, racers, now);
         }
     }
 

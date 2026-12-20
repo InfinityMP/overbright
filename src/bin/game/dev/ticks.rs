@@ -97,11 +97,15 @@ impl Game {
     /// The ticks of `secs`: the world update (`full`: `Game::step`), then
     /// `each`.
     fn span(&mut self, secs: f32, full: bool, each: &mut dyn FnMut(&mut Game, f32) -> Result<()>) -> Result<u32> {
+        #[cfg(all(test, feature = "dev-harness"))]
+        crate::tests::note_step();
         let units = self.pacing.cadence.units_of_secs(secs);
         self.span_units(units, full, each)
     }
 
     fn span_units(&mut self, units: i64, full: bool, each: &mut dyn FnMut(&mut Game, f32) -> Result<()>) -> Result<u32> {
+        #[cfg(all(test, feature = "dev-harness"))]
+        crate::tests::note_step();
         self.pacing.frame_began = std::time::Instant::now();
         let mut f = self.pacing.cadence.begin(units);
         let mut n = 0;

@@ -89,8 +89,9 @@ pub enum SharedRole {
     Alone,
     /// Runs the group's traffic; `held`: cars other members run after hitting them.
     Owner { group: u32, epoch: u16, held: BTreeSet<u32> },
-    /// Draws the owner's cars; `mine`: the ones this game took after hitting them (as the server says).
-    Member { group: u32, epoch: u16, mine: BTreeSet<u32> },
+    /// Draws the owner's cars; `mine`: the ones this game took after hitting them (as the server says); `others`: the
+    /// ones other members hold.
+    Member { group: u32, epoch: u16, mine: BTreeSet<u32>, others: BTreeSet<u32> },
 }
 
 /// The shared traffic's state of one game ([`Traffic::shared`]).
@@ -107,6 +108,9 @@ pub struct SharedTraffic {
     ticks: u64,
     /// The other members' cars (owner).
     pub peers: BTreeMap<u32, VecDeque<PeerSample>>,
+    /// The group's other members as the server last said ([`SharedTraffic::set_members`]); None: not said, every pose
+    /// counts. A player of the world that is not in the group is no human of this traffic's.
+    pub members: Option<BTreeSet<u32>>,
     /// Shared cars as received, by identity, each with its samples' times (s).
     pub feed: BTreeMap<u32, VecDeque<(f64, SharedCarState)>>,
     /// Car models by type number, and the type names they are known by.
@@ -116,9 +120,17 @@ pub struct SharedTraffic {
     pub wanted: BTreeSet<u16>,
     /// Cars others run (owner) or this game runs though it is not the owner (member).
     pub held_elsewhere: BTreeSet<u32>,
+    /// The cars this game runs though it is not the owner: the server's list, and the takes it has not answered yet.
     pub mine: BTreeSet<u32>,
+    /// Takes the server has not answered yet (a member's): the car stays this game's until a role lists it under this
+    /// game (taken) or under another member (that one's: drawn from its sends again). A role that lists it under nobody
+    /// was sent before the server had the take.
+    pub taking: BTreeSet<u32>,
     /// How long each car this game took has rested (s).
     rest: BTreeMap<u32, f32>,
+    /// The last states this game sent of each car it sends, as the others received them (the wire's microsecond time
+    /// and normalised orientation): a car this game hands on is drawn from them, as every other game draws it.
+    sent: BTreeMap<u32, VecDeque<(f64, SharedCarState)>>,
     placements: u16,
     pub out: SharedOut,
 }
@@ -134,13 +146,16 @@ impl SharedTraffic {
             clock_s,
             ticks: 0,
             peers: BTreeMap::new(),
+            members: None,
             feed: BTreeMap::new(),
             models: BTreeMap::new(),
             names,
             wanted: BTreeSet::new(),
             held_elsewhere: BTreeSet::new(),
             mine: BTreeSet::new(),
+            taking: BTreeSet::new(),
             rest: BTreeMap::new(),
+            sent: BTreeMap::new(),
             placements: 0,
             out: SharedOut::default(),
         }
@@ -180,8 +195,20 @@ impl SharedTraffic {
             .collect()
     }
 
-    /// A peer's pose, its time on the server's clock (s).
+    /// The group's members (the server's role): only their poses count as the group's humans; a player that left the
+    /// group is forgotten at once (its last pose would otherwise stay a human that cars are placed and kept around).
+    pub fn set_members(&mut self, members: impl IntoIterator<Item = u32>) {
+        let me = self.me;
+        let m: BTreeSet<u32> = members.into_iter().filter(|&p| p != me).collect();
+        self.peers.retain(|p, _| m.contains(p));
+        self.members = Some(m);
+    }
+
+    /// A peer's pose, its time on the server's clock (s). A player not in the group is not taken.
     pub fn push_peer(&mut self, player: u32, s: PeerSample) {
+        if self.members.as_ref().is_some_and(|m| !m.contains(&player)) {
+            return;
+        }
         let q = self.peers.entry(player).or_default();
         if q.back().is_some_and(|b| b.time_s >= s.time_s) {
             return;
@@ -370,7 +397,13 @@ fn adopt(world: &Region, routes: &ob_formats::formats::route_data::RouteFile, c:
             c.plan = c.lane.as_mut().and_then(|l| l.update(routes, position, speed));
         }
         lane => {
-            c.lane = lane.map(|l| l.0);
+            // Rolling: it keeps a lane (`adopt_rolling` where no lane runs its way), so it stays one of the traffic's
+            // cars, drawn, met and sent on like a car this game hit itself. Without one it would be parked: gone for
+            // every game.
+            c.lane = match lane {
+                Some((l, _)) => Some(l),
+                None => TrafficLane::adopt_rolling(routes, s.position.truncate(), forward, &rng),
+            };
             c.mover = None;
             c.state.melo = Some(ob_sim::melo::Melo::new(&c.car, &c.state, c.rating));
         }
@@ -378,8 +411,79 @@ fn adopt(world: &Region, routes: &ob_formats::formats::route_data::RouteFile, c:
     let _ = world;
 }
 
+/// A car this game hands nobody and no longer needs, parked as the placer parks a car no human is near (it has no lane
+/// and is neither drawn nor met; the placer may place it again). Its shared identity goes with it.
+fn park(c: &mut TrafficCar) {
+    c.lane = None;
+    c.mover = None;
+    c.plan = None;
+    c.coast = None;
+    c.coord = None;
+    c.belt.belt = None;
+    c.state.leave_melo();
+    c.shared_id = 0;
+}
+
+/// A time as the wire carries it and a receiver reads it back (whole microseconds of the server's clock).
+fn wire_time(t: f64) -> f64 {
+    ((t * 1e6) as u64) as f64 / 1e6
+}
+
+/// How a car this game ran is drawn from now on ([`to_remote`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Handed {
+    /// From what this game sent of it (as every other game draws it), else from its state now: the car goes on
+    /// without a pop until the next runner's sends come.
+    Sent,
+    /// Only from the next runner's sends: this game's own sends of it were not passed on (a take another member won).
+    Runner,
+}
+
+/// A car this game ran that another game runs from now on: drawn from that game's sends; until they come, from what
+/// this game sent of it, so every game draws it from the same samples.
+fn to_remote(s: &mut SharedTraffic, c: &mut TrafficCar, how: Handed) -> SharedCarState {
+    let st = car_state(s, c);
+    c.remote = true;
+    c.lane = None;
+    c.mover = None;
+    c.state.leave_melo();
+    s.rest.remove(&st.id);
+    let sent = s.sent.remove(&st.id);
+    let old = s.feed.remove(&st.id).unwrap_or_default();
+    let mut q: VecDeque<(f64, SharedCarState)> = match (how, sent) {
+        (Handed::Sent, Some(q)) if !q.is_empty() => q,
+        (Handed::Sent, _) => VecDeque::from([(s.clock_s, st)]),
+        (Handed::Runner, _) => VecDeque::new(),
+    };
+    for x in old {
+        if q.back().is_none_or(|b| b.0 < x.0) {
+            q.push_back(x);
+        }
+    }
+    if !q.is_empty() {
+        s.feed.insert(st.id, q);
+    }
+    st
+}
+
+/// The shared identities of the cars this game runs itself.
+fn local_ids(t: &Traffic) -> BTreeSet<u32> {
+    t.cars.iter().filter(|c| !c.remote && c.shared_id != 0).map(|c| c.shared_id).collect()
+}
+
 /// A change of this game's role (the server's word, mapped by the game).
-pub fn set_role(world: &Region, t: &mut Traffic, role: SharedRole, me: u32, names: &[String], clock_s: f64) {
+///
+/// `player`: this game's player car's place (a game that becomes a member hands the owner only the cars near the group's
+/// players; the others go, as the original's placer takes away a car no human is near).
+pub fn set_role(
+    world: &Region,
+    t: &mut Traffic,
+    role: SharedRole,
+    me: u32,
+    names: &[String],
+    clock_s: f64,
+    player: Vec2,
+) {
     match role {
         SharedRole::Alone => {
             let Some(mut s) = t.shared.take() else { return };
@@ -398,50 +502,78 @@ pub fn set_role(world: &Region, t: &mut Traffic, role: SharedRole, me: u32, name
             s.owner = true;
             // Cars it took as a member are simply its own now; cars others hold stay remote.
             s.mine.clear();
+            s.taking.clear();
             s.held_elsewhere = held.clone();
             if was_member {
                 adopt_remote(world, t, &mut s, |id| !held.contains(&id));
             }
             // Its own cars others took: drawn from their feed from now on.
-            for c in t.cars.iter_mut().filter(|c| !c.remote && c.shared_id != 0 && held.contains(&c.shared_id)) {
-                c.remote = true;
-                c.lane = None;
-                c.mover = None;
-                c.state.leave_melo();
-                let st = SharedCarState { id: c.shared_id, ..car_state(&s, c) };
-                s.feed.entry(c.shared_id).or_default().push_back((s.clock_s, st));
+            let taken: Vec<usize> = (0..t.cars.len())
+                .filter(|&i| !t.cars[i].remote && t.cars[i].shared_id != 0 && held.contains(&t.cars[i].shared_id))
+                .collect();
+            for i in taken {
+                to_remote(&mut s, &mut t.cars[i], Handed::Sent);
             }
             // A car given back by its holder (no longer held) the owner gets with `cars_given`.
             ids_for_placed(t, &mut s);
             t.shared = Some(s);
         }
-        SharedRole::Member { group, epoch, mine } => {
+        SharedRole::Member { group, epoch, mine, others } => {
             let mut s = t.shared.take().unwrap_or_else(|| Box::new(SharedTraffic::new(me, names.to_vec(), clock_s)));
             if t.pool_cap.is_none() {
                 t.pool_cap = Some(t.cars.iter().filter(|c| !c.remote).count());
             }
-            let was_owner = s.owner;
+            let (was_owner, new_group) = (s.owner, s.group != group);
             s.group = group;
             s.epoch = epoch;
             s.owner = false;
-            s.held_elsewhere.clear();
-            if was_owner || s.group != group {
-                // Its own placed cars go to the owner; it draws them from their last states until the owner's come.
+            // Cars other members hold: this game does not take them.
+            s.held_elsewhere = others.clone();
+            if was_owner || new_group {
+                s.taking.clear();
+                // Its own placed cars near the group's players go to the owner, nearest first, and it draws them from
+                // their last states until the owner's come; the others go (the original keeps a car only within the
+                // despawn distance of a human, 0x417BB0 → 0x5F0FC0).
                 ids_for_placed(t, &mut s);
+                let humans: Vec<Vec2> = std::iter::once(player).chain(s.humans().iter().map(|h| h.position)).collect();
+                let near = |p: Vec2| humans.iter().map(|h| p.distance(*h)).fold(f32::MAX, f32::min);
+                let mut placed: Vec<(f32, u32, usize)> = t
+                    .cars
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| !c.remote && c.lane.is_some() && !mine.contains(&c.shared_id))
+                    .map(|(i, c)| (near(c.state.position.truncate()), c.shared_id, i))
+                    .collect();
+                placed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                 let mut given: Vec<SharedCarState> = Vec::new();
-                for c in t.cars.iter_mut().filter(|c| !c.remote && c.lane.is_some() && !mine.contains(&c.shared_id)) {
-                    let st = car_state(&s, c);
-                    given.push(st);
-                    c.remote = true;
-                    c.lane = None;
-                    c.mover = None;
-                    c.state.leave_melo();
-                    s.feed.entry(st.id).or_default().push_back((s.clock_s, st));
+                for (d, _, i) in placed {
+                    let c = &mut t.cars[i];
+                    if d <= ob_sim::ai::traffic::DESPAWN && given.len() < GIVE_MAX {
+                        given.push(to_remote(&mut s, c, Handed::Sent));
+                    } else {
+                        park(c);
+                    }
                 }
-                given.truncate(GIVE_MAX);
                 s.out.gives.extend(given);
             }
-            s.mine = mine;
+            // Takes the server has answered: this game's now (listed under it), or another member's (it runs the car
+            // from its sends: this game draws it again). A take listed under nobody stays this game's: the role was
+            // sent before the server had it.
+            s.taking.retain(|id| !mine.contains(id) && !others.contains(id));
+            // This game runs what the server lists under it and its unanswered takes; a car it ran that the server no
+            // longer lists under it (another's now) is drawn from the network again. One car, one runner.
+            let local = local_ids(t);
+            let runs: BTreeSet<u32> = mine.intersection(&local).copied().chain(s.taking.iter().copied()).collect();
+            let lost: Vec<usize> = (0..t.cars.len())
+                .filter(|&i| {
+                    let c = &t.cars[i];
+                    !c.remote && s.mine.contains(&c.shared_id) && !runs.contains(&c.shared_id)
+                })
+                .collect();
+            for i in lost {
+                to_remote(&mut s, &mut t.cars[i], Handed::Runner);
+            }
+            s.mine = runs;
             t.shared = Some(s);
         }
     }
@@ -500,8 +632,10 @@ pub fn shared_pre(t: &mut Traffic, dt: f32) {
     s.clock_s += f64::from(dt);
     s.ticks += 1;
     let at = s.clock_s - DRAW_DELAY_S;
+    // A car this game runs itself is never drawn from the network as well.
+    let local = local_ids(t);
     let mut seen: BTreeSet<u32> = BTreeSet::new();
-    for c in t.cars.iter_mut().filter(|c| c.remote) {
+    for c in t.cars.iter_mut().filter(|c| c.remote && !local.contains(&c.shared_id)) {
         if let Some(st) = s.feed.get(&c.shared_id).and_then(|q| sample_car(q, at)) {
             pose_remote(c, &st);
             seen.insert(c.shared_id);
@@ -513,7 +647,7 @@ pub fn shared_pre(t: &mut Traffic, dt: f32) {
     let moved = t.cars.len() != before;
     let ids: Vec<u32> = s.feed.keys().copied().collect();
     for id in ids {
-        if seen.contains(&id) {
+        if seen.contains(&id) || local.contains(&id) {
             continue;
         }
         let q = &s.feed[&id];
@@ -537,26 +671,30 @@ pub fn shared_pre(t: &mut Traffic, dt: f32) {
 pub fn shared_post(world: &Region, t: &mut Traffic, me: Vec3, dt: f32) {
     let Some(mut s) = t.shared.take() else { return };
     let at = s.clock_s - DRAW_DELAY_S;
+    let mut local = local_ids(t);
     for c in t.cars.iter_mut().filter(|c| c.remote) {
         let hit = std::mem::take(&mut c.state.resolved) > 0;
         let sample = s.feed.get(&c.shared_id).and_then(|q| sample_car(q, at));
-        if hit && !s.owner && !s.ghost && !s.held_elsewhere.contains(&c.shared_id) {
-            // Taken: it rolls on in this game as offline after a hit, from its state after the contact.
+        if hit && !s.owner && !s.ghost && !s.held_elsewhere.contains(&c.shared_id) && !local.contains(&c.shared_id) {
+            // Taken: it rolls on in this game as offline after a hit, from its state after the contact, with a lane
+            // (`adopt_rolling`) so it stays one of the traffic's cars (a car without one is parked: neither stepped nor
+            // drawn). Where no road has a lane it is not taken.
             let st = car_state(&s, c);
-            c.remote = false;
-            c.lane = ob_sim::ai::traffic::TrafficLane::adopt(
-                &t.routes,
-                st.position.truncate(),
-                (st.orientation * Vec3::X).truncate(),
-                &ob_core::game_rng::GameRng(st.id),
-            )
-            .map(|l| l.0);
-            c.mover = None;
-            c.state.melo = Some(ob_sim::melo::Melo::new(&c.car, &c.state, c.rating));
-            s.mine.insert(c.shared_id);
-            s.feed.remove(&c.shared_id);
-            s.out.takes.push(c.shared_id);
-            continue;
+            let (at, forward) = (st.position.truncate(), (st.orientation * Vec3::X).truncate());
+            let rng = ob_core::game_rng::GameRng(st.id);
+            let lane = ob_sim::ai::traffic::TrafficLane::adopt_rolling(&t.routes, at, forward, &rng);
+            if let Some(lane) = lane {
+                c.remote = false;
+                c.lane = Some(lane);
+                c.mover = None;
+                c.state.melo = Some(ob_sim::melo::Melo::new(&c.car, &c.state, c.rating));
+                s.mine.insert(c.shared_id);
+                s.taking.insert(c.shared_id);
+                s.feed.remove(&c.shared_id);
+                s.out.takes.push(c.shared_id);
+                local.insert(c.shared_id);
+                continue;
+            }
         }
         // The step moved it; it stays where the feed says.
         if let Some(st) = sample {
@@ -574,29 +712,36 @@ pub fn shared_post(world: &Region, t: &mut Traffic, me: Vec3, dt: f32) {
             }
         }
         for &i in back.iter().take(GIVE_MAX) {
-            let st = car_state(&s, &t.cars[i]);
+            let st = to_remote(&mut s, &mut t.cars[i], Handed::Sent);
             s.out.gives.push(st);
             s.mine.remove(&st.id);
-            s.rest.remove(&st.id);
-            let c = &mut t.cars[i];
-            c.remote = true;
-            c.lane = None;
-            c.mover = None;
-            c.state.leave_melo();
-            s.feed.entry(st.id).or_default().push_back((s.clock_s, st));
+            s.taking.remove(&st.id);
         }
     }
     if s.owner {
         ids_for_placed(t, &mut s);
     }
     if s.ticks.is_multiple_of(SEND_EVERY_TICKS) {
+        // The cars this game runs for the group, each once: the owner's placed ones, a member's taken ones.
+        let mut sent: BTreeSet<u32> = BTreeSet::new();
         let cars: Vec<SharedCarState> = t
             .cars
             .iter()
-            .filter(|c| !c.remote && c.shared_id != 0 && c.lane.is_some() || s.mine.contains(&c.shared_id) && !c.remote)
-            .filter(|c| s.owner || s.mine.contains(&c.shared_id))
+            .filter(|c| !c.remote && c.shared_id != 0)
+            .filter(|c| if s.owner { c.lane.is_some() || s.mine.contains(&c.shared_id) } else { s.mine.contains(&c.shared_id) })
+            .filter(|c| sent.insert(c.shared_id))
             .map(|c| car_state(&s, c))
             .collect();
+        // What the others will have of them: the wire's time and orientation.
+        let at = wire_time(s.clock_s);
+        s.sent.retain(|id, _| sent.contains(id));
+        for c in &cars {
+            let q = s.sent.entry(c.id).or_default();
+            q.push_back((at, SharedCarState { orientation: c.orientation.normalize(), ..*c }));
+            while q.len() > KEEP_SAMPLES {
+                q.pop_front();
+            }
+        }
         if !cars.is_empty() {
             s.out.batches.push((s.clock_s, cars));
         }
@@ -644,4 +789,27 @@ pub fn trim_pool(t: &mut Traffic) {
         }
     }
     t.crossings.fit(t.cars.len(), true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(x: f32, time_s: f64) -> PeerSample {
+        PeerSample { time_s, position: Vec3::new(x, 0.0, 0.0), velocity: Vec3::ZERO, forward: Vec3::X }
+    }
+
+    /// Only the group's members are the traffic's other humans: a player of the world outside the group (put far away,
+    /// or never in it) is not, and one that leaves the group is forgotten at once.
+    #[test]
+    fn only_the_groups_members_are_humans() {
+        let mut s = SharedTraffic::new(1, Vec::new(), 10.0);
+        s.push_peer(2, at(100.0, 9.0));
+        s.push_peer(3, at(4000.0, 9.0));
+        assert_eq!(s.humans().len(), 2, "not said yet: every pose counts");
+        s.set_members([1, 2]);
+        assert_eq!(s.humans().iter().map(|h| h.position.x).collect::<Vec<_>>(), vec![100.0], "3 left the group");
+        s.push_peer(3, at(4000.0, 9.5));
+        assert_eq!(s.humans().len(), 1, "a pose of a player outside the group is not taken");
+    }
 }

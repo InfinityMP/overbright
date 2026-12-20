@@ -9,12 +9,12 @@
 //! submitted as before (a new connection) and the verdict carries the reason it was not witnessed.
 use super::config::{Config, Server};
 use ob_net::player_key::KeyStore;
-use ob_net::verified::{Feed, Streamed, VpConnection, VpError, connect, stream_witness};
+use ob_net::verified::{Feed, Streamed, VpConnection, VpError, connect_idle, stream_witness};
 use ob_net_proto::verified::{BoardRow, CarClass, RunState, TrialInfo};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-const WAIT: Duration = Duration::from_secs(8);
+pub(super) const WAIT: Duration = Duration::from_secs(8);
 /// How long a submitted run is awaited for its verdict.
 const VERDICT_WAIT: Duration = Duration::from_secs(240);
 
@@ -110,18 +110,32 @@ impl Worker {
 }
 
 fn words(e: VpError, s: &Server) -> String {
+    // A server that does not answer verified play (a lobby or world server without challenges, #991): the plain
+    // sentence, not a failed connection.
+    if matches!(e, VpError::NotOffered) {
+        return ob_menus::frontend::online_text::get("boards.none").to_string();
+    }
     ob_net::verified::failure_words(&e, s.addr)
 }
 
-async fn session(cfg: &Config) -> Result<(VpConnection, ob_net::player_key::PlayerKey), String> {
+async fn session(cfg: &Config) -> Result<(VpConnection, std::sync::Arc<ob_net::player_key::PlayerKey>), String> {
     let s = cfg.servers.first().ok_or("no server")?;
     let pin = s.cert.map(|c| {
         let mut p = [0u8; ob_net::FINGERPRINT_LEN];
         p.copy_from_slice(&c[..ob_net::FINGERPRINT_LEN]);
         p
     });
-    let mut c = connect(s.addr, pin, None, WAIT).await.map_err(|e| words(e, s))?;
-    let key = KeyStore::new(cfg.keys.clone()).key_for(&c.server_cert_hash()).map_err(|e| e.to_string())?;
+    let (wait, idle) = match cfg.patience {
+        Some(p) => (p, p),
+        None => (WAIT, ob_net::IDLE_TIMEOUT),
+    };
+    let mut c = connect_idle(s.addr, pin, None, wait, idle).await.map_err(|e| words(e, s))?;
+    let key = match &cfg.key {
+        Some(k) => k.0.clone(),
+        None => std::sync::Arc::new(
+            KeyStore::new(cfg.keys.clone()).key_for(&c.server_cert_hash()).map_err(|e| e.to_string())?,
+        ),
+    };
     c.sign_in(&key, &cfg.name).await.map_err(|e| words(e, s))?;
     Ok((c, key))
 }

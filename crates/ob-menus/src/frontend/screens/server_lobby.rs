@@ -81,13 +81,17 @@ pub enum HubState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerLobbyAction {
     Create,
-    /// Join (or Accept on a row): the lobby's number, None when none is picked.
-    Join(Option<u32>),
+    /// Join (or Accept on a row): the lobby's number.
+    Join(u32),
+    /// Join with no row chosen (#776): the best open lobby, or a new one.
+    QuickMatch,
     FreeRoam,
     /// Join friend (the players page): the player's number.
     JoinFriend(Option<u32>),
     /// Invite (the players page): the player's number.
     Invite(Option<u32>),
+    /// Accept on a player's row (the players page, #761): Report, when the server takes reports.
+    Report(u32),
     Back,
 }
 
@@ -191,7 +195,11 @@ impl ServerLobby {
             PanelKey::Back => ServerLobbyAction::Back,
             PanelKey::Button(0) => ServerLobbyAction::Create,
             PanelKey::Button(1) if self.page == LobbyPage::Players => ServerLobbyAction::JoinFriend(self.selected_player()),
-            PanelKey::Button(1) => ServerLobbyAction::Join(self.selected_game()),
+            // No row chosen yet: the button is Quick match; once the focus has been in the list it joins the chosen row.
+            PanelKey::Button(1) => match self.selected_game().filter(|_| self.panel.visited) {
+                Some(id) => ServerLobbyAction::Join(id),
+                None => ServerLobbyAction::QuickMatch,
+            },
             PanelKey::Button(2) if self.page == LobbyPage::Players => ServerLobbyAction::Invite(self.selected_player()),
             PanelKey::Button(2) => ServerLobbyAction::FreeRoam,
             PanelKey::Button(_) => {
@@ -199,8 +207,10 @@ impl ServerLobby {
                 self.set_page(to, now);
                 return None;
             }
-            PanelKey::Row(_) if self.page == LobbyPage::Lobbies => ServerLobbyAction::Join(self.selected_game()),
-            PanelKey::Row(_) => return None,
+            PanelKey::Row(_) if self.page == LobbyPage::Lobbies => return self.selected_game().map(ServerLobbyAction::Join),
+            // Accept on a player's row (#761): Report, which the game offers only when the server takes reports (else it
+            // does nothing, as before) and never for the player's own row; a confirm dialog comes first.
+            PanelKey::Row(_) => return self.selected_player().map(ServerLobbyAction::Report),
         })
     }
 
@@ -270,11 +280,12 @@ impl ServerLobby {
             [Some(tx::get("hub.col_status").to_string()), Some(String::new()), Some(tx::get("hub.col_where").to_string()), Some(String::new())]
         };
         let view = PanelView {
+            texts: Vec::new(),
             title: tx::get("hub.title"),
             counters,
             labels: [
                 Some(tx::get("hub.create").to_string()),
-                Some(tx::get(if lobbies { "hub.join" } else { "hub.join_friend" }).to_string()),
+                Some(tx::get(if !lobbies { "hub.join_friend" } else if self.panel.visited { "hub.join" } else { "hub.quick" }).to_string()),
                 Some(tx::get(if lobbies { "hub.free_roam" } else { "hub.invite" }).to_string()),
                 Some(tx::get(if lobbies { "hub.players" } else { "hub.lobbies" }).to_string()),
             ],
@@ -284,6 +295,32 @@ impl ServerLobby {
         };
         panel_quads(assets, &self.panel, &view, self.opened, now)
     }
+}
+
+/// What a quick match does (#776).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QuickChoice {
+    /// Join this open lobby.
+    Join(u32),
+    /// No lobby fits: make one.
+    Create,
+}
+
+/// The lobbies a quick match may join: a free slot, not locked, not started, and (once the player has made or joined a
+/// lobby) of the same mode as the last choice.
+pub fn quick_fits(g: &HubGame, last: Option<LobbyMode>) -> bool {
+    !g.locked && !g.racing && g.racers < g.max_players && last.is_none_or(|m| m == g.mode)
+}
+
+/// The best open lobby for a quick match. The server's list carries one answer time (the connection's, the same on every
+/// row), so the lowest ping cannot tell two lobbies apart; the tie goes to the lobby that is fullest (it starts soonest),
+/// then to the oldest (the lowest number). With none that fits the answer is to make one.
+pub fn quick_choice(games: &[HubGame], last: Option<LobbyMode>) -> QuickChoice {
+    games
+        .iter()
+        .filter(|g| quick_fits(g, last))
+        .min_by_key(|g| (std::cmp::Reverse(g.racers), g.id))
+        .map_or(QuickChoice::Create, |g| QuickChoice::Join(g.id))
 }
 
 #[cfg(test)]
@@ -303,20 +340,20 @@ mod tests {
         let mut l = ServerLobby::new(0.0);
         assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Create));
         l.key(Key::Right, 1.0);
-        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Join(None)), "no lobby to join");
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::QuickMatch), "no lobby chosen: Quick match");
         l.key(Key::Right, 1.0);
         assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::FreeRoam));
         l.games = (0..20).map(game).collect();
         l.players = (0..3).map(player).collect();
         l.changed();
         l.key(Key::Left, 1.0);
-        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Join(Some(100))));
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::QuickMatch), "lobbies listed but none chosen");
         l.key(Key::Down, 2.0);
         for _ in 0..19 {
             l.key(Key::Down, 2.0);
         }
         assert_eq!((l.panel.selected, l.panel.top), (19, 5));
-        assert_eq!(l.key(Key::Accept, 2.0), Some(ServerLobbyAction::Join(Some(119))), "Accept on a row joins it");
+        assert_eq!(l.key(Key::Accept, 2.0), Some(ServerLobbyAction::Join(119)), "Accept on a row joins it");
         assert_eq!(l.key(Key::Back, 2.0), Some(ServerLobbyAction::Back));
     }
 
@@ -333,7 +370,7 @@ mod tests {
         assert_eq!(l.page, LobbyPage::Players);
         assert_eq!(l.len(), 2);
         l.key(Key::Down, 1.0);
-        assert_eq!(l.key(Key::Accept, 1.0), None, "a player row takes nothing");
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Report(0)), "a player row asks for Report (the game decides)");
         l.key(Key::Up, 1.0);
         assert_eq!(l.panel.focus, PanelFocus::Button(1));
         assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::JoinFriend(Some(0))), "Join friend takes the selected player");
@@ -364,5 +401,53 @@ mod tests {
         l.changed();
         assert_eq!(l.panel.focus, PanelFocus::Button(1));
         assert_eq!(l.selected_game(), None);
+    }
+
+    fn lobby(id: u32, mode: LobbyMode, racers: u8, max: u8) -> HubGame {
+        HubGame { id, name: format!("L{id}"), mode, racers, max_players: max, course: "T".into(), locked: false, racing: false }
+    }
+
+    #[test]
+    fn quick_match_takes_only_open_lobbies_of_the_last_mode() {
+        let mut games = vec![
+            HubGame { locked: true, ..lobby(1, LobbyMode::Circuit, 2, 4) },
+            HubGame { racing: true, ..lobby(2, LobbyMode::Circuit, 2, 4) },
+            lobby(3, LobbyMode::Circuit, 4, 4),
+            lobby(4, LobbyMode::Sprint, 1, 4),
+        ];
+        assert_eq!(quick_choice(&games, Some(LobbyMode::Circuit)), QuickChoice::Create, "locked, started and full never fit");
+        assert_eq!(quick_choice(&games, Some(LobbyMode::Sprint)), QuickChoice::Join(4), "the last mode decides");
+        assert_eq!(quick_choice(&games, Some(LobbyMode::Drag)), QuickChoice::Create, "no lobby of that mode: make one");
+        assert_eq!(quick_choice(&games, None), QuickChoice::Join(4), "no earlier choice: any mode");
+        games.clear();
+        assert_eq!(quick_choice(&games, None), QuickChoice::Create, "an empty server");
+    }
+
+    #[test]
+    fn quick_match_prefers_the_fullest_then_the_oldest() {
+        let games = vec![lobby(9, LobbyMode::Circuit, 2, 4), lobby(5, LobbyMode::Circuit, 3, 4), lobby(7, LobbyMode::Circuit, 3, 8), lobby(8, LobbyMode::Circuit, 1, 2)];
+        assert_eq!(quick_choice(&games, Some(LobbyMode::Circuit)), QuickChoice::Join(5), "fullest, the lowest number among equals");
+        let two = vec![lobby(9, LobbyMode::Drag, 1, 4), lobby(4, LobbyMode::Drag, 1, 4)];
+        assert_eq!(quick_choice(&two, None), QuickChoice::Join(4));
+        let last_slot = vec![lobby(1, LobbyMode::Url, 7, 8), lobby(2, LobbyMode::Url, 3, 8)];
+        assert_eq!(quick_choice(&last_slot, None), QuickChoice::Join(1), "a lobby with one free slot still takes one");
+    }
+
+    #[test]
+    fn join_button_is_quick_match_until_a_row_was_chosen() {
+        let mut l = ServerLobby::new(0.0);
+        l.games = (0..3).map(game).collect();
+        l.changed();
+        l.key(Key::Right, 1.0);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::QuickMatch));
+        l.key(Key::Down, 1.0);
+        l.key(Key::Up, 1.0);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Join(100)), "a row was chosen");
+        l.set_page(LobbyPage::Players, 2.0);
+        l.set_page(LobbyPage::Lobbies, 2.0);
+        assert!(!l.panel.visited, "a page change forgets the choice");
+        l.games.clear();
+        l.changed();
+        assert!(!l.panel.visited);
     }
 }

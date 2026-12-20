@@ -176,6 +176,28 @@ impl Validate for Profile {
     }
 }
 
+impl Validate for CarLook {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.parts.len() > MAX_LOOK_PARTS {
+            return Err("too many parts");
+        }
+        // Rising slots: each slot once, one way to write a look.
+        let mut last: Option<u8> = None;
+        for p in &self.parts {
+            if usize::from(p.slot) >= MAX_LOOK_PARTS || last.is_some_and(|l| p.slot <= l) {
+                return Err("part slot");
+            }
+            last = Some(p.slot);
+        }
+        // Performance numbers 0 to MAX_PERF_ID: bit n of the 96 bits.
+        let used = u128::from(self.perf[0]) | u128::from(self.perf[1]) << 32 | u128::from(self.perf[2]) << 64;
+        if used >> (u32::from(MAX_PERF_ID) + 1) != 0 {
+            return Err("performance part");
+        }
+        Ok(())
+    }
+}
+
 impl Validate for RaceSetup {
     fn validate(&self) -> Result<(), &'static str> {
         if !(1..=MAX_LAPS).contains(&self.laps) {
@@ -253,8 +275,15 @@ impl Validate for ClientMsg {
             }
             ClientMsg::StageSetup(setup) => setup.validate(),
             ClientMsg::SetProfile(p) => p.validate(),
+            ClientMsg::SetLook(l) => l.validate(),
             ClientMsg::Say { phrase } if *phrase > MAX_PHRASE => Err("phrase"),
             ClientMsg::PickRace(setup) => setup.validate(),
+            ClientMsg::PickCareerRace { setup, event } => {
+                if *event == 0 {
+                    return Err("career event");
+                }
+                setup.validate()
+            }
             ClientMsg::FinishReport(v) => v.validate(),
             ClientMsg::LetRejoin { name } => remote_text_ok(name, NAME_CHARS, false),
             ClientMsg::Reach(r) => r.validate(),
@@ -275,6 +304,35 @@ impl Validate for ClientMsg {
                 profile.validate()
             }
             ClientMsg::TrafficGive { cars, .. } => shared_cars_ok(cars, TRAFFIC_GIVE),
+            ClientMsg::Challenge { race, .. } => race.validate(),
+            ClientMsg::ChallengeAnswer { challenge: 0, .. } | ClientMsg::ChallengeWithdraw { challenge: 0 } => {
+                Err("challenge 0")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Validate for ChallengeRace {
+    fn validate(&self) -> Result<(), &'static str> {
+        // The native Quick Race's rows: 1 to 10 laps for the lapped modes, one for the others.
+        let laps = if self.mode.lapped() { 1..=LOBBY_MAX_LAPS } else { 1..=1 };
+        if !laps.contains(&self.laps) {
+            return Err("laps");
+        }
+        Ok(())
+    }
+}
+
+impl Validate for ChallengeEvent {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            ChallengeEvent::Sent { challenge: 0, .. }
+            | ChallengeEvent::Offered { challenge: 0, .. }
+            | ChallengeEvent::Accepted { challenge: 0 }
+            | ChallengeEvent::Ended { challenge: 0, .. }
+            | ChallengeEvent::Result { challenge: 0, .. } => Err("challenge 0"),
+            ChallengeEvent::Sent { race, .. } | ChallengeEvent::Offered { race, .. } => race.validate(),
             _ => Ok(()),
         }
     }
@@ -557,6 +615,7 @@ impl Validate for RaceEvent {
         match self {
             RaceEvent::Load { racers, .. } if racers.len() > MAX_ROOM_PLAYERS => Err("too many racers"),
             RaceEvent::Load { setup, .. } => setup.validate(),
+            RaceEvent::CareerEvent { event: 0 } => Err("career event"),
             RaceEvent::Results { entries, .. } if entries.len() > MAX_ROOM_PLAYERS => Err("too many results"),
             RaceEvent::Results { setup, entries } => {
                 setup.validate()?;
@@ -595,6 +654,7 @@ impl Validate for ServerMsg {
             ServerMsg::Lobbies(l) => l.validate(),
             ServerMsg::Invited(i) => i.game.validate(),
             ServerMsg::HubRefused(RefuseReason::Other(s)) => reason_text(s),
+            ServerMsg::Challenge(e) => e.validate(),
             ServerMsg::Worlds { capacity, instances } => {
                 if *capacity == 0 {
                     return Err("capacity");
@@ -612,6 +672,7 @@ impl Validate for ServerMsg {
                 }
                 Ok(())
             }
+            ServerMsg::Look { look, .. } => look.validate(),
             _ => Ok(()),
         }
     }

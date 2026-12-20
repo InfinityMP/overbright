@@ -204,6 +204,13 @@ pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 /// The Quick Race mode strip's entry for a verified-play server's time trials (listed only with Online and verified
 /// play on and a server listed).
 pub const TIME_TRIALS: u32 = 0xC1_04E1_05;
+/// The Online Main Menu's entry for the server's daily run and time trials (#780).
+pub const CHALLENGES: u32 = 0xC1_04E1_30;
+/// The pause menu's item that lists the players to report to the server's operator (#761; listed only when the server
+/// takes reports).
+pub const REPORT_PLAYER: u32 = 0xC1_04E1_31;
+/// The title the report strip gives an entry before the player's name is set.
+pub const REPORTED_PLAYER: u32 = 0xC1_04E1_32;
 /// The title the trial strips give an entry before its own text is set.
 pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
 /// Create Game's Race Mode Options (#748): who may join the game, open on this network or with its join code.
@@ -214,6 +221,10 @@ pub const LOBBY_BY_CODE: u32 = 0xC1_04E1_0A;
 pub const LOBBY_WHERE: u32 = 0xC1_04E1_0B;
 pub const LOBBY_THIS_NETWORK: u32 = 0xC1_04E1_0C;
 pub const LOBBY_ON_SERVER: u32 = 0xC1_04E1_0D;
+/// The host's Online Race mode strip's entry for its open career events (#787).
+pub const ONLINE_CAREER: u32 = 0xC1_04E1_0E;
+/// The title the career-event strip gives an entry before the event's own text is set.
+pub const ONLINE_CAREER_EVENT: u32 = 0xC1_04E1_0F;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -365,6 +376,9 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         LET_BACK_IN => "Let Player Back In",
         REMOVED_PLAYER => "Removed Player",
         TIME_TRIALS => "Time Trials",
+        CHALLENGES => "Challenges",
+        REPORT_PLAYER => "Report Player",
+        REPORTED_PLAYER => "Player",
         TRIAL_ENTRY => "Time Trial",
         LOBBY_ACCESS => "Access",
         LOBBY_OPEN => "Open",
@@ -372,6 +386,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         LOBBY_WHERE => "Play On",
         LOBBY_THIS_NETWORK => "This Network",
         LOBBY_ON_SERVER => "Server",
+        ONLINE_CAREER => "Career",
+        ONLINE_CAREER_EVENT => "Career Event",
         _ => return None,
     })
 }

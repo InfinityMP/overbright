@@ -72,7 +72,13 @@ fn picture(game: &mut Game) -> Vec<u8> {
 /// The main menu's first six frames in a game of its own: its scene made
 /// while the title is up (`ahead`) or by the menu itself.
 fn menu_frames(ahead: bool) -> Vec<Vec<u8>> {
+    menu_frames_with(ahead, |_| ())
+}
+
+/// [`menu_frames`] with `setup` run on the new game first (its options).
+fn menu_frames_with(ahead: bool, setup: impl FnOnce(&mut Game)) -> Vec<Vec<u8>> {
     let mut game = Game::new().unwrap();
+    setup(&mut game);
     let mut p = Profile::new("SCENE_AHEAD_TEST");
     p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
     game.profile = Some(p);
@@ -153,5 +159,29 @@ fn another_games_drive_leaves_the_main_menus_fog_alone() {
     let after = menu_frames(false);
     for (n, (a, b)) in before.iter().zip(&after).enumerate() {
         assert!(a == b, "frame {n}: another game's drive changed the menu's picture");
+    }
+}
+
+/// The main menu's garage builds its platform and FE car renderers in the
+/// tick before its first frame, and they take g_TextureFiltering (custom
+/// 20, `display::texture_sampler`) as it is in force then. Each game puts
+/// its own in force when it starts (`Game::new`), not only at its frames:
+/// another game in the same process whose last frame drew at another level
+/// (a test beside this one) changed every pixel of the next menu's frames
+/// (the flaky `the_main_menus_scene_made_during_the_title_draws_the_same`).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn another_games_texture_filtering_leaves_the_main_menus_picture_alone() {
+    testkit::game();
+    super::test_isolation::exclusive();
+    let before = menu_frames(false);
+    // Another game draws its main menu with Texture Filtering at its lowest
+    // (point sampling), and that level is left in force.
+    let _ = menu_frames_with(false, |g| g.settings.custom[20] = 0);
+    let s = ob_render::render::display::texture_sampler("left", 0);
+    assert_eq!(s.mag_filter, wgpu::FilterMode::Nearest, "the other game's last frame left its level in force");
+    let after = menu_frames(false);
+    for (n, (a, b)) in before.iter().zip(&after).enumerate() {
+        assert!(a == b, "frame {n}: another game's texture filtering changed the menu's picture");
     }
 }

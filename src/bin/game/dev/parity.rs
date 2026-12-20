@@ -8,6 +8,7 @@
 //! by frame (`Game::step` with the native frame's ticks / 1800 s) with the
 //! keys held as the plan says, recording each frame's state before its
 //! inputs and update, as the original's cave does (the maintainer's tool `cave.s`).
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use crate::*;
 use ob_world::player::Drive;
 use ob_world::race::Race;

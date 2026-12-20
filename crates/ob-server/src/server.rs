@@ -93,6 +93,10 @@ pub struct Server {
     pub clock_base_us: u64,
     /// The limits on server-info questions (#758); answered only with [`ServerConfig::server_query`] on.
     pub query_limits: crate::query::QueryLimits,
+    /// Verified play (challenges and rankings) on this server's own socket (#991): the socket also answers the
+    /// verified-play ALPN and hands those connections here. `None` (the default): it answers the game's protocol only.
+    /// The door's service must have been started with this server's [`Self::identity`].
+    pub verified: Option<crate::verified::VerifiedDoor>,
 }
 
 /// How the registration with the meeting server stands.
@@ -128,6 +132,7 @@ impl Server {
             race_seed: None,
             clock_base_us: 0,
             query_limits: crate::query::QueryLimits::default(),
+            verified: None,
         }
     }
 
@@ -138,6 +143,9 @@ impl Server {
             None => ServerIdentity::generate()?,
         };
         let fingerprint = identity.fingerprint();
+        if self.verified.as_ref().is_some_and(|d| d.cert_hash() != identity.cert_hash()) {
+            return Err(std::io::Error::other("verified play was started with another certificate than this server's").into());
+        }
         let code = self.code.unwrap_or_else(RoomCode::generate);
         let auth = Arc::new(Auth {
             guard: AttemptGuard::with_limits(code, self.limits),
@@ -164,6 +172,7 @@ impl Server {
         let query_state = crate::query::QueryState::with_counter(stats.query_players.clone(), cfg.max_players, cfg.name.clone())
             .with_features(cfg.offered_features());
         let query_hook = cfg.server_query.then(|| crate::query::hook(query_state, self.query_limits));
+        let door = self.verified;
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
                 // With a meeting server, the listening socket also punches (and relays when a relay is set); without
@@ -184,6 +193,10 @@ impl Server {
                         ep
                     })
                 };
+                let listened = match (listened, &door) {
+                    (Ok(ep), Some(_)) => ob_net::answer_verified_too(&ep, &identity).map(|()| ep),
+                    (l, _) => l,
+                };
                 match listened {
                     Ok(ep) => {
                         let addr = ep.local_addr();
@@ -197,7 +210,7 @@ impl Server {
                         let rv_task = (!rv_list.is_empty())
                             .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone(), takeover)));
                         let hello = relay_via.is_some().then(|| tokio::spawn(keep_relay_hello(relay_slot2.clone(), rv_status2.clone())));
-                        serve(ep, cfg, per_ip, st, auth2, rv_status2.clone(), seed, crash2, stop_rx).await;
+                        serve(ep, cfg, per_ip, st, auth2, door, rv_status2.clone(), seed, crash2, stop_rx).await;
                         if let Some(t) = hello {
                             t.abort();
                         }
@@ -548,6 +561,7 @@ async fn serve(
     per_ip: usize,
     stats: Arc<LiveStats>,
     auth: Arc<Auth>,
+    door: Option<crate::verified::VerifiedDoor>,
     rv_status: Arc<Mutex<RvStatus>>,
     seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64),
     crash: Arc<std::sync::atomic::AtomicBool>,
@@ -555,9 +569,16 @@ async fn serve(
 ) {
     let origin = Instant::now();
     let max_conns = cfg.max_players * 2;
-    let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
+    let budget = JoinBudget {
+        step: Duration::from_micros(cfg.hello_timeout_us),
+        cap: Duration::from_micros(cfg.join_cap_us),
+        close_wait: Duration::from_micros(cfg.close_wait_us),
+        close_linger: Duration::from_micros(cfg.close_linger_us),
+    };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
     let ban_file = cfg.ban_file.clone();
+    // Chat reports (#761): a sink only when the operator named a place for them; otherwise nothing is started.
+    let reports = crate::report::ReportSink::start(&cfg.reports);
     let mut hub = Hub::new(cfg);
     let mut bans = BanFile::default();
     let (seed, race_seed, base) = seed;
@@ -601,8 +622,9 @@ async fn serve(
                 }
                 open.fetch_add(1, Ordering::Relaxed);
                 let (cid, tx, open2, ips, auth2) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone(), auth.clone());
+                let door2 = door.clone();
                 tokio::spawn(async move {
-                    connection(incoming, cid, tx, budget, auth2).await;
+                    connection(incoming, cid, tx, budget, auth2, door2).await;
                     open2.fetch_sub(1, Ordering::Relaxed);
                     let mut m = ips.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(n) = m.get_mut(&ip) {
@@ -632,7 +654,7 @@ async fn serve(
                     Ev::Malformed(cid, fatal) => hub.malformed(cid, fatal, t),
                     Ev::Disconnect(cid) => { outs.remove(&cid); hub.disconnect(cid, t); }
                 }
-                dispatch(&mut hub, &mut outs, &stats);
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
             }
             _ = tick.tick() => {
                 // The meeting server's handover token goes to the room's successor, so only it can take over (#718).
@@ -649,7 +671,7 @@ async fn serve(
                     }
                 }
                 hub.tick(now(&origin));
-                dispatch(&mut hub, &mut outs, &stats);
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
                 let lan = hub.lan_game();
                 let mut slot = stats.lan.lock().unwrap_or_else(|e| e.into_inner());
                 if *slot != lan {
@@ -666,7 +688,7 @@ async fn serve(
         }
     }
     hub.shutdown(now(&origin));
-    dispatch(&mut hub, &mut outs, &stats);
+    dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
     tokio::time::sleep(Duration::from_millis(100)).await;
     ep.close(0u32.into(), b"server closing");
     let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
@@ -703,7 +725,12 @@ impl BanFile {
     }
 }
 
-fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats) {
+fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats, reports: Option<&crate::report::ReportSink>) {
+    for r in hub.take_reports() {
+        if let Some(sink) = reports {
+            sink.push(r);
+        }
+    }
     for o in hub.drain() {
         match o {
             Out::Control(cid, m) => {
@@ -752,6 +779,10 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
 struct JoinBudget {
     step: Duration,
     cap: Duration,
+    /// [`ServerConfig::close_wait_us`].
+    close_wait: Duration,
+    /// [`ServerConfig::close_linger_us`].
+    close_linger: Duration,
 }
 
 impl JoinBudget {
@@ -769,7 +800,14 @@ impl JoinBudget {
 }
 
 /// One connection: handshake, the control stream, then reading until it ends.
-async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, budget: JoinBudget, auth: Arc<Auth>) {
+async fn connection(
+    incoming: quinn::Incoming,
+    cid: ConnId,
+    ev: mpsc::Sender<Ev>,
+    budget: JoinBudget,
+    auth: Arc<Auth>,
+    door: Option<crate::verified::VerifiedDoor>,
+) {
     let start = Instant::now();
     let ip = incoming.remote_address().ip();
     let Ok(connecting) = incoming.accept() else { return };
@@ -777,10 +815,21 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     let rtt = conn.rtt();
     // Which kind of code the joiner has: a short code's joiner proves the secret first; a long code's has pinned the
     // certificate already.
-    let alpn = conn
-        .handshake_data()
-        .and_then(|d| d.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
-        .and_then(|d| d.protocol.clone());
+    let alpn = ob_net::chosen_alpn(&conn);
+    // Verified play on this socket (#991): the handshake chose its ALPN, which the endpoint offers only with a door.
+    // It never reaches the room: verified play's own limits admit it (or it is closed), and only then is the
+    // handshake given back to this address's budget here, so its handshakes stay held to the two services' limits,
+    // as on two servers. Its slot here is given back when this returns.
+    if alpn.as_deref() == Some(ob_net_proto::verified::VERIFIED_ALPN) {
+        match door {
+            Some(d) if d.admit(ip) => {
+                auth.guard.refund_handshake(ip);
+                d.hand(conn, ip);
+            }
+            _ => conn.close(1u32.into(), b"busy"),
+        }
+        return;
+    }
     // Nothing of the room reaches the connection, and nothing it sends is read, before this decision: the control
     // stream is accepted and the hub told only after it.
     let resume_only = if alpn.as_deref() == Some(ob_net::PAKE_ALPN) {
@@ -811,7 +860,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding, ip)).await.is_err() {
         return;
     }
-    let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));
+    let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx, budget.close_wait, budget.close_linger));
     let mut frames = FrameReader::new();
     let mut buf = vec![0u8; 4096];
     'main: loop {
@@ -852,11 +901,11 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     }
     let _ = ev.send(Ev::Disconnect(cid)).await;
     // Let the writer flush what the hub queued last (a kick notice), then close.
-    let _ = tokio::time::timeout(Duration::from_millis(700), writer).await;
+    let _ = tokio::time::timeout(budget.close_wait + budget.close_linger + Duration::from_millis(200), writer).await;
     conn.close(0u32.into(), b"");
 }
 
-async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx: mpsc::Receiver<ConnOut>) {
+async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx: mpsc::Receiver<ConnOut>, close_wait: Duration, close_linger: Duration) {
     while let Some(o) = rx.recv().await {
         match o {
             ConnOut::Frame(f) => {
@@ -869,7 +918,10 @@ async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx
             }
             ConnOut::Close => {
                 let _ = send.finish();
-                let _ = tokio::time::timeout(Duration::from_millis(500), send.stopped()).await;
+                let _ = tokio::time::timeout(close_wait, send.stopped()).await;
+                if !close_linger.is_zero() {
+                    tokio::time::sleep(close_linger).await;
+                }
                 conn.close(2u32.into(), b"closed by the server");
                 break;
             }

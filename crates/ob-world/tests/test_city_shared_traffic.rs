@@ -76,7 +76,8 @@ fn traffic(w: &mut World) -> &mut Traffic {
 
 fn role(w: &mut World, r: SharedRole, me: u32, names: &[String]) {
     let World { drive, roam, .. } = w;
-    set_role(&drive.world, roam.as_mut().unwrap().traffic.as_mut().unwrap(), r, me, names, 0.0);
+    let player = drive.state.position.truncate();
+    set_role(&drive.world, roam.as_mut().unwrap().traffic.as_mut().unwrap(), r, me, names, 0.0, player);
 }
 
 fn names(root: &std::path::Path) -> Vec<String> {
@@ -130,7 +131,7 @@ fn pair(root: &std::path::Path, fps: u64, secs: u64, b_input: &LoopInput) -> End
     let mut a = roam_world(root, true, None);
     let mut b = roam_world(root, false, None);
     role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
-    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new() }, 2, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
     let model = traffic(&mut a).cars[0].car.clone();
     traffic(&mut b).shared.as_mut().unwrap().models.insert(0, model.clone());
     for (i, n) in names.iter().enumerate() {
@@ -229,7 +230,7 @@ fn a_member_that_hits_a_shared_car_takes_it_and_gives_it_back() {
     let back = Vec2::from_angle(target.1).extend(0.0) * -25.0;
     let mut b = roam_world(&root, false, Some((target.0 + back, target.1)));
     role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
-    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new() }, 2, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
     let model = traffic(&mut a).cars[0].car.clone();
     for (i, n) in names.iter().enumerate() {
         if *n == model.car_type.name {
@@ -241,6 +242,9 @@ fn a_member_that_hits_a_shared_car_takes_it_and_gives_it_back() {
     let gas = LoopInput { held: 1 << ob_sim::pad::act::THROTTLE, ..Default::default() };
     let stand = LoopInput::default();
     let (mut took, mut gave, mut drawn_at_a) = (BTreeSet::<u32>::new(), BTreeSet::<u32>::new(), false);
+    // B's last send of each car, as another game receives it (whole microseconds, the orientation normalised).
+    let mut last_sent: BTreeMap<u32, (f64, SharedCarState)> = BTreeMap::new();
+    let wire = |t: f64| ((t * 1e6) as u64) as f64 / 1e6;
     for frame in 0..60 * 40 {
         a.advance_frame(&mut ca, 1_000_000_000 / 60, &stand);
         // B drives for 8 s, then stands.
@@ -255,6 +259,9 @@ fn a_member_that_hits_a_shared_car_takes_it_and_gives_it_back() {
         }
         for (t, cars) in &out_b.batches {
             traffic(&mut a).shared.as_mut().unwrap().push_batch(*t, cars);
+            for c in cars {
+                last_sent.insert(c.id, (wire(*t), SharedCarState { orientation: c.orientation.normalize(), ..*c }));
+            }
         }
         if !out_b.takes.is_empty() {
             took.extend(out_b.takes.iter().copied());
@@ -273,6 +280,12 @@ fn a_member_that_hits_a_shared_car_takes_it_and_gives_it_back() {
         }
         if !out_b.gives.is_empty() {
             let back: BTreeSet<u32> = out_b.gives.iter().map(|c| c.id).collect();
+            // B draws a car it gave back from what it sent of it, as every other game of the group does, until the
+            // owner's sends come: the same samples, so the same bits in every game.
+            for id in &back {
+                let fed = traffic(&mut b).shared.as_ref().unwrap().feed.get(id).and_then(|q| q.back().copied());
+                assert_eq!(fed, last_sent.get(id).copied(), "B draws car {id} from its last send");
+            }
             assert!(back.is_subset(&took), "B gives back only cars it took: {back:?} of {took:?}");
             took = took.difference(&back).copied().collect();
             role(&mut a, SharedRole::Owner { group: 1, epoch: 3, held: took.clone() }, 1, &names);
@@ -298,7 +311,7 @@ fn a_new_owner_takes_the_cars_where_it_draws_them() {
     let mut a = roam_world(&root, true, None);
     let mut b = roam_world(&root, false, None);
     role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
-    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new() }, 2, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
     let model = traffic(&mut a).cars[0].car.clone();
     for (i, n) in names.iter().enumerate() {
         if *n == model.car_type.name {
@@ -346,7 +359,7 @@ fn a_lost_server_leaves_only_the_games_own_traffic() {
     let mut a = roam_world(&root, true, None);
     let mut b = roam_world(&root, true, None);
     role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
-    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new() }, 2, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
     let model = traffic(&mut a).cars[0].car.clone();
     for (i, n) in names.iter().enumerate() {
         if *n == model.car_type.name {
@@ -398,5 +411,215 @@ fn offline_traffic_has_no_shared_state() {
     assert!(t.shared.is_none() && t.pool_cap.is_none());
     assert!(t.cars.iter().all(|c| !c.remote && c.shared_id == 0), "offline cars carry no shared identity");
     let _ = routes::HALF_WIDTH;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every car of `w` that carries a shared identity, counted by identity: a game runs or draws each car once.
+fn twice(w: &mut World) -> Vec<u32> {
+    let mut n: BTreeMap<u32, usize> = BTreeMap::new();
+    for c in traffic(w).cars.iter().filter(|c| c.shared_id != 0) {
+        *n.entry(c.shared_id).or_default() += 1;
+    }
+    n.into_iter().filter(|&(_, k)| k > 1).map(|(id, _)| id).collect()
+}
+
+/// #864 (the server-traffic case): B takes a car it hit, but a role the server sent before it had B's take arrives
+/// after it (an epoch of another change, without the car under B), and A goes on sending the car until the server
+/// tells it. B must still run the car once: no second copy drawn from A's sends, no batch that lists the car twice
+/// (the server refuses such a batch and removes the player after a few).
+#[test]
+fn a_take_the_server_has_not_answered_yet_is_one_car() {
+    let root = common::folder("shared-traffic-take-race");
+    let names = names(&root);
+    let mut a = roam_world(&root, true, None);
+    let target =
+        traffic(&mut a).cars.iter().find(|c| c.lane.is_some()).map(|c| (c.state.position, c.state.heading())).unwrap();
+    let back = Vec2::from_angle(target.1).extend(0.0) * -25.0;
+    let mut b = roam_world(&root, false, Some((target.0 + back, target.1)));
+    role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
+    let model = traffic(&mut a).cars[0].car.clone();
+    for (i, n) in names.iter().enumerate() {
+        if *n == model.car_type.name {
+            traffic(&mut b).shared.as_mut().unwrap().models.insert(i as u16, model.clone());
+            traffic(&mut a).shared.as_mut().unwrap().models.insert(i as u16, model.clone());
+        }
+    }
+    let (mut ca, mut cb) = (TickClock::default(), TickClock::default());
+    let gas = LoopInput { held: 1 << ob_sim::pad::act::THROTTLE, ..Default::default() };
+    let stand = LoopInput::default();
+    // The server's view: what B holds, and the frame its answer to B's latest take reaches both games.
+    let mut held: BTreeSet<u32> = BTreeSet::new();
+    let mut answer: Option<(usize, BTreeSet<u32>)> = None;
+    let mut epoch = 1u16;
+    let (mut took, mut doubled, mut listed_twice) = (0usize, BTreeSet::<u32>::new(), BTreeSet::<u32>::new());
+    for frame in 0..60 * 30 {
+        a.advance_frame(&mut ca, 1_000_000_000 / 60, &stand);
+        b.advance_frame(&mut cb, 1_000_000_000 / 60, if frame < 60 * 8 { &gas } else { &stand });
+        let tb = clock(&mut b);
+        let pb = pose(&b, tb);
+        traffic(&mut a).shared.as_mut().unwrap().push_peer(2, pb);
+        let out_a = std::mem::take(&mut traffic(&mut a).shared.as_mut().unwrap().out);
+        let out_b = std::mem::take(&mut traffic(&mut b).shared.as_mut().unwrap().out);
+        for (_, cars) in &out_b.batches {
+            let mut seen = BTreeSet::new();
+            for c in cars {
+                if !seen.insert(c.id) {
+                    listed_twice.insert(c.id);
+                }
+            }
+        }
+        for (t, cars) in out_a.batches {
+            // The server passes on only the owner's cars that nobody holds.
+            let cars: Vec<_> = cars.into_iter().filter(|c| !held.contains(&c.id)).collect();
+            traffic(&mut b).shared.as_mut().unwrap().push_batch(t, &cars);
+        }
+        for (t, cars) in &out_b.batches {
+            traffic(&mut a).shared.as_mut().unwrap().push_batch(*t, cars);
+        }
+        if !out_b.takes.is_empty() {
+            took += out_b.takes.len();
+            // A role of another change, sent before the server had the take, arrives now: B is listed without it.
+            epoch += 1;
+            let before = held.clone();
+            role(&mut b, SharedRole::Member { group: 1, epoch, mine: before.clone(), others: BTreeSet::new() }, 2, &names);
+            // The server's answer comes half a second later.
+            let mut after = before;
+            after.extend(out_b.takes.iter().copied());
+            answer = Some((frame + 30, after));
+        }
+        if let Some((at, after)) = answer.clone()
+            && frame >= at
+        {
+            held = after;
+            epoch += 1;
+            role(&mut a, SharedRole::Owner { group: 1, epoch, held: held.clone() }, 1, &names);
+            role(&mut b, SharedRole::Member { group: 1, epoch, mine: held.clone(), others: BTreeSet::new() }, 2, &names);
+            answer = None;
+        }
+        if !out_b.gives.is_empty() {
+            for c in &out_b.gives {
+                held.remove(&c.id);
+            }
+            epoch += 1;
+            role(&mut a, SharedRole::Owner { group: 1, epoch, held: held.clone() }, 1, &names);
+            role(&mut b, SharedRole::Member { group: 1, epoch, mine: held.clone(), others: BTreeSet::new() }, 2, &names);
+            let World { drive, roam, .. } = &mut a;
+            cars_given(&drive.world, roam.as_mut().unwrap().traffic.as_mut().unwrap(), &out_b.gives);
+        }
+        doubled.extend(twice(&mut b));
+        doubled.extend(twice(&mut a));
+    }
+    assert!(took > 0, "B hit a shared car and took it");
+    assert!(listed_twice.is_empty(), "B's sends listed cars twice: {listed_twice:?}");
+    assert!(doubled.is_empty(), "a game had two cars of one identity: {doubled:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// #864 (the server-traffic case): the owner leaves and B takes over every car it drew. One of them rests after a hit
+/// where no traffic lane runs its way (here: B's routes have lanes only the other way on that road). B still runs it as one of its
+/// traffic's cars and sends it on under its identity, as every other car it drew: none vanishes for the others.
+#[test]
+fn a_new_owner_sends_on_every_car_it_drew_a_resting_hit_one_too() {
+    let root = common::folder("shared-traffic-takeover-rest");
+    let names = names(&root);
+    let mut a = roam_world(&root, true, None);
+    let mut b = roam_world(&root, false, None);
+    role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
+    let model = traffic(&mut a).cars[0].car.clone();
+    for (i, n) in names.iter().enumerate() {
+        if *n == model.car_type.name {
+            traffic(&mut b).shared.as_mut().unwrap().models.insert(i as u16, model.clone());
+        }
+    }
+    let (mut ca, mut cb) = (TickClock::default(), TickClock::default());
+    let stand = LoopInput::default();
+    for _ in 0..60 * 10 {
+        a.advance_frame(&mut ca, 1_000_000_000 / 60, &stand);
+        b.advance_frame(&mut cb, 1_000_000_000 / 60, &stand);
+        let out_a = std::mem::take(&mut traffic(&mut a).shared.as_mut().unwrap().out);
+        for (t, cars) in out_a.batches {
+            traffic(&mut b).shared.as_mut().unwrap().push_batch(t, &cars);
+        }
+    }
+    let drew: BTreeSet<u32> = traffic(&mut b).cars.iter().filter(|c| c.remote).map(|c| c.shared_id).collect();
+    assert!(drew.len() >= 3, "B draws A's cars: {drew:?}");
+    // The nearest of them to B rests after a hit, by a road without traffic lanes.
+    let me = b.drive.state.position;
+    let t = traffic(&mut b);
+    let rest = t
+        .cars
+        .iter()
+        .filter(|c| c.remote)
+        .min_by(|x, y| x.state.position.distance(me).total_cmp(&y.state.position.distance(me)))
+        .map(|c| c.shared_id)
+        .unwrap();
+    let s = t.shared.as_mut().unwrap();
+    for (_, c) in s.feed.get_mut(&rest).unwrap().iter_mut() {
+        c.hit = true;
+        c.velocity = Vec3::ZERO;
+    }
+    let last = s.feed[&rest].back().unwrap().1;
+    let (at, way) = (last.position.truncate(), (last.orientation * Vec3::X).truncate());
+    let (record, _) = ob_sim::ai::traffic::road_node(&t.routes, at).unwrap();
+    // The test city's road has lanes both ways: its lanes the resting car's way go (a one-way road there).
+    let rng = GameRng(rest);
+    let all = t.routes.records[record].lanes;
+    for side in [2..6, 6..10] {
+        t.routes.records[record].lanes = all;
+        t.routes.records[record].lanes[side].fill(false);
+        if ob_sim::ai::traffic::TrafficLane::adopt(&t.routes, at, way, &rng).is_none() {
+            break;
+        }
+    }
+    assert!(ob_sim::ai::traffic::TrafficLane::adopt(&t.routes, at, way, &rng).is_none(), "no lane its way");
+    // A is gone: B owns the group (another member stays, so B is not alone).
+    role(&mut b, SharedRole::Owner { group: 1, epoch: 2, held: BTreeSet::new() }, 2, &names);
+    let mut sent: BTreeSet<u32> = BTreeSet::new();
+    for _ in 0..30 {
+        b.advance_frame(&mut cb, 1_000_000_000 / 60, &stand);
+        let out_b = std::mem::take(&mut traffic(&mut b).shared.as_mut().unwrap().out);
+        for (_, cars) in out_b.batches {
+            sent.extend(cars.iter().map(|c| c.id));
+        }
+    }
+    assert!(sent.contains(&rest), "B sends on the resting car {rest}: {sent:?}");
+    let missing: Vec<u32> = drew.difference(&sent).copied().collect();
+    assert!(missing.is_empty(), "B sends on every car it drew; missing {missing:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// #864 (the server-traffic case): a game that ran its own traffic while alone (put far from the group, or late) joins
+/// a group. It hands the owner only its cars near the group's players, as the original keeps a car only within the
+/// despawn distance of a human; the cars it placed far away go and are neither handed over nor drawn.
+#[test]
+fn a_new_member_hands_over_only_the_cars_near_the_group() {
+    let root = common::folder("shared-traffic-join-far");
+    let names = names(&root);
+    for far in [false, true] {
+        let mut b = roam_world(&root, true, None);
+        let placed: BTreeSet<usize> =
+            (0..traffic(&mut b).cars.len()).filter(|&i| traffic(&mut b).cars[i].lane.is_some()).collect();
+        assert!(placed.len() >= 3, "B placed its own traffic while alone");
+        if far {
+            // B was put 3 km from where its traffic was placed, by the group.
+            b.drive.state.position += Vec3::new(3000.0, 0.0, 0.0);
+        }
+        role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new(), others: BTreeSet::new() }, 2, &names);
+        let me = b.drive.state.position.truncate();
+        let t = traffic(&mut b);
+        let gives = t.shared.as_ref().unwrap().out.gives.clone();
+        for c in &gives {
+            let d = c.position.truncate().distance(me);
+            assert!(d <= ob_sim::ai::traffic::DESPAWN, "far={far}: car {} handed over {d:.0} m from the player", c.id);
+        }
+        if far {
+            assert!(gives.is_empty(), "nothing near the group to hand over: {:?}", gives.iter().map(|c| c.id).collect::<Vec<_>>());
+            assert!(t.cars.iter().all(|c| !c.remote && c.lane.is_none()), "the far cars are gone, not drawn");
+        } else {
+            assert!(!gives.is_empty(), "the cars near the player go to the owner");
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

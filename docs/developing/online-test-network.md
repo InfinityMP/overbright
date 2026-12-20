@@ -32,6 +32,8 @@ rules inside a container with two interfaces.
 | `drag-60-144` | a Drag race (no laps) of two games, host 60 fps and a client behind a cone router at 144 fps; the client's game jumps the light (`OB_ONLINE_FALSE_START=1`, the test driver's way: the original has no false-start rule) and reports "did not finish". Both results lists show it as `DidNotFinish` with no time, the host's game finishes, and the green of the finisher falls on the go time |
 | `host-leaves` | three games on one network (host 60 fps, two clients at 60 fps); once both clients log `online: handover ready` the host's container is killed with SIGKILL (no goodbye: the others notice its silence). Within 10 s both clients are back in the room (`OB_ONLINE_ROAM=1`: the test flow stays in free roam and reports when it was back), one of them hosts under the old room code, both see the names `Guest,Guest2`, two players, and take 20 or more poses from the new server in 6 s (#719). Not covered here: the variant through the meeting server, and a successor with another key (in-process tests: `crates/ob-server/tests/handover.rs`, `failover_e2e.rs`) |
 | `host-leaves-mid-race` | the same three games (clients at 30 and 200 fps), a sprint; 8 s after both cars were released the host's container is killed. Both clients finish, both show the same results list with both guests `Finished` and the host's line `Left` (the game has no name for a player that left the room, so it reads `Player 1`), each game's reported time is its crossing's, and the crossing on the new server's clock agrees with the race time within 250 ms (#720) |
+| `career-host-leaves` | `host-leaves-mid-race` with a career in every game (`OB_ONLINE_CAREER=1`: a fresh career past the intro, held in memory, "Online races count for my career" on); the host picks the first open career Sprint. Both clients show "Counts for your career", finish at the successor, and both results are counted: the note starts "Counted for your career", the career's progress changed, and the guest placed first was paid (#790) |
+| `career-no-successor` | the host and one client that offers itself to nobody (`OB_ONLINE_UNREACHABLE=1`, a dev-harness switch), a counted career Sprint; 8 s after the client's car was released the host's container is killed. Nobody takes over: the client reports the room gone, is back in free roam with its career loaded and no race held, counted nothing, got no results, and its career's progress (cash, reputation, stage, events won, filed and tried, races entered, open events) is as it was (#790) |
 | `wine-60-144` | the Windows client under Wine in its own container, behind a cone router like the Linux clients; the host is on the public network. Wine is not Windows: the real Windows run is tracked in #691 |
 | `nat-blocked` | a host behind a router without a forwarded port cannot be reached: the client fails with a connection error, no race (a passing negative check) |
 | `nat-forwarded` | the same topology with the port forwarded: the race is played, so `nat-blocked` fails only because of the router |
@@ -47,6 +49,9 @@ rules inside a container with two interfaces.
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
 | `world-16` | `ob-server` with its shared world (#759, `--world --world-capacity 16`) on the public network; 16 simulated players (`ob-rv-probe world`: real QUIC clients, no game) enter it, 8 behind each of two cone routers, and drive circles sending their pose at the server's rate for 20 s (`WORLD_SECS`). Every player is in instance 1, sees all 16 in its world updates and takes poses from the 15 others; the case reports the server's CPU and peak memory and each player's bandwidth (below) |
 | `server-world` | the Online tab on a server (#775): `ob-server --world --game-rooms` on the public network and four native games (`--flow server-world`, `src/bin/game/dev/flow/server_world.rs`, keyed as a player keys it) in containers: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile, so it enters with Career), game 3 behind another cone router (120 fps) and game 4 on the public network (200 fps). Each opens Online, types the test network's address into Add server, Refreshes (the row must read the server's name), Connects (the key question, Choose profile), enters the shared world (the entering dialog, then free roam), opens the Server Lobby (game 1 creates "Friday Sprint", game 2 joins it from the list, both chat, ready up and race; games 3 and 4 see it listed with its racers, the players "in a game" and "racing", and the lobby go), takes the lobby's Free roam into the world, sees the three others by name in instance 1 for 10 s while driving, takes Quit to Main Menu back to the Online Main Menu of the same server (the session over), and logs off to the main menu. Game 4 stays; once games 1 to 3 are done the server is stopped, and game 4 must show the note, keep driving offline (it moves), have no other cars left, and reach the main menu through Quit. The server's log counts four entries and an empty world. Nothing in the player's own folders changes |
+| `server-challenge` | challenges and boards on one server (#781, #991): a single `ob-server --world --hub --store --game-dir --worker --weak-sandbox` on the public network (the lobby, the world, the trials and the boards on one address; the store holds three times seeded by `ob-rv-probe seed-board`, the verify worker's own re-drive has its end-to-end test) and four native games (`--flow server-world` with `OB_SW_CHALLENGE=1`): game 1 behind a cone router (30 fps), game 2 behind a symmetric router (200 fps), game 3 behind another cone router (60 fps), game 4 on the public network (120 fps). Each opens Online, adds the server, enters the Online Main Menu and from its strip reads Challenges (the trial list: the daily run and the seeded trial) and Rankings (the seeded trial's board in the Rankings screen with its label "This server only, not verified worldwide", the three rows the same in all four games, none marked as the player's own; another trial's empty board gives its "Nobody" dialog), then enters the world and plays a player challenge with its partner (1 with 2, 3 with 4): the challenger's pause menu offers Challenge, the first challenge is declined by the partner's popup (the challenger gets the note), the second is accepted, both drive the Sprint with the AI racer, and the server's verdict (one winner, named alike by both games) ends it in free roam. The server's log counts two verdicts, none not counted. Nothing in the player's own folders changes |
+| `server-traffic` | shared traffic with four real games (#864): `ob-server --world --traffic shared` on the public network and four games (`--flow server-world` with `OB_SW_TRAFFIC=scenario`, same routers and rates as `server-world`: 30, 60, 120 and 200 fps) entering the world one after the other (game 1 first, so the owner; game 4 25 s late). Each game writes `trace.txt` (the traffic cars it sent and received, and what it drew on a 100 ms grid of the server's clock) and `scripts/checks/traffic_trace.py` sets the four side by side: every received car is, to the bit, the car some game sent at that send time; the cars drawn at the same grid time are the same to the bit in every game; the owner leaves and another game is the owner within 3 s; the late game has cars the owner sent before it came within 3 s; game 3, put 4 km away, is alone within 2 s and receives nothing, and is in the group again within 3 s of being put back; never two owners of one group at once. Also: no send lists a car twice; every car of the old owner's that the new owner had received and that was within 250 m of a game still there is sent on by the new owner; every car sent is within 600 m of a player of the group (`pos` lines). `server-traffic-ghost` runs the same scenario with `--traffic ghost` (no car is taken) |
+| `traffic-measure` | the bandwidth and CPU with the traffic off (`--traffic local`) and on (`ghost` and `shared`), four games per run, 40 s after 8 s, per game and for the server, against the protocol's budget; report-only (numbers below, "The server-traffic case") |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
 | `lan-lobby` | two native games on this machine (no containers, loopback, ports of their own) through the LAN lobby's screens: Create Game, the list, Join code, car and Ready, chat, countdown, Kick Player, and two races: Start Race, an AI-driven race in both games (host 30 fps, guest 200 fps), Event Results, Continue to the LAN Lobby, Create Game and Join code again, race again; results lists, go times, held ticks and green agree (#747-#752, #754) |
 | `lan-lobby-three` | three native games through the same screens, two runs: host 30 and guests 120 and 200 fps, then host 200 and guests 60 and 30 fps, each guest in another car; every game's results list is the same and each green falls on the go time (#754) |
@@ -183,6 +188,75 @@ key, Choose profile and its load question, the key that could not be made, the O
 the lost-server screen, the world's entering and refused dialogs and the free-roam note after a lost server
 (`online_world_note`). With online off, `online_off.sh` also traces `--flow server-world` with `OB_SW_OFF=1`: the Online tab is the
 original's EA login, no Servers screen opens, and the run makes no socket call.
+
+## The server-challenge case (#781, #991)
+
+`online_two_hosts.sh OUT server-challenge` is the one-server check for challenges and boards: ONE `ob-server` answers the lobby,
+the world, the trials and the boards on one address (`--world --hub --store FILE --game-dir DIR --worker PATH --weak-sandbox`; the
+weak sandbox because a rootless container cannot lock the worker down further, the real lockdown has its own check in
+`server_image.sh`). Before the server starts, `ob-rv-probe seed-board STORE TRIAL NAME:MS[:w]...` puts three times in its store as a
+verified run leaves them (the verify worker's re-drive of a recorded run has its own end-to-end test; this case needs rows to read,
+the same rows for four games). The games are `--flow server-world` with `OB_SW_CHALLENGE=1` (`boards_phase`, `challenge_phase`);
+`OB_SW_BOARD_TRIAL` names the seeded trial. Report keys: `strip_challenges`, `strip_rankings`, `challenges_trials`,
+`challenges_daily`, `challenges_has_trial`, `board_label`, `board_rows` (`place|name|ms|mark;...`), `board_mine`, `empty_board`,
+`boards_back_on_online_main`, `challenge_partner`, the challenger's `challenge_offered` and `challenge_tries`, the other
+game's `popup_1_from`, `popup_1_rows`, `popup_2_*`, and for both `challenge_notes` (every note the game showed: the decline, the
+acceptance, the verdict), `challenge_seconds`, `challenge_back_in_free_roam`. The challenge races run at 30/200 and 60/120 fps
+(each pair across two display rates); the starts, countdowns and results are released by the simulation's ticks, so the pair
+agrees at any rate (the in-process two-player tests are `src/bin/game/tests/server_boards.rs` and `online_e2e.rs`). `SW_HOLD`
+(seconds in the world after the verdict, default 8) and `SW_TIMEOUT` tune the run.
+
+## The server-traffic case (#864)
+
+`online_two_hosts.sh OUT server-traffic-ghost` (and `server-traffic`) runs the scenario of `traffic_phase`
+(`src/bin/game/dev/flow/server_world.rs`, `OB_SW_TRAFFIC=scenario`) with the four games of the server-world case: games enter
+the world at `OB_TW_WAIT` seconds (0, 4, 8, 25), game 1 leaves 10 s after game 4 came, then game 3 is put on the shop trigger farthest
+from the group (4147 m here) for 10 s and back. The games drive nothing. `dev::traffic_tap` (the hooks `traffic_out` and
+`traffic_in` in `dev_hooks.rs`; stubs in the shipped game) writes `trace.txt`: `S` lines for the cars a game sent, `R` for the
+cars it received, each with the send's server time, the car's identity and a hash of its wire fields; `D` lines for the cars it drew at
+a 100 ms grid time of the server's clock within 140 m of its own car; `E` lines for its role (alone, owner or member of a group) and what its
+traffic holds, and `pos` lines with its player's place (every second and when it was put elsewhere). `traffic_trace.py` judges them (rules in its header) and prints the numbers.
+At 30, 60, 120 and 200 fps the same sends reach every game bit for bit (2842 cars received, none differing, 603 cars drawn in two games at the
+same grid time, none differing; 2026-12-20).
+
+**Found by the case and fixed** (the rules `once`, `takeover` and `near` of the judge hold them; in-process tests in
+`test_city_shared_traffic.rs`):
+
+- With `--traffic shared`, a member that hit a shared car could run it twice: a role the server sent before it had the
+  take listed the car under nobody, the game forgot its take, drew the owner's copy again and took that one too on the
+  next contact. Both copies went out in every send; the server refused the batches (`car twice`) and removed the game
+  ("removed for bad messages"). A take now stays the game's until a role lists it under it or under another member, and
+  a game never draws a car it runs (`a_take_the_server_has_not_answered_yet_is_one_car`).
+- When the owner left, the new owner parked the cars it adopted where no lane runs their way (resting after a hit), so
+  they vanished for the others after 1.5 s; they now keep a lane and are sent on
+  (`a_new_owner_sends_on_every_car_it_drew_a_resting_hit_one_too`).
+- A game that became a member gave the owner its own placed cars wherever they were (the owner sent cars 4 km from its
+  group after game 3 came back); it now hands over only the cars within 250 m of the group's players
+  (`a_new_member_hands_over_only_the_cars_near_the_group`).
+
+## The traffic measure (#864)
+
+`online_two_hosts.sh OUT traffic-measure` runs the four games (30, 60, 120, 200 fps, all at the spawn, no driving) three times, with the server's
+traffic `local` (nothing shared on the wire), `ghost` and `shared`, 8 s warm-up and a 40 s window. Each game counts its own CPU time and its
+container's network bytes (IP packets with their QUIC headers) over the window; the server's CPU is read from its `/proc/1/stat` over the same seconds and its byte rates
+from its own `traffic:` lines. The budget is the protocol's: a member's allowance is 250 cars a second and the owner's sends 120 a second, a car about 50.7
+bytes on the wire (456 bytes for nine), so at most 12.4 KB/s more download for a member and 5.9 KB/s more upload for the owner, and the server thread under three
+quarters of one core (as the 256-player measure). Recorded 2026-12-20 on the 16-thread desktop, shared with other work (load 15 to 23; the games run headless, so
+their CPU is the game's own, no drawing):
+
+| Game (fps) | Download off, on | Upload off, on | CPU off, on (share of one core) |
+|---|---|---|---|
+| 1, the owner (30) | 11.8, 11.9 KB/s (+0.1) | 6.7, 8.8 KB/s (+2.2) | 1.4 %, 1.6 % |
+| 2, member (60) | 11.7, 12.5 KB/s (+0.9) | 6.7, 6.9 KB/s (+0.2) | 1.5 %, 1.5 % |
+| 3, member (120) | 11.7, 12.5 KB/s (+0.8) | 6.7, 6.9 KB/s (+0.2) | 1.6 %, 1.6 % |
+| 4, member (200) | 13.3, 13.8 KB/s (+0.6) | 5.9, 6.1 KB/s (+0.2) | 1.6 %, 1.6 % |
+| Server, four players | 8.3, 11.7 KB/s in | | 0.6 %, 0.7 % of one core; out 25.0, 26.5 KB/s |
+
+Within the budget everywhere: the owner's +2.2 KB/s upload against 5.9, a member's at most +0.9 KB/s download against 12.4, the server at 0.7 % of a core.
+The rest of the bytes (about 12 KB/s down and 6.7 KB/s up in every row) are the players' own poses and acknowledgements, and the same with the traffic off. What the
+numbers do not show: the free-roam traffic around four players at the spawn is a few cars (the pool holds about 3 per game), so the traffic uses only a small
+share of its allowance; the allowance itself, 250 cars a second to a member, is the worst case and is within the budget by its definition. A run with
+`shared` (takes on) loses games 2 and 4 within the window (the finding above), so it has no numbers.
 
 ## The wine image
 

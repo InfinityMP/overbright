@@ -19,6 +19,11 @@ impl Game {
                 self.leave_saved_races()
             }
             Action::SavedRaces => self.icon_menu(MenuKind::SavedRaces),
+            Action::OnlineCareer => self.icon_menu(MenuKind::OnlineCareer),
+            Action::OnlineCareerEvent(i) => {
+                self.online_pick_career(i);
+                return Ok(None);
+            }
             Action::SavedRace(i) => match self.pick_saved_race(i) {
                 Some(event) => self.quick_car_select(Some(event)),
                 None => return Ok(None),

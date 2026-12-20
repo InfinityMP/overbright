@@ -3,7 +3,7 @@
 //! - **No host, no game in charge.** A world room belongs to the server: nobody hosts it, nobody's game has to stay
 //!   open for it, and it has no lobby game, no race and no handover. A request that needs a host or a race is
 //!   `Error(InWorld)`; quick chat (`Say`), the profile, what the player is doing and its poses work as in a room.
-//!   Typed chat in the world comes with #761 (until then `ChatRefused(Off)`).
+//!   Typed chat reaches the whole instance (#761, `chat.rs`), with no host to mute.
 //! - **Instances.** The operator sets how many players one instance takes (`ServerConfig::world_capacity`, default
 //!   64; no fixed cap in the project, only the protocol's `u16`) and how many instances the server runs
 //!   (`world_instances`). A joiner without a pick goes to the lowest-numbered instance that has room for it (and no
@@ -155,8 +155,9 @@ impl Hub {
             self.next_player += 1;
             id
         });
-        // A world player takes no chat yet (#761) and no handover; what it takes is kept as the join said it.
-        let player = self.new_player(id, cid, profile, key.clone(), 0, features & !features::CHAT, now);
+        // A world player takes typed chat when the server offers it (#761, the join's features are already what both
+        // have) and no handover.
+        let player = self.new_player(id, cid, profile, key.clone(), 0, features, now);
         let token = player.token;
         self.players.insert(id, player);
         self.set_joined(cid, id);
@@ -270,14 +271,17 @@ impl Hub {
             }
             ClientMsg::SetActivity(a) => self.set_activity(cid, pid, key, a, now),
             ClientMsg::WorldList => self.world_list(cid),
-            // Typed chat in the shared world is #761.
-            ClientMsg::Chat { .. } => self.send(cid, ServerMsg::ChatRefused(ChatRefusal::Off)),
-            // The player's key (#760): the world needs one, so that an operator's ban holds; no chat yet (#761).
+            // Typed chat to the whole instance (#761).
+            ClientMsg::Chat { text } => self.world_chat(cid, pid, key, text, now),
+            // The player's key (#760): the world needs one, so that an operator's ban holds; chat lines go under it.
             ClientMsg::ChatKey(proof) => {
                 let _ = self.prove_key(cid, pid, &proof, now);
             }
             // Sent by any game after a join; a world has no successor: nothing to keep.
             ClientMsg::Reach(_) => {}
+            // Tuned cars (#791) are a room's: a world passes no looks on, and a game's look sent there is dropped
+            // without an error (the others draw the stock car).
+            ClientMsg::SetLook(_) => {}
             ClientMsg::Hello { .. }
             | ClientMsg::Join { .. }
             | ClientMsg::JoinWorld { .. }
@@ -289,8 +293,13 @@ impl Hub {
             | ClientMsg::TrafficGive { .. }
             | ClientMsg::EnterHub { .. }
             | ClientMsg::Invite { .. }
-            | ClientMsg::AnswerInvite { .. } => unreachable!("handled before"),
+            | ClientMsg::AnswerInvite { .. }
+            | ClientMsg::Challenge { .. }
+            | ClientMsg::ChallengeAnswer { .. }
+            | ClientMsg::ChallengeWithdraw { .. }
+            | ClientMsg::ChatReport { .. } => unreachable!("handled before"),
             ClientMsg::PickRace(_)
+            | ClientMsg::PickCareerRace { .. }
             | ClientMsg::RaceReady
             | ClientMsg::FinishReport(_)
             | ClientMsg::AbortRace

@@ -38,6 +38,9 @@ pub(crate) enum Menu {
     /// A world challenge's dialogs: UI_EngageEventDialog at its start
     /// marker, UI_EngageShopDialog's retry when its time ran out.
     Challenge(screens::ChallengeDialog),
+    /// A player challenge to answer (#779): the original's UI_OL_Challenge over free roam or its pause (the mode under
+    /// it, back when it is answered or ends).
+    PlayerChallenge(screens::PlayerChallenge, Box<Mode>),
     /// UI_GenericParts_Browser: a slot's parts.
     Parts(PartsBrowser),
     /// UI_Paint.
@@ -298,13 +301,21 @@ pub(crate) enum MenuKind {
     QrMode,
     /// Clone extra: the race presets mods supply, opened from the Quick Race mode strip.
     SavedRaces,
+    /// The host's open career events, opened from the Online Race mode strip (#787).
+    OnlineCareer,
     /// The online host's list of removed players, opened from the pause menu.
     RemovedPlayers,
+    /// The players of the room to challenge (#779), opened from the pause menu's Challenge.
+    ChallengePlayers,
+    /// The players of the room or world instance to report (#761), opened from the pause menu's Report Player.
+    ReportPlayers,
     /// Time Trials (#734, verified play): the server's trials, the picked trial's choices, the cars of its class and
     /// its board, all in the Quick Race mode screen's package.
     Trials,
     TrialActions,
     TrialCars,
+    /// The Online Main Menu's Rankings (#780): the server's trials, each opening its board in the rankings screen.
+    RankTrials,
     /// The Online Main Menu (UI_OLMAIN in game mode 8, #769): the frame of the Server Lobby with the items that work.
     OnlineMain,
     Options,
@@ -348,8 +359,12 @@ impl MenuKind {
             MenuKind::Crib => "UI_CareerCrib",
             MenuKind::QrMode
             | MenuKind::SavedRaces
+            | MenuKind::OnlineCareer
             | MenuKind::RemovedPlayers
+            | MenuKind::ChallengePlayers
+            | MenuKind::ReportPlayers
             | MenuKind::Trials
+            | MenuKind::RankTrials
             | MenuKind::TrialActions
             | MenuKind::TrialCars => "UI_QRModeSelect",
             MenuKind::OnlineMain => "UI_OLMAIN",

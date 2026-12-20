@@ -21,6 +21,7 @@
 //!
 //! Nothing here opens a socket until [`Client::connect`] or [`listen`] is called.
 
+pub mod chat_filter;
 pub mod chat_log;
 pub mod client;
 pub mod clock;
@@ -142,10 +143,36 @@ impl From<std::io::Error> for NetError {
     }
 }
 
+/// The QUIC idle time every connection of this process gets, in milliseconds (0: [`IDLE_TIMEOUT`]). Only tests that run
+/// a client and a server in one process set it ([`set_test_idle`]).
+static TEST_IDLE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tests only: give every connection and endpoint this process makes from now on `idle` as its QUIC idle time (`None`:
+/// back to [`IDLE_TIMEOUT`]). A test with both ends of a connection in one process stops both when the machine does not
+/// run the process for a few seconds (a loaded gate), which a lost peer cannot be told from; this keeps its connections
+/// alive through that. The game and the server never call it.
+pub fn set_test_idle(idle: Option<Duration>) {
+    TEST_IDLE_MS.store(idle.map_or(0, |d| d.as_millis() as u64), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The QUIC idle time new connections get: [`IDLE_TIMEOUT`] unless a test asked for more ([`set_test_idle`]).
+pub(crate) fn idle_now() -> Duration {
+    match TEST_IDLE_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => IDLE_TIMEOUT,
+        ms => Duration::from_millis(ms),
+    }
+}
+
 pub(crate) fn transport_config() -> quinn::TransportConfig {
+    transport_config_idle(idle_now())
+}
+
+/// [`transport_config`] with the silence a connection lives through set to `idle` ([`IDLE_TIMEOUT`] everywhere but in
+/// tests that run a client and a server in one process on a machine that may not run it for a while).
+pub(crate) fn transport_config_idle(idle: Duration) -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
-    t.keep_alive_interval(Some(IDLE_TIMEOUT / 3));
-    t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).expect("idle timeout fits")));
+    t.keep_alive_interval(Some(idle / 3));
+    t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(idle).expect("idle timeout fits")));
     // The first stream proves a short code's secret, the second carries the control messages.
     t.max_concurrent_bidi_streams(2u8.into());
     t.max_concurrent_uni_streams(0u8.into());
@@ -213,6 +240,21 @@ pub fn listen_verified(
     let socket = server_socket(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
     endpoint_on(socket, identity, tls::Service::Verified)
+}
+
+/// [`listen_verified`] with the QUIC idle time of its connections set to `idle` (the connection's other end must allow
+/// it too: the shorter of the two counts).
+pub fn listen_verified_idle(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    idle: Duration,
+) -> Result<quinn::Endpoint, NetError> {
+    note_attempt();
+    let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+    let socket = server_socket(addr)?;
+    let socket = link::wrap_socket(socket, link, &*runtime)?;
+    endpoint_on_idle(socket, identity, tls::Service::Verified, idle)
 }
 
 /// A meeting server that is also a relay: relay messages on its port go to `service`, QUIC to the endpoint.
@@ -294,15 +336,45 @@ pub fn listen_meeting_q(
     Ok((endpoint_on(socket, identity, tls::Service::Game)?, punch, relay))
 }
 
+/// Makes a game's server endpoint (any of the `listen*` above but the meeting server's) also answer verified play
+/// on the same socket (#991): a connection whose handshake picked [`ob_net_proto::verified::VERIFIED_ALPN`] is a
+/// verified-play session, every other one is the game's as before. `identity` must be the one the endpoint was made
+/// with. Connections already open are not touched.
+pub fn answer_verified_too(ep: &quinn::Endpoint, identity: &ServerIdentity) -> Result<(), NetError> {
+    ep.set_server_config(Some(server_config(identity, tls::Service::GameAndVerified, IDLE_TIMEOUT)?));
+    Ok(())
+}
+
+/// The ALPN name a server connection's handshake chose (None: none, or not a rustls connection).
+pub fn chosen_alpn(conn: &quinn::Connection) -> Option<Vec<u8>> {
+    conn.handshake_data()
+        .and_then(|d| d.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
+        .and_then(|d| d.protocol.clone())
+}
+
+fn server_config(identity: &ServerIdentity, service: tls::Service, idle: Duration) -> Result<quinn::ServerConfig, NetError> {
+    let crypto = tls::server_crypto(identity, service)?;
+    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    cfg.transport_config(Arc::new(transport_config_idle(idle)));
+    cfg.migration(false);
+    Ok(cfg)
+}
+
 fn endpoint_on(
     socket: Arc<dyn quinn::AsyncUdpSocket>,
     identity: &ServerIdentity,
     service: tls::Service,
 ) -> Result<quinn::Endpoint, NetError> {
-    let crypto = tls::server_crypto(identity, service)?;
-    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    cfg.transport_config(Arc::new(transport_config()));
-    cfg.migration(false);
+    endpoint_on_idle(socket, identity, service, idle_now())
+}
+
+fn endpoint_on_idle(
+    socket: Arc<dyn quinn::AsyncUdpSocket>,
+    identity: &ServerIdentity,
+    service: tls::Service,
+    idle: Duration,
+) -> Result<quinn::Endpoint, NetError> {
+    let cfg = server_config(identity, service, idle)?;
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     Ok(quinn::Endpoint::new_with_abstract_socket(relay::endpoint_config(), Some(cfg), socket, runtime)?)
 }

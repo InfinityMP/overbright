@@ -173,6 +173,27 @@ pub(crate) struct OnlinePlay {
     pub(crate) hold: Option<crate::online_session::SessionHold>,
     /// When the session file was last refreshed.
     pub(crate) last_beat: Option<Instant>,
+    /// What the race on screen means for this player's career (#787): set when the room says it is a career event
+    /// of the host's, `None` for every other race. Shown on the loading line.
+    pub(crate) career_line: Option<career::online::CareerLine>,
+    /// The race on screen counts for this player's career (#788): the event's hash and the room's setup, kept from the
+    /// room's word until its results apply it (`Game::online_career_apply`). `None` for a plain race.
+    pub(crate) career_pick: Option<(u32, RaceSetup)>,
+    /// What the last counted race did to the career, for the results' HUD lines.
+    pub(crate) career_note: Option<String>,
+    /// A counted win with save prompts on: the native post-race save point runs once the player is back in free roam.
+    pub(crate) career_save_due: bool,
+    /// The simulation tick the last counted result was applied on (`pacing.clocks.tick`).
+    pub(crate) career_applied_at: Option<u64>,
+    /// The host left during the race on screen and the room was carried on (#790): what this game knows of it. Cleared
+    /// by the next race's load.
+    pub(crate) takeover: Option<Takeover>,
+    /// Tests: room events handed in on a given simulation tick, as if the connection had brought them then.
+    #[cfg(test)]
+    pub(crate) test_events: Vec<(u64, NetEvent)>,
+    /// Tests without a connection: this game's player id in the room.
+    #[cfg(test)]
+    pub(crate) test_me: Option<u32>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
     /// The same players as the results screen lists them (#752's Event Results after a lobby race).
@@ -185,6 +206,10 @@ pub(crate) struct OnlinePlay {
     pub(crate) pending_invite: Vec<(u32, String)>,
     /// The friend whose lobby Join friend is joining (name), for the words of a failure (#774).
     pub(crate) friend: Option<String>,
+    /// The mode and rows of the last lobby this run made or joined from the Server Lobby (what Quick match goes by, #776).
+    pub(crate) quick_last: Option<(ob_menus::frontend::screens::LobbyMode, ob_menus::frontend::screens::qr_options::LobbyRows)>,
+    /// The words Quick match shows on the status dialog of the game it starts.
+    pub(crate) quick_note: Option<String>,
     pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
@@ -212,6 +237,34 @@ pub(crate) struct OnlinePlay {
     pub(crate) kicked: bool,
     /// A visit to a server's shared world (#771), from its entry until the player leaves or the server is lost.
     pub(crate) world: Option<crate::online_world::WorldVisit>,
+    /// Player challenges (#779).
+    pub(crate) challenges: crate::online_challenge::Challenges,
+    /// The Report question that is up (#761): sent only when its own dialog is answered Report.
+    pub(crate) report_ask: Option<crate::online_report::ReportAsk>,
+    /// A shot draws Report as a server that takes reports would (no session).
+    pub(crate) report_shot: bool,
+}
+
+/// What a game knows of a takeover of its room after the host left (#790): only a taken-over race whose results this game
+/// can tell came from the room, not from a room of its own, counts for the career.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Takeover {
+    /// The host's server said it was stopping: it is the host that left, not this game's own link.
+    pub(crate) goodbye: bool,
+    /// The takeover is done; this game hosts the room now.
+    pub(crate) hosting: bool,
+    /// The takeover is done and another player of the room is in it with this game (a game that joined the successor
+    /// has it: the successor's server is the room).
+    pub(crate) others_back: bool,
+}
+
+impl Takeover {
+    /// This game may have lost the room rather than the room its host: the host only went quiet, and this game, the
+    /// successor, hosts a room nobody else came back to (a player only slow to answer splits the room so, see
+    /// docs/playing/online.md, "When the host leaves"). The others' race went on at the old host.
+    pub(crate) fn alone(&self) -> bool {
+        !self.goodbye && !self.others_back
+    }
 }
 
 impl OnlinePlay {
@@ -291,9 +344,22 @@ impl Game {
         }
     }
 
-    fn local_car_index(&self) -> Option<u16> {
+    pub(crate) fn local_car_index(&self) -> Option<u16> {
         let name = self.sim.drive.as_ref().map(|d| d.car.car_type.name.clone()).or_else(|| self.quick.car.clone())?;
         self.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16)
+    }
+
+    /// How the local player's tuned car looks, for the room (#791): the car the game builds and draws for it
+    /// (`player_car`, the one `drive_in` loads), as numbers of the game's tables. None without a car.
+    pub(crate) fn local_look(&self, idx: Option<u16>) -> Option<ob_net_proto::CarLook> {
+        let car = idx?;
+        let (name, installed, perf) = self.player_car();
+        // The car in the drive is the one the room was told; while another is being loaded there is no look to give.
+        if self.game_data.car_types.get(usize::from(car))?.name != name {
+            return None;
+        }
+        let perf = self.with_uniques(&perf);
+        Some(crate::online_look::encode(car, &installed, &perf))
     }
 
     /// The local car for the pose, with the world it is in.
@@ -331,6 +397,9 @@ impl Game {
     /// Once per simulation tick (`Game::update`): the connection's events in, the local car out at the server's
     /// rate, the sprint flow stepped. Not per drawn frame, so it is the same at any frame rate.
     pub(crate) fn online_net_tick(&mut self) {
+        #[cfg(test)]
+        self.online_test_events();
+        self.online_career_save_point();
         if self.online_play.net.is_none() {
             return;
         }
@@ -338,12 +407,18 @@ impl Game {
         let car = self.local_car();
         let idx = self.local_car_index();
         let doing = self.online_activity();
+        // The tuned car's look (#791), looked at a few times a second and only when the server takes it.
+        let look_due = self.online_play.net.as_mut().is_some_and(|net| net.look_check_due());
+        let look = if look_due { self.local_look(idx) } else { None };
         let events = {
             let net = self.online_play.net.as_mut().expect("checked");
             net.set_activity(doing);
             if let Some(i) = idx.filter(|i| Some(*i) != self.online_play.car) {
                 net.set_car(i);
                 self.online_play.car = Some(i);
+            }
+            if let Some(look) = look {
+                net.set_look(look);
             }
             let events = net.poll();
             net.tick(car.as_ref());
@@ -368,7 +443,16 @@ impl Game {
         for e in events {
             self.online_event(e);
         }
+        // A new host's room: somebody else came back to it (#790).
+        if let Some(t) = self.online_play.takeover.as_mut()
+            && t.hosting
+            && !t.others_back
+            && self.online_play.net.as_ref().is_some_and(|n| n.player_count() >= 2)
+        {
+            t.others_back = true;
+        }
         self.lan_room_chat_take();
+        self.online_challenge_tick();
         // Create Game's lobby game goes to the room once the room names this game the host (#747).
         if let Some(setup) = self.online_play.lobby_setup.clone()
             && self.online_play.net.as_ref().is_some_and(|n| n.stage_lobby(setup))
@@ -416,6 +500,25 @@ impl Game {
         self.online_play.stage = Stage::None;
         self.online_play.from_lobby = false;
         self.online_end_race();
+    }
+
+    /// The room is gone (the connection ended, nobody carried it on): a race from free roam that this game still holds or
+    /// runs is over and the player is back in free roam where the race was picked, as after a cancelled race; one the
+    /// player already finished or dropped out of waits for no results any more. Nothing is applied (#790). A lobby race
+    /// keeps what the lobby does.
+    fn online_race_gone(&mut self) {
+        self.online_play.takeover = None;
+        if self.online_play.from_lobby {
+            return;
+        }
+        match self.online_play.stage {
+            Stage::Ready { .. } | Stage::Armed { .. } | Stage::Running => {
+                self.online_play.stage = Stage::None;
+                self.online_after_race();
+            }
+            Stage::Finished { .. } | Stage::DidNotFinish => self.online_play.stage = Stage::None,
+            Stage::None => {}
+        }
     }
 
     /// The server's clock at the end of the tick being run: the clock when its frame was measured, less the real
@@ -480,6 +583,10 @@ impl Game {
                 Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false))
                 | Menu::InGameMap(_)
                 | Menu::Status(_) => Doing::Paused,
+                // The challenge popup (#779) holds free roam (or its pause) under it, as the pause does; so the
+                // server can load an accepted challenge.
+                Menu::PlayerChallenge(..) => Doing::Paused,
+                Menu::Icons(_, MenuKind::ChallengePlayers | MenuKind::ReportPlayers) => Doing::Paused,
                 // Event Results after the room's own race (#752): still the room's race until Continue.
                 Menu::LobbyResults(_) => Doing::OnlineRace,
                 _ if self.sim.scene.is_some() => Doing::Scene,
@@ -543,6 +650,15 @@ impl Game {
                 self.online_play.sat_out_lines.clear();
                 self.online_begin_race(setup, racers);
             }
+            // The race just loaded is a career event of the host's (#787): this game works out for itself what it is in
+            // its own save. A game that did not load the race (busy, left out) has no setup and says nothing.
+            NetEvent::CareerEvent { event } => {
+                if let Some(setup) = self.online_play.setup {
+                    self.online_play.career_line = self.online_career_line(event, setup);
+                    self.online_play.career_pick =
+                        (self.online_play.career_line == Some(career::online::CareerLine::Counts)).then_some((event, setup));
+                }
+            }
             // Another player sits the picked race out (#767): "Mia is in a career race", every busy player of the
             // pick in one note.
             NetEvent::SatOut { name, car, activity } => {
@@ -576,6 +692,8 @@ impl Game {
             }
             NetEvent::Results { lines, .. } => {
                 self.online_play.left_unsaid = false;
+                // A race that counts for the career: its result goes through the career's own post-race path (#788).
+                self.online_career_apply(&lines);
                 self.online_play.results = Some((lines, Instant::now()));
                 if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {
                     self.online_play.stage = Stage::None;
@@ -583,6 +701,8 @@ impl Game {
                 }
             }
             NetEvent::Aborted => {
+                // No results: nothing is applied to the career (#788).
+                self.online_play.career_pick = None;
                 self.online_play.note("The race was cancelled");
                 self.online_play.left_unsaid = false;
                 // A lobby racer waiting on its race for the results goes back to the lobby too.
@@ -596,8 +716,24 @@ impl Game {
                 }
             }
             NetEvent::Notice(t) => self.online_play.note(t),
+            // The host left and the room is carried on (#790): a race on screen goes on, and counts for the career as
+            // before when its results come from the room (`Game::online_career_apply`).
+            NetEvent::HostLeft { goodbye } => {
+                if self.online_play.setup.is_some() || self.online_play.stage != Stage::None {
+                    self.online_play.takeover = Some(Takeover { goodbye, ..Takeover::default() });
+                }
+            }
+            NetEvent::CarriedOn { hosting } => {
+                if let Some(t) = self.online_play.takeover.as_mut() {
+                    t.hosting = hosting;
+                    // At the successor's server the successor is there too; a new host waits for somebody to come back.
+                    t.others_back = !hosting || self.online_play.net.as_ref().is_some_and(|n| n.player_count() >= 2);
+                }
+            }
+            NetEvent::Challenge(ev) => self.online_challenge_event(ev),
             // The connection ended and nobody carries the room on (a takeover keeps the feed): the session is over,
-            // the remote players' feed with it, so the player plays on offline (#786).
+            // the remote players' feed with it, so the player plays on offline (#786). The room's race is gone with it
+            // and counts for nothing (#790): the player is back in free roam.
             // A lobby race (held, running or waiting for the results) ends at the LAN Lobby with a dialog (#754): the
             // original's "connection has been lost", as the loading or the race itself.
             NetEvent::Closed(_) if self.online_play.from_lobby => self.online_lobby_lost(),
@@ -606,17 +742,21 @@ impl Game {
                 self.online_world_closed(&t);
             }
             NetEvent::Closed(t) => {
+                self.online_play.career_pick = None;
                 self.online_play.note(t);
                 self.online.detach();
+                self.online_race_gone();
             }
             // Kicked by the host (#750): the session is over as for a closed connection, and the room says why.
             NetEvent::Kicked if self.online_play.world.is_some() => {
                 self.online_world_closed(crate::online_net::KICKED_WORDS);
             }
             NetEvent::Kicked => {
+                self.online_play.career_pick = None;
                 self.online_play.kicked = true;
                 self.online_play.note(crate::online_net::KICKED_WORDS);
                 self.online.detach();
+                self.online_race_gone();
             }
         }
     }
@@ -627,6 +767,116 @@ impl Game {
         self.online_play.picking = true;
         self.online_play.create = None;
         self.mode = self.icon_menu(MenuKind::QrMode);
+    }
+
+    /// The host's open career events the room can race (#787): the World Map's list of the host's stage, the open ones,
+    /// the modes that race online, and only those whose track this game's room can run. Event indices, record order.
+    pub(crate) fn online_career_list(&self) -> Vec<usize> {
+        let Some(p) = self.profile.as_ref() else { return Vec::new() };
+        let career = &self.game_data.career;
+        let root = &self.game_data.root;
+        let table = self.online_track_table();
+        career
+            .online_events(
+                p,
+                |e| career.tracks.get(&e.track).is_some_and(|t| career::route_path(root, t).exists()),
+                |r| self.online_career_setup(r).is_some_and(|s| table.check(&s).is_ok()),
+            )
+            .iter()
+            .map(|e| e.index)
+            .collect()
+    }
+
+    /// The room's race setup for a career event's race: its mode, track, laps and (on a track that runs both ways) its
+    /// direction. `None` where the room has no such mode.
+    pub(crate) fn online_career_setup(&self, r: &career::online::OnlineRace) -> Option<RaceSetup> {
+        use career::online::OnlineKind;
+        let mode = match r.kind {
+            OnlineKind::Sprint => RaceMode::Sprint,
+            OnlineKind::Circuit => RaceMode::Circuit,
+            OnlineKind::Url => RaceMode::Url,
+            OnlineKind::StreetX => RaceMode::StreetX,
+            OnlineKind::Drag => RaceMode::Drag,
+            OnlineKind::Drift => RaceMode::Drift,
+        };
+        let reversible = self.game_data.career.tracks.get(&r.track).is_some_and(|t| t.reversible);
+        Some(RaceSetup {
+            mode,
+            track: u32::from(r.track),
+            laps: if mode.lapped() { r.laps.clamp(1, 10) } else { 1 },
+            options: if r.reversed && reversible { race_options::REVERSE } else { 0 },
+        })
+    }
+
+    /// The strip of the host's career events: each titled with its kind and track, with its mode's icon.
+    pub(crate) fn online_career_menu(&self) -> Mode {
+        let list = self.online_career_list();
+        if list.is_empty() {
+            return self.icon_menu(MenuKind::QrMode);
+        }
+        let career = &self.game_data.career;
+        let mut names = Vec::new();
+        let mut modes = Vec::new();
+        for &i in &list {
+            let e = &career.events[i];
+            let r = career::online::OnlineRace::of_event(e).expect("listed events have a race");
+            let (label, mode) = match r.kind {
+                career::online::OnlineKind::Sprint => ("Sprint", screens::QrMode::Sprint),
+                career::online::OnlineKind::Circuit => ("Circuit", screens::QrMode::Circuit),
+                career::online::OnlineKind::Url => ("URL", screens::QrMode::Url),
+                career::online::OnlineKind::StreetX => ("Street X", screens::QrMode::StreetX),
+                career::online::OnlineKind::Drag => ("Drag", screens::QrMode::Drag),
+                career::online::OnlineKind::Drift => ("Drift", screens::QrMode::Drift),
+            };
+            names.push(format!("{label}: {}", career.track_title(e.track)));
+            modes.push(mode);
+        }
+        let (options, extra) = screens::online_career_menu(&names, &modes);
+        let mut m = IconMenu::new(MenuKind::OnlineCareer.package(), None, options, self.now());
+        m.extra = extra;
+        Mode::Menu(Menu::Icons(m, MenuKind::OnlineCareer))
+    }
+
+    /// The host picked the nth career event of the list: the room loads its race and hears the event.
+    pub(crate) fn online_pick_career(&mut self, i: usize) {
+        self.online_play.picking = false;
+        let event = self.online_career_list().get(i).copied().map(|e| &self.game_data.career.events[e]);
+        let setup = event.and_then(|e| career::online::OnlineRace::of_event(e)).and_then(|r| self.online_career_setup(&r));
+        let (Some(event), Some(setup)) = (event, setup) else {
+            self.online_play.note("That event is not open any more");
+            let _ = self.back_to_city();
+            return;
+        };
+        let hash = event.unlock;
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.pick_career_race(setup, hash);
+        }
+        self.online_play.note("Race picked: loading for everybody");
+        let _ = self.back_to_city();
+    }
+
+    /// What the loaded race, a career event of the host's, is for this player (see `career::online::career_line`).
+    pub(crate) fn online_career_line(&self, event: u32, setup: RaceSetup) -> Option<career::online::CareerLine> {
+        use career::online::OnlineKind;
+        let kind = match setup.mode {
+            RaceMode::Sprint => OnlineKind::Sprint,
+            RaceMode::Circuit => OnlineKind::Circuit,
+            RaceMode::Url => OnlineKind::Url,
+            RaceMode::StreetX => OnlineKind::StreetX,
+            RaceMode::Drag => OnlineKind::Drag,
+            RaceMode::Drift => OnlineKind::Drift,
+        };
+        let race = career::online::OnlineRace {
+            kind,
+            track: u16::try_from(setup.track).ok()?,
+            laps: setup.laps,
+            reversed: setup.options & race_options::REVERSE != 0,
+        };
+        let on = self.online_play.settings.as_ref().is_some_and(|s| s.career_counts);
+        let tracks = &self.game_data.career.tracks;
+        Some(career::online::career_line(&self.game_data.career, self.profile.as_ref(), on, event, &race, |t| {
+            tracks.get(&t).is_some_and(|t| t.reversible)
+        }))
     }
 
     /// The strip of removed players, in the Quick Race mode screen's package.
@@ -656,6 +906,11 @@ impl Game {
     /// The host's pick is complete (the track chosen, and the options of a lapped or two-way race): tells the room.
     pub(crate) fn online_pick_done(&mut self, mode: screens::QrMode) {
         self.online_play.picking = false;
+        // A challenge's race (#779): it goes to the one player, not the room.
+        if let Some(to) = self.online_play.challenges.picking_for.take() {
+            self.online_challenge_send(to, mode);
+            return;
+        }
         let Some(setup) = self.online_setup(mode) else {
             self.online_play.note("That mode does not race online");
             let _ = self.back_to_city();
@@ -738,6 +993,10 @@ impl Game {
         self.online_play.order = RaceOrder::default();
         self.online_play.reported_score = None;
         self.online_play.reported_time_ms = None;
+        self.online_play.career_line = None;
+        self.online_play.career_pick = None;
+        self.online_play.career_note = None;
+        self.online_play.takeover = None;
         self.online_play.stage = Stage::Ready { lead };
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();
@@ -868,7 +1127,7 @@ impl Game {
         if size.0 == 0 || size.1 == 0 || !matches!(self.mode, Mode::Explore | Mode::Race(_)) {
             return;
         }
-        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        let Some(font) = self.game_data.assets.tt21i_font() else { return };
         self.online_waiting_quads(out);
         let mut lines: Vec<(String, [f32; 4])> = Vec::new();
         const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
@@ -884,10 +1143,14 @@ impl Game {
         match p.stage {
             // A lobby race shows the Waiting panel instead (`online_waiting_quads`).
             Stage::Ready { .. } | Stage::Armed { .. } if p.from_lobby => {}
-            Stage::Ready { .. } => lines.push(("Race loaded: waiting for the other players".into(), LIME)),
+            Stage::Ready { .. } => {
+                lines.push(("Race loaded: waiting for the other players".into(), LIME));
+                lines.extend(p.career_line.map(|l| (l.words().to_string(), LIME)));
+            }
             Stage::Armed { go_at_us, .. } => {
                 let left = go_at_us.saturating_sub(p.net.as_ref().map_or(0, Net::server_time_us)) as f32 / 1.0e6;
                 lines.push((format!("Race starts in {left:.0} s"), LIME));
+                lines.extend(p.career_line.map(|l| (l.words().to_string(), LIME)));
             }
             // A lobby race waits on the race for the room's results (the original's line, observed: lan-online-flow.md
             // screen 9).
@@ -920,7 +1183,11 @@ impl Game {
                 let mark = if r.flagged { "  (flagged)" } else { "" };
                 lines.push((format!("{}. {}  {}{}", r.place, r.name, t, mark), WHITE));
             }
+            // What the race did to the career, when it counted (#788).
+            lines.extend(p.career_note.as_ref().map(|n| (n.clone(), LIME)));
         }
+        // The shared world's chat strip under the lines (#761, `online_world_chat`).
+        lines.extend(self.world_chat_rows());
         if lines.is_empty() {
             return;
         }

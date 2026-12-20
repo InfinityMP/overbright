@@ -6,11 +6,16 @@ players report. It is optional: the project **runs no server and endorses none**
 no list, and players type the address of the server they want.
 
 **You run it, so what it holds is yours.** Overbright supplies the program and this guide and cannot see your server.
-Tell your players what you keep (below: almost nothing) and keep the server up to date. For time trials and a daily run
-there is a different kind of server, [the verified-play server](running-a-server.md); its set-up (user, folders, unit
-file, container) is the same, and this page says only what differs. The options one by one are in
+Tell your players what you keep (below: almost nothing) and keep the server up to date. Time trials, a daily run and
+their boards can run in the same process, on the same address ([below](#challenges-and-rankings-on-the-same-address)),
+or on their own in [the verified-play server](running-a-server.md); its set-up (user, folders, unit file, container) is
+the same, and this page says only what differs. The options one by one are in
 [ob-server.md](developing/ob-server.md); the messages in [the room protocol](developing/room-protocol.md). For a short-lived server for testing a build with
 friends (a pinned build, a smoke case, a wipe) see [running a test server](testing-an-online-test-server.md).
+
+Challenges and Rankings in the Online tab (a daily run, time trials and their boards) can run in the same process and on
+the same address when you give the server a `store` ([below](#challenges-and-rankings-on-the-same-address)); without one
+a lobby or world server offers none, and the Online tab tells the player so.
 
 ## What you need
 
@@ -48,7 +53,7 @@ run and stops, without opening a port:
 
 ```
 players: at most 64 at once, 8 in a room
-server-info query: on; typed chat: on
+server-info query: on; typed chat: on; player challenges: on
 chat: 4 lines per 8 s per player; 0 key(s) banned from chat
 join code tries: 3 per address (10 minute lockout), 8 connections open per address, 8 handshakes in a burst then 12 a minute
 game rooms: on, 16 at most, 2 per address; 5 wrong game codes lock an address out for 10 minutes
@@ -66,12 +71,77 @@ config: ok
 | `hub` | off | The Server Lobby: players see who is on the server and what each is doing (in the lobby, in a game, racing, in the world), the lobby games pushed to them, and invites into lobby games. |
 | `max-players`, `room-capacity`, `countdown` | 64 plus the world's seats, 8, 14 | The players at once (rooms and world together), the players in a room (8 is the most), seconds from "everyone ready" to the green. Without `max-players` the world's seats (`world-capacity` times `world-instances`) are added to the 64; a value you give is kept, and the server warns at its start when it is below the world's seats. |
 | `no-chat`, `chat-burst`, `chat-window-secs` | off, 4, 8 | Typed chat off; lines one player may send per window. |
+| `no-challenges` | off | Offer no player challenges between players in the lobby or the world (a switch like `no-chat`: alone or `no-challenges = on`). `--check-config` shows `player challenges: on` or `off`. |
 | `chat-ban-file`, `chat-ban` | none | The chat ban list (below). |
+| `world-chat-rate` | 2 | Chat lines one shared world instance relays per second, all its players together (a burst of four seconds' worth). |
+| `report-log`, `report-url`, `report-lines` | none, none, 5 | Where a player's chat Report goes, and how many of the reported player's last lines it holds (1 to 20). Off unless one of the two is set ([Chat reports](#chat-reports)). |
 | `ban-file`, `ban`, `name-filter` | none | Bans and kicks from the whole server by key, and words a player name may not contain (below). |
 | `world-key-wait` | 10 | Seconds a world player has to prove its player key after entering; 0 asks for none, and then no ban by key holds in the world. |
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
 | `game-dir` | none | Your game copy, for the track checks. |
 | `tries-per-address`, `lockout-minutes`, `connections-per-address`, `handshake-burst`, `handshakes-per-minute`, `game-code-misses`, `game-lockout-minutes` | see the next section | The rate limits. |
+
+## Player challenges and tuned cars
+
+Two things of online version 6 need no setting except one switch that turns challenges off. Both are in rooms and the
+shared world alike, and both live in memory only: nothing is written to disk.
+
+**Player challenges.** A player can challenge another player of the same room or world instance to a two-player race
+from the pause menu ([for players](playing/online.md#challenge-a-player-from-the-pause-menu)). They are **on** by default.
+
+- `--no-challenges` turns them off: the server's hello leaves the feature out and every challenge is refused, and the
+  players' pause menus show no **Challenge** item. In the config file it is the line `no-challenges` (or
+  `no-challenges = on`), like `no-chat`.
+- The server decides everything: who may challenge whom, that both are free, the race (the track must be in your track
+  data and run the mode), the 20 second wait for an answer, who raced and who won. A result is announced only when it
+  saw both cars race (30 positions over at least 5 seconds, 100 m each; half the race's own time for a shorter race), and
+  not when a result is doubted by the [plausibility checks](playing/online.md#fair-play). These numbers are fixed in
+  this version; there are no settings for them.
+- Asking draws on the same per-player allowance as the lobby's other requests, so a player cannot flood another with
+  popups; past it they are told to wait.
+- A challenge race runs beside the room's or world's own free roam for the two players only. It is a plain race: nothing
+  in it touches anybody's career, and the server keeps nothing of it after the verdict (the log has one line per
+  challenge, `challenge N: verdict`, with numbers and no names or addresses).
+
+**Tuned cars.** A game tells the room how its car looks (the part numbers of the game's own part list: parts, paint,
+vinyls, decals, rims, and the fitted performance parts), and the server passes it on to the others of the room. It
+reads no game file and holds only numbers, in memory, until the player leaves; a message that is too large or malformed
+is refused. A player's allowance is a burst of 3 looks per 10 seconds; past it the server keeps the newest and sends it
+when the allowance has room again. There is no setting. The shared world passes no looks on: players see each other as
+the stock car of the model.
+
+## Challenges and rankings on the same address
+
+The Online Main Menu's Challenges and Rankings read time trials, a daily run and their boards from the server the
+player is on. A lobby and world server offers them when you give it a `store` (they are off without one, so nothing is
+kept that you did not ask for). The same process then answers verified play on the same port and with the same
+certificate as the lobby: players need no second address.
+
+```
+store = /var/lib/ob-server/runs.sqlite
+game-dir = /srv/nfsu2
+```
+
+- `store`: the SQLite file of players' keys, names, runs and results, made if missing and readable by its owner only.
+  The first start prints what is kept and whose duty it is; the [notice template](server-privacy.md) is for your
+  players. Export, delete and ban work as for [the verified-play server](running-a-server.md#players-data-export-delete-ban)
+  (`ob-server players|export|delete|ban --store FILE`).
+- `game-dir` as well: time trials and a daily run, each run re-driven by the verify worker (it needs `ob-verify-worker`
+  beside `ob-server` and Landlock, as [there](running-a-server.md#what-you-need)). Without `game-dir` the store only keeps
+  runs and the players' Challenges say "This server has no challenges."
+- `retain-days`, `max-run`, `workers`, `queue`, `worker`, `daily-seed` and `weak-sandbox` mean what they mean for the
+  verified-play server ([Settings](running-a-server.md#settings)).
+- Keep `identity`: the players' keys for your server are bound to its certificate, so a new certificate means new
+  keys and an empty board for everyone.
+- The limits stay each service's own. A connection for the lobby or the world is held to the limits above; one for
+  challenges to [verified play's](running-a-server.md#limits-rate-limits) (its connections per address, its rate, its
+  messages, its submissions). A challenge connection that verified play takes does not use up the lobby's handshakes.
+- A server without `store` answers the lobby only. A player who opens Challenges there gets "This server has no
+  challenges." at once, not a failed connection. A stand-alone verified-play server (`ob-server --verified`) works as
+  before.
+
+`--check-config` says which it is: `challenges and rankings: off (give store = FILE to offer them on this address)`, or
+`challenges and rankings: on, store FILE; time trials and the daily run: on`.
 
 ## Set up on a VPS
 
@@ -196,6 +266,7 @@ The server writes its log to its standard error (the journal; `podman logs`). At
 - every 10 seconds while players are on, `traffic: P players in R rooms, X B/s in, Y B/s out` (counts only), and when a
   connection goes, a line with its bytes, its rate and what was dropped for the bandwidth or size limit;
 - `kick conn N: reason`;
+- `challenge N: verdict` when a player challenge's race ends (numbers only: no name, no address);
 - chat: `player N chats as FINGERPRINT`, a muted key coming back, a banned key's try, a failed key proof: the **key
   fingerprint** (what you ban by), **never the text of a line**.
 
@@ -234,12 +305,51 @@ The server reads this file again within seconds of every change, so a ban or a k
 not read keeps the last list in force. `name-filter` names a file of words a player name may not contain, one per line
 (case, spaces and punctuation are ignored); such a name is refused with words that say why.
 
+## Chat reports
+
+Reports are **off** unless you set `report-log` or `report-url`. With both unset the server keeps no chat line: it
+relays each one and forgets it.
+
+With one set, the server keeps each player key's own last `report-lines` lines (default 5) in memory, for ten minutes
+after its last line (in a room, the shared world or the Server Lobby), and a player's Report on another player in the
+same place writes one report:
+
+```
+{"chat_report":1,"time":1767225600,"key":"<64 hex digits>","fingerprint":"0123-4567-89ab-cdef","lines":[{"secs_before":12,"text":"..."}]}
+```
+
+That is all a report holds: the reported key, its fingerprint (as the logs and the ban list write it) and its last
+lines with how many seconds before the report each was said. Never the reporter, a name, an address, the room or
+another player's words; the lines are the server's own copy of what it relayed, so a player cannot forge them.
+
+- `report-log FILE`: each report is one line appended to `FILE`, made readable by the server's user only (mode 600).
+  Rotate it with your other logs.
+- `report-url http://HOST:PORT/PATH`: each report is posted as JSON (`Content-Type: application/json`) to a program on
+  this machine or your own network (`localhost`, a loopback or private address). A public address is refused at the
+  start, because the report would cross the internet unencrypted: run a small relay on the server that forwards to
+  where you read them (a chat webhook, a mail). An answer other than 2xx is logged; a report is not retried.
+- Players see Report only on a server that takes reports: the server offers the `REPORT` feature bit only when
+  `report-log` or `report-url` is set (and chat is on), and a game shows Report only then (the protocol's
+  `ChatReport`, docs/developing/room-protocol.md "Chat reports").
+- Limits: a reporter needs a proven key and must be where the reported player is (or was, for a player who just
+  left); each reporter may report a key once in ten minutes and at most three keys in ten minutes; the server writes at
+  most 20 reports a minute and drops reports when its queue of 32 is full. A refused report is not answered.
+- A report is a pointer, not proof of a person: act on it with `chat-ban` or the server's `ban-file` by the
+  fingerprint. Reports are personal data of the reported player: keep them only as long as you need them, and list
+  them in your privacy notice (the operator kit, [#735](https://github.com/j0braun/overbright/issues/735), and
+  [what a server holds](server-privacy.md)).
+
+Players see **Report Player** in a game room, in the Server Lobby and in the shared world, and only while the server
+offers the `REPORT` bit above. The game asks once, in words that say what goes out, before it sends anything.
+
 ## Updates, backups and firewall
 
 **Updating.** The online protocol has a version, and a game and a server speak the same version or the join is refused
 with words that say which side is older and to update it, never a crash. Overbright 0.13 speaks version 4; 0.14 adds
 version 5 (game rooms, the shared world and the Server Lobby), which a 0.13 game cannot join: with `game-rooms`, `world` or `hub` on, update the
-server when the release your players use comes out, and tell them which version they need. To move:
+server when the release your players use comes out, and tell them which version they need. 0.15 speaks version 6
+(player challenges, tuned cars, and career events in a race's pick), which a 0.14 game cannot join: a server on 0.15 and
+players on 0.14, or the other way round, are refused with words that say which side to update. To move:
 
 1. Read the release notes for new settings; put the new program beside the old (`ob-server.new`).
 2. `ob-server.new --config /etc/ob-server/ob-server.conf --check-config` (a setting that is gone or changed is an error here, not

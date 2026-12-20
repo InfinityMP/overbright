@@ -8,6 +8,7 @@
 //! traffic mode (#864): shared traffic changes the traffic of players near each other by design. The third run, online off against master's build, is the sim gate's
 //! `--flow career` (scripts/perf/perf.sh, base against new).
 
+use super::Wait;
 use super::online_busy::Room;
 use super::online_e2e::SERIAL;
 use crate::dev::playthrough::{SEGMENT_COVERS, SegmentHooks, career_segment};
@@ -188,8 +189,8 @@ impl Lobby {
         let mut bots = vec![host];
         for i in 0..successors {
             let mut b = Bot::join(&format!("Next{i}"), &code, (i + 1) as u16);
-            let end = Instant::now() + Duration::from_secs(10);
-            while Instant::now() < end && b.net.link != Link::Online {
+            let mut end = Wait::secs(10);
+            while !end.out() && b.net.link != Link::Online {
                 for x in bots.iter_mut() {
                     x.pump(None);
                 }
@@ -407,12 +408,12 @@ impl Way {
 
     /// Polls the guest's connection and the room until `done` (else an error after `secs`).
     fn wait(&self, g: &mut Game, secs: u64, what: &str, done: impl Fn(&Game, &Way) -> bool) -> anyhow::Result<()> {
-        let end = Instant::now() + Duration::from_secs(secs);
+        let mut end = Wait::secs(secs);
         loop {
             if done(g, self) {
                 return Ok(());
             }
-            anyhow::ensure!(Instant::now() < end, "the guest's game was not {what} after {secs} s: {}", self.describe(g));
+            anyhow::ensure!(!end.out(), "the guest's game was not {what} after {secs} s: {}", self.describe(g));
             let events = g.online_play.net.as_mut().map(|n| n.poll()).unwrap_or_default();
             for e in events {
                 g.online_event(e);

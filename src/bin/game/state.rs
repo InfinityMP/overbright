@@ -148,6 +148,9 @@ impl Game {
     /// career's data load on their threads (the window's event loop is made
     /// meanwhile). What the game loads and how is unchanged.
     pub(crate) fn new_beside<A, B>(early: impl FnOnce() -> A, beside: impl FnOnce() -> B) -> Result<(Game, A, B)> {
+        // Unit tests that run both ends of a connection here give it patience (tests/mod.rs, `calm_net`).
+        #[cfg(all(test, feature = "dev-harness"))]
+        crate::tests::calm_net();
         // Unit tests build games that may save: they keep their profile and
         // options in a directory of their own, never the player's — the
         // process's (for any thread a test spawns), and each test thread
@@ -173,6 +176,18 @@ impl Game {
         // The debug knobs as the environment holds them now.
         reload_debug_env();
         let settings = options::Settings::load();
+        // g_TextureFiltering (custom 20) from this game's options, which the
+        // renderers read when they build their samplers
+        // (`display::texture_sampler`). The frame puts it in force again at
+        // its start, but the main menu's garage builds its platform and FE
+        // car renderers in the tick before the first frame: there they took
+        // the level another game in the same process (the tests) left with
+        // its last frame, and drew differently from the same scene built
+        // later (the flaky
+        // `the_main_menus_scene_made_during_the_title_draws_the_same`). One
+        // game per process: no renderer exists before the window, whose
+        // start puts the same level in force, so nothing drawn changes.
+        ob_render::render::display::set_texture_filter(settings.custom[20]);
         ob_assets::hd_ui_pack::initialize(settings.enh.hd_ui);
         let perf_overlay = ob_menus::overlay::Overlay::new(&settings.overlay);
         let early = early();

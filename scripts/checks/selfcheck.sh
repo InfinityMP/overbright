@@ -47,6 +47,7 @@ stub() {
   printf '%s\n' "$@" > "$d/faults"
 }
 
+exec 3>&1
 N=0; BAD=()
 # expect pass|fail CASE CMD…: run CMD (log in OUT/CASE.log), check its exit status.
 expect() {
@@ -286,13 +287,24 @@ expect fail rate-selftest-missed rate rate-selftest-missed noselftest
 
 # ---- checks.sh ---------------------------------------------------------------
 # checks CASE FAULTS SET [ARGS…] [-- ENV…]: checks.sh on a stub (no build, no cargo test).
+# The test-set generator the stub cases use (checks.sh CK_GEN): checks.sh would build it in every case's own target folder
+# (a cold build of the workspace's dependencies, 10 minutes of wall at load). Taken from the target folder the gate has built it in
+# (next to pixdiff); built here once, in that folder, when it is not there.
+GEN=${GEN:-${CARGO_TARGET_DIR:-$REPO/target}/$CK_PDIR/examples/gen}
+gen_ready() {
+  [ -x "$GEN" ] && return 0
+  echo "selfcheck: building the test-set generator once ($GEN)"
+  (cd "$REPO" && "$HERE/guard.sh" cpu:3600 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen) && [ -x "$GEN" ]
+}
 checks() {
   local c=$1 f=$2 set=$3; shift 3
+  # no generator: the whole run stops (a case that expects a failure would pass on the missing step); fd 3 is the run's own output
+  gen_ready >&3 2>&3 || { echo "selfcheck: no test-set generator at $GEN" >&3; exit 2; }
   local args=() envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ $# -gt 0 ] && { shift; envs=("$@"); }
   stub "$O/$c/t/$CK_PDIR" $f; mkdir -p "$O/$c/t/$CK_PDIR/examples"; ln -sf "$PIXDIFF" "$O/$c/t/$CK_PDIR/examples/pixdiff"
-  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CK_NO_ONLINE_OFF="${CK_NO_ONLINE_OFF:-1}" CROSSBUILD=off "${envs[@]}" \
+  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CK_NO_ONLINE_OFF="${CK_NO_ONLINE_OFF:-1}" CK_GEN="$GEN" CROSSBUILD=off "${envs[@]}" \
     "$HERE/checks.sh" "$set" "$O/$c/out" "${args[@]}"
 }
 : > "$O/empty-shots.txt"; printf 'explore\nrace\n' > "$O/two-shots.txt"
@@ -668,7 +680,7 @@ det_maps() { # CASE WHAT
     sorted) printf '#![deny(clippy::disallowed_methods)]\nuse std::collections::{BTreeMap, HashMap};\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.get(&1).copied().unwrap_or(0) }\npub fn ordered(m: &BTreeMap<u32, u32>) -> u32 { m.values().sum() }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
     noattr) printf 'use std::collections::HashMap;\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.get(&1).copied().unwrap_or(0) }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
   esac
-  MAPS_PACKAGES="-p ob-sim --lib" CARGO_TARGET_DIR="$O/$c-target" bash "$t/scripts/checks/determinism.sh" maps "$t"
+  MAPS_ROOTS="crates/ob-sim/src/lib.rs" MAPS_PACKAGES="-p ob-sim --lib" CARGO_TARGET_DIR="$O/$c-target" bash "$t/scripts/checks/determinism.sh" maps "$t"
 }
 expect pass det-maps-sorted det_maps det-maps-sorted sorted
 expect pass det-maps-audited det_maps det-maps-audited audited
@@ -839,6 +851,49 @@ expect fail guard-cpu-hang env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 sleep
 expect pass guard-cpu-paused-not-hung env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'sleep 1 & kill -STOP $!; sleep 9; kill -CONT $!; wait'
 # slow but alive (a starved compile: little CPU, steady progress) is not a failure, however long its wall time
 expect pass guard-cpu-slow-but-alive env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'for i in 1 2 3 4 5 6 7 8; do sleep 1; for ((k=0; k<200000; k++)); do :; done; done'
+# A check that compiles at load (det_maps, checks.sh): 1 CPU second of work on a core four busy loops share takes ~5 s of
+# wall. A wall limit of 3 s ends it (the old form); guard.sh's CPU limit of 3 s lets it pass. Both run on that one core.
+starved_cmd() {   # starved_cmd wall|guard LIMIT CMD…: CMD under four busy loops on CPU 0; the loops are stopped by their own PIDs
+  local mode=$1 lim=$2 rc h1 h2 h3 h4; shift 2
+  taskset -c 0 bash -c 'while :; do :; done' & h1=$!
+  taskset -c 0 bash -c 'while :; do :; done' & h2=$!
+  taskset -c 0 bash -c 'while :; do :; done' & h3=$!
+  taskset -c 0 bash -c 'while :; do :; done' & h4=$!
+  sleep 1
+  if [ "$mode" = wall ]; then taskset -c 0 timeout "$lim" "$@"; rc=$?
+  else taskset -c 0 env GUARD_POLL=1 "$GUARD" "$lim" "$@"; rc=$?; fi
+  kill "$h1" "$h2" "$h3" "$h4" 2> /dev/null; wait "$h1" "$h2" "$h3" "$h4" 2> /dev/null
+  return $rc
+}
+starved() {   # starved wall|guard: 1 CPU second of Python work under the four loops
+  local w='import time; t = time.process_time()
+while time.process_time() - t < 1: pass'
+  starved_cmd "$1" "$([ "$1" = wall ] && echo 3 || echo cpu:3)" python3 -c "$w"
+}
+expect fail guard-starved-wall-limit-trips starved wall
+expect pass guard-starved-cpu-limit-passes starved guard
+# provenance (checks.sh, PROV_LIMIT): a Python scan of the source's tags that needs 0.2 CPU s. Under the four loops it gets a
+# fifth of the core: ~1 s of wall. A wall limit of 0.5 s ends it (the old form of the step's 120 s limit, starved); the
+# CPU limit of the step lets it pass, and the scan's own result is then checked by its exit status.
+PROV_CASE_PY="$HERE/provenance.py"; PROV_CASE_REPO="$HERE/../.."
+expect fail provenance-starved-wall-limit-trips starved_cmd wall 0.5 python3 "$PROV_CASE_PY" "$PROV_CASE_REPO"
+expect pass provenance-starved-cpu-limit-passes starved_cmd guard cpu:60 python3 "$PROV_CASE_PY" "$PROV_CASE_REPO"
+
+# The step selfcheck itself (checks.sh: SC_LIMIT): a nested checks.sh run inside selfcheck.sh on the same starved core. Its CPU
+# work is a few seconds; a wall limit (the old form of the step: 1800 s) is the machine's load, not the work. The wall case
+# runs a fixed CPU workload of known size (2 CPU s; the nested run's own speed varies with its generator reuse) under the four
+# loops: it needs >= 10 s of wall there, a 4 s wall limit always trips. The CPU-limit twin runs the real nested selfcheck
+# (the cheapest nested checks.sh run: no cargo, no game) and must pass.
+SUB_SELF="$HERE/selfcheck.sh"
+SUB_WORK='import time; t = time.process_time()
+while time.process_time() - t < 2: pass'
+expect fail selfcheck-starved-wall-limit-trips starved_cmd wall 4 python3 -c "$SUB_WORK"
+expect pass selfcheck-starved-cpu-limit-passes starved_cmd guard cpu:300 "$SUB_SELF" "$O/starved-sub-cpu" checks-shots-n
+# the guard counts the work of a nested guard.sh (its own session) too: a runaway inside the selfcheck's nested checks.sh
+# step is a runaway of the selfcheck step (the old guard saw only its own session: the loop below ran ~70 s past a 2 s limit)
+expect fail guard-cpu-nested-runaway env GUARD_POLL=1 "$GUARD" cpu:2 bash -c 'env GUARD_POLL=1 "$0" cpu:1000 bash -c "while :; do :; done"' "$GUARD"
+# a nested step that works (CPU in its own session, no output) is alive for the outer guard
+expect pass guard-cpu-nested-alive env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'env GUARD_POLL=1 "$0" cpu:1000 bash -c "for i in 1 2 3 4 5 6 7 8; do sleep 1; for ((k=0; k<200000; k++)); do :; done; done"' "$GUARD"
 
 # ---- cases of the maintainer's own release tools (selfcheck.d/*.sh, sourced here; not in public checkouts) -------
 rel_cases=0

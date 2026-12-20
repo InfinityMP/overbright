@@ -213,7 +213,9 @@ fn the_log_is_written_only_when_the_setting_is_on() {
         portmap: false,
         address: String::new(),
         chat_log: on,
+        chat_filter: false,
         lobby_server: String::new(),
+        career_counts: false,
         identity: dir.join("online-host.id"),
         session: dir.join("s"),
         connection: dir.join("c"),
@@ -233,5 +235,51 @@ fn the_log_is_written_only_when_the_setting_is_on() {
     assert!(!text.contains("not kept") && !text.contains("muted") && !text.contains('^'));
     game.lan_room_chat_reset();
     assert!(game.online_play.chat.chat.lines.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Filter chat words (#761): off by default nothing changes; on, the words of the player's own list are drawn as `*` in
+/// the box and in the log (which keeps what the box shows); a missing list hides nothing. Notes are never filtered.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_word_filter_hides_the_players_own_words_only_when_on() {
+    let dir = std::env::temp_dir().join(format!("ob-chatfilter-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = |filter: bool| ob_net::session::Settings {
+        name: "Ann".into(),
+        rendezvous: String::new(),
+        relay: true,
+        portmap: false,
+        address: String::new(),
+        chat_log: true,
+        chat_filter: filter,
+        career_counts: false,
+        lobby_server: String::new(),
+        identity: dir.join("online-host.id"),
+        session: dir.join("s"),
+        connection: dir.join("c"),
+    };
+    let last = |g: &Game| g.online_play.chat.chat.lines.back().unwrap().text.clone();
+    let mut game = in_room(true);
+    game.online_play.settings = Some(settings(true));
+    game.lan_room_chat_line(ChatKind::Say, "Third", "no list b4d");
+    assert_eq!(last(&game), "no list b4d", "no list file: nothing hidden");
+    game.lan_room_chat_reset();
+    std::fs::write(ob_net::chat_filter::list_path(&dir.join("online-host.id")), "# mine\nbad\n").unwrap();
+    game.online_play.settings = Some(settings(false));
+    game.lan_room_chat_line(ChatKind::Say, "Third", "you are bad");
+    assert_eq!(last(&game), "you are bad", "off by default: nothing hidden");
+    game.lan_room_chat_reset();
+    game.online_play.settings = Some(settings(true));
+    game.lan_room_chat_line(ChatKind::Say, "Third", "you are b.a.d");
+    assert_eq!(last(&game), "you are *****");
+    game.lan_room_chat_line(ChatKind::Mine, "Ann", "B A D");
+    assert_eq!(last(&game), "* * *");
+    game.lan_room_chat_line(ChatKind::Note, "", "bad note");
+    assert_eq!(last(&game), "bad note", "the game's own notes are not filtered");
+    let logs: Vec<_> = std::fs::read_dir(dir.join("chat-logs")).unwrap().flatten().collect();
+    let text: String = logs.iter().map(|f| std::fs::read_to_string(f.path()).unwrap()).collect();
+    assert!(text.contains("Third: you are *****") && !text.contains("b.a.d"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }

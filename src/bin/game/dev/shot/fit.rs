@@ -9,6 +9,11 @@ use crate::*;
 /// door decals and the carbon-fibre kit).
 pub(crate) fn install_shot_fit(game: &mut Game) {
     let want = std::env::var("NFSU2_FIT").unwrap_or_default();
+    install_fit_list(game, &want);
+}
+
+/// [`install_shot_fit`] with the list given (`slot[=name],…`, slots in hex).
+pub(crate) fn install_fit_list(game: &mut Game, want: &str) {
     let (car, installed, perf) = game.player_car();
     if let Some(p) = game.profile.as_mut() {
         (p.car, p.installed, p.perf) = (car.clone(), installed, perf);

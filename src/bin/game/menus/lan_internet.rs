@@ -16,10 +16,13 @@ use ob_net_proto::game_code::{CODE_CHARS, GameCode};
 impl Game {
     /// Starts a server game from the lobby: the first-use notice when it is due, else the session and the status dialog.
     pub(crate) fn lan_server_go(&mut self, lobby: Box<screens::LanLobby>, ask: ServerAsk, now: f32) {
+        // A Quick match's words for the status dialog (#776), used by the one start that follows.
+        let note = self.online_play.quick_note.take();
         if self.lan_notice_due() {
             let mut o = LanOnline::new(now, LanPage::Notice);
             o.lobby = Some(lobby);
             o.pending_server = Some(ask);
+            o.notice = note;
             self.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
             return;
         }
@@ -54,9 +57,14 @@ impl Game {
                 let mut o = LanOnline::new(now, LanPage::Server);
                 o.lobby = Some(lobby);
                 o.server_create = create;
+                o.quick = note.is_some();
+                o.notice = note;
                 self.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
             }
-            Err(e) => self.lan_server_failed(lobby, &e.to_string()),
+            Err(e) => {
+                let words = if note.is_some() { tx::fill("hub.quick_failed", &[("why", &e.to_string())]) } else { e.to_string() };
+                self.lan_server_failed(lobby, &words)
+            }
         }
     }
 
@@ -71,7 +79,7 @@ impl Game {
     /// ended says why over the lobby.
     pub(crate) fn lan_server_tick(&mut self) {
         let Mode::Menu(Menu::LanOnline(o)) = &self.mode else { return };
-        let (lobby, create) = (o.lobby.clone(), o.server_create);
+        let (lobby, create, quick) = (o.lobby.clone(), o.server_create, o.quick);
         let Some(lobby) = lobby else { return };
         let Some(net) = self.online_play.net.as_ref() else {
             let now = self.now();
@@ -93,6 +101,9 @@ impl Game {
                 if let Some(key) = key {
                     words = ob_menus::frontend::online_text::fill(key, &[("name", &friend)]);
                 }
+            }
+            if quick {
+                words = tx::fill("hub.quick_failed", &[("why", &words)]);
             }
             self.online_session_leave();
             self.lan_server_failed(lobby, &words);

@@ -36,6 +36,7 @@
 //! several seeds (default [`ALL_SEEDS`]) as child processes, each in its
 //! own save folder, `NFSU2_PLAYTHROUGH_JOBS` at once (4), logs in
 //! `NFSU2_PLAYTHROUGH_DIR` (a temp folder).
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use crate::*;
 use ob_world::ai::autopilot::Autopilot;
 use ob_world::progress::race_lines;
@@ -526,6 +527,7 @@ fn shop_named(game: &Game, name: &str) -> Option<(usize, Vec3)> {
 }
 
 /// What a save carries, field by field, for the reload check.
+#[allow(clippy::disallowed_methods, reason = "each map or set is collected into a BTree (sorted) before it is printed")]
 fn save_summary(game: &Game, p: &Profile) -> Vec<(&'static str, String)> {
     vec![
         ("rating", format!("{:.2}", rating_of(game, p))),
@@ -558,6 +560,7 @@ pub(crate) fn playthrough(game: &mut Game) -> Result<()> {
     if bot.style.seed != 0 {
         // A bot setting: the game's draws (events, rivals) from the seed.
         game.rng = ob_core::game_rng::GameRng(bot.style.seed as u32 | 1);
+        #[allow(clippy::disallowed_methods, reason = "sorted right after")]
         let mut on: Vec<_> = bot.style.on.iter().copied().collect();
         on.sort();
         bot.say(game, &format!("variants: seed {} with {}", bot.style.seed, on.join(",")));
