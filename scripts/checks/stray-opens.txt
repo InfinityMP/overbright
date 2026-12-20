@@ -105,6 +105,7 @@ crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept bes
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
 crates/ob-net/src/server_choice.rs	2	own data: the Online tab's remembered server, profile per server and server-key pins (online-choices.txt beside online.txt), read and written only when the player connects to a listed server with online play on
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
+crates/ob-server/src/rv_probe.rs	4	the test-network probe (not part of the game) reads the system's /proc: its server thread's CPU time and the load average (#793)
 crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only
 crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simulation (the one sanctioned read_dir)
 crates/ob-launcher/src/launcher/online.rs	2	own data: the port-mapping and connection status files the hosting/joining game writes and the Online page reads (and marks ended)

@@ -414,3 +414,64 @@ fn the_relay_limits_hold_for_world_players_and_world_instances_are_not_held_room
     });
     assert!(t.take(9).iter().any(|m| matches!(m, ServerMsg::GameCreated { .. })), "the world's instance is not counted");
 }
+
+/// At the measured size (#793): two instances of 256 take 512 players, the 257th player opens instance 2, the 513th is
+/// told the server is full; a pose in instance 2 never reaches instance 1; a seat freed in instance 1 is filled first.
+#[test]
+fn full_256_player_instances_send_new_players_on() {
+    let mut t = T::new(cfg(256, 2));
+    for c in 1..=512u64 {
+        t.enter(c, &format!("p{c}"), None);
+        if c == 257 {
+            assert_eq!(t.hub.world_of(c as u32), Some(2), "the 257th player opens instance 2");
+            let mine = updates(&t.take(257));
+            assert_eq!((mine[0].instance, mine[0].count, mine[0].capacity), (2, 1, 256));
+        }
+        t.log.clear();
+    }
+    assert_eq!(t.hub.world_counts(), [(1, 256), (2, 256)]);
+    t.enter(513, "late", None);
+    assert_eq!(t.take(513).last(), Some(&ServerMsg::Refused(RefuseReason::ServerFull)));
+    t.log.clear();
+    let pose = Pose { orientation: [0.0, 0.0, 0.0, 1.0], ..Pose::default() };
+    t.hub.datagram(300, DatagramUp::Pose(pose), t.now);
+    t.log.extend(t.hub.drain());
+    assert!(
+        t.log.iter().all(|o| !matches!(o, Out::Datagram(c, _) if *c <= 256)),
+        "instance 2's poses stay in instance 2"
+    );
+    t.hub.disconnect(17, t.now);
+    t.enter(514, "next", None);
+    let id = joined(&t.take(514)).expect("joined");
+    assert_eq!(t.hub.world_of(id), Some(1), "the seat freed in instance 1 is filled first");
+}
+
+/// The server's player cap counts world players too (#793): an operator who did not give `--max-players` gets room
+/// for every world seat on top of the rooms' default, so instances fill; one who gave a smaller cap keeps it and is
+/// told the last instances cannot fill.
+#[test]
+fn the_player_cap_fits_the_world() {
+    let mut c = ServerConfig { world: true, world_capacity: 256, world_instances: 4, ..ServerConfig::default() };
+    assert_eq!(c.world_seats(), 1024);
+    assert_eq!(c.fit_world_players(false), None);
+    assert_eq!(c.max_players, 64 + 1024);
+    let mut given = ServerConfig { max_players: 300, ..c.clone() };
+    let warn = given.fit_world_players(true).expect("a cap below the world's seats is reported");
+    assert!(warn.contains("300") && warn.contains("1024"), "{warn}");
+    assert_eq!(given.max_players, 300, "the operator's cap is kept");
+    c.max_players = 2000;
+    assert_eq!(c.fit_world_players(true), None);
+    // No world: nothing changes.
+    let mut rooms = ServerConfig::default();
+    assert_eq!(rooms.fit_world_players(false), None);
+    assert_eq!(rooms.max_players, ServerConfig::default().max_players);
+    // The default world (4 instances of 64) with the default cap: a full instance 1 sends player 65 to instance 2.
+    let mut d = ServerConfig { world: true, ..ServerConfig::default() };
+    d.fit_world_players(false);
+    let mut t = T::new(d);
+    for c in 1..=65u64 {
+        t.enter(c, &format!("p{c}"), None);
+        t.log.clear();
+    }
+    assert_eq!(t.hub.world_counts(), [(1, 64), (2, 1)]);
+}

@@ -2969,6 +2969,7 @@ dependencies = [
  "env_logger",
  "getrandom 0.3.4",
  "glam",
+ "libc",
  "log",
  "ob-core",
  "ob-map",

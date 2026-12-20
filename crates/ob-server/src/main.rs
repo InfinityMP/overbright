@@ -162,6 +162,7 @@ fn main() {
     let mut relay = false;
     let mut relay_cfg = ob_server::RelayConfig::default();
     let mut max_rooms: Option<usize> = None;
+    let mut max_players_given = false;
     let mut code_file: Option<std::path::PathBuf> = None;
     // A standalone server closes connections that stay silent (a game that hosts does not, ServerConfig's default).
     let mut cfg = ServerConfig { idle_timeout_us: DEFAULT_IDLE_TIMEOUT_US, ..ServerConfig::default() };
@@ -230,7 +231,10 @@ fn main() {
             "--max-channels" => relay_cfg.max_channels = val().parse().unwrap_or_else(|_| usage()),
             "--channels-per-address" => relay_cfg.max_per_address = val().parse().unwrap_or_else(|_| usage()),
             "--max-rooms" => max_rooms = Some(val().parse().unwrap_or_else(|_| usage())),
-            "--max-players" => cfg.max_players = val().parse().unwrap_or_else(|_| usage()),
+            "--max-players" => {
+                cfg.max_players = val().parse().unwrap_or_else(|_| usage());
+                max_players_given = true;
+            }
             "--room-capacity" => {
                 cfg.room_capacity = val().parse().unwrap_or_else(|_| usage());
                 if cfg.room_capacity > ob_net_proto::limits::MAX_ROOM_PLAYERS {
@@ -327,6 +331,9 @@ fn main() {
             "no game data ({}): minimum lap times and route progress are not checked; give --game-dir to turn them on",
             ob_operator::CopyError::NotSet
         ),
+    }
+    if let Some(warn) = cfg.fit_world_players(max_players_given) {
+        eprintln!("ob-server: {warn}");
     }
     let mut server = Server::new(SocketAddr::new(bind, port));
     server.config = cfg;

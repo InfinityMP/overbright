@@ -474,11 +474,14 @@ closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/wo
   400 m one every 100 ms, within 1 km one every 250 ms, farther one a second (the operator can turn the farthest
   off). A receiver takes at most `--world-pose-cap` poses a second (default 240): everybody first gets one a second,
   nearest first, so nobody vanishes from a crowd (a game hides a car after 3 s of nothing), then the nearest are raised
-  to their tier's rate while the cap allows. A player with no pose yet counts as farthest. The plan is made again every
+  to their tier's rate while the cap allows. When one a second for everybody would pass the cap (more than 240 others
+  at the default), that floor is stretched to the slowest cadence that fits, in whole milliseconds, but never slower
+  than one every 1.5 s (#793): a 256-player instance keeps every car drawn under the default cap (one every 1.063 s),
+  and only past 360 others at the default cap do the farthest go without. A player with no pose yet counts as farthest. The plan is made again every
   quarter second, on a join or a leave and on a player's first pose, from the event times alone: the same poses in give
   the same poses out. A receiver cannot tell a thinned sender from a slow one; the game's interpolation already takes
-  updates as sparse as 250 ms (its longest delay is 350 ms). Rooms keep passing every pose on. The 256-player measure is
-  #793.
+  updates as sparse as 250 ms (its longest delay is 350 ms). Rooms keep passing every pose on. The 64- and
+  256-player measures are in [online-test-network.md](online-test-network.md#the-256-player-measure-793).
 - **Rate.** A changed activity or profile makes an update for everybody in the instance, so it takes from the player's
   lobby allowance (as a room state would); past it the value is kept and goes out when the allowance has a message
   again. All control messages are under the connection's general limit.

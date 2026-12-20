@@ -92,6 +92,28 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A connection that heard nothing for this long is closed (keep-alives go at a third of it).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
 
+/// The socket buffers a server asks for (bytes, each way; #793). One server socket takes every player's poses and
+/// acknowledgements: 256 players in a world are about 40 000 datagrams a second in, and the system's usual 208 KB
+/// receive buffer overflowed (seen as drops on the server's socket in the 300-player measure). The system may give
+/// less (Linux caps it at `net.core.rmem_max`/`wmem_max`); the server logs what it got.
+pub const SERVER_SOCKET_BUFFER: usize = 4 << 20;
+
+/// A server's UDP socket on `addr` with [`SERVER_SOCKET_BUFFER`] asked for (best effort: a stack that refuses keeps
+/// its own sizes).
+fn server_socket(addr: SocketAddr) -> std::io::Result<std::net::UdpSocket> {
+    let socket = std::net::UdpSocket::bind(addr)?;
+    match quinn::udp::UdpSocketState::new((&socket).into()) {
+        Ok(state) => {
+            let _ = state.set_recv_buffer_size((&socket).into(), SERVER_SOCKET_BUFFER);
+            let _ = state.set_send_buffer_size((&socket).into(), SERVER_SOCKET_BUFFER);
+            let (rx, tx) = (state.recv_buffer_size((&socket).into()), state.send_buffer_size((&socket).into()));
+            log::info!("online: server socket buffers {} KB in, {} KB out", rx.unwrap_or(0) >> 10, tx.unwrap_or(0) >> 10);
+        }
+        Err(e) => log::info!("online: server socket buffers left as the system has them ({e})"),
+    }
+    Ok(socket)
+}
+
 /// Why a transport call failed.
 #[derive(Debug)]
 pub enum NetError {
@@ -171,7 +193,7 @@ fn listen_as_q(
 ) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
-    let socket = std::net::UdpSocket::bind(addr)?;
+    let socket = server_socket(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
     let socket = match query {
         Some(hook) if !rendezvous => query::QuerySocket::new(socket, hook),
@@ -188,7 +210,7 @@ pub fn listen_verified(
 ) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
-    let socket = std::net::UdpSocket::bind(addr)?;
+    let socket = server_socket(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
     endpoint_on(socket, identity, tls::Service::Verified)
 }
@@ -201,7 +223,7 @@ pub fn listen_relay_server(
     service: Arc<dyn relay::RelayService>,
 ) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
-    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    let socket = link::wrap_socket_plain(server_socket(addr)?, link)?;
     endpoint_on(relay::DemuxSocket::new(socket, service), identity, tls::Service::Meeting)
 }
 
@@ -225,7 +247,7 @@ pub fn listen_relayed_q(
     query: Option<query::QueryHook>,
 ) -> Result<(quinn::Endpoint, RelayHandle), NetError> {
     note_attempt();
-    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    let socket = link::wrap_socket_plain(server_socket(addr)?, link)?;
     let socket = match query {
         Some(hook) => query::QuerySocket::new(socket, hook),
         None => socket,
@@ -256,7 +278,7 @@ pub fn listen_meeting_q(
     query: Option<query::QueryHook>,
 ) -> Result<(quinn::Endpoint, PunchHandle, Option<RelayHandle>), NetError> {
     note_attempt();
-    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    let socket = link::wrap_socket_plain(server_socket(addr)?, link)?;
     let (socket, punch) = punch::PunchSocket::new(socket)?;
     let socket = match query {
         Some(hook) => query::QuerySocket::new(socket, hook),

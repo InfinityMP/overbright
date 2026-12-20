@@ -1,7 +1,7 @@
 //! Interest management in the shared world (#770) on the Hub with a fake clock: near players at the full rate, far
 //! ones slower or not at all, a cap per receiver that keeps everybody drawn and favours the nearest, the 64-player
-//! world's bandwidth per client, players that come and go, the same poses out for the same events (also with the
-//! server's own tick at another cadence), and rooms left as they were (every pose).
+//! world's bandwidth per client, the 256-player world (#793), players that come and go, the same poses out for the
+//! same events (also with the server's own tick at another cadence), and rooms left as they were (every pose).
 
 use ob_net_proto::*;
 use ob_server::{Hub, InterestLimits, Out, ServerConfig};
@@ -258,6 +258,67 @@ fn a_64_player_world_stays_within_the_cap_per_client() {
         for r in 0..64 {
             assert_eq!(w.got.keys().filter(|(x, _)| *x == r).count(), 63, "player {r} heard of all 63 others");
         }
+    }
+}
+
+/// The 256-player world (#793): in a crowd (everybody within 80 m) and spread over eight meeting points, every player
+/// stays within the cap and its byte bound, hears every one of the 255 others, and never goes 3 s without a pose of
+/// any of them (the game stops drawing a car after 3 s): one a second for 255 others would pass the default cap, so
+/// the floor stretches instead of dropping the farthest.
+#[test]
+fn a_256_player_world_keeps_everybody_drawn_within_the_cap() {
+    const N: usize = 256;
+    let lim = InterestLimits::default();
+    let cap = f64::from(lim.max_per_s);
+    let all: Vec<usize> = (0..N).collect();
+    let pose_bytes = {
+        let p = Pose { seq: u16::MAX, sent_us: u32::MAX, position: [1e6; 3], ..Pose::default() };
+        ob_net_proto::codec::encode_datagram(&DatagramDown::Pose { player: u32::MAX, pose: p }).unwrap().len() as f64
+    };
+    let secs = 12.0;
+    fn spread(i: usize, t: f64) -> [f32; 3] {
+        let (c, k) = (i % 8, i / 8);
+        let (cx, cy) = ((c % 4) as f32 * 1200.0, (c / 4) as f32 * 1200.0);
+        let d = ((t * 20.0) as f32 + k as f32 * 37.0) % 400.0;
+        at(cx + k as f32 * 3.0, cy + d)
+    }
+    fn crowd(i: usize, _t: f64) -> [f32; 3] {
+        at((i % 16) as f32 * 5.0, (i / 16) as f32 * 5.0)
+    }
+    for (name, place) in [("crowd", crowd as fn(usize, f64) -> [f32; 3]), ("spread", spread)] {
+        let mut w = W::new(N, lim.clone());
+        let t0 = w.now;
+        w.bytes.iter_mut().for_each(|b| *b = 0);
+        w.run(secs, &all, &place);
+        let per: Vec<f64> = (0..N).map(|r| w.total(r, t0, w.now) as f64 / secs).collect();
+        let bps: Vec<f64> = w.bytes.iter().map(|&b| b as f64 / secs).collect();
+        let (pmax, pmean) = (per.iter().cloned().fold(0.0, f64::max), per.iter().sum::<f64>() / N as f64);
+        let (bmax, bmean) = (bps.iter().cloned().fold(0.0, f64::max), bps.iter().sum::<f64>() / N as f64);
+        // The longest wait of any receiver for any sender, from the first second on (the plans are made by then).
+        let mut gap_max = 0u64;
+        for times in w.got.values() {
+            let mut last = t0 + 1_000_000;
+            for &t in times {
+                if t >= last {
+                    gap_max = gap_max.max(t - last);
+                    last = t;
+                }
+            }
+            gap_max = gap_max.max(w.now - last);
+        }
+        eprintln!(
+            "{N} players, {name}: poses in per player {pmean:.1} a second (most {pmax:.1}; without interest management \
+             {}), pose datagrams {bmean:.0} B/s (most {bmax:.0}); longest wait for a sender {:.2} s",
+            (N - 1) * 30,
+            gap_max as f64 / 1e6
+        );
+        let bound = cap + cap * 0.5 / secs;
+        assert!(pmax <= bound, "{name}: {pmax} poses a second");
+        assert!(bmax <= bound * pose_bytes, "{name}: {bmax} B/s");
+        for r in 0..N {
+            assert_eq!(w.got.keys().filter(|(x, _)| *x == r).count(), N - 1, "{name}: player {r} heard of all others");
+        }
+        assert!(gap_max < 2_500_000, "{name}: a sender went {gap_max} µs without a pose at some receiver");
     }
 }
 
