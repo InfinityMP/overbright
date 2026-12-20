@@ -69,10 +69,12 @@ impl ServerLink {
     }
 }
 
-/// The items of the Server Lobby on the strip, before Options. HOOK for #773: empty until the hub exists, so the strip
-/// holds only items that lead somewhere.
+/// The items of the Server Lobby on the strip, before Options (#773): the Lobby item of UI_OLMAIN, whose accept handler
+/// pushes PC_OL_Lobby (0x4BC704) and opens the Server Lobby screen here. **Traced**: the item's icon 0x3B1B7603 and
+/// label 0x4AB6A4F8 (0x4BC83D, the first item built in LAN mode); **inferred**: that this item is the Lobby (the order of
+/// the three LAN items and their handlers 0x4BC704, 0x4BC730, 0x4BC760).
 pub(crate) fn online_hub_options() -> Vec<screens::IconOption> {
-    Vec::new()
+    vec![screens::IconOption { icon: 0x3B1B_7603, label: 0x4AB6_A4F8, action: Action::ServerLobby }]
 }
 
 impl Game {
@@ -161,7 +163,7 @@ impl Game {
             self.fe.online_main = None;
         }
         let lost = self.fe.online_main.as_ref().is_some_and(|s| !s.connected);
-        if lost && matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::OnlineMain))) {
+        if lost && matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::OnlineMain) | Menu::ServerLobby(_))) {
             let name = self.fe.online_main.as_ref().map(|s| s.server.clone()).unwrap_or_default();
             let text = tx::fill("online_main.lost", &[("server", &name)]);
             self.mode = self.online_servers_screen(Some(text));

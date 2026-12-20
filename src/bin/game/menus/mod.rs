@@ -18,6 +18,7 @@ pub(crate) mod lan_internet;
 pub(crate) mod lan_online;
 pub(crate) mod online_server;
 pub(crate) mod servers;
+pub(crate) mod server_lobby;
 pub(crate) mod lobby_results;
 pub(crate) mod online_main;
 

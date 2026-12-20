@@ -81,6 +81,7 @@ impl Game {
             | Action::QuickRace
             | Action::Online
             | Action::Lan
+            | Action::ServerLobby
             | Action::ProfileManager
             | Action::Options
             | Action::PauseSetting(_)

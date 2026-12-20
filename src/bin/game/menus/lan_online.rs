@@ -165,7 +165,7 @@ impl Game {
         match &self.mode {
             Mode::Menu(Menu::LanOnline(l)) if l.servers.is_some() => Mode::Menu(Menu::Servers(l.servers.clone().expect("checked"))),
             Mode::Menu(Menu::LanOnline(l)) if l.lobby.is_some() => {
-                Mode::Menu(Menu::LanLobby(l.lobby.clone().expect("checked")))
+                self.lobby_screen(l.lobby.clone().expect("checked"), now)
             }
             _ => Mode::Menu(Menu::LanServers(now, false)),
         }

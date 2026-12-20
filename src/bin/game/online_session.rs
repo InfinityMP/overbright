@@ -130,16 +130,20 @@ impl Game {
         let Some(settings) = self.online_play.settings.clone() else {
             return Err(StartError::Failed("Online play is off. Switch it on in the launcher.".into()));
         };
-        if let Some(why) = settings.name_problem() {
+        // From the Online Main Menu (#769) the server and the name are the ones that screen was entered with.
+        let from_menu = self.fe.online_main.as_ref().is_some_and(|m| m.link.is_some());
+        if !from_menu && let Some(why) = settings.name_problem() {
             return Err(StartError::Failed(why));
         }
-        let server = match settings.lobby_server_code() {
-            Some(Ok(code)) => code,
-            Some(Err(why)) => return Err(StartError::Failed(why)),
-            None => return Err(StartError::Failed(ob_menus::frontend::online_text::get("internet.no_server").into())),
+        let server = match self.hub_route() {
+            Some(code) => code,
+            None => match settings.lobby_server_code() {
+                Some(Err(why)) => return Err(StartError::Failed(why)),
+                _ => return Err(StartError::Failed(ob_menus::frontend::online_text::get("internet.no_server").into())),
+            },
         };
         let cfg = OnlineConfig {
-            name: settings.name.trim().to_string(),
+            name: if from_menu { self.hub_name() } else { settings.name.trim().to_string() },
             role: crate::online_net::Role::Server { route: crate::online_internet::Route::to(server), ask },
             rendezvous: None,
             relay: false,

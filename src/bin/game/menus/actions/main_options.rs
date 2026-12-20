@@ -34,6 +34,8 @@ impl Game {
             // LAN (0x4AEDE0): game mode 0x200, UI_PC_LAN_ServerSelect, whose
             // constructor (0x4FB4C0) opens the network and searches.
             // Online play on (the launcher's switch): the original's own lobby with the games on this network (#747).
+            // UI_OLMAIN's Lobby item (0x4BC704 pushes PC_OL_Lobby): the Server Lobby hub screen (#773).
+            Action::ServerLobby => self.server_lobby_open(now),
             Action::Lan if self.online_on() => {
                 self.race_flow.game_mode = 0x200;
                 self.lan_lobby_open(now)

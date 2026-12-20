@@ -240,11 +240,19 @@ impl Game {
         let now = self.now();
         let mut lobby = lobby;
         lobby.opened = now;
-        self.mode = Mode::Menu(Menu::LanLobby(lobby));
-        self.lan_lobby_refresh();
-        // After the refresh, which clears the lobby's notice: the reason stays on the list.
-        if let (Some(n), Mode::Menu(Menu::LanLobby(l))) = (notice, &mut self.mode) {
-            l.notice = Some(n);
+        if lobby.hub.is_some() {
+            // From the Server Lobby (#773): back to it, connecting afresh, the reason on its list.
+            self.mode = self.lobby_screen(lobby, now);
+            if let (Some(n), Mode::Menu(Menu::ServerLobby(l))) = (notice, &mut self.mode) {
+                l.notice = Some(n);
+            }
+        } else {
+            self.mode = Mode::Menu(Menu::LanLobby(lobby));
+            self.lan_lobby_refresh();
+            // After the refresh, which clears the lobby's notice: the reason stays on the list.
+            if let (Some(n), Mode::Menu(Menu::LanLobby(l))) = (notice, &mut self.mode) {
+                l.notice = Some(n);
+            }
         }
         if kicked {
             let back = std::mem::replace(&mut self.mode, Mode::Explore);
@@ -261,7 +269,7 @@ impl Game {
         let text = self.label(KICKED, crate::online_net::KICKED_WORDS);
         let mut mode = self.lan_create_refused(&text, back);
         if let Mode::Menu(Menu::Dialog(d, outcomes)) = &mut mode
-            && matches!(outcomes.first(), Some(Mode::Menu(Menu::LanLobby(_))))
+            && matches!(outcomes.first(), Some(Mode::Menu(Menu::LanLobby(_) | Menu::ServerLobby(_))))
         {
             d.under = Some(0);
         }

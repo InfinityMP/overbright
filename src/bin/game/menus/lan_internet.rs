@@ -31,8 +31,16 @@ impl Game {
             return;
         }
         let create = ask.hosts();
+        // From the Server Lobby (#773) the game is made or joined on the lobby's own connection.
+        if lobby.hub.is_some()
+            && let Some(c) = self.online_play.hub.take().and_then(|mut h| h.take_client())
+        {
+            crate::online_net::offer_hub_client(c);
+        }
+        let started = self.online_session_start_server(ask);
+        crate::online_net::drop_hub_offer();
         // A game made on the server stages its setup with the request itself (`CreateGame`): nothing waits for the room.
-        match self.online_session_start_server(ask) {
+        match started {
             Ok(()) => {
                 let mut o = LanOnline::new(now, LanPage::Server);
                 o.lobby = Some(lobby);
@@ -45,7 +53,9 @@ impl Game {
 
     /// The one-button dialog over the lobby with the reason a server game did not start.
     fn lan_server_failed(&mut self, lobby: Box<screens::LanLobby>, why: &str) {
-        self.mode = self.lan_create_refused(why, Mode::Menu(Menu::LanLobby(lobby)));
+        let now = self.now();
+        let back = self.lobby_screen(lobby, now);
+        self.mode = self.lan_create_refused(why, back);
     }
 
     /// Once per front-end tick while the status dialog is up: the room's state opens the Game Room; a connection that
@@ -55,7 +65,8 @@ impl Game {
         let (lobby, create) = (o.lobby.clone(), o.server_create);
         let Some(lobby) = lobby else { return };
         let Some(net) = self.online_play.net.as_ref() else {
-            self.mode = Mode::Menu(Menu::LanLobby(lobby));
+            let now = self.now();
+            self.mode = self.lobby_screen(lobby, now);
             return;
         };
         if let crate::online_net::Link::Closed(why) = &net.link {

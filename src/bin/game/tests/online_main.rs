@@ -65,8 +65,9 @@ fn the_shell_holds_only_items_that_work() {
     assert!(on_online_main(&game));
     let Mode::Menu(Menu::Icons(m, MenuKind::OnlineMain)) = &game.mode else { unreachable!() };
     assert_eq!(m.package, "UI_OLMAIN");
-    assert_eq!(m.options.len(), 1);
-    assert_eq!(m.options[0].action, Action::Options, "only items that work");
+    assert_eq!(m.options.len(), 2);
+    assert_eq!(m.options[0].action, Action::ServerLobby, "the Server Lobby's entry (#773)");
+    assert_eq!(m.options[1].action, Action::Options, "only items that work");
     let (mask, _) = game.help_screen().expect("the help bar is up");
     assert_eq!(mask & 3, 2, "Logoff, not Quit Game");
     assert_ne!(mask & 0x400, 0, "Back");
@@ -116,7 +117,9 @@ fn back_asks_the_logoff_question() {
 fn options_return_to_the_online_main_menu() {
     let mut game = game_with_online_on("options");
     enter(&mut game, "S", None);
-    // Accept plays the strip's FORWARD first; the option's action runs on its end.
+    // The Server Lobby's item is first (#773); Options is the last. Accept plays the strip's FORWARD first; the
+    // option's action runs on its end.
+    game.menu_key(Key::Right).unwrap();
     game.menu_key(Key::Accept).unwrap();
     game.icon_forward_finish();
     assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::Options))), "UI_OptionsMain");

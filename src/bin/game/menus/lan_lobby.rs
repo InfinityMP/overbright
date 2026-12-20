@@ -249,7 +249,7 @@ impl Game {
     }
 
     /// A dialog over the lobby.
-    fn lan_lobby_dialog(&mut self, lobby: LanLobby, page: LanPage, now: f32) -> &mut LanOnline {
+    pub(crate) fn lan_lobby_dialog(&mut self, lobby: LanLobby, page: LanPage, now: f32) -> &mut LanOnline {
         let held = self.online_session_view().is_some() || self.online_play.net.is_some();
         let mut o = LanOnline::new(now, if held { LanPage::InGame } else { page });
         o.lobby = Some(Box::new(lobby));

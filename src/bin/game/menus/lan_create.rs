@@ -155,6 +155,10 @@ impl Game {
         let mut rows = self.online_play.create.as_ref().map(|c| c.rows).unwrap_or_default();
         // "Play On" only with a lobby server set up (#764), and not when the host edits its room's game.
         rows.server_offered = self.lan_server_offered() && self.online_play.create.as_ref().is_some_and(|c| c.room.is_none());
+        // A lobby made from the Server Lobby (#773) is made on that server: no "Play On" row.
+        if self.online_play.create.as_ref().is_some_and(|c| c.lobby.hub.is_some()) {
+            rows.server_offered = false;
+        }
         Mode::Menu(Menu::QrOptions(ob_menus::frontend::quick_race::QrOptions::new_lobby(mode, rows, now)))
     }
 
@@ -231,7 +235,8 @@ impl Game {
             return;
         }
         // "Play On: Server" (#764): the game is made on the lobby server, not hosted here.
-        if rows.server_offered && rows.on_server {
+        let from_hub = create.lobby.hub.is_some();
+        if (rows.server_offered && rows.on_server) || from_hub {
             self.lan_server_go(create.lobby, crate::online_internet::ServerAsk::Create(setup), now);
             return;
         }

@@ -201,6 +201,7 @@ impl Game {
             Menu::OnlineServer(s) => self.online_server_quads(s, now),
             Menu::LanLobby(l) => l.quads(&self.game_data.assets, now),
             Menu::Servers(s) => self.servers_quads(s, now),
+            Menu::ServerLobby(l) => l.quads(&self.game_data.assets, now),
             Menu::LanRoom(r) => {
                 let mut quads = r.quads(&self.game_data.assets, &self.lan_room_view(), now);
                 quads.extend(self.lan_room_chat_quads(now));
