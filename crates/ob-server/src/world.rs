@@ -110,6 +110,13 @@ impl Hub {
         if profile.name.trim() != profile.name || profile.name.is_empty() {
             return self.refuse_join(cid, RefuseReason::BadName, now);
         }
+        if let Some(why) = self.profile_refusal(&profile) {
+            return self.refuse_conn(cid, why, now);
+        }
+        // Taken out for flagged poses a short while ago (#760): not back under that name yet.
+        if self.world_name_barred(&profile.name, now) {
+            return self.refuse_conn(cid, RefuseReason::Removed, now);
+        }
         // Taking a slot back, as in a room: the token must match a held player or a reservation.
         let mut reuse_id = None;
         let mut back_to = None;
@@ -241,6 +248,9 @@ impl Hub {
                 if !ok {
                     return self.send(cid, ServerMsg::Error(ErrorCode::NameTaken));
                 }
+                if let Some(e) = self.profile_error(&profile) {
+                    return self.send(cid, ServerMsg::Error(e));
+                }
                 let Some(p) = self.players.get_mut(&pid) else { return };
                 p.profile = profile;
                 // A changed look is an update for everybody: it takes from the lobby allowance, as a room state would.
@@ -262,8 +272,12 @@ impl Hub {
             ClientMsg::WorldList => self.world_list(cid),
             // Typed chat in the shared world is #761.
             ClientMsg::Chat { .. } => self.send(cid, ServerMsg::ChatRefused(ChatRefusal::Off)),
-            // Sent by any game after a join; a world has no successor and no chat key yet: nothing to keep.
-            ClientMsg::Reach(_) | ClientMsg::ChatKey(_) => {}
+            // The player's key (#760): the world needs one, so that an operator's ban holds; no chat yet (#761).
+            ClientMsg::ChatKey(proof) => {
+                let _ = self.prove_key(cid, pid, &proof, now);
+            }
+            // Sent by any game after a join; a world has no successor: nothing to keep.
+            ClientMsg::Reach(_) => {}
             ClientMsg::Hello { .. }
             | ClientMsg::Join { .. }
             | ClientMsg::JoinWorld { .. }

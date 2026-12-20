@@ -65,7 +65,9 @@ config: ok
 | `hub` | off | The Server Lobby: players see who is on the server and what each is doing (in the lobby, in a game, racing, in the world), the lobby games pushed to them, and invites into lobby games. |
 | `max-players`, `room-capacity`, `countdown` | 64 plus the world's seats, 8, 14 | The players at once (rooms and world together), the players in a room (8 is the most), seconds from "everyone ready" to the green. Without `max-players` the world's seats (`world-capacity` times `world-instances`) are added to the 64; a value you give is kept, and the server warns at its start when it is below the world's seats. |
 | `no-chat`, `chat-burst`, `chat-window-secs` | off, 4, 8 | Typed chat off; lines one player may send per window. |
-| `chat-ban-file`, `chat-ban` | none | The ban list (below). |
+| `chat-ban-file`, `chat-ban` | none | The chat ban list (below). |
+| `ban-file`, `ban`, `name-filter` | none | Bans and kicks from the whole server by key, and words a player name may not contain (below). |
+| `world-key-wait` | 10 | Seconds a world player has to prove its player key after entering; 0 asks for none, and then no ban by key holds in the world. |
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
 | `game-dir` | none | Your game copy, for the track checks. |
 | `tries-per-address`, `lockout-minutes`, `connections-per-address`, `handshake-burst`, `handshakes-per-minute`, `game-code-misses`, `game-lockout-minutes` | see the next section | The rate limits. |
@@ -190,7 +192,13 @@ it (`0123-4567-89ab-cdef`), `#` for comments, and the rest of a line is your not
 Name it as `chat-ban-file` in the config and restart the server: a banned key's chat lines are refused and reach nobody
 (it can still race). A player with a new key is a new player: the list is not a person list. The server reads the file
 at its start, and a bad line stops it with the line number. A restart ends the rooms, so do it when few are playing.
-This version has no name filter. A room's host can also mute a player for the room.
+A room's host can also mute a player for the room.
+
+To take a key off the **whole server** (rooms, games and the world), name a second file as `ban-file`. It has the same
+lines, read by the same rules, plus `kick FINGERPRINT [note]`: that key is taken off once and kept out for 10 minutes.
+The server reads this file again within seconds of every change, so a ban or a kick needs no restart; a file that does
+not read keeps the last list in force. `name-filter` names a file of words a player name may not contain, one per line
+(case, spaces and punctuation are ignored); such a name is refused with words that say why.
 
 ## Updates, backups and firewall
 

@@ -664,8 +664,10 @@ async fn run(
                                                     break 'main;
                                                 }
                                             }
-                                            // Chat: prove the key for this connection before the first line.
-                                            if sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
+                                            // Chat: prove the key for this connection before the first line. The
+                                            // shared world asks for the key whether or not there is chat (#760).
+                                            let world = matches!(join, Joining::World(_));
+                                            if world || sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
                                                 if chat_key.is_none() {
                                                     chat_key = crate::player_key::PlayerKey::generate().ok().map(Arc::new);
                                                 }

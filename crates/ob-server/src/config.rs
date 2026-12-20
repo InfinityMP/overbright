@@ -7,7 +7,8 @@
 //! command line after them, so an option typed on the command line wins over the file.
 //!
 //! `--chat-ban-file FILE` reads the ban list: one key fingerprint per line, `#` comments, and anything after the
-//! fingerprint on a line is the operator's own note.
+//! fingerprint on a line is the operator's own note. It is read by the same parser as the server's ban file
+//! (`--ban-file`, [`crate::trust::Moderation::parse`]), which also takes `kick` lines; a chat ban list holds bans only.
 use crate::ServerConfig;
 use ob_net::Limits;
 use std::path::Path;
@@ -45,15 +46,18 @@ pub const VALUE_KEYS: &[&str] = &[
     "idle-timeout",
     "accept-build",
     "reset-notice-file",
+    "world-key-wait",
+    "ban",
+    "ban-file",
+    "name-filter",
 ];
 
 /// The switches (an option with no value).
 pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "game-rooms", "world", "hub"];
 
-/// True for a fingerprint as the logs and the operator kit write it: four groups of four hex digits.
-pub fn fingerprint_ok(fp: &str) -> bool {
-    fp.len() == 19 && fp.split('-').count() == 4 && fp.split('-').all(|g| g.len() == 4 && g.bytes().all(|b| b.is_ascii_hexdigit()))
-}
+/// True for a fingerprint as the logs and the operator kit write it: four groups of four hex digits (one rule for
+/// every list of keys, [`crate::trust::fingerprint_ok`]).
+pub use crate::trust::fingerprint_ok;
 
 /// The command-line arguments a config file stands for (`--name value` pairs and switches), or what is wrong with it.
 pub fn args_from_config(text: &str) -> Result<Vec<String>, String> {
@@ -115,22 +119,14 @@ pub fn read_ban_file(path: &Path) -> Result<Vec<String>, String> {
     ban_list(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The fingerprints of a chat ban list, read by the server's one ban-file parser ([`crate::trust::Moderation::parse`]):
+/// a chat ban list holds bans only, so a `kick` line there is a mistake.
 pub fn ban_list(text: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    for (i, raw) in text.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let fp = line.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-        if !fingerprint_ok(&fp) {
-            return Err(format!("line {}: '{fp}' is not a key fingerprint (four groups of four hex digits, as the log writes it)", i + 1));
-        }
-        if !out.contains(&fp) {
-            out.push(fp);
-        }
+    let m = crate::trust::Moderation::parse(text)?;
+    if !m.kicks.is_empty() {
+        return Err("a 'kick' line belongs in the server's ban file (ban-file), not in the chat ban list".to_string());
     }
-    Ok(out)
+    Ok(m.bans)
 }
 
 /// What a server started with these settings will do, in plain lines (`ob-server --check-config`).
@@ -172,6 +168,13 @@ pub fn report(cfg: &ServerConfig, limits: &Limits, connections_per_address: usiz
     } else {
         "shared world: off".to_string()
     });
+    v.push(format!(
+        "moderation: {} key(s) banned on the command line{}; name filter: {}; world key wait: {} s",
+        cfg.bans.len(),
+        cfg.ban_file.as_ref().map(|f| format!(", ban file {}", f.display())).unwrap_or_default(),
+        if cfg.name_filter.is_empty() { "off".to_string() } else { format!("{} word(s)", cfg.name_filter.len()) },
+        cfg.world_key_wait_us / 1_000_000
+    ));
     v
 }
 
@@ -204,6 +207,8 @@ mod tests {
         let t = "# bans\n0123-4567-89AB-cdef  cheating in the 3 May race\n\n0123-4567-89ab-cdef\nfedc-ba98-7654-3210\n";
         assert_eq!(ban_list(t).unwrap(), ["0123-4567-89ab-cdef", "fedc-ba98-7654-3210"]);
         assert!(ban_list("ok\n").unwrap_err().starts_with("line 1: 'ok' is not a key fingerprint"));
+        // One parser for every ban list: the server's ban file takes kicks, a chat ban list does not.
+        assert!(ban_list("kick 0123-4567-89ab-cdef\n").unwrap_err().contains("ban-file"));
     }
 
     #[test]
@@ -223,5 +228,6 @@ mod tests {
         assert!(lines.iter().any(|l| l.starts_with("shared world: on, 64 players")));
         assert!(lines.iter().any(|l| l == "game rooms: off"));
         assert!(lines.iter().any(|l| l.contains("3 per address (10 minute lockout)")));
+        assert!(lines.iter().any(|l| l == "moderation: 0 key(s) banned on the command line; name filter: off; world key wait: 10 s"));
     }
 }

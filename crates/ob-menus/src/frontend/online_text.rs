@@ -120,6 +120,7 @@ pub const KEYS: &[&str] = &[
     "internet.room_full",
     "internet.name_taken",
     "internet.bad_name",
+    "internet.bad_car",
     "internet.removed",
     "internet.refused",
     "online_main.status",

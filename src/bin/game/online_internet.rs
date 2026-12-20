@@ -110,6 +110,7 @@ pub(crate) fn refused_words(r: &RefuseReason) -> String {
         RefuseReason::NameTaken => tx::get("internet.name_taken").to_string(),
         RefuseReason::BadName => tx::get("internet.bad_name").to_string(),
         RefuseReason::Removed => tx::get("internet.removed").to_string(),
+        RefuseReason::BadCar => tx::get("internet.bad_car").to_string(),
         RefuseReason::Protocol | RefuseReason::NoWorld | RefuseReason::NoHub | RefuseReason::Other(_) => {
             tx::get("internet.refused").to_string()
         }

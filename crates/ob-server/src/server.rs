@@ -557,7 +557,9 @@ async fn serve(
     let max_conns = cfg.max_players * 2;
     let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
+    let ban_file = cfg.ban_file.clone();
     let mut hub = Hub::new(cfg);
+    let mut bans = BanFile::default();
     let (seed, race_seed, base) = seed;
     let now = |o: &Instant| base + o.elapsed().as_micros() as u64;
     if let Some((r, host)) = &seed {
@@ -641,6 +643,11 @@ async fn serve(
                 hub.set_handover_token(token);
                 let code = auth.guard.code();
                 hub.set_handover_code(Some((code.room.bits(), code.secret.bits())));
+                if let Some(path) = &ban_file {
+                    if let Some(m) = bans.poll(path, now(&origin)) {
+                        hub.set_moderation(&m, now(&origin));
+                    }
+                }
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats);
                 let lan = hub.lan_game();
@@ -663,6 +670,37 @@ async fn serve(
     tokio::time::sleep(Duration::from_millis(100)).await;
     ep.close(0u32.into(), b"server closing");
     let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
+}
+
+/// The operator's ban file as the server last read it (#760): looked at every 2 s, read again when its time or size
+/// changed. A file that does not read (or parse) leaves the last list in force and says so in the log once.
+#[derive(Default)]
+struct BanFile {
+    next_us: u64,
+    seen: Option<(Option<std::time::SystemTime>, u64)>,
+    loaded: bool,
+}
+
+impl BanFile {
+    fn poll(&mut self, path: &std::path::Path, now: u64) -> Option<crate::trust::Moderation> {
+        if self.loaded && now < self.next_us {
+            return None;
+        }
+        self.next_us = now + 2_000_000;
+        let stamp = std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()));
+        if self.loaded && stamp == self.seen {
+            return None;
+        }
+        self.seen = stamp;
+        self.loaded = true;
+        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| crate::trust::Moderation::parse(&t)) {
+            Ok(m) => Some(m),
+            Err(e) => {
+                log::warn!("ban file {}: {e} (the last list stays in force)", path.display());
+                None
+            }
+        }
+    }
 }
 
 fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats) {

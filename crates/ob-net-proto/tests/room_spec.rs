@@ -502,6 +502,7 @@ fn vectors() -> Vec<V> {
     v.extend(world_vectors());
     v.extend(traffic_vectors());
     v.extend(hub_vectors());
+    v.extend(trust_vectors());
     v
 }
 
@@ -862,6 +863,19 @@ fn world_vectors() -> Vec<V> {
     ]
 }
 
+/// Version 5's additions for trust and moderation (#760), after the shared world's: the car refusal, the operator's
+/// ban and bar, the world's missing key, and the profile errors.
+fn trust_vectors() -> Vec<V> {
+    vec![
+        refused("refused-bad-car", RefuseReason::BadCar, W::default().u(10)),
+        kicked("kicked-banned", KickReason::Banned, W::default().u(6)),
+        kicked("kicked-barred", KickReason::Barred { secs: 600 }, W::default().u(7).u(600)),
+        kicked("kicked-no-key", KickReason::NoKey, W::default().u(8)),
+        error("error-bad-name", ErrorCode::BadName, 19),
+        error("error-bad-car", ErrorCode::BadCar, 20),
+    ]
+}
+
 /// The server-info query's vectors (#758), kept in their own block at the end: the question (padded to 96 bytes) and
 /// two answers. The hand-written bytes follow the spec's layout and nothing of the crate's encoder.
 fn query_vectors() -> Vec<V> {
@@ -1044,6 +1058,7 @@ fn refusal_index(r: &RefuseReason) -> usize {
         RefuseReason::Removed => 7,
         RefuseReason::NoWorld => 8,
         RefuseReason::NoHub => 9,
+        RefuseReason::BadCar => 10,
     }
 }
 fn kick_index(k: &KickReason) -> usize {
@@ -1054,6 +1069,9 @@ fn kick_index(k: &KickReason) -> usize {
         KickReason::Replaced => 3,
         KickReason::ServerClosing => 4,
         KickReason::Other(_) => 5,
+        KickReason::Banned => 6,
+        KickReason::Barred { .. } => 7,
+        KickReason::NoKey => 8,
     }
 }
 fn error_index(e: &ErrorCode) -> usize {
@@ -1077,6 +1095,8 @@ fn error_index(e: &ErrorCode) -> usize {
         ErrorCode::TooFast => 16,
         ErrorCode::InWorld => 17,
         ErrorCode::NoWorld => 18,
+        ErrorCode::BadName => 19,
+        ErrorCode::BadCar => 20,
     }
 }
 fn event_index(e: &RaceEvent) -> usize {
@@ -1137,7 +1157,7 @@ fn digest(v: &[V]) -> String {
 fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
-    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 10], [0; 6], [0; 19], [0; 5], [0; 5]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 11], [0; 9], [0; 21], [0; 5], [0; 5]);
     let (mut invite_ends, mut invite_refusals, mut presence_states) = ([0; 6], [0; 11], [0; 4]);
     let mut activities = [0; 7];
     let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);

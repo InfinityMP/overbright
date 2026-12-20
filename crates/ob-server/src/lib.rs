@@ -39,6 +39,7 @@ mod traffic;
 pub mod smoke;
 #[cfg(feature = "store")]
 pub mod trials;
+mod trust;
 mod world;
 #[cfg(feature = "store")]
 pub mod verified;
@@ -55,4 +56,5 @@ pub use hub::{
 pub use query::{QueryLimiter, QueryLimits, QueryState};
 pub use relay::{RelayConfig, RelayState, RelayStats};
 pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
+pub use trust::{CarRules, CarTable, Moderation, fingerprint_ok as trust_fingerprint_ok, parse_name_filter};
 pub use server::{RvStatus, Server, ServerError, ServerHandle};

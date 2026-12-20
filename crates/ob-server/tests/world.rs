@@ -344,6 +344,8 @@ fn the_relay_limits_hold_for_world_players_and_world_instances_are_not_held_room
         idle_timeout_us: 10_000_000,
         game_rooms: true,
         max_rooms: 1,
+        // The key proof has its own tests (tests/trust.rs); these players prove none.
+        world_key_wait_us: 0,
         ..cfg(16, 2)
     };
     let mut t = T::new(cfg);
@@ -355,7 +357,8 @@ fn the_relay_limits_hold_for_world_players_and_world_instances_are_not_held_room
         DatagramUp::Pose(Pose {
             seq: i as u16,
             sent_us: i as u32,
-            position: [i as f32 * 0.5, 0.0, 0.0],
+            // 20 m/s: a speed the pose checks believe.
+            position: [i as f32 * 0.02, 0.0, 0.0],
             orientation: [0.0, 0.0, 0.0, 1.0],
             ..Pose::default()
         })

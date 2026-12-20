@@ -100,6 +100,7 @@ internet.server_full = The server is full.
 internet.room_full = That game is full.
 internet.name_taken = That name is taken in that game: pick another.
 internet.bad_name = That name is not allowed.
+internet.bad_car = This server does not let players drive that car.
 internet.removed = You were removed from that game and cannot come back while it lasts.
 internet.refused = The server refused the request.
 #

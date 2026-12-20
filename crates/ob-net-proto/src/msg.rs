@@ -436,6 +436,9 @@ pub enum RefuseReason {
     /// The server has no Server Lobby, or the request did not take [`features::HUB`](crate::features::HUB) (version 5,
     /// [`ClientMsg::EnterHub`]).
     NoHub,
+    /// The profile's car is not one this server's car table lets a player drive (version 5, #760): an unknown car
+    /// number, or a car no player can own (traffic). Only a server that has the operator's game data checks this.
+    BadCar,
 }
 
 /// Why the server removed a client.
@@ -451,6 +454,14 @@ pub enum KickReason {
     Replaced,
     ServerClosing,
     Other(String),
+    /// The key this connection proved is on the operator's ban list (version 5, #760).
+    Banned,
+    /// The operator took this key off the server, or the server took it out of the shared world for flagged poses
+    /// (version 5, #760): the key and the name may come back after `secs` seconds.
+    Barred { secs: u32 },
+    /// The shared world needs a proven player key ([`ClientMsg::ChatKey`]) soon after the join and none came
+    /// (version 5, #760).
+    NoKey,
 }
 
 /// A request the server did not act on (the connection stays).
@@ -490,6 +501,10 @@ pub enum ErrorCode {
     InWorld,
     /// The server runs no shared world (version 5): its operator turned it off, or it never offers one.
     NoWorld,
+    /// A new name the server's name filter refuses (version 5, #760).
+    BadName,
+    /// A new car this server's car table does not let a player drive (version 5, #760).
+    BadCar,
 }
 
 /// How far a room's race is.
