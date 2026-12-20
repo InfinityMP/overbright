@@ -13,9 +13,9 @@ the same, and this page says only what differs. The options one by one are in
 [ob-server.md](developing/ob-server.md); the messages in [the room protocol](developing/room-protocol.md). For a short-lived server for testing a build with
 friends (a pinned build, a smoke case, a wipe) see [running a test server](testing-an-online-test-server.md).
 
-Challenges and Rankings in the Online tab (a daily run, time trials and their boards) are not a lobby or world server's
-work: a server that keeps times is a [verified-play server](running-a-server.md#challenges-and-boards-what-the-server-offers-and-keeps),
-which has its own program mode, store and notice. The Online tab shows those two items only for such a server.
+Challenges and Rankings in the Online tab (a daily run, time trials and their boards) can run in the same process and on
+the same address when you give the server a `store` ([below](#challenges-and-rankings-on-the-same-address)); without one
+a lobby or world server offers none, and the Online tab tells the player so.
 
 ## What you need
 
@@ -77,6 +77,35 @@ config: ok
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
 | `game-dir` | none | Your game copy, for the track checks. |
 | `tries-per-address`, `lockout-minutes`, `connections-per-address`, `handshake-burst`, `handshakes-per-minute`, `game-code-misses`, `game-lockout-minutes` | see the next section | The rate limits. |
+
+## Player challenges and tuned cars
+
+Two things of online version 6 need no setting except one switch that turns challenges off. Both are in rooms and the
+shared world alike, and both live in memory only: nothing is written to disk.
+
+**Player challenges.** A player can challenge another player of the same room or world instance to a two-player race
+from the pause menu ([for players](playing/online.md#challenge-a-player-from-the-pause-menu)). They are **on** by default.
+
+- `--no-challenges` turns them off: the server's hello leaves the feature out and every challenge is refused, and the
+  players' pause menus show no **Challenge** item. It is a command-line option; the config file has no line for it, so
+  put it on the `ExecStart` line next to `--config`.
+- The server decides everything: who may challenge whom, that both are free, the race (the track must be in your track
+  data and run the mode), the 20 second wait for an answer, who raced and who won. A result is announced only when it
+  saw both cars race (30 positions over at least 5 seconds, 100 m each; half the race's own time for a shorter race), and
+  not when a result is doubted by the [plausibility checks](playing/online.md#fair-play). These numbers are fixed in
+  this version; there are no settings for them.
+- Asking draws on the same per-player allowance as the lobby's other requests, so a player cannot flood another with
+  popups; past it they are told to wait.
+- A challenge race runs beside the room's or world's own free roam for the two players only. It is a plain race: nothing
+  in it touches anybody's career, and the server keeps nothing of it after the verdict (the log has one line per
+  challenge, `challenge N: verdict`, with numbers and no names or addresses).
+
+**Tuned cars.** A game tells the room how its car looks (the part numbers of the game's own part list: parts, paint,
+vinyls, decals, rims, and the fitted performance parts), and the server passes it on to the others of the room. It
+reads no game file and holds only numbers, in memory, until the player leaves; a message that is too large or malformed
+is refused. A player's allowance is a burst of 3 looks per 10 seconds; past it the server keeps the newest and sends it
+when the allowance has room again. There is no setting. The shared world passes no looks on: players see each other as
+the stock car of the model.
 
 ## Challenges and rankings on the same address
 
@@ -234,6 +263,7 @@ The server writes its log to its standard error (the journal; `podman logs`). At
 - every 10 seconds while players are on, `traffic: P players in R rooms, X B/s in, Y B/s out` (counts only), and when a
   connection goes, a line with its bytes, its rate and what was dropped for the bandwidth or size limit;
 - `kick conn N: reason`;
+- `challenge N: verdict` when a player challenge's race ends (numbers only: no name, no address);
 - chat: `player N chats as FINGERPRINT`, a muted key coming back, a banned key's try, a failed key proof: the **key
   fingerprint** (what you ban by), **never the text of a line**.
 
@@ -277,7 +307,9 @@ not read keeps the last list in force. `name-filter` names a file of words a pla
 **Updating.** The online protocol has a version, and a game and a server speak the same version or the join is refused
 with words that say which side is older and to update it, never a crash. Overbright 0.13 speaks version 4; 0.14 adds
 version 5 (game rooms, the shared world and the Server Lobby), which a 0.13 game cannot join: with `game-rooms`, `world` or `hub` on, update the
-server when the release your players use comes out, and tell them which version they need. To move:
+server when the release your players use comes out, and tell them which version they need. 0.15 speaks version 6
+(player challenges, tuned cars, and career events in a race's pick), which a 0.14 game cannot join: a server on 0.15 and
+players on 0.14, or the other way round, are refused with words that say which side to update. To move:
 
 1. Read the release notes for new settings; put the new program beside the old (`ob-server.new`).
 2. `ob-server.new --config /etc/ob-server/ob-server.conf --check-config` (a setting that is gone or changed is an error here, not
