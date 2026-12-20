@@ -47,6 +47,7 @@ stub() {
   printf '%s\n' "$@" > "$d/faults"
 }
 
+exec 3>&1
 N=0; BAD=()
 # expect pass|fail CASE CMD…: run CMD (log in OUT/CASE.log), check its exit status.
 expect() {
@@ -286,13 +287,24 @@ expect fail rate-selftest-missed rate rate-selftest-missed noselftest
 
 # ---- checks.sh ---------------------------------------------------------------
 # checks CASE FAULTS SET [ARGS…] [-- ENV…]: checks.sh on a stub (no build, no cargo test).
+# The test-set generator the stub cases use (checks.sh CK_GEN): checks.sh would build it in every case's own target folder
+# (a cold build of the workspace's dependencies, 10 minutes of wall at load). Taken from the target folder the gate has built it in
+# (next to pixdiff); built here once, in that folder, when it is not there.
+GEN=${GEN:-${CARGO_TARGET_DIR:-$REPO/target}/$CK_PDIR/examples/gen}
+gen_ready() {
+  [ -x "$GEN" ] && return 0
+  echo "selfcheck: building the test-set generator once ($GEN)"
+  (cd "$REPO" && "$HERE/guard.sh" cpu:3600 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen) && [ -x "$GEN" ]
+}
 checks() {
   local c=$1 f=$2 set=$3; shift 3
+  # no generator: the whole run stops (a case that expects a failure would pass on the missing step); fd 3 is the run's own output
+  gen_ready >&3 2>&3 || { echo "selfcheck: no test-set generator at $GEN" >&3; exit 2; }
   local args=() envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ $# -gt 0 ] && { shift; envs=("$@"); }
   stub "$O/$c/t/$CK_PDIR" $f; mkdir -p "$O/$c/t/$CK_PDIR/examples"; ln -sf "$PIXDIFF" "$O/$c/t/$CK_PDIR/examples/pixdiff"
-  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CK_NO_ONLINE_OFF="${CK_NO_ONLINE_OFF:-1}" CROSSBUILD=off "${envs[@]}" \
+  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CK_NO_ONLINE_OFF="${CK_NO_ONLINE_OFF:-1}" CK_GEN="$GEN" CROSSBUILD=off "${envs[@]}" \
     "$HERE/checks.sh" "$set" "$O/$c/out" "${args[@]}"
 }
 : > "$O/empty-shots.txt"; printf 'explore\nrace\n' > "$O/two-shots.txt"
@@ -866,6 +878,18 @@ expect pass guard-starved-cpu-limit-passes starved guard
 PROV_CASE_PY="$HERE/provenance.py"; PROV_CASE_REPO="$HERE/../.."
 expect fail provenance-starved-wall-limit-trips starved_cmd wall 0.5 python3 "$PROV_CASE_PY" "$PROV_CASE_REPO"
 expect pass provenance-starved-cpu-limit-passes starved_cmd guard cpu:60 python3 "$PROV_CASE_PY" "$PROV_CASE_REPO"
+
+# The step selfcheck itself (checks.sh: SC_LIMIT): a nested checks.sh run inside selfcheck.sh on the same starved core. Its CPU
+# work is a few seconds; a wall limit (the old form of the step: 1800 s) is the machine's load, not the work. The sub-run's
+# cases are the cheapest nested checks.sh run (no cargo, no game), under the four busy loops of starved_cmd.
+SUB_SELF="$HERE/selfcheck.sh"
+expect fail selfcheck-starved-wall-limit-trips starved_cmd wall 4 "$SUB_SELF" "$O/starved-sub-wall" checks-shots-n
+expect pass selfcheck-starved-cpu-limit-passes starved_cmd guard cpu:300 "$SUB_SELF" "$O/starved-sub-cpu" checks-shots-n
+# the guard counts the work of a nested guard.sh (its own session) too: a runaway inside the selfcheck's nested checks.sh
+# step is a runaway of the selfcheck step (the old guard saw only its own session: the loop below ran ~70 s past a 2 s limit)
+expect fail guard-cpu-nested-runaway env GUARD_POLL=1 "$GUARD" cpu:2 bash -c 'env GUARD_POLL=1 "$0" cpu:1000 bash -c "while :; do :; done"' "$GUARD"
+# a nested step that works (CPU in its own session, no output) is alive for the outer guard
+expect pass guard-cpu-nested-alive env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'env GUARD_POLL=1 "$0" cpu:1000 bash -c "for i in 1 2 3 4 5 6 7 8; do sleep 1; for ((k=0; k<200000; k++)); do :; done; done"' "$GUARD"
 
 # ---- cases of the maintainer's own release tools (selfcheck.d/*.sh, sourced here; not in public checkouts) -------
 rel_cases=0

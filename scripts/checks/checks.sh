@@ -248,6 +248,14 @@ DM_LIMIT=cpu:900
 # of ~1700 source files, 0.2 CPU s (measured 2026-12-20); it failed at 120 s wall on a loaded PC, where the same scan
 # had no CPU to run in. 60 CPU s is 300 times its work; a hang still ends at the stall limit (guard.sh).
 PROV_LIMIT=cpu:60
+# test_set (test_set.sh): the generator plus four 30-200 fps laps of the game on the generated set, measured 2.3 CPU s (4 s of
+# wall, 2026-12-20); it was a wall limit of 900 s. 300 CPU s is over 100 times its work; a hang still ends at the stall limit.
+TS_LIMIT=cpu:300
+# selfcheck (selfcheck.sh): 259 cases, among them nested checks.sh runs on stubs; 177 CPU s in total (133 user, 44 sys; 392 s of wall
+# at load 20, 2026-12-20; the gate's generator is reused, so no cold build: a build by selfcheck itself adds ~110 CPU s). It was a
+# wall limit of 1800 s, and one nested run alone took 592 s of wall at load 20-45 (the nightly's rc 124). 1800 CPU s is ten times
+# its work, counting every nested run (guard.sh counts the tree below nested guards too); a hang ends at the stall limit.
+SC_LIMIT=cpu:1800
 SNAP_LIMIT=$(cpu_cap 1800)
 GEN_LIMIT=$(cpu_cap 1800)
 XB_LIMIT=$(cpu_cap 5400)
@@ -283,7 +291,7 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
       lane side selftest 1200 "$BIN" --selftest
       lane side online_off 900 "$HERE/online_off.sh" "$O/online_off" "$BIN" ${ONLINE_OFF_BASE:-}
       lane side prepare 900 "$HERE/prepare.sh" "$O/prepare" "$BIN"
-      lane cargo test_set_build "$GEN_LIMIT" cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+      [ -n "${CK_GEN:-}" ] || lane cargo test_set_build "$GEN_LIMIT" cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
     fi
     if [ "$SNAP_ON" = 1 ]; then lane cargo snapshot "$SNAP_LIMIT" "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"; fi
     if [ -z "${CK_NO_QUALITY:-}" ]; then
@@ -394,10 +402,15 @@ fi
 # The game starts on a folder `ob-testcity` generated alone (the original's folder masked by an empty one), races two
 # laps with the autopilot at 30, 60, 120 and 200 drawn frames a second with one result, and draws three pictures.
 if [ "$SET" != shots ]; then
-  run test_set_build "$GEN_LIMIT" cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+  # CK_GEN=PATH (selfcheck.sh's stub cases): a generator built before, used as it is; the cases would otherwise each build the
+  # generator and its dependencies again in their own target folder (10 minutes of wall and ~200 CPU s each).
+  if [ -n "${CK_GEN:-}" ]; then
+    RC=0; [ -x "$CK_GEN" ] || { RC=1; echo "CK_GEN $CK_GEN is not executable" > "$O/test_set_build.log"; }
+  else run test_set_build "$GEN_LIMIT" cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+  fi
   if [ $RC != 0 ]; then tail -5 "$O/test_set_build.log" | tee -a "$OUT"; fail test_set_build
   else
-    run test_set 900 "$HERE/test_set.sh" "$BIN" "$CARGO_TARGET_DIR/$CK_PDIR/examples/gen" "$O/test_set"
+    run test_set "$TS_LIMIT" "$HERE/test_set.sh" "$BIN" "${CK_GEN:-$CARGO_TARGET_DIR/$CK_PDIR/examples/gen}" "$O/test_set"
     say "test_set rc=$RC ${STEP_S[test_set]} s: $(grep -E '^TEST SET: ' "$O/test_set.log" | tail -1 | cut -c11-200)"
     [ $RC = 0 ] || { tail -3 "$O/test_set.log" | cut -c1-240 | tee -a "$OUT"; fail test_set; }
   fi
@@ -746,7 +759,7 @@ if [ "$SET" = full ] || [ -n "${FRESH:-}" ]; then
 fi
 # The gates' own self-test (selfcheck.sh): every gate must fail on a broken input and pass a good one.
 if [ "$SET" = full ] || [ -n "${SELFCHECK:-}" ]; then
-  run selfcheck 1800 "$HERE/selfcheck.sh" "$O/selfcheck"
+  run selfcheck "$SC_LIMIT" "$HERE/selfcheck.sh" "$O/selfcheck"
   say "selfcheck rc=$RC: $(tail -1 "$O/selfcheck.log" | cut -c1-200)"
   [ $RC = 0 ] || { grep -E '^(BAD|FAIL)' "$O/selfcheck.log" | head -20 | tee -a "$OUT"; fail selfcheck; }
 fi
