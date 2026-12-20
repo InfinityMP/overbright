@@ -190,7 +190,12 @@ behind the test build, which took the whole of its limit at load although its re
 of its process tree (`cpu:N`, `scripts/checks/guard.sh`), not wall seconds: at load 100 a 45 CPU-second compile takes
 a quarter of an hour, and failing it for that fails the machine, not the code. A runaway (a build script that never
 ends) hits the CPU limit; a hang (no CPU and no output for 15 minutes, `GUARD_STALL`) ends too; a starved but working
-tree is neither. The reason is in the step's log ("guard: …"). Steps without compile work keep a plain wall limit.
+tree is neither. The reason is in the step's log ("guard: …"). The cargo steps (build, tests, the generator build, the
+cross-build, the snapshot gate, the release, fresh-machine, devprobe and fuzz steps) take `cpu_cap BASE` in `checks.sh`: their
+old quiet-machine wall limit times the core count, as CPU seconds. `provenance` (a Python scan, 0.2 CPU s) has
+`PROV_LIMIT=cpu:60`: it failed at its 120 s wall limit on a loaded PC, where a scan of that size has no CPU to run in.
+Steps that do little work and run no cargo (the lints under a minute of CPU) keep a plain wall limit; so do the game runs
+and the timing runs, whose time is frames and GPU, not CPU (not converted yet).
 
 gate.sh runs the parity part (base and new release builds, the online-off check against the base, perf.sh parity)
 beside checks.sh; its lines follow the checks' lines as before (`parity-part.out`), and a parity part that stops early

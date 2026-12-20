@@ -150,26 +150,24 @@ lane_check() {
   done
 }
 
-# step_limit BASE: BASE seconds on a quiet machine, up to 3 times as many when the load (1 minute) is above the cores:
-# gates run in parallel and a test run that takes 700 s alone takes 2500 s at load 36.
-step_limit() {
-  local base=$1 cores load f
-  cores=$(nproc 2> /dev/null || echo 1); load=$(cut -d' ' -f1 /proc/loadavg 2> /dev/null || echo 0)
-  f=$(awk -v l="$load" -v c="$cores" 'BEGIN { f = int((l + c - 1) / c); if (f < 1) f = 1; if (f > 3) f = 3; print f }')
-  echo $(( base * f ))
-}
+# cpu_cap BASE: the limit of a step that runs cargo or a long compute job, as guard.sh's CPU-seconds form (cpu:N).
+# BASE was its wall limit on a quiet machine; the CPU the same time allows at full width (BASE × cores) is the
+# runaway bound, so the limit does not depend on the load (a starved compile takes longer in wall time, not CPU), and
+# a hang still ends at the stall limit (guard.sh: no CPU and no output for GUARD_STALL seconds).
+cpu_cap() { echo "cpu:$(( $1 * $(nproc 2> /dev/null || echo 1) ))"; }
 # explain_rc NAME LIMIT: what a step's rc means, in words (a bare 143 says nothing). 124 is the step's own timeout
 # (or guard.sh's cpu: limit, which says in the step's log whether a runaway or a hang ended it);
 # 137/143 below the limit is a SIGKILL/SIGTERM from outside (not this script: nothing here signals a step), with
 # the load and free memory at the end and any kernel OOM line of the last hour (journalctl, when readable).
 explain_rc() {
-  local name=$1 lim=$2 s=${STEP_S[$1]:-0} load mem oom
+  local name=$1 lim=$2 s=${STEP_S[$1]:-0} load mem oom unit=s
+  case $lim in cpu:*) unit="CPU s"; lim=${lim#cpu:} ;; esac
   load=$(cut -d' ' -f1-3 /proc/loadavg 2> /dev/null); mem=$(awk '/MemAvailable/ { printf "%d MB", $2 / 1024 }' /proc/meminfo 2> /dev/null)
   case $RC in
-    124) say "  $name: timed out after $s s (limit $lim, see the guard line in its log) at load $load, $mem available" ;;
+    124) say "  $name: timed out after $s s (limit $lim $unit, see the guard line in its log) at load $load, $mem available" ;;
     137|143)
       oom=$(journalctl --since "1 hour ago" --no-pager -k 2> /dev/null | grep -i -E 'out of memory|oom-kill|Killed process' | tail -2 | tr '\n' ' ')
-      say "  $name: $([ $RC = 143 ] && echo SIGTERM || echo SIGKILL) after $s s (limit $lim s, so not this step's timeout) from outside, at load $load, $mem available${oom:+; kernel: $oom}${oom:-; no OOM line in the kernel log}" ;;
+      say "  $name: $([ $RC = 143 ] && echo SIGTERM || echo SIGKILL) after $s s (limit $lim $unit, so not this step's timeout) from outside, at load $load, $mem available${oom:+; kernel: $oom}${oom:-; no OOM line in the kernel log}" ;;
   esac
 }
 
@@ -203,7 +201,7 @@ bad_log() { local n; n=$(ck_bad "$O/$1.log"); [ "$n" = 0 ] || { say "  $1: $n pa
 # SCOPE_NONE=1 (scope.py: the diff holds only documentation no code reads): no build and no test run; the lints below do.
 if [ "$SCOPE_NONE" = 1 ]; then say "build, tests: not run (scope: only documentation that no code reads changed)"; TESTS="skipped (scope: documentation only)"
 elif [ -z "${SKIP_BUILD:-}" ]; then
-  BL=$(step_limit 3600)
+  BL=$(cpu_cap 3600)
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then BARGS=(--bins --examples --features dev-harness)
   else
     BARGS=(--bins --examples); for c in $SCOPE_TEST; do BARGS+=(-p "$c"); done
@@ -245,6 +243,14 @@ RF_LIMIT=cpu:2400
 # 900 CPU s is about seven times that. It was a wall limit of 900 s, and at load 15-20 the same check hit it with no output
 # (gate 761c, rc 124) while alone it takes 47 s of wall. A hang still ends at the stall limit (guard.sh).
 DM_LIMIT=cpu:900
+# The cargo steps with a CPU limit (cpu_cap: their quiet-machine wall limit × cores) and the provenance check. Each is
+# named once here, so its lane and its run line get the same limit (lane_wait compares them). provenance: a Python scan
+# of ~1700 source files, 0.2 CPU s (measured 2026-12-20); it failed at 120 s wall on a loaded PC, where the same scan
+# had no CPU to run in. 60 CPU s is 300 times its work; a hang still ends at the stall limit (guard.sh).
+PROV_LIMIT=cpu:60
+SNAP_LIMIT=$(cpu_cap 1800)
+GEN_LIMIT=$(cpu_cap 1800)
+XB_LIMIT=$(cpu_cap 5400)
 # The snapshot gate runs with the tests, when they reach the world crate (scoped: ob-world among them); decided here,
 # before the tests, since it may run in a lane beside them.
 SNAP_ON=0
@@ -261,7 +267,7 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
   # They also run in a network namespace of their own (HOME_MASK_NET=private: loopback and a dummy LAN), so a test
   # that binds a fixed port (the LAN discovery port 27021, the game's 27020) or broadcasts never meets another gate's
   # or unit's run on this machine. Every crate is fetched first: nothing can be downloaded from inside.
-  TL=$(step_limit 3600)
+  TL=$(cpu_cap 3600)
   cargo fetch --locked > "$O/fetch.log" 2>&1 || say "  tests: cargo fetch failed ($O/fetch.log)"
   export HOME_MASK_NET=private
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then TARGS=(--features dev-harness)
@@ -271,17 +277,17 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
   # build folder (snapshot, release_features, the clippy lint, the test-set generator) once cargo test is done with it.
   if [ "${CHECKS_LANES:-1}" != 0 ]; then
     if [ "$SET" != shots ] && part_on crossbuild && [ "${CROSSBUILD:-}" != off ]; then
-      lane xb crossbuild 5400 "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
+      lane xb crossbuild "$XB_LIMIT" "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
     fi
     if [ "$BIN_ON" = 1 ]; then
       lane side selftest 1200 "$BIN" --selftest
       lane side online_off 900 "$HERE/online_off.sh" "$O/online_off" "$BIN" ${ONLINE_OFF_BASE:-}
       lane side prepare 900 "$HERE/prepare.sh" "$O/prepare" "$BIN"
-      lane cargo test_set_build 1800 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+      lane cargo test_set_build "$GEN_LIMIT" cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
     fi
-    if [ "$SNAP_ON" = 1 ]; then lane cargo snapshot 1800 "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"; fi
+    if [ "$SNAP_ON" = 1 ]; then lane cargo snapshot "$SNAP_LIMIT" "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"; fi
     if [ -z "${CK_NO_QUALITY:-}" ]; then
-      lane side provenance 120 python3 "$HERE/provenance.py" "$REPO"
+      lane side provenance "$PROV_LIMIT" python3 "$HERE/provenance.py" "$REPO"
       lane side evidence 60 "$HERE/evidence.sh" "$REPO"
       lane side crate_layers "$CL_LIMIT" "$HERE/crate_layers.sh" "$REPO"
       lane side layering 120 "$HERE/layering.sh" "$REPO"
@@ -338,7 +344,7 @@ fi
 # A world state file restored in a new process runs on bit for bit: every world flow of the rate gate at 30, 60, 120,
 # 200 fps and a jittered schedule. With the tests, when they reach the world crate (scoped: ob-world among them).
 if [ "$SNAP_ON" = 1 ]; then
-  run snapshot 1800 "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"
+  run snapshot "$SNAP_LIMIT" "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"
   say "snapshot rc=$RC ${STEP_S[snapshot]} s: $(grep -E '^SNAPSHOT: ' "$O/snapshot.log" | tail -1 | cut -c11-220)"
   [ $RC = 0 ] || { grep -E '^FAIL: snapshot ' "$O/snapshot.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail snapshot; }
   "$HERE/home_mask.sh" verify "$HMD-snapshot" > "$O/home-mask-snapshot.txt" 2>&1 || { tee -a "$OUT" < "$O/home-mask-snapshot.txt"; fail "snapshot (wrote to the player's folders: $O/home-mask-snapshot.txt)"; }
@@ -354,7 +360,7 @@ if [ "$SET" != shots ] && part_on crossbuild; then
   else
     # Not under the home mask: its user namespace maps your account to root, where rootless podman cannot reach the
     # user's images; crossbuild.sh puts its runs under a home mask of their own and verifies it.
-    run crossbuild 5400 "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
+    run crossbuild "$XB_LIMIT" "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
     say "crossbuild rc=$RC ${STEP_S[crossbuild]} s: $(grep -E '^CROSSBUILD: ' "$O/crossbuild.log" | tail -1 | cut -c13-330)"
     if [ $RC = 77 ]; then SKIPPED+=(crossbuild)
     elif [ $RC != 0 ]; then grep -E '^(FAIL: |[a-z].*: calls the C library)' "$O/crossbuild.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail crossbuild; fi
@@ -388,7 +394,7 @@ fi
 # The game starts on a folder `ob-testcity` generated alone (the original's folder masked by an empty one), races two
 # laps with the autopilot at 30, 60, 120 and 200 drawn frames a second with one result, and draws three pictures.
 if [ "$SET" != shots ]; then
-  run test_set_build 1800 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+  run test_set_build "$GEN_LIMIT" cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
   if [ $RC != 0 ]; then tail -5 "$O/test_set_build.log" | tee -a "$OUT"; fail test_set_build
   else
     run test_set 900 "$HERE/test_set.sh" "$BIN" "$CARGO_TARGET_DIR/$CK_PDIR/examples/gen" "$O/test_set"
@@ -557,7 +563,7 @@ fi
 if [ "$SET" != shots ] && [ -n "${CK_NO_QUALITY:-}" ]; then
   say "quality checks: skipped (CK_NO_QUALITY, a selfcheck stub case)"
 elif [ "$SET" != shots ]; then
-  run provenance 120 python3 "$HERE/provenance.py" "$REPO"
+  run provenance "$PROV_LIMIT" python3 "$HERE/provenance.py" "$REPO"
   say "provenance rc=$RC: $(grep -E '^provenance: [0-9]+ ids' "$O/provenance.log" | cut -c13-160)"
   [ $RC = 0 ] || { grep -E '^provenance: ' "$O/provenance.log" | grep -v ' ids (' | head -20 | tee -a "$OUT"; fail provenance; }
   # The evidence register (docs/developing/evidence.md): every claim row in the coverage maps and the deviation table is tagged.
@@ -690,7 +696,7 @@ fi
 # The developer probes (devprobes/, not built by the build step) still compile: a failure fails the
 # full set, so a library change that breaks a probe is fixed in the same change instead of rotting.
 if [ "$SET" = full ] || [ -n "${DEVPROBES:-}" ]; then
-  run devprobes 1800 "$HERE/devprobes.sh"
+  run devprobes "$(cpu_cap 1800)" "$HERE/devprobes.sh"
   say "devprobes rc=$RC ${STEP_S[devprobes]} s: $(tail -1 "$O/devprobes.log" | cut -c1-160)"
   # rc 3: no devprobes/ member (a public checkout; the probes are private).
   # Never a failure: with OB_PRIVATE pointing at the set the checkout still has no probes (only an overlay has).
@@ -699,13 +705,13 @@ if [ "$SET" = full ] || [ -n "${DEVPROBES:-}" ]; then
 fi
 # The fuzz smoke (docs/developing/fuzzing.md): every parser target on mutated inputs over seeds from the player's game files.
 if [ "$SET" = full ] || [ -n "${FUZZ:-}" ]; then
-  run fuzz 3600 "$HERE/fuzz.sh"
+  run fuzz "$(cpu_cap 3600)" "$HERE/fuzz.sh"
   say "fuzz rc=$RC ${STEP_S[fuzz]} s: $(tail -1 "$O/fuzz.log" | cut -c1-160)"
   [ $RC = 0 ] || { grep -E '^(error|fuzz|[a-z_0-9]+: (input|seed))' "$O/fuzz.log" | head -30 | tee -a "$OUT"; fail fuzz; }
 fi
 # The shipping binary (no dev-harness): no harness strings, harness flags end in the usage error.
 if [ "$SET" = full ] || [ -n "${RELEASE:-}" ]; then
-  run release 3600 "$HERE/release_check.sh" "$O/release"
+  run release "$(cpu_cap 3600)" "$HERE/release_check.sh" "$O/release"
   say "release rc=$RC ${STEP_S[release]} s: $(tail -1 "$O/release.log" | cut -c1-200)"
   # rc 3: everything passed but the private save names were not searched (no privacy scan or no private terms).
   # Without the private set that is expected: the terms are the maintainer's own.
@@ -717,7 +723,7 @@ fi
 if [ "$SET" = full ] || [ -n "${FRESH:-}" ]; then
   if command -v Xvfb > /dev/null && command -v xdotool > /dev/null; then
     SHIP=${SHIP_TARGET:-$CARGO_TARGET_DIR/ship}
-    run fresh 1800 bash -c 'cargo build --release --bin game --bin overbright --target-dir "$1" && "$2" "$1/release" auto "$3"' _ \
+    run fresh "$(cpu_cap 1800)" bash -c 'cargo build --release --bin game --bin overbright --target-dir "$1" && "$2" "$1/release" auto "$3"' _ \
       "$SHIP" "$REPO/tests/launcher_fresh.sh" "$O/fresh"
     say "fresh rc=$RC ${STEP_S[fresh]} s: $(tail -1 "$O/fresh.log" | cut -c1-200)"
     [ $RC = 0 ] || { grep -E '^(FAIL|error)' "$O/fresh.log" | head -10 | tee -a "$OUT"; fail fresh; }
