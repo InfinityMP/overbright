@@ -167,6 +167,13 @@ mod region_tests {
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn added_cars_are_offered_after_the_originals() {
+        // The registry of added cars is process-wide state (the mounted packs): the tests that mount a pack declaring
+        // an "OBTEST" car with an unlock lock the list while they run, so this one takes its turn with them.
+        let _packs = ob_assets::mod_packs::test_lock();
+        let _home = crate::frontend::profiles::sandbox::enter(
+            &std::env::temp_dir().join(format!("ob-added-lists-{}", std::process::id())),
+        );
+        ob_assets::mod_packs::mount(&[]); // no pack on: whatever an earlier test left in force is gone
         let root = crate::testkit::game_root();
         let data = CareerData::load(&root).unwrap();
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN")).unwrap();
