@@ -228,7 +228,8 @@ pub struct ServerConfig {
     /// carries it as a `u16`. Default 64.
     pub world_capacity: usize,
     /// World instances the server runs at most (`ob-server --world-instances`): when every one is full, the server is
-    /// full for world joiners. Default 4. The server's `max_players` counts world players too.
+    /// full for world joiners. Default 4. The server's `max_players` counts world players too
+    /// ([`ServerConfig::fit_world_players`]).
     pub world_instances: usize,
     /// Interest management in the shared world (#770): how often a player gets far players' poses and its cap.
     pub interest: crate::interest::InterestLimits,
@@ -259,6 +260,34 @@ impl ServerConfig {
             bits &= !features::WORLD;
         }
         bits
+    }
+
+    /// The world players the server holds when every instance is full (`world_capacity` x `world_instances`; 0 with
+    /// no world).
+    pub fn world_seats(&self) -> usize {
+        if self.world { self.world_capacity.saturating_mul(self.world_instances) } else { 0 }
+    }
+
+    /// Makes `max_players` (which counts world and room players together) fit the world (#793): an operator who did
+    /// not give `--max-players` gets the default rooms' 64 plus every world seat, so a full instance can always send a
+    /// new player to the next one. A `--max-players` the operator gave is kept; when it leaves world seats unusable
+    /// the returned line says so (the program prints it).
+    pub fn fit_world_players(&mut self, max_players_given: bool) -> Option<String> {
+        let seats = self.world_seats();
+        if seats == 0 {
+            return None;
+        }
+        if !max_players_given {
+            self.max_players = self.max_players.max(Self::default().max_players.saturating_add(seats));
+            return None;
+        }
+        (self.max_players < seats).then(|| {
+            format!(
+                "--max-players {} is below the world's {} seats ({} instances of {}): the server is full before the last \
+                 instances are",
+                self.max_players, seats, self.world_instances, self.world_capacity
+            )
+        })
     }
 }
 

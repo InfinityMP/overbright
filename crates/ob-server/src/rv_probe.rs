@@ -31,9 +31,12 @@
 //!                                             (instances, counts seen, per-player bandwidth and poses, mean and
 //!                                             most) and
 //!                                             `WORLD-OK` when every player saw every other one
-//!   ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP  the same against a world server of its own on loopback
-//!                                             (one instance of N, `--world-pose-cap POSE_CAP`; the per-address limits
-//!                                             opened for one address): the interest management measure (#770)
+//!   ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP [CAPACITY [INSTANCES]]  the same against a world server
+//!                                             of its own on loopback (instances of CAPACITY, default N, at most
+//!                                             INSTANCES, default 1; `--world-pose-cap POSE_CAP`; the per-address limits
+//!                                             opened for one address): the interest management measure (#770) and the
+//!                                             256-player measure (#793). It also prints a `WORLD-CPU` line: the server
+//!                                             thread's CPU time over the measure (Linux), per player, and the load
 
 use ob_net::{JoinCode, JoinTarget};
 use ob_server::{RvStatus, Server};
@@ -46,6 +49,9 @@ fn die(m: &str) -> ! {
 }
 
 fn main() {
+    // Logs only when asked (RUST_LOG): the in-process server of `world-local` says why it closed a connection.
+    env_logger::init();
+    raise_open_files();
     let mut a: Vec<String> = std::env::args().skip(1).collect();
     let relay = a.first().is_some_and(|c| c == "host") && a.last().is_some_and(|l| l == "relay");
     if relay {
@@ -64,10 +70,12 @@ fn main() {
         ["room-flood", jc, game, secs] => room(jc, Some(game), secs, None, Role::Flood),
         ["room-silent", jc, game, secs] => room(jc, Some(game), secs, None, Role::Silent),
         ["room-create", jc] => room(jc, None, "0", None, Role::CreateOnly),
-        ["world", code, n, secs] => world(code, n, secs, "sim", "10"),
-        ["world", code, n, secs, prefix] => world(code, n, secs, prefix, "10"),
-        ["world", code, n, secs, prefix, spacing] => world(code, n, secs, prefix, spacing),
-        ["world-local", n, secs, spacing, cap] => world_local(n, secs, spacing, cap),
+        ["world", code, n, secs] => world(code, n, secs, "sim", "10", &|| None),
+        ["world", code, n, secs, prefix] => world(code, n, secs, prefix, "10", &|| None),
+        ["world", code, n, secs, prefix, spacing] => world(code, n, secs, prefix, spacing, &|| None),
+        ["world-local", n, secs, spacing, cap] => world_local(n, secs, spacing, cap, None, "1"),
+        ["world-local", n, secs, spacing, cap, capacity] => world_local(n, secs, spacing, cap, Some(capacity), "1"),
+        ["world-local", n, secs, spacing, cap, capacity, inst] => world_local(n, secs, spacing, cap, Some(capacity), inst),
         _ => die("usage: ob-rv-probe host RV_ADDR PORT SECONDS | join RV_ADDR ROOM_CODE | look RV_ADDR ROOM_CODE"),
     }
 }
@@ -428,14 +436,57 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
     });
 }
 
-/// A world server of its own on loopback, then [`world`] against it (#770's measure: one machine, real QUIC).
-fn world_local(n: &str, secs: &str, spacing: &str, cap: &str) {
+/// Each simulated player is a client with its own socket and runtime, a few open files each: 256 of them pass the
+/// 1024 a shell usually allows. The soft limit is raised to the hard one (unix; nothing else changes).
+fn raise_open_files() {
+    #[cfg(unix)]
+    // SAFETY: getrlimit and setrlimit with a valid pointer to a local rlimit.
+    unsafe {
+        let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) == 0 && r.rlim_cur < r.rlim_max {
+            r.rlim_cur = r.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &r);
+        }
+    }
+}
+
+/// The CPU seconds (user and system) the server's own thread has used so far, from `/proc` (Linux only; `None`
+/// elsewhere). The server runs its rooms and worlds on one thread named `ob-server` (`Server::start`).
+fn server_thread_cpu_s() -> Option<f64> {
+    let ticks = std::process::Command::new("getconf")
+        .arg("CLK_TCK")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok())
+        .unwrap_or(100.0);
+    for t in std::fs::read_dir("/proc/self/task").ok()?.flatten() {
+        if std::fs::read_to_string(t.path().join("comm")).ok()?.trim() != "ob-server" {
+            continue;
+        }
+        let stat = std::fs::read_to_string(t.path().join("stat")).ok()?;
+        // After the name's closing parenthesis: state is field 3, utime 14 and stime 15.
+        let rest: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+        let (u, k): (f64, f64) = (rest.get(11)?.parse().ok()?, rest.get(12)?.parse().ok()?);
+        return Some((u + k) / ticks);
+    }
+    None
+}
+
+/// A world server of its own on loopback, then [`world`] against it (#770's measure, #793's 256 players and
+/// instances: one machine, real QUIC).
+fn world_local(n: &str, secs: &str, spacing: &str, cap: &str, capacity: Option<&str>, instances: &str) {
     let players: usize = n.parse().ok().filter(|n| *n > 0).unwrap_or_else(|| die("bad count"));
     let cap: u32 = cap.parse().unwrap_or_else(|_| die("bad cap"));
+    let capacity: usize = capacity.map_or(Some(players), |c| c.parse().ok().filter(|c| *c > 0)).unwrap_or_else(|| die("bad capacity"));
+    let instances: usize = instances.parse().ok().filter(|n| *n > 0).unwrap_or_else(|| die("bad instances"));
+    if capacity.saturating_mul(instances) < players {
+        die("CAPACITY x INSTANCES must hold N players");
+    }
     let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.world = true;
-    s.config.world_capacity = players;
-    s.config.max_players = players + 8;
+    s.config.world_capacity = capacity;
+    s.config.world_instances = instances;
+    s.config.fit_world_players(false);
     s.config.interest.max_per_s = cap;
     // Every player comes from 127.0.0.1: the per-address limits would stop the run.
     s.max_per_ip = players + 8;
@@ -443,14 +494,18 @@ fn world_local(n: &str, secs: &str, spacing: &str, cap: &str) {
     s.discovery = None;
     let h = s.start().unwrap_or_else(|e| die(&format!("could not start: {e}")));
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).to_text();
-    println!("WORLD-LOCAL n={players} pose_cap={cap} spacing={spacing}");
-    world(&code, n, secs, "p", spacing);
+    println!(
+        "WORLD-LOCAL n={players} pose_cap={cap} spacing={spacing} capacity={capacity} instances={instances} server={}",
+        h.local_addr()
+    );
+    world(&code, n, secs, "p", spacing, &server_thread_cpu_s);
     h.stop();
 }
 
 /// The simulated players of the shared-world measure (#759): real QUIC clients, one thread each (the client's own),
 /// sending poses as a game in free roam does (the server's pose rate) and counting what they receive.
-fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str) {
+/// `server_cpu`: the server's CPU seconds so far, when the server runs in this process (`world-local`).
+fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str, server_cpu: &dyn Fn() -> Option<f64>) {
     use ob_net::{Client, ClientEvent, ClientOptions, WorldJoin};
     use ob_net_proto::{Pose, ServerMsg};
     use std::collections::{BTreeMap, BTreeSet};
@@ -484,6 +539,9 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str) {
     let start = Instant::now();
     let warm = Duration::from_secs(3);
     let mut base: Option<(Instant, Vec<ob_net::NetStats>)> = None;
+    let mut cpu0: Option<f64> = None;
+    // Entering is one player after another: give big worlds the time it takes (a quarter second each).
+    let enter_limit = Duration::from_secs(60) + Duration::from_millis(250 * n as u64);
     let mut all_in: Option<Instant> = None;
     let mut reported: Option<Instant> = None;
     let mut base_poses = vec![0u64; n];
@@ -535,13 +593,14 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str) {
         }
         if base.is_none() {
             if bots.len() < n || bots.iter().any(|b| b.me.is_none()) {
-                if t > Duration::from_secs(60) {
-                    die("not every player entered the world in 60 s");
+                if t > enter_limit {
+                    die(&format!("not every player entered the world in {} s", enter_limit.as_secs()));
                 }
             } else if all_in.get_or_insert_with(Instant::now).elapsed() >= warm {
                 // The warm-up runs from the last player's entry: everybody has heard of everybody by then.
                 base = Some((Instant::now(), bots.iter().map(|b| b.c.stats()).collect()));
                 base_poses = bots.iter().map(|b| b.poses).collect();
+                cpu0 = server_cpu();
             }
         }
         if let Some(at) = reported {
@@ -587,6 +646,17 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str) {
                     down_max / span,
                     poses_max / span
                 );
+                if let (Some(c0), Some(c1)) = (cpu0, server_cpu()) {
+                    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+                    let pct = (c1 - c0) / span * 100.0;
+                    println!(
+                        "WORLD-CPU server_thread_pct_of_one_core={pct:.1} per_player_pct={:.3} cpu_ms_per_player_s={:.3} cores_online={} loadavg={}",
+                        pct / n as f64,
+                        (c1 - c0) * 1000.0 / span / n as f64,
+                        std::thread::available_parallelism().map_or(0, |p| p.get()),
+                        load.split_whitespace().take(3).collect::<Vec<_>>().join(",")
+                    );
+                }
                 if full {
                     println!("WORLD-OK every player saw the others of its instance and their poses");
                 } else {

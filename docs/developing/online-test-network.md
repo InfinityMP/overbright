@@ -109,7 +109,56 @@ Recorded 2026-12-18 on one desktop PC with other work running (64 players, 20 s 
 A pose costs a player about 102 bytes of download on the wire, so the default cap holds a player's download at about
 24.5 KB/s (about 200 kbit/s) however many players its instance holds. Without the cap the 64 players' sends did not even
 reach the full 30 a second each on the one machine (about 1320 of 1890 a second came in), so the uncapped figure is a lower
-bound. The 256-player case and the server's CPU per player are #793.
+bound. The 256-player case and the server's CPU per player are below.
+
+## The 256-player measure (#793)
+
+The target is at least 256 players in one world instance on a small server with 2 vCPUs. Two measures:
+
+- **On the Hub** (`cargo test -p ob-server --test interest a_256_player_world`, deterministic, no network): 256
+  players for 12 s, all in one 80 m square and spread over eight meeting points 1.2 km apart. Every player stays
+  within the cap and its byte bound, hears every one of the 255 others, and never waits 2.5 s for a pose of any of
+  them (a game stops drawing a car after 3 s). One pose a second from 255 others would pass the default cap of 240,
+  so the floor is stretched to one every 1.063 s instead of dropping the farthest (room protocol, The shared world).
+  `cargo test -p ob-server --test world full_256_player_instances` fills two instances of 256: the 257th player opens
+  instance 2, the 513th is told the server is full, a freed seat in instance 1 is filled first.
+- **Over real QUIC on one machine** (`ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP [CAPACITY [INSTANCES]]`:
+  the probe and its world server in one process on loopback). Besides the `WORLD` line it prints `WORLD-CPU`: the
+  server thread's CPU time (user and system, from `/proc`) over the measured seconds as a share of one core, the same
+  per player, and the machine's load average. The server runs every room, world and its network on that one
+  thread, so one core of a 2-vCPU server is what it can use (the other is left to the system and its network
+  stack); the case passes with `WORLD-OK` and the server thread under three quarters of one core.
+
+Recorded 2026-12-19, 20 s each after a 3 s warm-up, default pose cap 240. The machines were shared with other work
+(builds and test gates), so the CPU figures are upper bounds; the load average is the one at the end of each run.
+
+| Case | Machine (load) | Poses in per player a second (mean, most) | Download per player (mean, most) | Upload per player | Server thread, share of one core | Server CPU per player |
+|---|---|---|---|---|---|---|
+| 256 in one instance, crowd (lanes 2 m apart) | 16-thread desktop (load 159) | 239.9, 242.4 | 23.9 KB/s, 24.5 KB/s | 4.8 KB/s | 48.1 % | 0.19 % (1.9 ms a second) |
+| 256 in one instance, spread (lanes 40 m apart, 10 km wide) | 16-thread desktop (load 149) | 240.1, 242.5 | 23.7 KB/s, 24.2 KB/s | 4.7 KB/s | 51.4 % | 0.20 % (2.0 ms a second) |
+| 256 in two instances of 128 | 16-thread desktop (load 138) | 227.5, 230.4 | 22.6 KB/s, 23.4 KB/s | 4.8 KB/s | 46.2 % | 0.18 % (1.8 ms a second) |
+| 300: instance 1 full at 256, 44 sent to instance 2 | 16-thread desktop (load 85) | 234.9, 242.3 | 23.3 KB/s, 24.6 KB/s | 4.6 KB/s | 58.7 % | 0.20 % (2.0 ms a second) |
+| 256 in one instance, crowd (lanes 2 m apart) | 12-thread machine, shared with other builds (load 33) | 239.2, 240.2 | 24.4 KB/s, 24.9 KB/s | 5.2 KB/s | 63.9 % | 0.25 % (2.5 ms a second) |
+Every run ended with `WORLD-OK`: every player knew every other player of its instance and had poses from each.
+For comparison, 64 and 128 players on the same desktop took 11.2 % and 20.6 % of one core: about 0.16 to 0.20 % of
+a core per player, growing a little faster than the player count (each plan sorts every player's neighbours).
+A player's download stays at about 24 KB/s (about 200 kbit/s) whatever the instance's size, so a 256-player
+instance sends about 6.1 MB/s (49 Mbit/s) and takes about 1.2 MB/s (10 Mbit/s); the operator's uplink, not the
+CPU, is the first limit on a small server.
+
+What the measure found and fixed:
+
+- **Players vanishing past 240.** With the default cap, one pose a second from each of 255 others did not fit, so
+  the 15 farthest got nothing and their cars would have disappeared. The floor now stretches (above).
+- **The server's socket overflowing.** All players' poses and acknowledgements come in on one socket, about 40 000
+  datagrams a second at 300 players; the system's usual 208 KB receive buffer overflowed (some 190 000 datagrams
+  dropped on the server's socket in 40 s), and joins past about 240 players timed out in three of four 300-player
+  runs. Servers now ask for 4 MB each way (`ob_net::SERVER_SOCKET_BUFFER`; Linux caps it at `net.core.rmem_max`
+  and `wmem_max`, and the server logs what it got at `RUST_LOG=ob_net=info`); the next three 300-player runs all
+  passed. On a busy machine the socket still drops some datagrams when the server thread is not scheduled for a
+  while; an operator can raise `net.core.rmem_max` for more room.
+- **A full queue.** A connection whose control messages back up past its queue is dropped as before; the server now
+  logs it (`connection N dropped: it does not take its control messages`) instead of doing it silently.
 
 ## The wine image
 

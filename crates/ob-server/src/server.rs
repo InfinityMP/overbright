@@ -675,8 +675,16 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
                 if let (Some(tx), Ok(f)) = (outs.get(&cid), encode_control(&m)) {
                     stats.bytes_out.fetch_add(f.len() as u64, Ordering::Relaxed);
                     // A client that does not drain its control stream is dropped rather than buffered for.
-                    if tx.try_send(ConnOut::Frame(f)).is_err() {
-                        outs.remove(&cid);
+                    match tx.try_send(ConnOut::Frame(f)) {
+                        Ok(()) => {}
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            log::warn!("connection {cid} dropped: it does not take its control messages");
+                            outs.remove(&cid);
+                        }
+                        // Already closing (its writer has ended): nothing to say.
+                        Err(mpsc::error::TrySendError::Closed(_)) => {
+                            outs.remove(&cid);
+                        }
                     }
                 }
             }

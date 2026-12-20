@@ -50,6 +50,10 @@ ob-map = { path = "../ob-map", optional = true }
 ob-verify = { path = "../ob-verify", optional = true }
 ob-verify-worker = { path = "../ob-verify-worker", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# ob-rv-probe only: a world measure opens a few files per simulated player, past a shell's usual 1024 (#793).
+libc.workspace = true
+
 [features]
 default = ["store"]
 store = ["dep:rusqlite", "dep:ob-map", "dep:ob-verify", "dep:ob-verify-worker"]

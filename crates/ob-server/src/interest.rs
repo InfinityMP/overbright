@@ -12,8 +12,12 @@
 //!   counts as farthest.
 //! - **The cap.** Each receiver takes at most [`InterestLimits::max_per_s`] poses a second. The plan gives every
 //!   sender, nearest first, the far cadence while the cap allows it (so nobody vanishes from a crowded meeting), then
-//!   raises them, nearest first, to the cadence of their tier or the best one that still fits. A token bucket per
-//!   receiver (half a second of the cap) holds the line when poses arrive unevenly.
+//!   raises them, nearest first, to the cadence of their tier or the best one that still fits. When the far cadence
+//!   for everybody does not fit the cap (more than 240 others at the default one a second, #793), the floor is
+//!   stretched to the slowest cadence that fits, but never slower than [`InterestLimits::keep_drawn_us`] (half of
+//!   the game's 3 s): so a 256-player instance keeps every car drawn under the default cap. Only past that do the
+//!   farthest go without. A token bucket per receiver (half a second of the cap) holds the line when poses arrive
+//!   unevenly.
 //! - **When.** The plan is made again when a pose arrives and the last plan is [`InterestLimits::plan_us`] old, when a
 //!   player entered or left, and on a player's first pose. Everything runs on the times the hub is given (the clock of
 //!   the events), in the instance's player order with ties broken by number, with squared distances and integer
@@ -43,6 +47,9 @@ pub struct InterestLimits {
     pub max_per_s: u32,
     /// How often the plan is made again.
     pub plan_us: u64,
+    /// The slowest cadence the floor may be stretched to when everybody at the far cadence would pass the cap (µs
+    /// between poses): below the 3 s after which a game stops drawing a car, with room for a lost pose.
+    pub keep_drawn_us: u64,
 }
 
 impl Default for InterestLimits {
@@ -56,6 +63,7 @@ impl Default for InterestLimits {
             beyond_us: 1_000_000,
             max_per_s: 240,
             plan_us: 250_000,
+            keep_drawn_us: 1_500_000,
         }
     }
 }
@@ -100,8 +108,6 @@ pub(crate) fn allocate(others: &[(f32, u32)], pose_hz: u8, lim: &InterestLimits)
     if lim.beyond_us > 0 {
         levels.push(lim.beyond_us);
     }
-    let rates: Vec<u64> = levels.iter().map(|&e| rate_milli(e, pose_hz)).collect();
-    let floor = levels.len() - 1;
     let (n2, m2, f2) = (lim.near_m * lim.near_m, lim.mid_m * lim.mid_m, lim.far_m * lim.far_m);
     let top = |d2: f32| -> Option<usize> {
         if d2 <= n2 {
@@ -117,6 +123,19 @@ pub(crate) fn allocate(others: &[(f32, u32)], pose_hz: u8, lim: &InterestLimits)
         }
     };
     let cap = if lim.max_per_s == 0 { u64::MAX } else { u64::from(lim.max_per_s) * 1000 };
+    // A crowd bigger than the cap at the far cadence (#793): the floor becomes the slowest cadence that fits everybody
+    // (whole milliseconds, rounded up), at most `keep_drawn_us`. Integers only: the same on every machine.
+    let in_range = others.iter().filter(|o| top(o.0).is_some()).count() as u64;
+    let slowest = *levels.last().unwrap_or(&0);
+    if lim.max_per_s > 0 && in_range * rate_milli(slowest, pose_hz) > cap {
+        let fits = (in_range * 1_000_000).div_ceil(u64::from(lim.max_per_s)).div_ceil(1000) * 1000;
+        let stretched = fits.min(lim.keep_drawn_us.max(slowest));
+        if stretched > slowest {
+            levels.push(stretched);
+        }
+    }
+    let rates: Vec<u64> = levels.iter().map(|&e| rate_milli(e, pose_hz)).collect();
+    let floor = levels.len() - 1;
     let mut used = 0u64;
     // (sender, its tier, the level it has now)
     let mut got: Vec<(u32, usize, usize)> = Vec::new();
@@ -249,5 +268,26 @@ mod tests {
         assert_eq!(got.iter().filter(|g| g.1 == 0).count(), 6);
         assert_eq!(got[..6].iter().map(|g| g.0).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5, 6]);
         assert!(got[6..].iter().all(|g| g.1 > 0));
+    }
+
+    #[test]
+    fn a_crowd_past_the_cap_stretches_the_floor_and_keeps_everybody() {
+        // 255 senders all 10 m away (a 256-player instance in one square, #793): one a second each would be 255 > 240.
+        let o: Vec<(f32, u32)> = (1..=255).map(|s| (100.0, s)).collect();
+        let got = allocate(&o, 30, &lim(240));
+        assert_eq!(got.len(), 255, "everybody stays drawn");
+        let total: u64 = got.iter().map(|&(_, e)| rate_milli(e, 30)).sum();
+        assert!(total <= 240_000, "{total}");
+        // 255 / 240 s = 1.0625 s, rounded up to whole milliseconds.
+        assert_eq!(got.iter().map(|g| g.1).max(), Some(1_063_000));
+        assert!(got.iter().all(|g| g.1 <= 1_500_000));
+        // Past what even the slowest kept cadence fits (240 x 1.5 s = 360), the farthest go without.
+        let o: Vec<(f32, u32)> = (1..=400).map(|s| (100.0 + s as f32, s)).collect();
+        let got = allocate(&o, 30, &lim(240));
+        assert_eq!(got.len(), 360);
+        assert_eq!(got.last().map(|g| g.0), Some(360), "the nearest are kept");
+        // Under the cap nothing changes: 63 others keep the one-a-second floor.
+        let o: Vec<(f32, u32)> = (1..=63).map(|s| (100.0, s)).collect();
+        assert!(allocate(&o, 30, &lim(240)).iter().all(|g| g.1 <= 1_000_000));
     }
 }
