@@ -680,7 +680,7 @@ det_maps() { # CASE WHAT
     sorted) printf '#![deny(clippy::disallowed_methods)]\nuse std::collections::{BTreeMap, HashMap};\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.get(&1).copied().unwrap_or(0) }\npub fn ordered(m: &BTreeMap<u32, u32>) -> u32 { m.values().sum() }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
     noattr) printf 'use std::collections::HashMap;\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.get(&1).copied().unwrap_or(0) }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
   esac
-  MAPS_PACKAGES="-p ob-sim --lib" CARGO_TARGET_DIR="$O/$c-target" bash "$t/scripts/checks/determinism.sh" maps "$t"
+  MAPS_ROOTS="crates/ob-sim/src/lib.rs" MAPS_PACKAGES="-p ob-sim --lib" CARGO_TARGET_DIR="$O/$c-target" bash "$t/scripts/checks/determinism.sh" maps "$t"
 }
 expect pass det-maps-sorted det_maps det-maps-sorted sorted
 expect pass det-maps-audited det_maps det-maps-audited audited
@@ -880,10 +880,14 @@ expect fail provenance-starved-wall-limit-trips starved_cmd wall 0.5 python3 "$P
 expect pass provenance-starved-cpu-limit-passes starved_cmd guard cpu:60 python3 "$PROV_CASE_PY" "$PROV_CASE_REPO"
 
 # The step selfcheck itself (checks.sh: SC_LIMIT): a nested checks.sh run inside selfcheck.sh on the same starved core. Its CPU
-# work is a few seconds; a wall limit (the old form of the step: 1800 s) is the machine's load, not the work. The sub-run's
-# cases are the cheapest nested checks.sh run (no cargo, no game), under the four busy loops of starved_cmd.
+# work is a few seconds; a wall limit (the old form of the step: 1800 s) is the machine's load, not the work. The wall case
+# runs a fixed CPU workload of known size (2 CPU s; the nested run's own speed varies with its generator reuse) under the four
+# loops: it needs >= 10 s of wall there, a 4 s wall limit always trips. The CPU-limit twin runs the real nested selfcheck
+# (the cheapest nested checks.sh run: no cargo, no game) and must pass.
 SUB_SELF="$HERE/selfcheck.sh"
-expect fail selfcheck-starved-wall-limit-trips starved_cmd wall 4 "$SUB_SELF" "$O/starved-sub-wall" checks-shots-n
+SUB_WORK='import time; t = time.process_time()
+while time.process_time() - t < 2: pass'
+expect fail selfcheck-starved-wall-limit-trips starved_cmd wall 4 python3 -c "$SUB_WORK"
 expect pass selfcheck-starved-cpu-limit-passes starved_cmd guard cpu:300 "$SUB_SELF" "$O/starved-sub-cpu" checks-shots-n
 # the guard counts the work of a nested guard.sh (its own session) too: a runaway inside the selfcheck's nested checks.sh
 # step is a runaway of the selfcheck step (the old guard saw only its own session: the loop below ran ~70 s past a 2 s limit)

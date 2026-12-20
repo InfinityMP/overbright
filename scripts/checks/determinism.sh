@@ -15,10 +15,12 @@ maps() {
   # The deny attribute must stand at the root of every part under the audit, or the lint does nothing there.
   # The simulation, and the dev harness code whose output is compared between runs (shots, flows and their
   # parity lines, state hashes, traffic traces, the generated test set, the career bot's log).
-  local miss=0 f
-  for f in crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs src/bin/game/sim/mod.rs src/bin/game/update/mod.rs \
+  # MAPS_ROOTS (space-separated paths; selfcheck.sh's stub trees, which hold only a small package) replaces the list; the
+  # default list is the real repository's, and there a missing root is a failure.
+  local miss=0 f roots=${MAPS_ROOTS:-"crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs src/bin/game/sim/mod.rs src/bin/game/update/mod.rs \
       src/bin/game/dev/shot/mod.rs src/bin/game/dev/flow/mod.rs src/bin/game/dev/parity.rs src/bin/game/dev/state_hash.rs \
-      src/bin/game/dev/traffic_tap.rs src/bin/game/dev/testset.rs src/bin/game/dev/playthrough.rs; do
+      src/bin/game/dev/traffic_tap.rs src/bin/game/dev/testset.rs src/bin/game/dev/playthrough.rs"}
+  for f in $roots; do
     [ -f "$f" ] || { echo "DETERMINISM maps: $f is missing (an audited root; update scripts/checks/determinism.sh)"; miss=1; continue; }
     grep -q '^#!\[deny(clippy::disallowed_methods)\]' "$f" || { echo "DETERMINISM maps: $f lacks #![deny(clippy::disallowed_methods)]"; miss=1; }
   done
