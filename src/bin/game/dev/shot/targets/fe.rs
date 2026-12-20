@@ -14,6 +14,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("trial_list", trial_list),
     Target::name("trial_board", trial_board),
     Target::name("trial_board_long", trial_board_long),
+    Target::name("challenges_list", challenges_list),
+    Target::name("rankings_list", rankings_list),
+    Target::name("rankings_board", rankings_board),
+    Target::name("rankings_board_long", rankings_board_long),
+    Target::name("rankings_board_empty", rankings_board_empty),
     Target::name("trial_verdict", trial_verdict),
     Target::name("trial_notice", trial_notice),
     Target::name("trial_notice_kept", trial_notice),
@@ -1239,6 +1244,7 @@ fn trials_sample(game: &mut Game) {
         servers: vec![Server { addr: "127.0.0.1:27030".parse().unwrap(), cert: None }],
         keys: std::env::temp_dir().join("ob-shot-keys"),
         name: "Ann".into(),
+        key: None,
     });
     t.listing = Some(Listing {
         trials: vec![mk(4014, false, 2, true), mk(4701, false, 3, false), mk(4701, true, 3, false), mk(4705, false, 2, false)],
@@ -1273,6 +1279,72 @@ pub(super) fn trial_board(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
         b.opened = 0.0;
     }
     Ok(m)
+}
+
+/// The Online Main Menu's server (a made-up one, as `onlinemain`'s) with the trials' sample answer, opened from `entry`.
+fn online_trials_sample(game: &mut Game, cx: &ShotCtx, entry: crate::trials::Entry) -> Result<()> {
+    trials_sample(game);
+    // The menu the Online Main shot builds, then its state stays for the trials' Back.
+    let _ = onlinemain(game, cx)?;
+    let t = game.trials.as_mut().unwrap();
+    t.entry = entry;
+    t.from_online = true;
+    Ok(())
+}
+
+/// Challenges: the server's trials, the daily run first, reached from the Online Main Menu.
+pub(super) fn challenges_list(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Challenges)?;
+    Ok(game.icon_menu(MenuKind::Trials))
+}
+
+/// Rankings: the same trials as a strip, each opening its board.
+pub(super) fn rankings_list(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    Ok(game.icon_menu(MenuKind::RankTrials))
+}
+
+/// A server board in the original's rankings screen, the player's own row selected.
+pub(super) fn rankings_board(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    let mut m = game.trial_board_mode();
+    // Opened at the shot's clock zero, so the highlight has run when the frame is taken.
+    if let Mode::Menu(Menu::TrialBoard(b)) = &mut m {
+        b.opened = 0.0;
+    }
+    Ok(m)
+}
+
+/// A board longer than the ten rows the screen shows: the player's own row (12th) selected, the title naming the rows up.
+pub(super) fn rankings_board_long(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_net_proto::verified::{BoardRow, Mark};
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    let b = game.trials.as_mut().and_then(|t| t.board.as_mut()).unwrap();
+    b.rows = (0..14u32)
+        .map(|i| BoardRow {
+            place: i + 1,
+            name: if i == 11 { "Ann".into() } else { format!("Racer{}", i + 1) },
+            key: [if i == 11 { 7 } else { 20 + i as u8 }; 8],
+            ms: 47_000 + 700 * u64::from(i),
+            mark: if i % 3 == 0 { Mark::Witnessed } else { Mark::Verified },
+            run: [i as u8; 32],
+        })
+        .collect();
+    let mut m = game.trial_board_mode();
+    if let Mode::Menu(Menu::TrialBoard(b)) = &mut m {
+        b.opened = 0.0;
+    }
+    Ok(m)
+}
+
+/// A board nobody is on yet: the dialog over the Rankings strip.
+pub(super) fn rankings_board_empty(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    game.trials.as_mut().and_then(|t| t.board.as_mut()).unwrap().rows.clear();
+    let text = "Nobody has a verified time on this trial yet.";
+    let ok = game.label(0x0639, "OK");
+    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], lit_dialog_opened(shot_ms()));
+    Ok(dialog_over(Mode::Menu(Menu::Dialog(d, vec![game.icon_menu(MenuKind::RankTrials)])), true, None))
 }
 
 /// The verdict dialog over the Quick Race strip.

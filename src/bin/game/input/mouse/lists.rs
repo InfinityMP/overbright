@@ -34,7 +34,12 @@ impl Game {
     pub(super) fn mouse_trial_board(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
         let Mode::Menu(Menu::TrialBoard(b)) = &self.mode else { return Ok(()) };
         let (top, selected, n) = (b.top, b.selected, b.rows.len());
-        let row = (0..ob_menus::frontend::screens::TrialBoard::ROWS).filter(|&r| top + r < n).find(|&r| {
+        let rankings = b.look == ob_menus::frontend::screens::BoardLook::Rankings;
+        let row = (0..b.window()).filter(|&r| top + r < n).find(|&r| {
+            if rankings {
+                // The rankings screen's rows (#780): the rank and the name of each.
+                return ["RANK_TEXT", "RANK_NAME"].iter().any(|f| c.drawn("UI_OLRankings_Overall", fe_hash(&format!("{f}_{}", r + 1))));
+            }
             ["RANKING", "PLAYER", "CAR", "TIME"].iter().any(|f| c.drawn("UI_PostRaceResults", fe_hash(&format!("{f}_DATA_{}", r + 1))))
                 || c.drawn("UI_PostRaceResults", 0x949F_4946 + r as u32)
         });

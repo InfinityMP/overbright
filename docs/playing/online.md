@@ -658,6 +658,23 @@ dropped marks the run as not verifiable. **Keyboard Steering** and the hydraulic
 a trial will not start with either on (the game says so). The server's view of a run is its own re-drive, so the time on
 the board is the server's, never the one the game showed.
 
+### Challenges and Rankings in the Online tab
+
+With Online play on, a server you entered from the Online tab that keeps verified runs ([running a server](../running-a-server.md))
+also shows two items on the **Online Main Menu** strip, before Options: **Challenges** and **Rankings**. They are the
+same trials, runs and boards as above, reached from the server you are on, with the key and the profile name the Online
+tab already made for it (the first use shows the same privacy notice).
+
+- **Challenges** lists that server's trials, the daily run first: the Time Trials screens above (Race this trial, Board
+  and ghosts). Back returns here, and so does Quit from a trial.
+- **Rankings** lists the same trials as a strip; picking one opens its board in the original's Rankings screen: the rank,
+  the name, the time and how the server checked the run (**verified** or **witnessed**), ten rows at a time with the
+  scroll bar for more, your own row in the menus' highlight colour. The line under the table says **"This server only,
+  not verified worldwide"**: a board is that server's own, and another server has its own. Back returns to the strip.
+- Quick Race's own Time Trials entry stays the launcher's verified-play list; the Online tab's server does not add one.
+
+With Online play off the Online tab is the original's and neither item exists.
+
 ### What verified and witnessed do not prove
 
 - **Verified** means: the server drove your recorded controls again on its own copy of the game and got the same run

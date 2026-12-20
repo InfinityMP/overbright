@@ -174,6 +174,7 @@ pub const KEYS: &[&str] = &[
     "online_main.status",
     "online_main.status_count",
     "online_main.lost",
+    "boards.label",
     "world.entering",
     "world.cancel",
     "world.ok",

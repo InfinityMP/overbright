@@ -60,12 +60,12 @@ impl Game {
     }
 
     pub(crate) fn notice_first(&self) -> Mode {
-        self.notice_page(SENT, "Continue", "Not now", self.notice_second(), self.icon_menu(MenuKind::QrMode))
+        self.notice_page(SENT, "Continue", "Not now", self.notice_second(), self.icon_menu(self.trials_home()))
     }
 
     /// The second dialog (what a server keeps): I agree asks the server, Not now goes back.
     pub(crate) fn notice_second(&self) -> Mode {
-        self.notice_page(KEPT, "I agree", "Not now", self.trials_notice_accept_mode(), self.icon_menu(MenuKind::QrMode))
+        self.notice_page(KEPT, "I agree", "Not now", self.trials_notice_accept_mode(), self.icon_menu(self.trials_home()))
     }
 
     pub(crate) fn notice_page(&self, text: &str, yes: &str, no: &str, on_yes: Mode, on_no: Mode) -> Mode {
@@ -76,7 +76,7 @@ impl Game {
     /// What "I agree" shows: the wait for the list. `trials_after_tick` sees it come up (`notice == Asking`), writes the
     /// agreement and asks the server, so the answer and its side effects happen when the player took the button.
     fn trials_notice_accept_mode(&self) -> Mode {
-        let back = self.icon_menu(MenuKind::QrMode);
+        let back = self.icon_menu(self.trials_home());
         self.trial_wait(super::flow::WAIT_LIST, back)
     }
 

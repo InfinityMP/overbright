@@ -110,6 +110,8 @@ impl Game {
             // Logoff under Wine. The connect dialog hides the bar; the
             // lost-connection notice leaves it (Wine).
             // The Time Trials board: Back and Continue (the ghost); no Quit Game, no Host button (the list's 0x404).
+            // The server's Rankings board has no ghost to pick: Back alone (#780).
+            Menu::TrialBoard(b) if b.look == screens::BoardLook::Rankings => (Some(0x400), b.opened),
             Menu::TrialBoard(b) => (Some(0x404), b.opened),
             Menu::EaLogin(l, None) => (screens::help_mask("UI_OLEALogin").map(|m| (m & !1) | 2), l.opened),
             Menu::Dialog(d, outcomes) if d.buttons.len() == 1 => match d.under.and_then(|i| outcomes.get(i)) {

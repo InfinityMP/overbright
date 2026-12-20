@@ -110,6 +110,7 @@ fn play(fps: u32, witnessed: bool) {
         servers: vec![Server { addr: h.local_addr(), cert: None }],
         keys: keys.clone(),
         name: "Ann".into(),
+        key: None,
     }));
     game.trials.as_mut().unwrap().seed = Some(0x5EED_0734);
     // The privacy notice has its own test (`notice_is_shown_once_before_anything_talks_to_a_server`).
@@ -242,6 +243,7 @@ fn restart_in_a_trial_asks_for_a_new_attempt_and_records_afresh() {
         servers: vec![Server { addr: h.local_addr(), cert: None }],
         keys: keys.clone(),
         name: "Ann".into(),
+        key: None,
     }));
     game.trials.as_mut().unwrap().seed = Some(0x5EED_0735);
     // The privacy notice has its own test (`notice_is_shown_once_before_anything_talks_to_a_server`).
@@ -334,6 +336,7 @@ fn notice_once() {
             servers: vec![Server { addr: h.local_addr(), cert: None }],
             keys: keys.to_path_buf(),
             name: "Ann".into(),
+            key: None,
         }));
         game.mode = game.icon_menu(MenuKind::QrMode);
         game

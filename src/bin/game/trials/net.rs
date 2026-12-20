@@ -113,7 +113,7 @@ fn words(e: VpError, s: &Server) -> String {
     ob_net::verified::failure_words(&e, s.addr)
 }
 
-async fn session(cfg: &Config) -> Result<(VpConnection, ob_net::player_key::PlayerKey), String> {
+async fn session(cfg: &Config) -> Result<(VpConnection, std::sync::Arc<ob_net::player_key::PlayerKey>), String> {
     let s = cfg.servers.first().ok_or("no server")?;
     let pin = s.cert.map(|c| {
         let mut p = [0u8; ob_net::FINGERPRINT_LEN];
@@ -121,7 +121,12 @@ async fn session(cfg: &Config) -> Result<(VpConnection, ob_net::player_key::Play
         p
     });
     let mut c = connect(s.addr, pin, None, WAIT).await.map_err(|e| words(e, s))?;
-    let key = KeyStore::new(cfg.keys.clone()).key_for(&c.server_cert_hash()).map_err(|e| e.to_string())?;
+    let key = match &cfg.key {
+        Some(k) => k.0.clone(),
+        None => std::sync::Arc::new(
+            KeyStore::new(cfg.keys.clone()).key_for(&c.server_cert_hash()).map_err(|e| e.to_string())?,
+        ),
+    };
     c.sign_in(&key, &cfg.name).await.map_err(|e| words(e, s))?;
     Ok((c, key))
 }

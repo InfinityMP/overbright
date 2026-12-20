@@ -101,6 +101,18 @@ pub const SAVED_RACES_OPTION: IconOption =
 pub const TIME_TRIALS_OPTION: IconOption =
     opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::TIME_TRIALS, Action::TimeTrials);
 
+/// The Online Main Menu's server boards (#780): "Challenges" (the daily run and the time trials of the server, in
+/// the Time Trials strips' icon) and "Rankings" (the original's own word, its icon the race stats').
+pub fn server_boards_options() -> [IconOption; 2] {
+    [
+        opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::CHALLENGES, Action::OnlineChallenges),
+        opt(fe_ids::RACE_STATS_ICON, RANKINGS_LABEL, Action::OnlineRankings),
+    ]
+}
+
+/// "Rankings" in the language file (0x8106D26A; UI_OLMAIN's own item of the online menu).
+pub const RANKINGS_LABEL: u32 = 0x8106_D26A;
+
 /// A strip of the time trials' screens (clone extra): one entry per text, each titled with it (as the saved-race strip
 /// titles its entries), with `action(i)` for the ith.
 pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
@@ -111,6 +123,9 @@ pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action
 
 /// The icons the time trials' strips use.
 pub const TRIAL_ICON: u32 = fe_ids::QR_MODE_CIRCUIT_ICON;
+
+/// The icon of the Rankings strip (#780).
+pub const RANKING_ICON: u32 = fe_ids::RACE_STATS_ICON;
 
 /// The strip of saved races (clone extra): one entry per preset, each titled with the preset's name (the strip's title
 /// text is set per entry, as the sponsor screens set theirs) and showing its mode's Quick Race icon.

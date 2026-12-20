@@ -305,6 +305,8 @@ pub(crate) enum MenuKind {
     Trials,
     TrialActions,
     TrialCars,
+    /// The Online Main Menu's Rankings (#780): the server's trials, each opening its board in the rankings screen.
+    RankTrials,
     /// The Online Main Menu (UI_OLMAIN in game mode 8, #769): the frame of the Server Lobby with the items that work.
     OnlineMain,
     Options,
@@ -350,6 +352,7 @@ impl MenuKind {
             | MenuKind::SavedRaces
             | MenuKind::RemovedPlayers
             | MenuKind::Trials
+            | MenuKind::RankTrials
             | MenuKind::TrialActions
             | MenuKind::TrialCars => "UI_QRModeSelect",
             MenuKind::OnlineMain => "UI_OLMAIN",

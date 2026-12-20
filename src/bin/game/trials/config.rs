@@ -11,6 +11,18 @@ pub(crate) struct Server {
     pub(crate) cert: Option<[u8; 32]>,
 }
 
+/// The player's key for a server, when the Online tab already made it (#768): the trials use it as it is.
+#[derive(Clone, Debug)]
+pub(crate) struct KeyHandle(pub(crate) std::sync::Arc<ob_net::player_key::PlayerKey>);
+
+impl PartialEq for KeyHandle {
+    fn eq(&self, o: &Self) -> bool {
+        self.0.public() == o.0.public()
+    }
+}
+
+impl Eq for KeyHandle {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Config {
     pub(crate) servers: Vec<Server>,
@@ -18,6 +30,8 @@ pub(crate) struct Config {
     pub(crate) keys: PathBuf,
     /// The name the board shows (`OVERBRIGHT_ONLINE_NAME`).
     pub(crate) name: String,
+    /// The key of the server the Online tab is on (None: read from `keys`, as the launcher's verified play does).
+    pub(crate) key: Option<KeyHandle>,
 }
 
 fn parse_hex32(t: &str) -> Option<[u8; 32]> {
@@ -35,6 +49,17 @@ impl Config {
     /// The set-up from the environment: None unless both variables are set and name a server.
     pub(crate) fn from_env() -> Option<Config> {
         Self::from_vars(|k| std::env::var(k).ok())
+    }
+
+    /// The server the player is on in the Online tab (#780): its address and pinned key, the profile's name and the
+    /// key the Online tab made for it. The privacy notice's file lies beside the keys' folder, as the launcher's.
+    pub(crate) fn for_link(addr: SocketAddr, cert: [u8; 32], name: &str, key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>) -> Config {
+        Config {
+            servers: vec![Server { addr, cert: Some(cert) }],
+            keys: ob_core::platform::dirs::config().join(ob_net::server_choice::KEYS_DIR),
+            name: name.to_string(),
+            key: key.map(KeyHandle),
+        }
     }
 
     pub(crate) fn from_vars(get: impl Fn(&str) -> Option<String>) -> Option<Config> {
@@ -57,7 +82,7 @@ impl Config {
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Player".into());
-        Some(Config { servers, keys, name })
+        Some(Config { servers, keys, name, key: None })
     }
 }
 

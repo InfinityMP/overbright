@@ -7,6 +7,7 @@ mod basics;
 #[cfg(test)]
 mod online_e2e;
 pub(crate) mod trial_parity;
+mod server_boards;
 mod trials_e2e;
 
 #[cfg(test)]
