@@ -81,6 +81,12 @@ pub(crate) struct Visuals {
     pub(crate) level: OverbrightLevel,
     /// S_n: the level tick n's frame draws with (before its step).
     pub(crate) drawn: OverbrightLevel,
+    /// 0x89E850 as this game's drives last wrote it (the fog's mixed row,
+    /// `FogState::last_sample`): the front end's garage scenes draw with
+    /// it (`Fog::frontend_from`). Process-wide in the original, where one
+    /// game runs; kept per game so that another game in the same process
+    /// (the tests run many) does not change this one's front end.
+    pub(crate) fog_row: Option<[f32; 5]>,
 }
 
 /// One drawn frame's values of the visuals.
@@ -249,6 +255,11 @@ impl Game {
                     tint_now: false,
                 },
             );
+            // The struct survives the drive (`Fog::frontend`): kept as the
+            // last step wrote it (a track without fog maps writes nothing).
+            if let Some(row) = v.fog.last_sample() {
+                self.visuals.fog_row = Some(row);
+            }
         }
         if let Some(s) = editor {
             self.free_camera_end(s);
