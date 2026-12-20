@@ -237,6 +237,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) kicked: bool,
     /// A visit to a server's shared world (#771), from its entry until the player leaves or the server is lost.
     pub(crate) world: Option<crate::online_world::WorldVisit>,
+    /// Player challenges (#779).
+    pub(crate) challenges: crate::online_challenge::Challenges,
 }
 
 /// What a game knows of a takeover of its room after the host left (#790): only a taken-over race whose results this game
@@ -446,6 +448,7 @@ impl Game {
             t.others_back = true;
         }
         self.lan_room_chat_take();
+        self.online_challenge_tick();
         // Create Game's lobby game goes to the room once the room names this game the host (#747).
         if let Some(setup) = self.online_play.lobby_setup.clone()
             && self.online_play.net.as_ref().is_some_and(|n| n.stage_lobby(setup))
@@ -576,6 +579,10 @@ impl Game {
                 Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false))
                 | Menu::InGameMap(_)
                 | Menu::Status(_) => Doing::Paused,
+                // The challenge popup (#779) holds free roam (or its pause) under it, as the pause does; so the
+                // server can load an accepted challenge.
+                Menu::PlayerChallenge(..) => Doing::Paused,
+                Menu::Icons(_, MenuKind::ChallengePlayers) => Doing::Paused,
                 // Event Results after the room's own race (#752): still the room's race until Continue.
                 Menu::LobbyResults(_) => Doing::OnlineRace,
                 _ if self.sim.scene.is_some() => Doing::Scene,
@@ -719,6 +726,7 @@ impl Game {
                     t.others_back = !hosting || self.online_play.net.as_ref().is_some_and(|n| n.player_count() >= 2);
                 }
             }
+            NetEvent::Challenge(ev) => self.online_challenge_event(ev),
             // The connection ended and nobody carries the room on (a takeover keeps the feed): the session is over,
             // the remote players' feed with it, so the player plays on offline (#786). The room's race is gone with it
             // and counts for nothing (#790): the player is back in free roam.
@@ -894,6 +902,11 @@ impl Game {
     /// The host's pick is complete (the track chosen, and the options of a lapped or two-way race): tells the room.
     pub(crate) fn online_pick_done(&mut self, mode: screens::QrMode) {
         self.online_play.picking = false;
+        // A challenge's race (#779): it goes to the one player, not the room.
+        if let Some(to) = self.online_play.challenges.picking_for.take() {
+            self.online_challenge_send(to, mode);
+            return;
+        }
         let Some(setup) = self.online_setup(mode) else {
             self.online_play.note("That mode does not race online");
             let _ = self.back_to_city();

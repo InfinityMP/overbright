@@ -4128,3 +4128,6 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x8500D0	global	g_OnlineState	online connect state (0x11 = in the lobby)	verified	notes/front-end/lan-online-flow.md
 0x7FBDDC	global	g_LobbyServerAddr	lobby server address string (LAN: the host's address)	verified	notes/front-end/lan-online-flow.md
 0x7FBE04	global	g_LobbyServerPort	lobby server port (LAN host: 9900)	verified	notes/front-end/lan-online-flow.md
+0x4D6940	function	UI_OL_Challenge_Factory	screen record 0x7F8F64 (UI_OL_Challenge.fng 0x7902DC): new 0x168, class 0x4BE2C0	verified	notes/front-end/lan-online-flow.md (challenge popup)
+0x4BE2C0	function	UI_OL_Challenge_Ctor	vtable 0x794F9C; buttons 0xDA473D2F Accept, 0xDA473D30 Block, 0xDA473D31 Decline; then 0x4A2680	verified	notes/front-end/lan-online-flow.md (challenge popup)
+0x4A2680	function	UI_OL_Challenge_Fill	challenge record's GAMEMODE..NUMLAPS → CHALLENGE_NAME, labels 0x7248670A.., values 0x0CA49D8B..; TRKDIR read, not shown	verified	notes/front-end/lan-online-flow.md (challenge popup)

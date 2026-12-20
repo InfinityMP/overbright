@@ -238,6 +238,8 @@ mod online_race;
 mod online_session;
 #[path = "game/online_career_apply.rs"]
 mod online_career_apply;
+#[path = "game/online_challenge.rs"]
+mod online_challenge;
 #[path = "game/online_traffic.rs"]
 mod online_traffic;
 #[path = "game/online_world.rs"]

@@ -38,6 +38,9 @@ pub(crate) enum Menu {
     /// A world challenge's dialogs: UI_EngageEventDialog at its start
     /// marker, UI_EngageShopDialog's retry when its time ran out.
     Challenge(screens::ChallengeDialog),
+    /// A player challenge to answer (#779): the original's UI_OL_Challenge over free roam or its pause (the mode under
+    /// it, back when it is answered or ends).
+    PlayerChallenge(screens::PlayerChallenge, Box<Mode>),
     /// UI_GenericParts_Browser: a slot's parts.
     Parts(PartsBrowser),
     /// UI_Paint.
@@ -302,6 +305,8 @@ pub(crate) enum MenuKind {
     OnlineCareer,
     /// The online host's list of removed players, opened from the pause menu.
     RemovedPlayers,
+    /// The players of the room to challenge (#779), opened from the pause menu's Challenge.
+    ChallengePlayers,
     /// Time Trials (#734, verified play): the server's trials, the picked trial's choices, the cars of its class and
     /// its board, all in the Quick Race mode screen's package.
     Trials,
@@ -354,6 +359,7 @@ impl MenuKind {
             | MenuKind::SavedRaces
             | MenuKind::OnlineCareer
             | MenuKind::RemovedPlayers
+            | MenuKind::ChallengePlayers
             | MenuKind::Trials
             | MenuKind::RankTrials
             | MenuKind::TrialActions

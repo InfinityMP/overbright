@@ -99,6 +99,10 @@ pub enum Action {
     /// The Online Main Menu's free roam in the server's shared world (#771): the career's (`true`, with a profile whose
     /// career is under way) or Free Run's (`false`, no career).
     EnterWorld(bool),
+    /// The pause menu's Challenge (#779, online only, the server taking player challenges): the players to challenge.
+    Challenge,
+    /// Challenge the nth listed player: the race is picked next.
+    ChallengePlayer(usize),
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

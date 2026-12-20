@@ -260,6 +260,32 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   of "Chat Here"; with chat off the "Chat Here" string is hidden (no chat UI). Text is the protocol's (#756): native-font
   characters only, no `^`.
 
+### 6b. Challenge popup (`UI_OL_Challenge.fng`, #779)
+
+- **Traced**: the package (name 0x7902DC) is screen record 0x7F8F64, factory 0x4D6940 → class 0x4BE2C0 (vtable
+  0x794F9C). The constructor labels 0xDA473D2F "Accept" (0x4F876B6F), 0xDA473D30 "Block" (0x308DB484), 0xDA473D31
+  "Decline" (0x2C119933) and calls 0x4A2680, which reads the challenge's game record (GAMEMODE, RANKED, MAXPLYS, COLLON,
+  CCLASS, RBRKR, TRKHASH, TRKDIR, NUMLAPS, PASSWORD, OTRPTS, OTRTIME), writes the challenger's name to `CHALLENGE_NAME`
+  (0xCC8D0942) under "Challenged by:" (0x1637406A, string 0xA329D7BA), the labels 0x7248670A..0E (Race Mode, Game
+  Type, Maximum Players, Collision Detection, Car Performance Restrictions) and the values 0x0CA49D8B..92 (the mode by
+  GAMEMODE: 0 Circuit, 1 Sprint, 2 Drag, 3 Drift, 4 URL Race, 8 Outrun, 10 Street X; Ranked / Unranked; "%d"; On / Off;
+  Evenly Matched / None; On / Off; the track's name; the laps "%d"). Rows 7 and 8 keep the package's "Track Name:" /
+  "Number of Laps:" except for an Outrun (points and time). TRKDIR is read but not shown. The message 0x57AD6797 is the
+  game-room warning (0xD157C200 unranked, 0xA53035DD ranked). Layout from the package: eight label / value rows with a
+  band each, the three buttons at the bottom (Accept left, Block middle, Decline right), each button with a backing
+  group (0x9E072202..04) and HIGHLIGHT / UNHIGHLIGHT scripts. Not observed under Wine (the original needs EA's online
+  service to receive a challenge).
+- **Overbright** (#779, `screens::PlayerChallenge`): shown over free roam or its pause when another player of the room
+  challenges this one (`ChallengeEvent::Offered`, #778). Only enumerated rows: Race Mode, Track Name, Number of Laps
+  ("N/A" for Sprint and Drag, as the Game Room) and Track Direction ("Track Direction" + ":" , Forward / Reverse) on rows
+  1 to 4; rows 5 to 8 with their bands, Block with its backing, and the game-room message are hidden (no block list, no
+  game room is entered). Accept / Decline answer; Back declines. **Inferred**: the four rows moved to the top (the
+  original shows the track and laps on rows 7 and 8), Accept focused first, and the HIGHLIGHT / UNHIGHLIGHT scripts run
+  on the focused / other button (the handler's focus code is not traced). The challenger's side: the pause menu's
+  "Challenge" (the string 0x6945BB41, PC_OL_Lobby's button; last, after Quit, so the native items keep their places
+  and a career with a room attached steps the same as offline), a strip of the room's players nearest first in UI_QRModeSelect
+  (as the removed players' strip), then the Online Race screens.
+
 ### 7. Race start (`UI_OLPreRaceStart.fng`)
 
 - **Observed** ([16](../../evidence/lan-menus/16-prerace-waiting.jpg),

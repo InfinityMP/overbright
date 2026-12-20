@@ -68,7 +68,7 @@ and its bytes, in the test's order).
 `features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`,
 `CAR_LOOK` and `CHALLENGES`; each feature's change sets its bit. A server offers `CHALLENGES` unless its operator turns
 it off (`ServerConfig::challenges`, `ob-server --no-challenges`); a client takes it only when its game asks
-(`ClientOptions::challenges`, off until the challenge popup, #779, is built). A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
+(`ClientOptions::challenges`, off by default; the game asks since its challenge popup, #779). A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
 `ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
 game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
 with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
@@ -737,6 +737,16 @@ two-player race; the other one sees the original's challenge popup (#779) and ac
 - **Trust.** The server decides everything: the ask's rules, the expiry, who races, the times, the verdict. A client
   can only refuse its own challenges or race badly; it cannot answer for another player, start a race for others, or
   make a result count without the server seeing both cars.
+- **The game (#779).** The pause menu's Challenge (free roam, the feature taken, somebody else in the room, no race and
+  no challenge open) lists the room's players nearest first; the race is picked on the Online Race screens and goes
+  out as `Challenge` (the game says `SetActivity(FreeRoam)` first: the busy test reads the last activity told). The
+  other side shows the original's UI_OL_Challenge over free roam or its pause (counted as `Paused`, so an accepted
+  race can be loaded) and answers with its Accept / Decline / Back; a game that cannot race the offer (busy, in the
+  lobby's screens, without the track or the mode) declines it at once. An open challenge is withdrawn when its sender
+  goes somewhere busy. The accepted race runs the online race flow of `online_race.rs` (load, held start released on
+  a 1/60 s tick, results) and ends in free roam, with the verdict as a note. A room race's phase never gives a
+  challenge racer its go time (`Net`'s `challenge_race`). Code: `src/bin/game/online_challenge.rs`,
+  `crates/ob-menus/src/frontend/screens/player_challenge.rs`.
 - **Online off** is native: no socket, nothing of this reachable.
 
 ## The join code's lockout
