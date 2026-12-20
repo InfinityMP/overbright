@@ -107,6 +107,10 @@ pub(super) struct Bot {
 }
 
 impl Bot {
+    /// A bot around a `Net` the caller made (a host with a server of its own configuration, #754).
+    pub(super) fn from_net(net: Net, players: RemotePlayers) -> Bot {
+        Bot { net, players, events: Vec::new(), t0: Instant::now() }
+    }
     pub(super) fn join(name: &str, code: &JoinCode, car: u16) -> Bot {
         let (net, rx) = Net::connect_bot(name, *code, car, 0x112233, names(), None, None).unwrap();
         let mut players = RemotePlayers::default();

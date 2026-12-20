@@ -70,13 +70,26 @@ started the game with a room, as before #745). The session file is written only 
   goes through Create Game's screens (`OB_LOBBY_CREATE`, here a Sprint for six by join code) and the other game's list
   shows that game with its lock. The case uses ports of its own (`OB_LOBBY_ROOM_PORT`, `OB_LOBBY_DISCOVERY_PORT`, read by
   dev-harness builds only), never 27020/27021, and a wrong code is tried before the right one (refused, no session).
-  The race itself (Start Race, an AI-driven race in both processes, back, race again) is not run in the case yet: it prints a `SKIP`, never a pass.
+  After the lobby checks the games race (`OB_LOBBY_RACES=2`, host 30 fps and guest 200 fps): the guest's Ready, the host's
+  Start Race, an AI-driven race in both processes, Event Results, Continue to the LAN Lobby, Create Game and Join code again,
+  and the second race ("race again"); go times, held ticks, the green, the crossing and the results list agree in both
+  games. `lan-lobby-three` runs three games through the same screens (`OB_LOBBY_SCENARIO=race`), twice: host 30 and guests
+  120 and 200 fps, then host 200 and guests 60 and 30 fps, every game's results list the same.
 - `src/bin/game/tests/lan_lobby_checks.rs` (#754, needs the game files): the failure cases through the lobby's screens
   over loopback: a malformed code and a wrong secret join nothing and the right code then joins; a room of two refuses the
-  third with "full" words; a host that quit is no longer listed and its code joins nothing. Version mismatch is checked
-  below the screens (`ob-net` pake `another_protocol_version_is_refused_with_words_and_not_counted`, `ob-net-proto`
-  `compatibility_says_which_side_is_older_in_the_version_words`) and a host gone mid-race by the `host-leaves-mid-race`
-  container case and `online_e2e.rs`; both get a lobby-screen check with the Game Room (TODO(#754 follow-up)).
+  third with "full" words; a host that quit is no longer listed and its code joins nothing.
+- `src/bin/game/tests/lan_lobby_failures.rs` (#754, from #752; needs the game files): the failures of a session that was up,
+  driven through the screens (a real game joins by Join code, readies in the Game Room, races, reaches Event Results; the
+  host is a bot with a server of the test's configuration). Each ends at the LAN Lobby under a one-button OK dialog of its
+  own (`menus/lan_failure.rs`): **version mismatch** (a host that answers the join with another online version: the
+  words that say which side is older), **server lost** in the room and mid-race (no successor: "The connection has been
+  lost", the original's words, observed), a **disconnect while loading** (the grid held for a host that never loaded: "The
+  connection was lost while the race was loading."), a **load timeout** (the server's wait for loads ended before this game
+  loaded: "The race started without you: your game took too long to load it."). A **host gone mid-race** that the room
+  carries on without (a successor is named and every player holds its key, #719/#720) is no failure: no dialog, the race goes
+  on, and Event Results lists the host as "Disconnected". A refusal on the way in (a wrong code, a full room) stays a note on
+  the lobby's list. The dialogs' wording is Overbright's except the lost connection's; the original's string id for it was not
+  found.
 
 ## Not in this slice
 

@@ -79,8 +79,16 @@
 #                    racers out of six, course, the lock), joins it from the list with its code, leaves, and joins again by Join code alone; the host's
 #                    own list then counts both racers and names no joiner (--flow lan-lobby; the case uses ports of its
 #                    own, never 27020/27021). Before the right code the guest tries a wrong one: refused, no session, the
-#                    host's room untouched. The steps not run yet
-#                    (Start Race, the race, a second race) are a printed SKIP: never a silent pass
+#                    host's room untouched. Then, with both ready, the host's Start Race: an AI-driven race in both
+#                    games (host 30 fps, guest 200 fps), Event Results, Continue to the LAN Lobby, Create Game and Join code
+#                    again, and a second race (race again); results lists, go times, held ticks and green agree
+#   lan-discovery    the lobby's question on machines with several adapters (#754): two dual-stack (IPv4 + IPv6)
+#                    networks; the game answers on both, or only on one; the asking machine has two adapters with its default
+#                    route out of the other one, or a VPN-like interface holding the default route; every case must list the
+#                    game once at its IPv4 address (a Windows host is not covered: see docs/developing/online-test-network.md)
+#   lan-lobby-three  three native games through the lobby's screens (host and two guests in other cars), two runs: host 30 and
+#                    guests 120 and 200 fps, then host 200 and guests 60 and 30 fps; every game's results list is the same
+#                    and each game's green falls on the go time at its own rate (#754)
 #   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
 #                    and in the career segment (--flow career, #784), with two
 #                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
@@ -120,7 +128,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay routers socket-trace lan-lobby}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay routers socket-trace lan-lobby lan-lobby-three lan-discovery}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -134,7 +142,7 @@ say() { echo "$*" | tee -a "$REP"; }
 # ---- the binaries ---------------------------------------------------------------------------------------------
 RACE_CASES=0
 RV_ONLY=1
-for c in $CASES; do case $c in routers | socket-trace | lan-lobby) ;; rendezvous | relay | room-relay | world-16) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay | world-16) ;; *) RV_ONLY=0 ;; esac; done
+for c in $CASES; do case $c in routers | socket-trace | lan-lobby | lan-lobby-three) ;; rendezvous | relay | room-relay | world-16 | lan-discovery) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay | world-16 | lan-discovery) ;; *) RV_ONLY=0 ;; esac; done
 if [ $RV_ONLY = 1 ] && [ -z "${LINUX_DEV_GAME:-}" ]; then
   # Only the meeting server and its probe are needed: a build of those alone (no game).
   B=${ONLINE_BUILD:-$O/build}
@@ -1017,8 +1025,9 @@ run_lan_lobby() {
       OVERBRIGHT_ONLINE_SESSION="$g/id/online-session.txt" OVERBRIGHT_ONLINE_CONNECTION="$g/id/connection.txt" "${keep[@]}" \
       OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OB_LOBBY_ROOM_PORT="$rport" OB_LOBBY_DISCOVERY_PORT="$dport" OB_LOBBY_ROLE="$r" OB_LOBBY_CODE_FILE="$code" OB_LOBBY_EXPECT="Friday Sprint" \
       OB_LOBBY_CREATE="Friday Sprint|sprint|6|code" OB_LOBBY_WRONG_CODE=1 \
-      OB_LOBBY_REPORT="$g/report.txt" OB_LOBBY_TIMEOUT="${LOBBY_TIMEOUT:-90}" \
-      timeout 300 "$HERE/home_mask.sh" run "$g/mask" "$NATIVE_GAME" --flow lan-lobby > "$g/log.txt" 2>&1 &
+      OB_LOBBY_RACES=2 OB_LOBBY_FPS="$([ "$r" = host ] && echo 30 || echo 200)" \
+      OB_LOBBY_REPORT="$g/report.txt" OB_LOBBY_TIMEOUT="${LOBBY_TIMEOUT:-900}" \
+      timeout 1200 "$HERE/home_mask.sh" run "$g/mask" "$NATIVE_GAME" --flow lan-lobby > "$g/log.txt" 2>&1 &
   }
   mkdir -p "$d/host/id" "$d/guest/id"
   one host Host; local hp=$!
@@ -1062,10 +1071,152 @@ run_lan_lobby() {
   for v in host guest; do
     "$HERE/home_mask.sh" verify "$d/$v/mask" > "$d/$v/mask-verify.txt" 2>&1 || why+=("the $v's game wrote into the player's folders")
   done
+  # Two races (#754): Start Race from the Game Room, an AI-driven race in both games (host 30 fps, guest 200 fps), Event
+  # Results, Continue to the LAN Lobby, then Create Game and Join code again and the second race; the results lists, go
+  # times, held ticks and green agree in both games.
+  lobby_race_checks 2 "$hr" "$gr"
   if [ ${#why[@]} = 0 ]; then
-    say "$name: PASS (guest saw $(kv "$gr" guest_row0); host saw $(kv "$hr" host_row0); room $(kv "$hr" host_room); wrong code: $(kv "$gr" wrong_code))"
-    # TODO(#754 follow-up): Start Race, the race, back to the room and a second race. A SKIP, said out loud, not a pass.
-    say "$name-race: SKIP ($(kv "$gr" race)): the race itself and a second race are not run here yet"
+    say "$name: PASS (guest saw $(kv "$gr" guest_row0); host saw $(kv "$hr" host_row0); room $(kv "$hr" host_room); wrong code: $(kv "$gr" wrong_code); races: $(kv "$hr" r1_result | head -1) / $(kv "$hr" r2_finish_ms) ms)"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
+# Checks the races of the lobby's reports (`rN_*` keys, `--flow lan-lobby` with OB_LOBBY_RACES): in each round every game
+# ended on Event Results and went on with Continue; the go times are one; the held start is the wait's length in ticks and
+# the green falls on the go time; each game's crossing is on the server clock where it says (drift 250 ms at most) and
+# its reported time is the crossing's; every game's results list is the same and has every game as Finished. Appends to the
+# caller's `why`. lobby_race_checks ROUNDS REPORT... (the first is the reference).
+lobby_race_checks() {
+  local rounds=$1 n f ref
+  shift
+  for n in $(seq "$rounds"); do
+    ref=$1
+    for f in "$@"; do
+      local who=${f%/report.txt}; who=${who##*/}
+      [ "$(kv "$f" r${n}_continued)" = 1 ] || why+=("$who: race $n did not end with Continue to the LAN Lobby")
+      [ "$(kv "$f" r${n}_go_at_us)" = "$(kv "$ref" r${n}_go_at_us)" ] && [ "$(kv "$f" r${n}_go_at_us)" != 0 ] \
+        || why+=("race $n: go times differ: $(kv "$ref" r${n}_go_at_us) / $who $(kv "$f" r${n}_go_at_us)")
+      awk -v t="$(kv "$f" r${n}_held_ticks)" -v w="$(kv "$f" r${n}_need_s)" 'BEGIN { d = t - w * 60; exit !(d <= 1.5 && d >= -1.5) }' \
+        || why+=("$who held $(kv "$f" r${n}_held_ticks) ticks for $(kv "$f" r${n}_need_s) s in race $n")
+      awk -v g="$(kv "$f" r${n}_green_err_ms)" 'BEGIN { exit !(g == g + 0 && g >= -5 && g <= 1000 / 60 + 5) }' \
+        || why+=("$who green $(kv "$f" r${n}_green_err_ms) ms from the go time in race $n (longest frame $(kv "$f" r${n}_longest_hold_frame_ms) ms)")
+      awk -v d="$(kv "$f" r${n}_finish_drift_ms)" 'BEGIN { if (d < 0) d = -d; exit !(d == d + 0 && d <= 250) }' \
+        || why+=("$who crossed the line at $(kv "$f" r${n}_crossed_ms) ms race time, drift $(kv "$f" r${n}_finish_drift_ms) ms on the server clock in race $n")
+      awk -v a="$(kv "$f" r${n}_finish_ms)" -v b="$(kv "$f" r${n}_crossed_ms)" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= 17) }' \
+        || why+=("$who reported $(kv "$f" r${n}_finish_ms) ms for a crossing at $(kv "$f" r${n}_crossed_ms) ms in race $n")
+      diff <(grep "^r${n}_result=" "$ref") <(grep "^r${n}_result=" "$f") > /dev/null || why+=("race $n: the results lists differ ($who)")
+    done
+    [ "$(grep -c "^r${n}_result=.*|Finished|" "$ref")" = "$#" ] || why+=("race $n: not every game finished: $(grep "^r${n}_result=" "$ref" | tr '\n' ' ')")
+  done
+}
+
+# ---- three games through the lobby at 30, 60, 120 and 200 fps (#754) ----------------------------------------------------
+# The host and two guests, three game processes on this machine over loopback, all through the lobby's screens (Create Game,
+# Join code, the room's car select and Ready, Start Race, Event Results, Continue): one race each run (`--flow lan-lobby`,
+# OB_LOBBY_SCENARIO=race), the guests in other cars so the finishes are well apart. Two runs, so every display rate
+# is met: host 30, guests 120 and 200; then host 200, guests 60 and 30. Every game's results list is the same.
+run_lan_lobby_three() {
+  local run fpsset
+  for run in 1 2; do
+    case $run in 1) fpsset="30 120 200" ;; 2) fpsset="200 60 30" ;; esac
+    lobby_three "lan-lobby-three-$run" $fpsset
+  done
+}
+lobby_three() { # lobby_three NAME HOSTFPS G1FPS G2FPS
+  local name=$1 hf=$2 g1f=$3 g2f=$4 d=$O/$1; N=$((N + 1))
+  mkdir -p "$d"
+  say "$name: three games through the lobby (host $hf fps, guests $g1f and $g2f fps): create, join, ready, race, Continue"
+  [ -x "$NATIVE_GAME" ] || { fail "$name" "no native game: $NATIVE_GAME"; return; }
+  local rport=$((PORT_BASE + N)) dport=$((PORT_BASE + N + 100)) busy
+  busy=$(ss -Huln 2>/dev/null | awk '{print $5}' | grep -E ":($rport|$dport)$" | tr '\n' ' ')
+  [ -z "$busy" ] || { fail "$name" "UDP $rport/$dport in use on this machine ($busy)"; return; }
+  local code=$d/room-code.txt; rm -f "$code"
+  local pids=() who role fps car i=0
+  for who in Host Guest Guest2; do
+    case $who in Host) role=host; fps=$hf; car=350Z ;; Guest) role=guest; fps=$g1f; car=240SX ;; *) role=guest; fps=$g2f; car=COROLLA ;; esac
+    local g=$d/$who; mkdir -p "$g/id"
+    env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" NFSU2_ROOT="$NFSU2_ROOT" NFSU2_HEADLESS_ONLY=1 \
+      NFSU2_AUDIO_HOST=none NFSU2_CACHE_DIR="$g/cache" XDG_DATA_HOME="$g/data" RUST_LOG=info \
+      OVERBRIGHT_ONLINE_ON=1 OVERBRIGHT_ONLINE_NAME="$who" OVERBRIGHT_ONLINE_IDENTITY="$g/id/host.id" \
+      OVERBRIGHT_ONLINE_SESSION="$g/id/online-session.txt" OVERBRIGHT_ONLINE_CONNECTION="$g/id/connection.txt" \
+      OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OB_LOBBY_ROOM_PORT="$rport" OB_LOBBY_DISCOVERY_PORT="$dport" OB_LOBBY_ROLE="$role" \
+      OB_LOBBY_CODE_FILE="$code" OB_LOBBY_SCENARIO=race OB_LOBBY_PLAYERS=3 OB_LOBBY_GUEST_CAR="$car" OB_LOBBY_RACES=1 OB_LOBBY_FPS="$fps" \
+      OB_LOBBY_CREATE="Three Sprint|sprint|4|code" OB_LOBBY_EXPECT="Three Sprint" \
+      OB_LOBBY_REPORT="$g/report.txt" OB_LOBBY_TIMEOUT="${LOBBY_TIMEOUT:-900}" \
+      timeout 1200 "$HERE/home_mask.sh" run "$g/mask" "$NATIVE_GAME" --flow lan-lobby > "$g/log.txt" 2>&1 &
+    pids+=($!)
+    i=$((i + 1))
+    # The host first (its code file), then the guests.
+    [ "$who" = Host ] && sleep 2
+  done
+  local rcs=() p
+  for p in "${pids[@]}"; do wait "$p"; rcs+=($?); done
+  local why=() w
+  local reps=("$d/Host/report.txt" "$d/Guest/report.txt" "$d/Guest2/report.txt")
+  i=0
+  for w in Host Guest Guest2; do
+    [ "${rcs[$i]}" = 0 ] || why+=("$w's game ended with ${rcs[$i]} ($(kv "$d/$w/report.txt" error) $d/$w/log.txt)")
+    [ -f "$d/$w/report.txt" ] || why+=("no report from $w")
+    "$HERE/home_mask.sh" verify "$d/$w/mask" > "$d/$w/mask-verify.txt" 2>&1 || why+=("$w's game wrote into the player's folders")
+    i=$((i + 1))
+  done
+  [ ${#why[@]} != 0 ] || lobby_race_checks 1 "${reps[@]}"
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (one results list in three games: $(grep '^r1_result=' "${reps[0]}" | tr '\n' ' '))"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
+# ---- LAN discovery on machines with several adapters (#754) -------------------------------------------------------------
+# The lobby's question must reach a game on any of the machine's networks, whatever holds the default route. Two internal
+# dual-stack (IPv4 and IPv6 unique-local) networks, "a" and "b"; the game (ob-rv-probe lan-host: the game's own answer
+# function) sits on b, or on both; the asking machine (ob-rv-probe lan-find: the lobby's Refresh) is
+#   multi-host     on b, the game on a and b            (the game has two adapters)
+#   other-adapter  on a and b, its default route out of a, the game on b only    (the question must leave by b too)
+#   vpn            on b, with a VPN-like interface (vpn0, 10.8.0.2/24) that holds the default route
+# Each must list the game once, by its IPv4 address. Not covered: a Windows host (the probe is a Linux program; the game
+# under Wine has no interface listing) - see docs/developing/online-test-network.md.
+lan_ctr() { # lan_ctr NAME "NET:IP NET:IP…" SETUPCMD CMD…: a container on those networks, in the foreground (call with &)
+  local name=$1 nets=$2 setup=$3; shift 3
+  local args=() n
+  for n in $nets; do args+=(--network "$(net "${n%%:*}"):ip=${n#*:}"); done
+  "$PODMAN" run --rm --stop-timeout 1 --name "$name" --cap-add NET_ADMIN "${args[@]}" -v "$RV_DIR:/ob:ro" "$IMG" sh -c "$setup; exec $*"
+}
+run_lan_discovery() {
+  local name=lan-discovery d=$O/lan-discovery; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  say "$name: the lobby's question finds a game on a machine with two adapters, a default route out of the other one, and a VPN-like interface (IPv4 and IPv6 on every adapter)"
+  [ -x "$RV_DIR/ob-rv-probe" ] || { fail "$name" "no ob-rv-probe in $RV_DIR (the container build puts it in dist/linux-dev)"; return; }
+  local hx; hx=$(printf '%02x' "$NB")
+  local x
+  for x in a:8 b:9; do
+    "$PODMAN" network create --internal --ipv6 --subnet "10.$NB.${x##*:}.0/24" --subnet "fd$hx:0:0:${x##*:}::/64" "ob-online-$$-lan${x%%:*}" > "$O/net-lan${x%%:*}.log" 2>&1 \
+      || { fail "$name" "could not create network lan${x%%:*} (10.$NB.${x##*:}.0/24, fd$hx:0:0:${x##*:}::/64): $(head -c 200 "$O/net-lan${x%%:*}.log")"; return; }
+    NETS+=("ob-online-$$-lan${x%%:*}")
+  done
+  local why=() port=27021 sc
+  for sc in multi-host other-adapter vpn; do
+    local hn="ob-online-$$-$N-$sc-host" cn="ob-online-$$-$N-$sc-find" hnets cnets csetup
+    case $sc in
+      multi-host) hnets="lana:10.$NB.8.10 lanb:10.$NB.9.10"; cnets="lanb:10.$NB.9.20"; csetup=":" ;;
+      other-adapter) hnets="lanb:10.$NB.9.10"; cnets="lana:10.$NB.8.20 lanb:10.$NB.9.20"; csetup="ip route replace default via 10.$NB.8.254 dev eth0" ;;
+      vpn) hnets="lanb:10.$NB.9.10"; cnets="lanb:10.$NB.9.20"; csetup="ip link add vpn0 type dummy && ip addr add 10.8.0.2/24 dev vpn0 && ip link set vpn0 up && ip route replace default dev vpn0" ;;
+    esac
+    CONTAINERS+=("$hn" "$cn")
+    lan_ctr "$hn" "$hnets" ":" /ob/ob-rv-probe lan-host $port 30 > "$d/$sc-host.log" 2>&1 &
+    local hp=$!
+    rv_wait "$d/$sc-host.log" '^LAN-HOST ready' 20 || { why+=("$sc: the game's probe did not start ($d/$sc-host.log)"); stop_ctr "$hn"; wait "$hp"; continue; }
+    lan_ctr "$cn" "$cnets" "$csetup" /ob/ob-rv-probe lan-find $port 12 > "$d/$sc-find.log" 2>&1
+    stop_ctr "$hn"; wait "$hp" 2> /dev/null
+    [ "$(sed -n 's/^LAN-FOUND-COUNT //p' "$d/$sc-find.log")" = 1 ] || why+=("$sc: the question found $(sed -n 's/^LAN-FOUND-COUNT //p' "$d/$sc-find.log") games, not 1 ($d/$sc-find.log)")
+    grep -qE '^LAN-FOUND 10\.' "$d/$sc-find.log" || why+=("$sc: the game was not found at an IPv4 address ($(grep '^LAN-FOUND ' "$d/$sc-find.log" | head -1))")
+  done
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (found on two adapters, on the other adapter of a machine whose default route goes out of the first, and beside a VPN-like default route; every adapter had IPv6)"
   else
     fail "$name" "$(IFS=';'; echo "${why[*]}")"
   fi
@@ -1214,6 +1365,8 @@ for c in $CASES; do
     routers) run_routers ;;
     socket-trace) run_socket_trace ;;
     lan-lobby) run_lan_lobby ;;
+    lan-lobby-three) run_lan_lobby_three ;;
+    lan-discovery) run_lan_discovery ;;
     *) ck_die "unknown case $c" ;;
   esac
 done

@@ -111,6 +111,17 @@ pub fn version_words(other: &str, theirs: u16) -> String {
     }
 }
 
+/// The version refusal's words in `text` (a connection error may carry them after "could not connect: "), or `None` when
+/// `text` is not one: [`version_words`], or the words a joiner speaking another version than this build's (a test) gets.
+/// The game shows these in a dialog of their own (#754).
+pub fn version_words_in(text: &str) -> Option<&str> {
+    let words = text.strip_prefix("could not connect: ").unwrap_or(text);
+    let is = words.starts_with("This game is older than ")
+        || words.contains(" is older than this game (online version ")
+        || words.contains("runs another Overbright version");
+    is.then_some(words)
+}
+
 fn capitalised(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
