@@ -1,7 +1,8 @@
 //! #754: the LAN lobby's failure cases through the screens a player uses, in-process over loopback (the discovery and
 //! room ports are the tests' own, never 27020/27021): a wrong or malformed code, a full room, a host that is gone (its
-//! row stale, then not listed), and a joiner that retries after a refusal. What still waits (the race itself) is
-//! named by `TODO(#754 follow-up)` and listed in `docs/developing/online-test-network.md`.
+//! row stale, then not listed), and a joiner that retries after a refusal. The failure cases of a session that was up
+//! (version mismatch, server lost, lost while loading, load timeout, host gone mid-race) are in `lan_lobby_failures.rs`;
+//! the race itself, twice, in `scripts/checks/online_two_hosts.sh` (`lan-lobby`, `lan-lobby-three`).
 use super::lan_create::{dir, in_lobby, key, page, quiet_port, until};
 use super::online_e2e::SERIAL;
 use crate::menus::lan_lobby::TEST_DISCOVERY;
@@ -48,7 +49,7 @@ fn host(tag: &str, players: u8) -> (Game, String, u16) {
 }
 
 /// From the lobby: Join code, `code` typed, Join; the first-use notice confirmed when it shows. The page after.
-fn join_by_code(game: &mut Game, code: &str) {
+pub(super) fn join_by_code(game: &mut Game, code: &str) {
     for _ in 0..3 {
         key(game, Key::Up);
     }
@@ -69,7 +70,7 @@ fn join_by_code(game: &mut Game, code: &str) {
 }
 
 /// What a join came to: Some(true) in the room with another player, Some(false) refused (no session), None still going.
-fn outcome(game: &Game) -> Option<bool> {
+pub(super) fn outcome(game: &Game) -> Option<bool> {
     match game.online_play.net.as_ref() {
         None => Some(false),
         Some(n) if matches!(n.link, crate::online_net::Link::Closed(_)) => Some(false),
@@ -185,8 +186,3 @@ fn a_host_that_is_gone_is_not_listed_and_cannot_be_joined() {
     end(&mut [&mut guest]);
     let _ = RaceMode::Sprint;
 }
-
-// TODO(#754 follow-up): Start Race from the Game Room, a race, back to the room and a second race — the end-to-end case in
-// `scripts/checks/online_two_hosts.sh` (lan-lobby) skips these steps explicitly until the Game Room exists.
-// The unit-level halves already on master: online_lobby_race.rs (start at 30/60/120/200 fps, leave, cancel, end on the
-// results screen) and lobby_results.rs (the results lists and Continue back to the lobby).

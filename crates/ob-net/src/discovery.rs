@@ -41,6 +41,64 @@ pub fn answer_for(question: &[u8], room: RoomId, listen_port: u16) -> Option<Vec
     Some(a)
 }
 
+/// The directed-broadcast address of every up IPv4 network of this machine that has one (Wi-Fi, Ethernet, a bridge; not
+/// loopback, a point-to-point link such as a VPN tunnel, or a /32). A question sent only to 255.255.255.255 leaves by
+/// the default route's network, so a game on another adapter's network, or on the network while a VPN holds the default
+/// route, is never asked (#754). Windows (no interface listing here yet) and a failed listing give none: the limited
+/// broadcast and loopback still go out.
+pub fn local_broadcasts() -> Vec<Ipv4Addr> {
+    #[cfg(unix)]
+    {
+        let mut out = Vec::new();
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        // SAFETY: `getifaddrs` fills a list that stays valid until `freeifaddrs`; every pointer read below is checked
+        // for null first and belongs to that list.
+        unsafe {
+            if libc::getifaddrs(&mut list) != 0 {
+                return out;
+            }
+            let mut cur = list;
+            while !cur.is_null() {
+                let i = &*cur;
+                cur = i.ifa_next;
+                let flags = i.ifa_flags as libc::c_int;
+                let wanted = flags & libc::IFF_UP != 0
+                    && flags & libc::IFF_BROADCAST != 0
+                    && flags & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) == 0;
+                if !wanted || i.ifa_addr.is_null() || i.ifa_netmask.is_null() || (*i.ifa_addr).sa_family as libc::c_int != libc::AF_INET {
+                    continue;
+                }
+                let addr = u32::from_be((*(i.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr);
+                let mask = u32::from_be((*(i.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr);
+                if mask == 0 || mask == u32::MAX {
+                    continue;
+                }
+                let b = Ipv4Addr::from(addr | !mask);
+                if !out.contains(&b) {
+                    out.push(b);
+                }
+            }
+            libc::freeifaddrs(list);
+        }
+        out
+    }
+    #[cfg(not(unix))]
+    {
+        Vec::new()
+    }
+}
+
+/// Where a discovery question goes: the limited broadcast, this machine, and every network's own broadcast address.
+fn question_targets() -> Vec<Ipv4Addr> {
+    let mut to = vec![Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST];
+    for b in local_broadcasts() {
+        if !to.contains(&b) {
+            to.push(b);
+        }
+    }
+    to
+}
+
 /// Asks the local network (and this machine) for the host of room `room` on `port` and collects the answers for
 /// `wait`: the addresses players would connect to.
 pub fn find_hosts(room: RoomId, port: u16, wait: Duration) -> Result<Vec<SocketAddr>, NetError> {
@@ -52,7 +110,7 @@ pub fn find_hosts(room: RoomId, port: u16, wait: Duration) -> Result<Vec<SocketA
     let mut q = ASK.to_vec();
     q.extend_from_slice(&nonce);
     q.extend_from_slice(&room.bits().to_be_bytes()[1..]);
-    for to in [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST] {
+    for to in question_targets() {
         let _ = s.send_to(&q, SocketAddr::new(IpAddr::V4(to), port));
     }
     let end = Instant::now() + wait;
@@ -382,7 +440,7 @@ pub fn find_games(port: u16, wait: Duration) -> Result<Vec<FoundGame>, NetError>
     let mut nonce = [0u8; 4];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut nonce);
     let q = games_question(nonce);
-    for to in [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST] {
+    for to in question_targets() {
         let _ = s.send_to(&q, SocketAddr::new(IpAddr::V4(to), port));
     }
     let asked = Instant::now();
@@ -423,6 +481,21 @@ pub fn find_games(port: u16, wait: Duration) -> Result<Vec<FoundGame>, NetError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every network's own broadcast address is asked besides the limited one (#754): never loopback, never a /32, and
+    /// the list has no repeats.
+    #[test]
+    fn a_question_goes_to_every_networks_broadcast_address() {
+        let to = question_targets();
+        assert_eq!(to[..2], [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST]);
+        for (i, b) in to.iter().enumerate() {
+            assert!(!to[..i].contains(b), "{b} twice");
+            if i >= 2 {
+                assert!(!b.is_loopback() && !b.is_unspecified() && *b != Ipv4Addr::BROADCAST, "{b}");
+                assert_eq!(u32::from(*b) & 1, 1, "{b} is a broadcast address of a network that holds hosts");
+            }
+        }
+    }
 
     #[test]
     fn only_a_question_is_answered_and_the_answer_is_not_longer() {

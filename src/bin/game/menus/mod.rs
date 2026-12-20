@@ -10,6 +10,7 @@ pub(crate) mod actions;
 pub(crate) mod garage_view;
 pub(crate) mod fe_tick;
 pub(crate) mod lan_create;
+pub(crate) mod lan_failure;
 pub(crate) mod lan_lobby;
 pub(crate) mod lan_room;
 pub(crate) mod room_chat;

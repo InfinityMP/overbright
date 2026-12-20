@@ -218,12 +218,25 @@ impl Game {
         if !leaving && !gone {
             return;
         }
+        // A refusal on the way in stays a note on the list (a wrong code, a full room); a version mismatch and a
+        // connection that was up and ended get a dialog of their own (#754).
+        let why = self.online_play.net.as_ref().and_then(|n| match &n.link {
+            crate::online_net::Link::Closed(w) => Some((w.clone(), n.me.is_some())).filter(|_| !self.online_play.kicked),
+            _ => None,
+        });
+        let failure = why.and_then(|(w, was_in)| {
+            if let Some(words) = ob_net_proto::version_words_in(&w) {
+                Some(crate::menus::lan_failure::LanFailure::Version(words.to_string()))
+            } else {
+                was_in.then_some(crate::menus::lan_failure::LanFailure::Lost)
+            }
+        });
         if leaving || closed {
             self.online_session_leave();
         }
         self.online_lobby_exit();
         let kicked = std::mem::take(&mut self.online_play.kicked);
-        let notice = if gone && !kicked { self.online_play.notice().map(str::to_string) } else { None };
+        let notice = if gone && !kicked && failure.is_none() { self.online_play.notice().map(str::to_string) } else { None };
         let now = self.now();
         let mut lobby = lobby;
         lobby.opened = now;
@@ -236,6 +249,9 @@ impl Game {
         if kicked {
             let back = std::mem::replace(&mut self.mode, Mode::Explore);
             self.mode = self.lan_room_kicked_dialog(back);
+        } else if let Some(f) = failure {
+            let back = std::mem::replace(&mut self.mode, Mode::Explore);
+            self.mode = self.lan_failure_dialog(&f, back);
         }
     }
 

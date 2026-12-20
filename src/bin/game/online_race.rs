@@ -363,6 +363,7 @@ impl Game {
         }
         self.online_lobby_tick();
         self.online_traffic_tick();
+        self.online_lobby_load_timeout_tick();
         if self.online_play.setup.is_some() {
             self.online_order_tick();
         }
@@ -583,6 +584,9 @@ impl Game {
             NetEvent::Notice(t) => self.online_play.note(t),
             // The connection ended and nobody carries the room on (a takeover keeps the feed): the session is over,
             // the remote players' feed with it, so the player plays on offline (#786).
+            // A lobby race (held, running or waiting for the results) ends at the LAN Lobby with a dialog (#754): the
+            // original's "connection has been lost", as the loading or the race itself.
+            NetEvent::Closed(_) if self.online_play.from_lobby => self.online_lobby_lost(),
             NetEvent::Closed(t) => {
                 self.online_play.note(t);
                 self.online.detach();

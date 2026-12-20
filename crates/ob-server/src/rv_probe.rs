@@ -22,6 +22,12 @@
 //!   ob-rv-probe room-flood JOIN_CODE GAME_CODE SECONDS     joins and sends everything the message limits let through
 //!   ob-rv-probe room-silent JOIN_CODE GAME_CODE SECONDS    joins and then sends nothing (not even clock pings)
 //!   ob-rv-probe room-create JOIN_CODE                      tries to create one more game (prints `CREATE-REFUSED why`)
+//! LAN discovery on a machine with several adapters (#754, case `lan-discovery`):
+//!   ob-rv-probe lan-host PORT SECONDS      answers the local network's lobby question on UDP PORT as a lobby game does
+//!                                          ("Probe Sprint", one racer of four); prints `LAN-HOST ready`
+//!   ob-rv-probe lan-find PORT SECONDS      asks as the LAN Lobby's Refresh does, once a second for SECONDS; prints
+//!                                          `LAN-FOUND ADDRESS NAME` for each game found and `LAN-FOUND-COUNT n` (the most
+//!                                          one asking found)
 //! Each prints `ROOM-STATS` at the end: poses sent, poses received from each other player, its bytes on the wire up and
 //! down (QUIC's count), and how it ended (`end=stayed`, or the server's `Kicked` reason).
 //!   ob-rv-probe world JOIN_CODE N SECONDS [PREFIX [SPACING_M]]  N simulated players enter the server's shared
@@ -76,6 +82,8 @@ fn main() {
         ["world-local", n, secs, spacing, cap] => world_local(n, secs, spacing, cap, None, "1"),
         ["world-local", n, secs, spacing, cap, capacity] => world_local(n, secs, spacing, cap, Some(capacity), "1"),
         ["world-local", n, secs, spacing, cap, capacity, inst] => world_local(n, secs, spacing, cap, Some(capacity), inst),
+        ["lan-host", port, secs] => lan_host(port, secs),
+        ["lan-find", port, secs] => lan_find(port, secs),
         _ => die("usage: ob-rv-probe host RV_ADDR PORT SECONDS | join RV_ADDR ROOM_CODE | look RV_ADDR ROOM_CODE"),
     }
 }
@@ -668,4 +676,61 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str, server_cp
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// A lobby game that answers the local network's question on `port` for `secs` seconds (as the game's host does: the same
+/// answer function, the same limiter).
+fn lan_host(port: &str, secs: &str) {
+    use ob_net::discovery::{self, AnswerLimiter, LanGame, LanPhase};
+    let port: u16 = port.parse().unwrap_or_else(|_| die("PORT"));
+    let secs: u64 = secs.parse().unwrap_or_else(|_| die("SECONDS"));
+    let sock = discovery::bind_answering(port).unwrap_or_else(|e| die(&format!("cannot answer on {port}: {e}")));
+    sock.set_read_timeout(Some(Duration::from_millis(200))).ok();
+    let game = LanGame {
+        name: "Probe Sprint".into(),
+        mode: ob_net_proto::RaceMode::Sprint,
+        track: 1,
+        racers: 1,
+        max_players: 4,
+        phase: LanPhase::Waiting,
+        access: ob_net_proto::Access::Open,
+    };
+    let room = ob_net::RoomId::from_bits(7);
+    let mut limiter = AnswerLimiter::new(Instant::now());
+    println!("LAN-HOST ready on {}", sock.local_addr().map(|a| a.to_string()).unwrap_or_default());
+    let end = Instant::now() + Duration::from_secs(secs);
+    let mut buf = [0u8; discovery::READ_LEN];
+    let mut answered = 0u32;
+    while Instant::now() < end {
+        let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+        if let Some(a) = discovery::answer(&buf[..n], from, room, Some(&game), port, &mut limiter, Instant::now()) {
+            let _ = sock.send_to(&a, from);
+            answered += 1;
+            println!("LAN-ASKED {from}");
+        }
+    }
+    println!("LAN-HOST answered {answered}");
+}
+
+/// Asks like the LAN Lobby's Refresh, once a second for `secs` seconds, and says what it found.
+fn lan_find(port: &str, secs: &str) {
+    let port: u16 = port.parse().unwrap_or_else(|_| die("PORT"));
+    let secs: u64 = secs.parse().unwrap_or_else(|_| die("SECONDS"));
+    let end = Instant::now() + Duration::from_secs(secs);
+    let mut best = 0usize;
+    loop {
+        match ob_net::discovery::find_games(port, Duration::from_millis(1_000)) {
+            Ok(found) => {
+                for g in &found {
+                    println!("LAN-FOUND {} {}", g.addr, g.game.name);
+                }
+                best = best.max(found.len());
+            }
+            Err(e) => println!("LAN-FIND-ERROR {e}"),
+        }
+        if Instant::now() >= end || best > 0 {
+            break;
+        }
+    }
+    println!("LAN-FOUND-COUNT {best}");
 }

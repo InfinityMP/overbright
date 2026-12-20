@@ -27,11 +27,22 @@
 //! name on the barred list), and the guest sees the original's words over the lobby (`kicked_dialog`), goes on with
 //! OK and is refused when it tries Join code again (`rejoin_refused`).
 //!
+//! Races (#754): with `OB_LOBBY_RACES=n` (default 0) the games race n rounds from the room before part 2: the guests mark
+//! themselves ready, the host presses Start Race, every game drives its car to the finish with the AI racer controller at
+//! `OB_LOBBY_FPS` frames a second (default 60, paced like the window's frame loop), Event Results opens and Continue
+//! leaves for the LAN Lobby; then the host creates its game again and the guests join it by Join code (race again).
+//! Each round reports `rN_*` keys (the keys of `--flow online`'s report: `go_at_us`, `need_s`, `held_ticks`,
+//! `green_err_ms`, `finish_ms`, `crossed_ms`, `result=` lines). `OB_LOBBY_SCENARIO=race` skips everything else (chat, wrong
+//! codes, Kick Player) for the three-game case: `OB_LOBBY_PLAYERS` games (host and guests), each guest named by
+//! `OVERBRIGHT_ONLINE_NAME` and driving `OB_LOBBY_GUEST_CAR`.
+//!
 //! The report (`OB_LOBBY_REPORT`, key=value lines) holds the rows each list showed (name|type|racers|course), how each
 //! join went and the player count the room reached. `OB_LOBBY_TIMEOUT` (seconds, default 60) bounds the run.
 
 use crate::menus::lan_online::LanPage;
 use crate::*;
+use crate::online_race::Stage;
+use ob_world::ai::autopilot::Autopilot;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -218,9 +229,12 @@ pub(crate) fn flow_lan_lobby(game: &mut Game) -> Result<()> {
     anyhow::ensure!(lobby(game).is_some(), "lan-lobby: the LAN tab is not the lobby");
     searched(game, &run)?;
     run.say(format!("first_rows={}", rows(game).len()));
-    let result = match role.as_str() {
-        "host" => host(game, &mut run, &code_file),
-        "guest" => guest(game, &mut run, &code_file),
+    let race_only = std::env::var("OB_LOBBY_SCENARIO").is_ok_and(|v| v == "race");
+    let result = match (role.as_str(), race_only) {
+        ("host", false) => host(game, &mut run, &code_file),
+        ("guest", false) => guest(game, &mut run, &code_file),
+        ("host", true) => race_host(game, &mut run, &code_file),
+        ("guest", true) => race_guest(game, &mut run, &code_file),
         _ => Err(anyhow::anyhow!("lan-lobby: OB_LOBBY_ROLE is host or guest")),
     };
     if let Err(e) = &result {
@@ -333,6 +347,7 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
         let label = |h: u32| game.game_data.assets.strings.get(h).unwrap_or("").to_string();
         run.say(format!("host_row{i}={}|{}|{}/{}|{}|{}", r.name, label(r.mode.label()), r.racers, r.max_players, r.course, r.locked));
     }
+    race_rounds_host(game, run, code_file, 2, true)?;
     host_part2(game, run)?;
     // Stay up until the guest has reported (it removes the code file).
     wait(game, run, "the guest's report", |_| !code_file.exists())?;
@@ -418,12 +433,10 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join: {}", notice(game));
     wait(game, run, "the room", |g| players(g) == 2)?;
     run.say("joined_by_code=2".into());
-    // TODO(#754 follow-up): Start Race, an AI-driven race in both processes, back to the room, race again. Reported, so the check
-    // prints a SKIP instead of passing silently.
-    run.say("race=skipped (start, race and a second race are not run in the two-process case yet)".into());
     // The host refreshes its list now; let it see the guest in the room for a while.
     let t = Instant::now();
     wait(game, run, "the host's refresh", |_| t.elapsed() > Duration::from_secs(3))?;
+    race_rounds_guest(game, run, code_file, true)?;
     guest_part2(game, run, &code)?;
     let _ = std::fs::remove_file(code_file);
     Ok(())
@@ -583,4 +596,248 @@ fn room_car_and_ready(game: &mut Game, run: &mut Run) -> Result<()> {
     let t = Instant::now();
     wait(game, run, "the host's look", |_| t.elapsed() > Duration::from_secs(2))?;
     Ok(())
+}
+
+// ---- the races (#754) -------------------------------------------------------------------------------------------
+
+fn var<T: std::str::FromStr>(name: &str, default: T) -> T {
+    std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+}
+
+/// What one game saw of a race, in the keys of `--flow online`'s report.
+#[derive(Default)]
+struct Seen {
+    go_at_us: Option<u64>,
+    arm_tick: Option<u64>,
+    need_s: f64,
+    run_tick: Option<u64>,
+    green_err_ms: Option<f64>,
+    finish: Option<(u32, f64)>,
+    crossed: Option<(f32, f64)>,
+    grid_slot: Option<usize>,
+    longest_hold_frame_ms: f64,
+}
+
+/// Plays the race the room loads, from the Game Room's Start to Event Results: frames paced like the window's frame loop
+/// at `fps`, the car driven by the AI racer controller from the green; the report's `r{round}_` keys.
+fn drive_race(game: &mut Game, run: &mut Run, round: usize, fps: u32) -> Result<()> {
+    let frame = Duration::from_secs_f64(1.0 / f64::from(fps));
+    let mut last = Instant::now();
+    let mut seen = Seen::default();
+    let mut stuck = 0.0f32;
+    while !matches!(game.mode, Mode::Menu(Menu::LobbyResults(_))) {
+        anyhow::ensure!(run.began.elapsed() < run.timeout, "lan-lobby: timed out in race {round} ({})", game.input_tag());
+        anyhow::ensure!(game.online_play.net.is_some() || matches!(game.mode, Mode::Menu(Menu::LobbyResults(_))), "lan-lobby: the session ended in race {round}");
+        if let Some(w) = (last + frame).checked_duration_since(Instant::now()) {
+            std::thread::sleep(w);
+        }
+        let now = Instant::now();
+        let elapsed = now - last;
+        last = now;
+        if seen.arm_tick.is_some() && seen.green_err_ms.is_none() {
+            seen.longest_hold_frame_ms = seen.longest_hold_frame_ms.max(elapsed.as_secs_f64() * 1000.0);
+        }
+        let dt = elapsed.as_secs_f32();
+        game.step_for_each(dt, |g, _| {
+            let tick = g.next_tick();
+            let server = g.online_tick_time_us();
+            match g.online_play.stage {
+                Stage::Armed { go_at_us, lead, arm_us, .. } if seen.arm_tick.is_none() => {
+                    seen.arm_tick = Some(tick);
+                    seen.go_at_us = Some(go_at_us);
+                    seen.need_s = (go_at_us as f64 - f64::from(lead) * 1.0e6 - arm_us as f64) / 1.0e6;
+                }
+                Stage::Running if seen.run_tick.is_none() => seen.run_tick = Some(tick),
+                Stage::Finished { time_ms } if seen.finish.is_none() => {
+                    let go = seen.go_at_us.unwrap_or(server) as f64;
+                    seen.finish = Some((time_ms, (server as f64 - go) / 1000.0));
+                }
+                _ => {}
+            }
+            if let Mode::Race(r) = &g.mode {
+                seen.grid_slot.get_or_insert(r.grid_slot);
+            }
+            if let (Mode::Race(r), Some(go)) = (&g.mode, seen.go_at_us)
+                && seen.run_tick.is_some()
+            {
+                if seen.green_err_ms.is_none() && r.timing.clock >= 0.0 {
+                    seen.green_err_ms = Some((server as f64 - go as f64) / 1000.0 - f64::from(r.timing.clock) * 1000.0);
+                }
+                if seen.crossed.is_none()
+                    && let Some(t) = r.racers.me.finished
+                {
+                    seen.crossed = Some((t, (server as f64 - go as f64) / 1000.0));
+                }
+            }
+            Ok(())
+        })?;
+        if let (Mode::Race(r), Some(d)) = (&mut game.mode, game.sim.drive.as_mut())
+            && game.online_play.stage == Stage::Running
+            && r.timing.clock >= 0.0
+        {
+            if r.autopilot.is_none()
+                && let Some(routes) = r.racers.ai_routes.as_ref()
+            {
+                r.autopilot = Some(Autopilot::new(d, routes, d.car.car_type.handling.race.drift()));
+            }
+            stuck = if d.state.speed().abs() < 2.0 { stuck + dt } else { 0.0 };
+            if stuck > 8.0 {
+                ob_world::race::frame::reset_to_road(d, r);
+                stuck = 0.0;
+            }
+        }
+    }
+    let results = game.online_play.results.as_ref().map(|(l, _)| l.clone()).unwrap_or_default();
+    let me = std::env::var("OVERBRIGHT_ONLINE_NAME").unwrap_or_default();
+    let mine = results.iter().find(|l| l.name == me.trim()).and_then(|l| l.time_ms);
+    let time_ms = seen.finish.map(|f| f.0).or(game.online_play.reported_time_ms).or(mine);
+    let p = format!("r{round}_");
+    run.say(format!("{p}fps={fps}"));
+    run.say(format!("{p}go_at_us={}", seen.go_at_us.unwrap_or(0)));
+    run.say(format!("{p}need_s={:.3}", seen.need_s));
+    run.say(format!("{p}held_ticks={}", seen.run_tick.zip(seen.arm_tick).map_or(0, |(r, a)| r - a)));
+    run.say(format!("{p}green_err_ms={:.1}", seen.green_err_ms.unwrap_or(f64::NAN)));
+    run.say(format!("{p}longest_hold_frame_ms={:.1}", seen.longest_hold_frame_ms));
+    run.say(format!("{p}grid_slot={}", seen.grid_slot.map_or_else(|| "-".to_string(), |g| g.to_string())));
+    run.say(format!("{p}finish_ms={}", time_ms.map_or_else(|| "-".to_string(), |t| t.to_string())));
+    let (cross_s, cross_server_ms) = seen.crossed.unwrap_or((f32::NAN, f64::NAN));
+    run.say(format!("{p}crossed_ms={:.0}", cross_s * 1000.0));
+    run.say(format!("{p}finish_drift_ms={:.0}", cross_server_ms - f64::from(cross_s) * 1000.0));
+    for l in &results {
+        run.say(format!(
+            "{p}result={}|{}|{:?}|{}",
+            l.place,
+            l.name,
+            l.status,
+            l.time_ms.or(l.score()).map_or_else(|| "-".to_string(), |t| t.to_string())
+        ));
+    }
+    // The race's own end: the game left the race world and sits on Event Results.
+    anyhow::ensure!(game.sim.drive.is_none() && !game.online_play.from_lobby, "lan-lobby: the race's world is still up on Event Results");
+    Ok(())
+}
+
+/// Event Results' Continue: the room is left and the LAN Lobby is up, searched.
+fn continue_to_lobby(game: &mut Game, run: &mut Run) -> Result<()> {
+    game.menu_key(Key::Accept)?;
+    wait(game, run, "the lobby after Continue", |g| matches!(g.mode, Mode::Menu(Menu::LanLobby(_))))?;
+    anyhow::ensure!(game.online_play.net.is_none(), "lan-lobby: Continue did not leave the room");
+    searched(game, run)
+}
+
+/// The host's side of `rounds` races from `OB_LOBBY_RACES` (none when 0): every other player ready, Start Race, the race,
+/// Continue, and (`again`, or any round but the last) Create Game again for the next. Needs `players` in the room.
+fn race_rounds_host(game: &mut Game, run: &mut Run, code_file: &std::path::Path, players: usize, again: bool) -> Result<()> {
+    let rounds: usize = var("OB_LOBBY_RACES", 0usize);
+    let fps: u32 = var("OB_LOBBY_FPS", 60u32).clamp(10, 1000);
+    for round in 1..=rounds {
+        wait(game, run, "every guest in the room, ready", |g| {
+            let v = g.lan_room_view();
+            let others: Vec<_> = v.slots.iter().flatten().filter(|p| !p.me).collect();
+            others.len() + 1 == players && others.iter().all(|p| p.ready)
+        })?;
+        anyhow::ensure!(game.lan_room_view().can_start, "lan-lobby: Start Race is not open with every guest ready");
+        // The next round's code is the file's next content: the guests wait for it after their Continue.
+        let _ = std::fs::remove_file(code_file);
+        up_to_button(game)?;
+        game.menu_key(Key::Accept)?; // Start Race
+        drive_race(game, run, round, fps)?;
+        // The host's game is the server: it stays a few seconds so the others have the results before it goes.
+        let t = Instant::now();
+        wait(game, run, "the others' results", |_| t.elapsed() > Duration::from_secs(3))?;
+        continue_to_lobby(game, run)?;
+        run.say(format!("r{round}_continued=1"));
+        if round < rounds || again {
+            create_again(game, run, code_file, players)?;
+        }
+    }
+    Ok(())
+}
+
+/// Create Game again from the LAN Lobby (the same game), the new code in the file, and the guests back in the room.
+fn create_again(game: &mut Game, run: &mut Run, code_file: &std::path::Path, players: usize) -> Result<()> {
+    press_button(game, 0)?;
+    through_notice(game, run)?;
+    create_game(game, run)?;
+    anyhow::ensure!(in_room(game), "lan-lobby: Create Game did not open the Game Room again: {}", notice(game));
+    wait(game, run, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()))?;
+    let code = game.online_play.net.as_ref().and_then(|n| n.room_code()).context("no room code")?;
+    std::fs::write(code_file, &code)?;
+    wait(game, run, "the guests back", |g| players_in(g) == players)?;
+    run.say(format!("created_again={players}"));
+    Ok(())
+}
+
+fn players_in(game: &Game) -> usize {
+    players(game)
+}
+
+/// The guest's side: ready in the room, the race, Continue, and (`again`, or any round but the last) Join code to the
+/// host's new game.
+fn race_rounds_guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path, again: bool) -> Result<()> {
+    let rounds: usize = var("OB_LOBBY_RACES", 0usize);
+    let fps: u32 = var("OB_LOBBY_FPS", 60u32).clamp(10, 1000);
+    for round in 1..=rounds {
+        room_car_and_ready(game, run)?;
+        drive_race(game, run, round, fps)?;
+        continue_to_lobby(game, run)?;
+        run.say(format!("r{round}_continued=1"));
+        if round < rounds || again {
+            join_again(game, run, code_file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Join code with the host's new code (the file is removed at each Start and written again by Create Game).
+fn join_again(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
+    wait(game, run, "the host's new code", |_| code_file.exists())?;
+    let code = std::fs::read_to_string(code_file)?.trim().to_string();
+    press_button(game, 3)?; // Join code
+    anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
+    game.key_down(KeyCode::KeyA, Some(&code), false);
+    game.menu_key(Key::Accept)?;
+    game.menu_key(Key::Accept)?; // Join
+    through_notice(game, run)?;
+    anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join the new game: {}", notice(game));
+    wait(game, run, "the room", |g| players(g) >= 2)?;
+    run.say("joined_again=1".into());
+    Ok(())
+}
+
+/// The three-game case's host (`OB_LOBBY_SCENARIO=race`): Create Game, every guest in and ready, the rounds of races. The
+/// code file holds the room code for the guests; it goes at the end (the guests have all reported by then).
+fn race_host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
+    let players: usize = var("OB_LOBBY_PLAYERS", 3usize);
+    press_button(game, 0)?; // Create Game
+    through_notice(game, run)?;
+    create_game(game, run)?;
+    anyhow::ensure!(in_room(game), "lan-lobby: Create Game did not open the Game Room: {}", notice(game));
+    wait(game, run, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()))?;
+    let code = game.online_play.net.as_ref().and_then(|n| n.room_code()).context("no room code")?;
+    std::fs::write(code_file, &code)?;
+    wait(game, run, "every guest", |g| players_in(g) == players)?;
+    run.say(format!("joined={players}"));
+    race_rounds_host(game, run, code_file, players, false)?;
+    let _ = std::fs::remove_file(code_file);
+    // The guests report after their own Continue; the host's report waits for them.
+    let t = Instant::now();
+    wait(game, run, "the guests' reports", |_| t.elapsed() > Duration::from_secs(5))?;
+    Ok(())
+}
+
+/// The three-game case's guest: Join code (the code file), the car and Ready, the rounds of races.
+fn race_guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
+    wait(game, run, "the room code", |_| code_file.exists())?;
+    let code = std::fs::read_to_string(code_file)?.trim().to_string();
+    press_button(game, 3)?; // Join code
+    anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
+    game.key_down(KeyCode::KeyA, Some(&code), false);
+    game.menu_key(Key::Accept)?;
+    game.menu_key(Key::Accept)?; // Join
+    through_notice(game, run)?;
+    anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join: {}", notice(game));
+    wait(game, run, "the room", |g| players(g) >= 2)?;
+    run.say("joined=1".into());
+    race_rounds_guest(game, run, code_file, false)
 }

@@ -1243,6 +1243,14 @@ fn the_hello_and_the_version_refusal_never_change() {
     assert!(w.starts_with("The server is older than this game"), "{w}");
     let w = version_words("the host", PROTOCOL_VERSION + 1);
     assert!(w.starts_with("This game is older than the host"), "{w}");
+    // The game's dialog finds the words in a connection error and in a bare refusal, and nothing else (#754).
+    for words in [version_words("the host", PROTOCOL_VERSION + 1), version_words("the server", PROTOCOL_VERSION - 1)] {
+        assert_eq!(ob_net_proto::version_words_in(&words), Some(words.as_str()));
+        let wrapped = format!("could not connect: {words}");
+        assert_eq!(ob_net_proto::version_words_in(&wrapped), Some(words.as_str()));
+    }
+    assert_eq!(ob_net_proto::version_words_in("the room is full (8 players at most)"), None);
+    assert_eq!(ob_net_proto::version_words_in("could not connect: timed out"), None);
 }
 
 #[test]

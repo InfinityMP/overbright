@@ -241,6 +241,14 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   session and opens the LAN Lobby with the reason on its list (screen 8: the original's quit and a lost connection end
   at the LAN Lobby; that a cancel ends there too is **inferred**: a cancelled lobby race was not observed).
 
+- **Overbright** (#754, `menus/lan_failure.rs`): a lobby session that ends by itself leaves for the LAN Lobby under a
+  one-button OK dialog of its own: a **version mismatch** on the join (the words say which side is older), the
+  **connection lost** ("The connection has been lost", the words of screen 8, **observed**; the string id was not found),
+  the connection lost **while the race loads or is held** and a **load timeout** (the server started the race without this
+  game; **inferred**: the original's behaviour was not observed). A host that leaves while a successor carries the race on
+  is no failure: the race goes on and the results list the host as "Disconnected". A refusal on the way in stays a note on
+  the list.
+
 - **Overbright, chat** (#757, `crates/ob-menus/src/frontend/screens/room_chat.rs`, `src/bin/game/menus/room_chat.rs`):
   the package's chat area is the image 0xA949C6E9 (542 × 95, left 38, top 322 on the 640 × 480 canvas; the room's INIT →
   HIDE chain hides it) with the string 0x759898CB "Chat Here" (label 0xA94D67F4, scale 0.6) as the typing prompt
