@@ -466,6 +466,12 @@ pub(crate) fn net_socket() -> Option<NetSocket> {
 mod tests {
     use super::*;
 
+    /// `dir`/`name` as the launcher writes it on this platform (`/x\name` on Windows: the separator joined is the
+    /// platform's, the directory is as given).
+    fn beside(dir: &str, name: &str) -> String {
+        Path::new(dir).join(name).display().to_string()
+    }
+
     #[test]
     fn off_by_default_and_the_game_is_told_nothing() {
         let p = OnlinePrefs::default();
@@ -489,8 +495,8 @@ mod tests {
             (ENV_ON, "1"),
             (ENV_NAME, "Ann"),
             (ENV_JOIN, code.as_str()),
-            (ENV_CONNECTION, "/x/online-connection.txt"),
-            (ENV_SESSION, "/x/online-session.txt"),
+            (ENV_CONNECTION, beside("/x", "online-connection.txt").as_str()),
+            (ENV_SESSION, beside("/x", "online-session.txt").as_str()),
             (ENV_IDENTITY, "/x/id"),
         ] {
             assert!(env.contains(&(k.to_string(), v.to_string())), "{k}: {env:?}");
@@ -505,7 +511,7 @@ mod tests {
         assert_eq!(OnlinePrefs::parse(&m.text()), m);
         let env = game_env(&m, Path::new("/x/id"));
         assert!(env.contains(&(ENV_PORTMAP.to_string(), "on".to_string())));
-        assert!(env.contains(&(ENV_STATUS.to_string(), "/x/online-status.txt".to_string())));
+        assert!(env.contains(&(ENV_STATUS.to_string(), beside("/x", "online-status.txt"))));
         let j = OnlinePrefs { mode: Mode::Join, ..m };
         assert!(game_env(&j, Path::new("/x/id")).iter().all(|(k, _)| k != ENV_PORTMAP), "only a host asks the router");
     }
@@ -551,7 +557,7 @@ mod tests {
         let env = game_env(&two, Path::new("/data/online-host.id"));
         let want = format!("203.0.113.5:27040@{};[2001:db8::1]:27040", "ab".repeat(32));
         assert!(env.contains(&(ENV_VERIFIED.to_string(), want)));
-        assert!(env.contains(&(ENV_KEYS.to_string(), "/data/online-keys".to_string())));
+        assert!(env.contains(&(ENV_KEYS.to_string(), beside("/data", "online-keys"))));
         // The choices round trip; a damaged line is dropped, duplicates and the sixth-plus are ignored.
         assert_eq!(OnlinePrefs::parse(&two.text()), two);
         let junk = format!("verified on\nserver nonsense\nserver 1.2.3.4:5 zz\nserver 1.2.3.4:5\nserver 1.2.3.4:5\n{}", (6..12).map(|i| format!("server 10.0.0.{i}:1\n")).collect::<String>());
@@ -710,7 +716,8 @@ mod tests {
         let p = OnlinePrefs { on: true, name: "Ann".into(), verified: true, servers: vec![sv], ..Default::default() };
         assert!(p.problem().unwrap().contains("join code"));
         let id = Path::new("/data/online-host.id");
-        let trials = [(ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, "/data/online-keys")];
+        let keys = beside("/data", "online-keys");
+        let trials = [(ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, keys.as_str())];
         let want: Vec<_> = trials.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let env = game_env(&p, id);
         assert!(env.ends_with(&want) && env.iter().all(|(k, _)| k != ENV_JOIN && k != ENV_HOST), "{env:?}");
