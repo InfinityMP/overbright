@@ -11,8 +11,8 @@
 //! the one session path (#745); a game the player's game cannot run is refused with a dialog saying why, over the
 //! options it came from.
 //!
-//! The modes are the ones a lobby race runs in this milestone: Circuit, Sprint, URL and Street X (Drag and Drift join
-//! with #753). The track list is Quick Race's own: the tracks this game has that run the mode (the Quick Race list's
+//! The modes are the ones that race online: Circuit, Sprint, Drag, Drift, Street X and URL (Drag and Drift joined with
+//! #753; the original's strip also lists Outrun, which has no online race here). The track list is Quick Race's own: the tracks this game has that run the mode (the Quick Race list's
 //! flags, 0x4987C0, the same test the server's track table makes).
 //!
 //! Changed from the original (by the issue's spec): the original's password rows (Password protected?, Enter
@@ -34,9 +34,9 @@ pub(crate) const GAME_NAME: u32 = 0xFD82_0BF3;
 pub(crate) const RACE_MODE_SELECT: u32 = 0x47B2_76EF;
 pub(crate) const TRACK_SELECT: u32 = 0x766A_0EDF;
 
-/// The modes a lobby game races in this milestone (Drag and Drift: #753).
+/// The modes a lobby game races in: every mode that races online (Drag and Drift joined with #753).
 pub(crate) fn lobby_mode(mode: screens::QrMode) -> bool {
-    matches!(mode, screens::QrMode::Circuit | screens::QrMode::Sprint | screens::QrMode::Url | screens::QrMode::StreetX)
+    crate::online_race::race_mode(mode).is_some()
 }
 
 /// What Create Game has gathered so far, kept while its screens are up.
