@@ -52,24 +52,30 @@ pub struct ListPanel {
     pub top: usize,
     /// The button Up from the first row goes to.
     pub up_to: usize,
+    /// The focus has been on a row of the list since it was last shown or emptied (the player chose a row).
+    pub visited: bool,
 }
 
 impl ListPanel {
     pub fn new(first: usize, up_to: usize, now: f32) -> ListPanel {
-        ListPanel { focus: PanelFocus::Button(first.min(BUTTONS - 1)), focus_since: now, selected: 0, top: 0, up_to: up_to.min(BUTTONS - 1) }
+        ListPanel { focus: PanelFocus::Button(first.min(BUTTONS - 1)), focus_since: now, selected: 0, top: 0, up_to: up_to.min(BUTTONS - 1), visited: false }
     }
 
     /// The list changed to `len` rows: the selection stays inside it, an empty list gives the focus back.
     pub fn resize(&mut self, len: usize) {
         self.selected = self.selected.min(len.saturating_sub(1));
-        if len == 0 && self.focus == PanelFocus::List {
-            self.focus = PanelFocus::Button(self.up_to);
+        if len == 0 {
+            self.visited = false;
+            if self.focus == PanelFocus::List {
+                self.focus = PanelFocus::Button(self.up_to);
+            }
         }
         self.scroll(len);
     }
 
     /// Back to the top (another list is shown).
     pub fn reset(&mut self, len: usize) {
+        self.visited = false;
         self.selected = 0;
         self.top = 0;
         self.resize(len);
@@ -85,6 +91,9 @@ impl ListPanel {
     }
 
     fn set_focus(&mut self, f: PanelFocus, now: f32) {
+        if f == PanelFocus::List {
+            self.visited = true;
+        }
         if self.focus != f {
             self.focus = f;
             self.focus_since = now;

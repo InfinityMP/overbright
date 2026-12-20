@@ -257,13 +257,13 @@ fn an_invitation_that_ran_out_and_a_player_who_left_say_so() {
     assert_eq!(dialog(&a).unwrap(), tx::fill("friend.gone", &[("name", "That player")]));
     key(&mut a, Key::Accept);
     until(&mut a, "the lobby back", on_screen);
-    // Nobody picked: the notice, no dialog.
+    // No lobby chosen: the Join button is Quick match (#776), which starts a game (no notice, no dialog).
     if let Mode::Menu(Menu::ServerLobby(l)) = &mut a.mode {
         l.page = LobbyPage::Lobbies;
         l.panel.focus = PanelFocus::Button(1);
     }
     key(&mut a, Key::Accept);
-    assert!(screen(&a).notice.is_some() && dialog(&a).is_none());
+    assert!(matches!(&a.mode, Mode::Menu(Menu::LanOnline(_))) && dialog(&a).is_none());
     let _ = std::fs::remove_dir_all(&d);
 }
 

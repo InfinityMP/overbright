@@ -17,7 +17,7 @@ use crate::online_internet::{Route, server_unreachable};
 use crate::online_net::{ChatIn, clean_remote_chat};
 use crate::*;
 use ob_menus::frontend::online_text as tx;
-use ob_menus::frontend::screens::{ChatKind, Dialog, HubGame, HubIntent, HubPlayer, HubState, HubWhere, LanLobby, ServerLobby, ServerLobbyAction};
+use ob_menus::frontend::screens::{ChatKind, Dialog, HubGame, HubIntent, HubPlayer, HubState, HubWhere, LanLobby, LobbyMode, QuickChoice, ServerLobby, ServerLobbyAction, quick_choice};
 use ob_net::{Client, ClientEvent, ClientOptions, GameAsk, JoinRequest};
 use ob_net_proto::{Access, ClientMsg, GamePhase, GameEntry, PresenceEntry, PresenceState, Profile, RefuseReason, ServerMsg};
 use std::collections::BTreeMap;
@@ -561,12 +561,13 @@ impl Game {
             }
             ServerLobbyAction::JoinFriend(id) => self.hub_join_friend(hub, id, now),
             ServerLobbyAction::Invite(id) => self.hub_invite(hub, id, now),
-            ServerLobbyAction::Join(None) => {
-                if let Some(s) = self.server_lobby_mut() {
-                    s.notice = Some(tx::get("hub.pick_lobby").to_string());
+            ServerLobbyAction::QuickMatch => self.hub_quick_match(hub, now),
+            ServerLobbyAction::Join(id) => {
+                // The mode of a lobby the player chose is what a later Quick match goes by.
+                if let Some(g) = hub.games.iter().find(|g| g.id == id) {
+                    let rows = self.online_play.quick_last.map(|l| l.1).unwrap_or_default();
+                    self.online_play.quick_last = Some((g.mode, rows));
                 }
-            }
-            ServerLobbyAction::Join(Some(id)) => {
                 let locked = hub.games.iter().any(|g| g.id == id && g.locked);
                 let carrier = Self::hub_carrier(&hub);
                 if locked {
@@ -641,6 +642,51 @@ impl Game {
             false,
             None,
         );
+    }
+
+    /// Quick match (#776): the best open lobby of the list the server pushed ([`quick_choice`]: a free slot, no code, not
+    /// started, the mode of the last choice), else a new lobby with the usual settings (the last lobby's mode and rows, the
+    /// player's own Quick Race record for the track and laps). The words go on the status dialog; Cancel there leaves.
+    /// What the server refuses (full, too many games, too fast, a lobby filled meanwhile) is said in a dialog over the
+    /// lobby, as for Create lobby and Join.
+    fn hub_quick_match(&mut self, hub: ServerLobby, now: f32) {
+        if hub.state != HubState::In {
+            if let Some(s) = self.server_lobby_mut() {
+                s.notice = Some(tx::get("hub.quick_wait").to_string());
+            }
+            return;
+        }
+        let last = self.online_play.quick_last;
+        let carrier = Self::hub_carrier(&hub);
+        match quick_choice(&hub.games, last.map(|l| l.0)) {
+            QuickChoice::Join(id) => {
+                let name = hub.games.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default();
+                self.online_play.quick_note = Some(tx::fill("hub.quick_join", &[("name", &name)]));
+                self.lan_server_go(carrier, crate::online_internet::ServerAsk::Listed(id), now);
+            }
+            QuickChoice::Create => {
+                let (mode, rows) = last.unwrap_or((LobbyMode::Circuit, Default::default()));
+                let mut name = self.lan_create_default_name();
+                if name.is_empty() {
+                    name = tx::get("hub.quick_name").to_string();
+                }
+                match self.lan_create_setup_named(name.clone(), mode.qr_mode(), rows) {
+                    Ok(setup) => {
+                        self.online_play.quick_last = Some((mode, rows));
+                        self.online_play.quick_note = Some(tx::fill("hub.quick_create", &[("name", &name)]));
+                        self.lan_server_go(carrier, crate::online_internet::ServerAsk::Create(setup), now);
+                    }
+                    Err(why) => {
+                        let words = tx::fill("hub.quick_failed", &[("why", &why)]);
+                        // The dialog's OK returns to the screen, which connects afresh (the dialog dropped the connection).
+                        let mut hub = hub;
+                        hub.reopen(now);
+                        let back = Mode::Menu(Menu::ServerLobby(Box::new(hub)));
+                        self.mode = self.lan_create_refused(&words, back);
+                    }
+                }
+            }
+        }
     }
 
     pub(crate) fn server_lobby_help(l: &ServerLobby) -> (Option<u32>, f32) {

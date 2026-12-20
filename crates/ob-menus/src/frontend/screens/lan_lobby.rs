@@ -61,6 +61,31 @@ pub enum LobbyMode {
 }
 
 impl LobbyMode {
+    /// The Quick Race mode that races this lobby mode.
+    pub fn qr_mode(self) -> QrMode {
+        match self {
+            LobbyMode::Circuit => QrMode::Circuit,
+            LobbyMode::Sprint => QrMode::Sprint,
+            LobbyMode::Drag => QrMode::Drag,
+            LobbyMode::Drift => QrMode::Drift,
+            LobbyMode::StreetX => QrMode::StreetX,
+            LobbyMode::Url => QrMode::Url,
+        }
+    }
+
+    /// The lobby mode of a Quick Race mode (none for Free Run).
+    pub fn from_qr(m: QrMode) -> Option<LobbyMode> {
+        Some(match m {
+            QrMode::Circuit => LobbyMode::Circuit,
+            QrMode::Sprint => LobbyMode::Sprint,
+            QrMode::Drag => LobbyMode::Drag,
+            QrMode::Drift => LobbyMode::Drift,
+            QrMode::StreetX => LobbyMode::StreetX,
+            QrMode::Url => LobbyMode::Url,
+            QrMode::FreeRun => return None,
+        })
+    }
+
     pub fn label(self) -> u32 {
         match self {
             LobbyMode::Circuit => fe_ids::QR_MODE_CIRCUIT_LABEL,

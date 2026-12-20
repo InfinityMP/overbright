@@ -185,6 +185,10 @@ pub(crate) struct OnlinePlay {
     pub(crate) pending_invite: Vec<(u32, String)>,
     /// The friend whose lobby Join friend is joining (name), for the words of a failure (#774).
     pub(crate) friend: Option<String>,
+    /// The mode and rows of the last lobby this run made or joined from the Server Lobby (what Quick match goes by, #776).
+    pub(crate) quick_last: Option<(ob_menus::frontend::screens::LobbyMode, ob_menus::frontend::screens::qr_options::LobbyRows)>,
+    /// The words Quick match shows on the status dialog of the game it starts.
+    pub(crate) quick_note: Option<String>,
     pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,

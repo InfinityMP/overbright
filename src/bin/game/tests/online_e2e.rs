@@ -552,31 +552,57 @@ pub(super) fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64, lobb
 /// countdown, the guest takes its ready mark back (the countdown stops), marks itself ready again and the host's
 /// Start Race starts a new countdown, which loads the race; after the start both end the race and the results come.
 pub(super) fn race_start_with(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool) -> StartAt {
-    race_start_impl(mode, fps, stall_ms, lobby, restart, false)
+    race_start_impl(mode, fps, stall_ms, lobby, restart, Hub::No)
 }
 
 /// [`race_start_at`] from the Server Lobby (#773): the host enters the lobby of a real `ob-server`, makes a lobby with
 /// Create lobby, a guest bot joins it on the server, marks itself ready and the host's Start Race counts down and loads
 /// the race; the start is measured as for a lobby race.
 pub(super) fn race_start_hub(mode: screens::QrMode, fps: u32) -> StartAt {
-    race_start_impl(mode, fps, 0, true, false, true)
+    race_start_impl(mode, fps, 0, true, false, Hub::Create)
 }
 
-fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: bool) -> StartAt {
+/// [`race_start_hub`] with Quick match making the lobby (#776): no lobby fits, so one is made with the usual settings.
+pub(super) fn race_start_quick(mode: screens::QrMode, fps: u32) -> StartAt {
+    race_start_impl(mode, fps, 0, true, false, Hub::Quick)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hub {
+    No,
+    Create,
+    Quick,
+}
+
+fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: Hub) -> StartAt {
     let dir = std::env::temp_dir()
-        .join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub}", std::process::id()));
+        .join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub:?}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut game = Game::new().unwrap();
     game.quick.car = Some("350Z".into());
     let _hub_server: Option<ob_server::ServerHandle>;
-    let mut bot = if hub {
+    let mut bot = if hub != Hub::No {
         let (h, code) = super::server_lobby::server(&game);
         _hub_server = Some(h);
         let mut game2 = super::server_lobby::game_in_hub(&dir, "Host", &code);
         game2.quick.car = Some("350Z".into());
         game = game2;
         super::server_lobby::entered(&mut game);
-        super::lan_create::create_with(&mut game, Some("Hub race"), mode, false, false, 4);
+        if hub == Hub::Quick {
+            // The usual settings: the mode and four players, then the Join button with no row chosen.
+            game.online_play.quick_last = ob_menus::frontend::screens::LobbyMode::from_qr(mode).map(|m| (m, Default::default()));
+            // The player's own Quick Race record for the mode names the track (a track the test's game data has).
+            let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
+            game.settings.qr[ob_menus::frontend::quick_race::race_type(mode)].track = track;
+            game.lan_create_setup_named("Quick".into(), mode, Default::default()).expect("the usual settings make a lobby");
+            super::lan_create::key(&mut game, Key::Right);
+            super::lan_create::key(&mut game, Key::Accept);
+            if matches!(&game.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Notice) {
+                super::lan_create::key(&mut game, Key::Accept);
+            }
+        } else {
+            super::lan_create::create_with(&mut game, Some("Hub race"), mode, false, false, 4);
+        }
         let end = Instant::now() + Duration::from_secs(10);
         while !matches!(game.mode, Mode::Menu(Menu::LanRoom(_))) {
             assert!(Instant::now() < end, "no room");
@@ -704,7 +730,7 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
     let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
     let kind = crate::online_race::race_mode(mode).unwrap();
     let setup = RaceSetup { mode: kind, track: u32::from(track), laps: if kind.lapped() { 2 } else { 1 }, options: 0 };
-    if hub {
+    if hub != Hub::No {
         hub_start(&mut game, &mut bot, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
     } else if restart {
         lobby_restart(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
