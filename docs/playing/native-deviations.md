@@ -216,6 +216,10 @@ own online play is switched on in the launcher (**Settings → Advanced → Onli
 opens no network connection, writes no online file and its pause menus are the original's; with it on, other players'
 cars appear in free roam (render-only: no collisions, never in the simulation), the free-roam pause menu of the host
 gains **Online Race** (a Sprint, Circuit, URL, Street X, Drag or Drift race, with the laps; a Drift race is scored by each game and the results list says "score not checked"), and an online race runs without AI rivals and traffic, each player on a grid slot of its own.
+In a shared world's free roam with shared traffic, the game that runs a group's traffic places and keeps cars around
+every player of the group, as the original does around its human racers (**traced**). The original measures from at most six human
+cars, while a group can have up to 32 players, and the other players are measured where they were 0.2 s earlier (their
+network poses) ([room protocol, Shared traffic](../developing/room-protocol.md#shared-traffic-version-5-the-traffic-feature-bit-864)).
 
 The game's **LAN** tab, with online play on only ([online.md](online.md#host-or-join-from-the-games-lan-tab); with it off the tab is the original's own server search and everything else here is native):
 
