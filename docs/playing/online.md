@@ -97,8 +97,8 @@ The game shows this once for each profile, before the first time you host or joi
    mode (Sprint, Circuit, Street X, URL, Drag or Drift), then the track; for a lapped mode (Drift too, on its laps
    tracks) or a track that runs both ways a last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
     With a career loaded, the strip has one more entry, **Career**: the events that are open in your own career
-   (the stage's World Map list), of the modes that race online. Sprint, Circuit, URL and Street X events are listed; a stage's final
-   event, the last race, tournaments, scripted events, and Drag and Drift events stay solo and never appear. The
+   (the stage's World Map list), of the modes that race online. Sprint, Circuit, URL, Street X, Drag and Drift events are listed; a stage's final
+   event, the last race, tournaments and scripted events stay solo and never appear. The
    event gives the track, the laps and the direction. See [A career event in an online race](#a-career-event-in-an-online-race).
 11. A player the server removed for flagged results (see [Fair play](#fair-play)) can be let back in: the host's
    pause menu has **Let Player Back In** while somebody is removed.
@@ -122,7 +122,8 @@ flagged finish ahead of you does not push you back; if your own result is flagge
 event's purse (or your sponsor's) and the reputation of your winning margin, counts as the event won, and goes on to
 whatever the win opens (stage progress, sponsor goals, messages), as offline; second or last counts as the offline
 loss, and a car that blew its engine or was totaled is a loss too. Then, after a win, the game's own save point runs
-once you are back in free roam (your autosave, or the save question). A line under the results says what was
+once you are back in free roam (your autosave, or the save question). A Drag event is one run ranked by time like the others. A Drift event is ranked by score, highest first, and its winning
+margin (the reputation) comes from the first two scores, as the offline drift event's does. A line under the results says what was
 counted, for example "Counted for your career: won - $1200 and 300 reputation". Your race's track records and race
 totals stay those of an online race, and the career's after-race scenes do not play.
 

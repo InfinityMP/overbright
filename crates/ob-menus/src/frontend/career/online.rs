@@ -17,13 +17,24 @@ use super::{CareerData, Profile};
 /// The hash of the stage-5 last race: the game closes it with its own scenes (0x513A50), so it stays solo.
 pub const LAST_RACE: u32 = 0x04CC_E3E1;
 
-/// The online race modes a career event can be raced as (Drag and Drift events come with their own slice).
+/// The online race modes a career event can be raced as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnlineKind {
     Sprint,
     Circuit,
     Url,
     StreetX,
+    /// A drag race: one run, a time, no laps.
+    Drag,
+    /// A drift race: ranked by score (highest first), on a laps track the event's laps.
+    Drift,
+}
+
+impl OnlineKind {
+    /// Whether the mode ranks by score (highest wins) and not by time.
+    pub fn by_score(self) -> bool {
+        matches!(self, OnlineKind::Drift)
+    }
 }
 
 /// What an online race asks of a career event: everything the room's race setup carries besides the event's hash.
@@ -38,8 +49,8 @@ pub struct OnlineRace {
 }
 
 impl OnlineRace {
-    /// The race an event asks for, or `None` for an event that stays solo: a scripted one (the D-Day intro), a drag or
-    /// drift event or another kind, a tournament (more than one race), and an event that is a place to reach.
+    /// The race an event asks for, or `None` for an event that stays solo: a scripted one (the D-Day intro), a special
+    /// or another kind, a tournament (more than one race), and an event that is a place to reach.
     pub fn of_event(e: &Event) -> Option<OnlineRace> {
         if !matches!(e.category, Category::Normal | Category::Sponsor | Category::Url) || e.races.len() > 1 || !e.goals.is_empty() {
             return None;
@@ -51,9 +62,11 @@ impl OnlineRace {
             (_, EventKind::Sprint) => OnlineKind::Sprint,
             (_, EventKind::Circuit) => OnlineKind::Circuit,
             (_, EventKind::StreetX) => OnlineKind::StreetX,
+            (_, EventKind::Drag) => OnlineKind::Drag,
+            (_, EventKind::Drift) => OnlineKind::Drift,
             _ => return None,
         };
-        let lapped = !matches!(kind, OnlineKind::Sprint);
+        let lapped = !matches!(kind, OnlineKind::Sprint | OnlineKind::Drag);
         Some(OnlineRace { kind, track: e.track, laps: if lapped { e.laps.clamp(1, 10) } else { 1 }, reversed: e.variant & 1 != 0 })
     }
 }
@@ -148,6 +161,8 @@ pub struct HumanLine {
     pub flagged: bool,
     pub place: u8,
     pub time: Option<f32>,
+    /// The drift score, for the lines of a score race.
+    pub score: Option<f32>,
 }
 
 /// What a counted race is for this player's career: the place among the counted human finishers (1 a win), the
@@ -169,17 +184,24 @@ pub struct CountedResult {
 /// nothing), or it neither finished nor dropped out of the race in its own game (`dropped`: a blown or totaled car,
 /// which offline is a loss); a timed-out, left or quit racer gets nothing, as an offline race quit has no outcome.
 /// `my_time` is the time this game measured (the offline race's clock), else the line's.
-pub fn counted_result(lines: &[HumanLine], my_time: Option<f32>, dropped: bool) -> Option<CountedResult> {
+///
+/// `by_score`: a drift race. The room orders it by score (highest first) and the margin is the first score over the
+/// second's − 1 (0x513FE0 for a drift event, `ob_sim::drift::score_margin`), not the times'.
+pub fn counted_result(lines: &[HumanLine], my_time: Option<f32>, dropped: bool, by_score: bool) -> Option<CountedResult> {
     let mine = lines.iter().find(|l| l.me)?;
     if mine.flagged {
         return None;
     }
     let mut counted: Vec<&HumanLine> = lines.iter().filter(|l| l.finished && !l.flagged).collect();
     counted.sort_by_key(|l| l.place);
-    let margin = counted
-        .first()
-        .and_then(|l| l.time)
-        .map_or(100.0, |first| super::time_margin(first, counted.get(1).and_then(|l| l.time)));
+    let margin = if by_score {
+        ob_sim::drift::score_margin(counted.first().and_then(|l| l.score), counted.get(1).and_then(|l| l.score))
+    } else {
+        counted
+            .first()
+            .and_then(|l| l.time)
+            .map_or(100.0, |first| super::time_margin(first, counted.get(1).and_then(|l| l.time)))
+    };
     if mine.finished {
         let place = counted.iter().position(|l| l.me)? + 1;
         let time = my_time.or(mine.time).unwrap_or(0.0);
@@ -281,41 +303,65 @@ mod tests {
     }
 
     fn line(me: bool, place: u8, time: Option<f32>, flagged: bool) -> HumanLine {
-        HumanLine { me, finished: time.is_some(), flagged, place, time }
+        HumanLine { me, finished: time.is_some(), flagged, place, time, score: None }
+    }
+
+    fn scored(me: bool, place: u8, score: Option<f32>, flagged: bool) -> HumanLine {
+        HumanLine { me, finished: score.is_some(), flagged, place, time: Some(50.0), score }
     }
 
     #[test]
     fn the_place_is_among_the_counted_human_finishers() {
         // First of two: a win, the margin on the two times (1 - 60/62).
-        let r = counted_result(&[line(true, 1, Some(60.0), false), line(false, 2, Some(62.0), false)], Some(60.0), false).unwrap();
+        let r = counted_result(&[line(true, 1, Some(60.0), false), line(false, 2, Some(62.0), false)], Some(60.0), false, false).unwrap();
         assert_eq!((r.place, r.won), (1, true));
         assert!((r.margin - (1.0 - 60.0 / 62.0) * 100.0).abs() < 1e-4);
         // Second and last.
         let lines = [line(false, 1, Some(58.0), false), line(true, 2, Some(60.0), false), line(false, 3, Some(61.0), false)];
-        assert_eq!(counted_result(&lines, Some(60.0), false).unwrap().place, 2);
+        assert_eq!(counted_result(&lines, Some(60.0), false, false).unwrap().place, 2);
         let lines = [line(false, 1, Some(58.0), false), line(true, 2, Some(60.0), false)];
-        let r = counted_result(&lines, Some(60.0), false).unwrap();
+        let r = counted_result(&lines, Some(60.0), false, false).unwrap();
         assert_eq!((r.place, r.won), (2, false));
         // Alone at the line: a win by 100%.
-        let r = counted_result(&[line(true, 1, Some(60.0), false), line(false, 2, None, false)], Some(60.0), false).unwrap();
+        let r = counted_result(&[line(true, 1, Some(60.0), false), line(false, 2, None, false)], Some(60.0), false, false).unwrap();
         assert_eq!((r.won, r.margin), (true, 100.0));
+    }
+
+    /// A drift race is ordered by score and its margin is the scores' (0x513FE0), whatever the times are.
+    #[test]
+    fn a_drift_race_is_placed_and_measured_by_score() {
+        let lines = [scored(false, 1, Some(9000.0), false), scored(true, 2, Some(6000.0), false), scored(false, 3, Some(3000.0), false)];
+        let r = counted_result(&lines, Some(50.0), false, true).unwrap();
+        assert_eq!((r.place, r.won), (2, false));
+        let lines = [scored(true, 1, Some(9000.0), false), scored(false, 2, Some(6000.0), false)];
+        let r = counted_result(&lines, Some(50.0), false, true).unwrap();
+        assert_eq!((r.place, r.won), (1, true));
+        assert!((r.margin - 50.0).abs() < 1e-4, "9000 over 6000 - 1");
+        // A runner-up with no points: 100%, as the offline board.
+        let lines = [scored(true, 1, Some(900.0), false), scored(false, 2, Some(0.0), false)];
+        assert_eq!(counted_result(&lines, Some(50.0), false, true).unwrap().margin, 100.0);
+        // A flagged score ahead does not count.
+        let lines = [scored(false, 1, Some(99999.0), true), scored(true, 2, Some(900.0), false), scored(false, 3, Some(600.0), false)];
+        let r = counted_result(&lines, Some(50.0), false, true).unwrap();
+        assert_eq!((r.place, r.won), (1, true));
+        assert!((r.margin - 50.0).abs() < 1e-4, "the margin on the counted scores");
     }
 
     #[test]
     fn a_flagged_finisher_ahead_does_not_push_you_back() {
         let lines = [line(false, 1, Some(40.0), true), line(true, 2, Some(60.0), false), line(false, 3, Some(61.0), false)];
-        let r = counted_result(&lines, Some(60.0), false).unwrap();
+        let r = counted_result(&lines, Some(60.0), false, false).unwrap();
         assert_eq!((r.place, r.won), (1, true));
         assert!((r.margin - (1.0 - 60.0 / 61.0) * 100.0).abs() < 1e-4, "the margin on the counted finishers");
     }
 
     #[test]
     fn a_refused_quit_or_timed_out_result_applies_nothing() {
-        assert_eq!(counted_result(&[line(true, 1, Some(60.0), true)], Some(60.0), false), None, "own line flagged");
-        assert_eq!(counted_result(&[line(false, 1, Some(60.0), false)], None, false), None, "no line of mine");
+        assert_eq!(counted_result(&[line(true, 1, Some(60.0), true)], Some(60.0), false, false), None, "own line flagged");
+        assert_eq!(counted_result(&[line(false, 1, Some(60.0), false)], None, false, false), None, "no line of mine");
         let lines = [line(false, 1, Some(60.0), false), line(true, 2, None, false)];
-        assert_eq!(counted_result(&lines, None, false), None, "quit, left or timed out");
-        let r = counted_result(&lines, None, true).unwrap();
+        assert_eq!(counted_result(&lines, None, false, false), None, "quit, left or timed out");
+        let r = counted_result(&lines, None, true, false).unwrap();
         assert_eq!((r.place, r.won), (2, false), "a blown or totaled car is a loss, as offline");
     }
 
@@ -324,9 +370,9 @@ mod tests {
         let d = career();
         let p = save(&d, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
         let listed: Vec<usize> = d.online_events(&p, |_| true, |_| true).iter().map(|e| e.index).collect();
-        // Circuit, sprint, sponsor Street X, URL; not drag, drift, tournament, shop goal, stage final, D-Day, last race.
-        assert_eq!(listed, vec![0, 1, 2, 3]);
-        for i in [4, 5, 6, 7, 8, 9, 10] {
+        // Circuit, sprint, sponsor Street X, URL, drag, drift; not tournament, shop goal, stage final, D-Day, last race.
+        assert_eq!(listed, vec![0, 1, 2, 3, 4, 5]);
+        for i in [6, 7, 8, 9, 10] {
             assert!(solo_only(&d, &d.events[i]) || i == 9, "event {i} stays solo");
         }
     }
@@ -352,6 +398,11 @@ mod tests {
         let s = OnlineRace::of_event(&d.events[1]).unwrap();
         assert_eq!((s.kind, s.laps), (OnlineKind::Sprint, 1), "a sprint is one lap");
         assert_eq!(OnlineRace::of_event(&d.events[3]).unwrap().kind, OnlineKind::Url);
+        let drag = OnlineRace::of_event(&d.events[4]).unwrap();
+        assert_eq!((drag.kind, drag.laps), (OnlineKind::Drag, 1), "a drag is one run");
+        let drift = OnlineRace::of_event(&d.events[5]).unwrap();
+        assert_eq!((drift.kind, drift.laps), (OnlineKind::Drift, 3), "a drift takes the event's laps");
+        assert!(OnlineKind::Drift.by_score() && !OnlineKind::Drag.by_score());
     }
 
     /// Three fixture saves for one event: open, won but replayable, locked.

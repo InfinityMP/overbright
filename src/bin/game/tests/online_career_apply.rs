@@ -1,5 +1,6 @@
-//! #788: an online race that counts for the career pays out exactly as the same offline career event. For a Sprint,
-//! a Circuit, a URL race and a Street X event of the game's own career, won, second and last: the offline race (the
+//! #788 and #789: an online race that counts for the career pays out exactly as the same offline career event. For a
+//! Sprint, a Circuit, a URL race, a Street X, a Drag and a Drift event (placed by score) of the game's own career, won,
+//! second and last: the offline race (the
 //! career race started, its racers' times set, the race's end and the post-race settle) and the online race's results
 //! (the room's lines through `online_event`) on the same fixture save give the same save bytes, the race's track
 //! records, totals and the car's place in the city aside (a plain online race keeps those as it always did). Aborted,
@@ -11,7 +12,7 @@ use crate::online_race::Stage;
 use crate::*;
 use career::online::{OnlineKind, OnlineRace, solo_only};
 use ob_net::session::Settings;
-use ob_net_proto::{FinishStatus, RaceSetup, RaceValue};
+use ob_net_proto::{FinishStatus, RaceSetup, RaceValue, Scoring};
 
 const ME: u32 = 1;
 const TIME: f32 = 60.0;
@@ -32,19 +33,45 @@ fn settings(on: bool) -> Settings {
     }
 }
 
-/// An event of `kind` that races online, with rivals (so second and last are places of their own).
+/// An event of `kind` that races online, with rivals (so second and last are places of their own). A drift event is one
+/// whose board holds the player and the rivals only (no virtual rival of a downhill track), as the room's has humans only.
 fn event_of(game: &Game, kind: OnlineKind) -> usize {
     let data = &game.game_data.career;
-    data.events
-        .iter()
+    let mut candidates = data.events.iter().filter(|e| {
+        !solo_only(data, e) && OnlineRace::of_event(e).is_some_and(|r| r.kind == kind) && e.opponents.len() >= 2 && data.tracks.contains_key(&e.track)
+    });
+    if kind != OnlineKind::Drift {
+        return candidates.next().unwrap_or_else(|| panic!("an event of {kind:?}")).index;
+    }
+    candidates
         .find(|e| {
-            !solo_only(data, e)
-                && OnlineRace::of_event(e).is_some_and(|r| r.kind == kind)
-                && e.opponents.len() >= 2
-                && data.tracks.contains_key(&e.track)
+            let mut g = Game::new().unwrap();
+            g.profile = Some(fixture(&mut g, e.index));
+            g.start_race(e.index, false, false).is_ok()
+                && matches!(&g.mode, Mode::Race(r) if r.scoring.board.len() == 1 + r.racers.rivals.len() && r.racers.rivals.iter().all(|x| x.style.is_some()))
         })
         .unwrap_or_else(|| panic!("an event of {kind:?}"))
         .index
+}
+
+/// Whether the event is a drift one (placed by score).
+fn by_score(game: &Game, event: usize) -> bool {
+    game.game_data.career.events[event].kind == career::EventKind::Drift
+}
+
+/// The player's score in a drift race.
+const SCORE: f32 = 6000.0;
+
+/// The rivals' scores for a place (the player's is `SCORE`): 1 a win, 2 second, anything else last.
+fn rival_scores(place: usize, rivals: usize) -> Vec<f32> {
+    (0..rivals)
+        .map(|i| match place {
+            1 => SCORE - 2000.0 - 500.0 * i as f32,
+            2 if i == 0 => SCORE + 1500.0,
+            2 => SCORE - 1000.0 - 500.0 * i as f32,
+            _ => SCORE + 1000.0 + 500.0 * i as f32,
+        })
+        .collect()
 }
 
 /// The fixture save: a career past the intro, at the event's stage, the event open and not won.
@@ -80,6 +107,7 @@ fn offline(event: usize, place: usize) -> (career::Profile, usize) {
     game.profile = Some(fixture(&mut game, event));
     game.start_race(event, false, false).unwrap();
     game.sim.scene = None;
+    let drift = by_score(&game, event);
     let rivals = {
         let Mode::Race(race) = &mut game.mode else { panic!("a career race") };
         assert!(!race.quick);
@@ -89,6 +117,16 @@ fn offline(event: usize, place: usize) -> (career::Profile, usize) {
         let times = rival_times(place, race.racers.rivals.len());
         for (r, t) in race.racers.rivals.iter_mut().zip(&times) {
             r.progress.finished = Some(*t);
+        }
+        if drift {
+            // A drift race places by the banked drift points (0x56DDE0 takes them from each racer's style manager).
+            let bank = |s: &mut Option<ob_sim::drift::StyleManager>, v: f32| {
+                s.as_mut().and_then(|s| s.tricks.get_mut(ob_sim::drift::DRIFT)).and_then(Option::as_mut).expect("a drift trick").banked = v;
+            };
+            bank(&mut race.scoring.style, SCORE);
+            for (r, v) in race.racers.rivals.iter_mut().zip(rival_scores(place, times.len())) {
+                bank(&mut r.style, v);
+            }
         }
         times.len()
     };
@@ -101,6 +139,30 @@ fn offline(event: usize, place: usize) -> (career::Profile, usize) {
 
 /// The room's lines: this player at `TIME`, the others at the rivals' times, placed by time.
 fn lines(place: usize, rivals: usize) -> Vec<ResultLine> {
+    lines_for(place, rivals, false)
+}
+
+/// The room's lines of a race ranked by time or, for a drift race, by score (highest first, no time on the line).
+fn lines_for(place: usize, rivals: usize, drift: bool) -> Vec<ResultLine> {
+    if drift {
+        let mut runs: Vec<(u32, f32)> = vec![(ME, SCORE)];
+        runs.extend(rival_scores(place, rivals).into_iter().enumerate().map(|(i, v)| (ME + 1 + i as u32, v)));
+        runs.sort_by(|a, b| b.1.total_cmp(&a.1));
+        return runs
+            .iter()
+            .enumerate()
+            .map(|(i, &(player, v))| ResultLine {
+                player,
+                name: format!("P{player}"),
+                car: None,
+                place: i as u8 + 1,
+                status: FinishStatus::Finished,
+                value: Some(RaceValue::Score(v as u32)),
+                time_ms: None,
+                flagged: false,
+            })
+            .collect();
+    }
     let mut runs: Vec<(u32, f32)> = vec![(ME, TIME)];
     runs.extend(rival_times(place, rivals).into_iter().enumerate().map(|(i, t)| (ME + 1 + i as u32, t)));
     runs.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -160,16 +222,18 @@ fn first_difference(a: &career::Profile, b: &career::Profile) -> String {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_counted_online_race_changes_the_save_as_the_offline_event() {
     super::testkit::game();
-    for kind in [OnlineKind::Sprint, OnlineKind::Circuit, OnlineKind::Url, OnlineKind::StreetX] {
+    for kind in [OnlineKind::Sprint, OnlineKind::Circuit, OnlineKind::Url, OnlineKind::StreetX, OnlineKind::Drag, OnlineKind::Drift] {
         let probe = Game::new().unwrap();
         let event = event_of(&probe, kind);
         let name = probe.game_data.career.events[event].name.clone();
+        let drift = by_score(&probe, event);
         drop(probe);
         for (place, what) in [(1usize, "won"), (2, "second"), (0, "last")] {
             let (off, rivals) = offline(event, place);
-            let (mut game, _) = online_game(event);
+            let (mut game, setup) = online_game(event);
+            assert_eq!(setup.mode.scoring() == Scoring::Score, drift, "{kind:?}: the room ranks a drift by score");
             let before = payload(game.profile.as_ref().unwrap());
-            game.online_event(NetEvent::Results { setup: RaceSetup::sprint(0), lines: lines(place, rivals) });
+            game.online_event(NetEvent::Results { setup, lines: lines_for(place, rivals, drift) });
             let on = game.profile.take().unwrap();
             assert_ne!(payload(&on), before, "{kind:?} {name} {what}: the result was applied");
             assert_eq!(
@@ -188,12 +252,12 @@ fn a_counted_online_race_changes_the_save_as_the_offline_event() {
         }
         // A blown or totaled car (the room's "did not finish", this game's own drop) is the offline loss.
         let (off, rivals) = offline(event, 0);
-        let (mut game, _) = online_game(event);
+        let (mut game, setup) = online_game(event);
         game.online_play.stage = Stage::DidNotFinish;
-        let mut l = lines(0, rivals);
+        let mut l = lines_for(0, rivals, drift);
         let mine = l.iter_mut().find(|l| l.player == ME).unwrap();
         (mine.status, mine.value, mine.time_ms) = (FinishStatus::DidNotFinish, None, None);
-        game.online_event(NetEvent::Results { setup: RaceSetup::sprint(0), lines: l });
+        game.online_event(NetEvent::Results { setup, lines: l });
         assert_eq!(aside(game.profile.as_ref().unwrap(), &off), payload(&off), "{kind:?}: a drop is the offline loss");
     }
 }
@@ -202,8 +266,15 @@ fn a_counted_online_race_changes_the_save_as_the_offline_event() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn no_result_or_a_plain_race_leaves_the_save_byte_identical() {
     super::testkit::game();
+    for kind in [OnlineKind::Circuit, OnlineKind::Drag, OnlineKind::Drift] {
+        no_result_leaves_the_save(kind);
+    }
+}
+
+fn no_result_leaves_the_save(kind: OnlineKind) {
     let probe = Game::new().unwrap();
-    let event = event_of(&probe, OnlineKind::Circuit);
+    let event = event_of(&probe, kind);
+    let drift = by_score(&probe, event);
     drop(probe);
     type Case = (&'static str, fn(&mut Game));
     let cases: [Case; 9] = [
@@ -218,10 +289,10 @@ fn no_result_or_a_plain_race_leaves_the_save_byte_identical() {
         ("event won since", |_| {}),
     ];
     for (what, case) in cases {
-        let (mut game, _) = online_game(event);
+        let (mut game, setup) = online_game(event);
         let before = payload(game.profile.as_ref().unwrap());
         case(&mut game);
-        let mut l = lines(1, 3);
+        let mut l = lines_for(1, 3, drift);
         match what {
             "flagged" => l.iter_mut().find(|l| l.player == ME).unwrap().flagged = true,
             "timed out" => {
@@ -238,9 +309,9 @@ fn no_result_or_a_plain_race_leaves_the_save_byte_identical() {
             p.open.retain(|&h| h != e.unlock);
         }
         let before = if what == "event won since" { payload(game.profile.as_ref().unwrap()) } else { before };
-        game.online_event(NetEvent::Results { setup: RaceSetup::sprint(0), lines: l });
-        assert_eq!(payload(game.profile.as_ref().unwrap()), before, "{what}: the save is untouched");
-        assert!(game.online_play.career_note.is_none() && !game.online_play.career_save_due, "{what}: nothing said, no save point");
+        game.online_event(NetEvent::Results { setup, lines: l });
+        assert_eq!(payload(game.profile.as_ref().unwrap()), before, "{kind:?} {what}: the save is untouched");
+        assert!(game.online_play.career_note.is_none() && !game.online_play.career_save_due, "{kind:?} {what}: nothing said, no save point");
     }
 }
 
@@ -264,30 +335,57 @@ fn a_flagged_finisher_ahead_does_not_push_you_to_second() {
     assert!(game.online_play.career_note.as_deref().is_some_and(|n| n.starts_with("Counted for your career: won")));
 }
 
+/// A drift race: a flagged score ahead of everybody does not push you to second, and the margin is on the counted scores.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_flagged_drift_score_ahead_does_not_push_you_to_second() {
+    super::testkit::game();
+    let probe = Game::new().unwrap();
+    let event = event_of(&probe, OnlineKind::Drift);
+    drop(probe);
+    let (off, rivals) = offline(event, 1);
+    let (mut game, setup) = online_game(event);
+    let mut l = lines_for(1, rivals, true);
+    for x in l.iter_mut() {
+        x.place += 1;
+    }
+    l.insert(0, ResultLine { player: 99, name: "Fast".into(), car: None, place: 1, status: FinishStatus::Finished, value: Some(RaceValue::Score(900_000)), time_ms: None, flagged: true });
+    game.online_event(NetEvent::Results { setup, lines: l });
+    assert_eq!(aside(game.profile.as_ref().unwrap(), &off), payload(&off), "a counted win, as offline");
+    assert!(game.online_play.career_note.as_deref().is_some_and(|n| n.starts_with("Counted for your career: won")));
+}
+
 /// The room's results handed in on simulation tick `at` (the tick the connection brought them on): applied on that very
 /// tick at every display rate, with the same save.
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn the_result_is_applied_on_the_same_tick_at_30_60_120_and_200_fps() {
     super::testkit::game();
+    for kind in [OnlineKind::Circuit, OnlineKind::Drag, OnlineKind::Drift] {
+        same_tick_at_every_rate(kind);
+    }
+}
+
+fn same_tick_at_every_rate(kind: OnlineKind) {
     let probe = Game::new().unwrap();
-    let event = event_of(&probe, OnlineKind::Circuit);
+    let event = event_of(&probe, kind);
+    let drift = by_score(&probe, event);
     drop(probe);
     let mut seen: Vec<(u32, u64, Vec<u8>)> = Vec::new();
     for hz in [30u32, 60, 120, 200] {
-        let (mut game, _) = online_game(event);
+        let (mut game, setup) = online_game(event);
         let at = game.pacing.clocks.tick + 45;
-        game.online_play.test_events.push((at, NetEvent::Results { setup: RaceSetup::sprint(0), lines: lines(1, 3) }));
+        game.online_play.test_events.push((at, NetEvent::Results { setup, lines: lines_for(1, 3, drift) }));
         for _ in 0..hz * 2 {
             game.advance(1.0 / hz as f32).unwrap();
         }
-        assert!(game.online_play.test_events.is_empty(), "{hz} fps: handed in");
-        let applied = game.online_play.career_applied_at.unwrap_or_else(|| panic!("{hz} fps: applied"));
-        assert_eq!(applied, at, "{hz} fps: applied on the tick the results came");
+        assert!(game.online_play.test_events.is_empty(), "{kind:?} {hz} fps: handed in");
+        let applied = game.online_play.career_applied_at.unwrap_or_else(|| panic!("{kind:?} {hz} fps: applied"));
+        assert_eq!(applied, at, "{kind:?} {hz} fps: applied on the tick the results came");
         seen.push((hz, applied, payload(game.profile.as_ref().unwrap())));
     }
     for w in seen.windows(2) {
-        assert_eq!(w[0].2, w[1].2, "{} and {} fps: the same save", w[0].0, w[1].0);
+        assert_eq!(w[0].2, w[1].2, "{kind:?} {} and {} fps: the same save", w[0].0, w[1].0);
     }
 }
 

@@ -1,6 +1,6 @@
 //! #787: career events in the host's Online Race picker, on the game's own career data. The host's list holds only open
-//! events of the modes that race online (never a stage final, the last race, a tournament, drag, drift or the D-Day
-//! intro); a picked event's loading line is worked out by each game from its own save and setting.
+//! events of the modes that race online (Drag and Drift too, #789; never a stage final, the last race, a tournament or
+//! the D-Day intro); a picked event's loading line is worked out by each game from its own save and setting.
 
 use crate::*;
 use career::online::{CareerLine, OnlineRace};
@@ -45,6 +45,8 @@ fn setup_of(game: &Game, e: &career::Event) -> RaceSetup {
         career::online::OnlineKind::Circuit => RaceMode::Circuit,
         career::online::OnlineKind::Url => RaceMode::Url,
         career::online::OnlineKind::StreetX => RaceMode::StreetX,
+        career::online::OnlineKind::Drag => RaceMode::Drag,
+        career::online::OnlineKind::Drift => RaceMode::Drift,
     };
     let rev = r.reversed && game.game_data.career.tracks.get(&r.track).is_some_and(|t| t.reversible);
     RaceSetup { mode, track: u32::from(r.track), laps: if mode.lapped() { r.laps } else { 1 }, options: if rev { race_options::REVERSE } else { 0 } }
@@ -63,7 +65,7 @@ fn excluded_kinds_are_never_listed_and_the_list_is_the_open_events() {
                 let e = &career.events[i];
                 assert_eq!(e.stage.max(1), stage);
                 assert!(e.races.len() <= 1 && e.goals.is_empty(), "no tournament or goal: {}", e.name);
-                assert!(matches!(e.kind, career::EventKind::Circuit | career::EventKind::Sprint | career::EventKind::StreetX), "{}", e.name);
+                assert!(matches!(e.kind, career::EventKind::Circuit | career::EventKind::Sprint | career::EventKind::StreetX | career::EventKind::Drag | career::EventKind::Drift), "{}", e.name);
                 assert!(!career.stages.iter().any(|d| d.final_event == e.unlock), "no stage final: {}", e.name);
                 assert_ne!(e.unlock, career::online::LAST_RACE);
                 assert!(e.unlock != 0xDD60_E402 && e.unlock != 0xDD60_E403);
@@ -136,5 +138,71 @@ fn a_modded_event_that_differs_shows_plain_online_race() {
             }
         }
         let _ = RaceMode::Sprint;
+    });
+}
+
+/// The first event of `kind` that the host's list holds when every event is open.
+fn listed_of(host: &Game, kind: career::EventKind) -> Option<career::Event> {
+    host.online_career_list().iter().map(|&i| host.game_data.career.events[i].clone()).find(|e| e.kind == kind)
+}
+
+/// #789: a drag and a drift event are listed (open ones only), ask the room for their own mode (a drag one run, a drift
+/// ranked by score), and get the right line from three fixture saves; a modded record that differs is plain.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn drag_and_drift_events_are_listed_and_get_the_right_line() {
+    big(|| {
+        let mut seen = 0;
+        for (kind, mode) in [(career::EventKind::Drag, RaceMode::Drag), (career::EventKind::Drift, RaceMode::Drift)] {
+            // Some stage has one of the kind open and routable.
+            let found = (1..=5u8).find_map(|stage| {
+                let host = game_with(stage, |_| true);
+                listed_of(&host, kind).map(|e| (stage, e))
+            });
+            let Some((stage, e)) = found else {
+                eprintln!("{kind:?}: no event of this kind can be raced online in this game's career");
+                continue;
+            };
+            seen += 1;
+            let host = game_with(stage, |_| true);
+            let (hash, setup) = (e.unlock, setup_of(&host, &e));
+            assert_eq!(setup.mode, mode);
+            if mode == RaceMode::Drag {
+                assert_eq!(setup.laps, 1, "a drag is one run");
+            }
+            assert_eq!(mode.scoring() == ob_net_proto::Scoring::Score, mode == RaceMode::Drift, "only a drift is ranked by score");
+            eprintln!("{kind:?} {} (stage {stage}): {:?} track {} laps {}", e.name, setup.mode, setup.track, setup.laps);
+
+            // Closed events are not listed.
+            assert!(listed_of(&game_with(stage, |x| x.unlock != hash), kind).is_none_or(|x| x.unlock != hash));
+
+            let line = |game: &mut Game, on: bool| {
+                game.online_play.settings = Some(settings(on));
+                game.online_career_line(hash, setup).expect("a line")
+            };
+            let mut open = game_with(stage, |x| x.unlock == hash);
+            assert_eq!(line(&mut open, true), CareerLine::Counts, "{kind:?} open");
+            assert_eq!(line(&mut open, false), CareerLine::Plain, "{kind:?}: the setting is off");
+            let mut won = game_with(stage, |_| false);
+            {
+                let p = won.profile.as_mut().unwrap();
+                p.completed.insert(e.index);
+                p.stage_done.insert(e.stage.max(1));
+            }
+            assert_eq!(line(&mut won, true), CareerLine::Counts, "{kind:?} won but replayable");
+            let mut locked = game_with(stage, |x| x.unlock != hash);
+            assert_eq!(line(&mut locked, true), CareerLine::Plain, "{kind:?} locked");
+
+            // A modded record that differs: its track or kind.
+            let mut game = game_with(stage, |x| x.unlock == hash);
+            game.online_play.settings = Some(settings(true));
+            let i = e.index;
+            game.game_data.career.events[i].track += 1;
+            assert_eq!(game.online_career_line(hash, setup), Some(CareerLine::Plain), "{kind:?}: another track");
+            game.game_data.career.events[i].track = e.track;
+            game.game_data.career.events[i].kind = career::EventKind::Sprint;
+            assert_eq!(game.online_career_line(hash, setup), Some(CareerLine::Plain), "{kind:?}: another kind");
+        }
+        assert!(seen > 0, "the game's career has a drag or a drift event the room can race");
     });
 }
