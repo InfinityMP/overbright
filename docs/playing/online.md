@@ -226,7 +226,7 @@ What else to know:
   took enough positions from each car while the race ran: at least 30, spread over at least 5 seconds (or half of that
   car's own race when it was shorter, as a Drag run can be), covering at least 100 m.
 - **A challenge is a plain race.** It pays nothing, awards nothing and never changes your career or your save.
-- A server's operator can turn challenges off (`--no-challenges`, [running a lobby server](../running-a-lobby-server.md#player-challenges-and-tuned-cars)); the
+- A server's operator can turn challenges off (`--no-challenges`, or `no-challenges` in the server's config file; [running a lobby server](../running-a-lobby-server.md#player-challenges-and-tuned-cars)); the
   pause menu then has no **Challenge** item. Challenges need online version 6, so a game on an older release cannot join
   such a room at all ([Good to know](#good-to-know)).
 - It starts, counts down and ends the same at 30, 60, 120 and 200 fps: the start and the results are released on the
@@ -505,7 +505,7 @@ anybody else's lines. The words come from the server's own copy, so a report can
 report goes only to the place the operator set for it (a file on the server, or a program on the operator's own
 machine or network) and only when somebody presses Report. A server whose operator set no such place keeps no chat
 line at all and sends nothing. Reports are limited (each player may report a key once, and only a few keys in ten
-minutes; the whole server writes at most 20 a minute), and you are not told whether a report went out.
+minutes; the whole server writes at most 20 a minute), and the game's "Report sent" line only says it was handed to the server, not that a report was written.
 
 Where Report is, only on a server whose operator takes reports (elsewhere none of it shows):
 
