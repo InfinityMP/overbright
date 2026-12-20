@@ -118,6 +118,9 @@ fn challenges_and_rankings_open_the_servers_trials_and_boards() {
     game.act(Action::OnlineChallenges, MenuKind::OnlineMain).unwrap();
     pump_until(&mut game, "the list", |g| in_strip(g, MenuKind::Trials));
     assert_eq!(game.trials.as_ref().unwrap().entry, Entry::Challenges);
+    // The bar of the server's strips: Back and Continue, no Quit Game (the original's online bar has none there).
+    let (mask, _) = game.help_screen().expect("a help bar");
+    assert_eq!((mask & 0x1, mask & 0x400 != 0), (0, true), "mask {mask:#x}");
     let daily = game.trials.as_ref().unwrap().listing.as_ref().unwrap().trials.iter().any(|t| t.daily);
     assert!(daily, "the daily run is listed");
     game.menu_key(Key::Back).unwrap();
@@ -307,5 +310,91 @@ fn a_trial_quit_from_the_pause_menu_lands_on_the_online_main_menu() {
     assert!(game.fe.online_main.is_some(), "the server is the same");
     assert!(!game.session_rules.is_on() && game.recorder.is_none() && game.ghost.is_none());
     assert!(game.trials.as_ref().unwrap().last.is_none());
+    h.stop();
+}
+
+/// Two players on one server (#781): each time a player posted is on the server's board, and each player's game, with
+/// its own key and name, reads the very same rows through the Rankings screen. Only the "(you)" mark differs. The times
+/// are put in the server's store as a verified run leaves them (the verify worker has its own end-to-end test).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn two_players_posting_times_see_the_same_board() {
+    let h = server();
+    let trial = h.shared().trials().unwrap().catalog.time_trials()[0].id.clone();
+    let keys = [tmp("keys-ann"), tmp("keys-bob")];
+    let links: Vec<ServerLink> = keys.iter().map(|k| link_for(&h, k)).collect();
+    let names = ["ANN", "BOB"];
+    // Ann drove 61.500 s, Bob 59.250 s (witnessed), a third player 61.500 s too, who is not one of the two.
+    let third = [0x77u8; 32];
+    let posted: [([u8; 32], &str, u32, bool); 3] = [
+        (links[0].key.as_ref().unwrap().public(), "ANN", 61_500, false),
+        (links[1].key.as_ref().unwrap().public(), "BOB", 59_250, true),
+        (third, "CY", 61_500, false),
+    ];
+    {
+        let mut st = h.shared().store();
+        for (i, (key, name, ms, witnessed)) in posted.iter().enumerate() {
+            let (token, hash) = ([i as u8 + 1; 32], [i as u8 + 0x41; 32]);
+            st.sign_in(key, name, 1000).unwrap();
+            st.add_attempt(&token, key, &trial, 1000, 100_000, 10).unwrap();
+            st.put_attempt_run(&token, key, &hash, &[0; 64], b"run", &[i as u8 + 9; 32], 1001).unwrap();
+            st.put_result(
+                &hash,
+                &ob_server::run_store::RunResult {
+                    verified: true,
+                    value: Some(u64::from(*ms)),
+                    root_hash: [0; 32],
+                    note: String::new(),
+                },
+                1002,
+            )
+            .unwrap();
+            if *witnessed {
+                st.set_witnessed(&token).unwrap();
+            }
+        }
+    }
+    let mut seen: Vec<Vec<(u32, String, u64, Mark)>> = Vec::new();
+    let mut mine: Vec<[u8; 8]> = Vec::new();
+    for (i, link) in links.iter().enumerate() {
+        let mut game = Game::new().unwrap();
+        game.profile = None;
+        let state = OnlineMainState {
+            server: "Test".into(),
+            players: Some(3),
+            profile: names[i].into(),
+            connected: true,
+            link: Some(link.clone()),
+        };
+        game.mode = game.online_main_enter(state);
+        let mut t = Trials::new(Config::for_link(link.addr, link.cert, names[i], link.key.clone()));
+        t.from_online = true;
+        t.notice = crate::trials::notice::Notice::Agreed;
+        game.trials = Some(t);
+        game.act(Action::OnlineRankings, MenuKind::OnlineMain).unwrap();
+        pump_until(&mut game, "the Rankings strip", |g| in_strip(g, MenuKind::RankTrials));
+        let at =
+            game.trials.as_ref().unwrap().listing.as_ref().unwrap().trials.iter().position(|t| t.id == trial).unwrap();
+        game.act(Action::RankTrial(at), MenuKind::RankTrials).unwrap();
+        pump_until(&mut game, "the board", |g| matches!(&g.mode, Mode::Menu(Menu::TrialBoard(_))));
+        let Mode::Menu(Menu::TrialBoard(b)) = &game.mode else { unreachable!() };
+        assert_eq!(b.label, "This server only, not verified worldwide");
+        let board = game.trials.as_ref().unwrap().board.as_ref().unwrap();
+        seen.push(board.rows.iter().map(|r| (r.place, r.name.clone(), r.ms, r.mark)).collect());
+        mine.push(board.me);
+    }
+    assert_eq!(
+        seen[0],
+        vec![
+            (1, "BOB".to_string(), 59_250, Mark::Witnessed),
+            (2, "ANN".to_string(), 61_500, Mark::Verified),
+            (2, "CY".to_string(), 61_500, Mark::Verified),
+        ],
+        "best time first, equal times share a place, the marks as the server checked them"
+    );
+    assert_eq!(seen[0], seen[1], "both players read the same board");
+    assert_eq!(mine[0], posted[0].0[..8], "Ann's own row is hers");
+    assert_eq!(mine[1], posted[1].0[..8], "Bob's own row is his");
+    assert_ne!(mine[0], mine[1]);
     h.stop();
 }

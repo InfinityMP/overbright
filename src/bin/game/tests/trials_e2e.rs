@@ -120,6 +120,8 @@ fn play(fps: u32, witnessed: bool) {
     assert_eq!(strip_actions(&game).last(), Some(&Action::TimeTrials));
     game.act(Action::TimeTrials, MenuKind::QrMode).unwrap();
     pump_until(&mut game, "the list", fps, |g| in_strip(g, MenuKind::Trials));
+    // Quick Race's own Time Trials keep the strip's Quit Game (only the Online tab's server strips drop it, #781).
+    assert_eq!(game.help_screen().expect("a help bar").0 & 1, 1);
     let (i, trial): (usize, TrialInfo) = {
         let l = game.trials.as_ref().unwrap().listing.as_ref().unwrap();
         l.trials

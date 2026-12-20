@@ -12,6 +12,10 @@ file, container) is the same, and this page says only what differs. The options 
 [ob-server.md](developing/ob-server.md); the messages in [the room protocol](developing/room-protocol.md). For a short-lived server for testing a build with
 friends (a pinned build, a smoke case, a wipe) see [running a test server](testing-an-online-test-server.md).
 
+Challenges and Rankings in the Online tab (a daily run, time trials and their boards) are not a lobby or world server's
+work: a server that keeps times is a [verified-play server](running-a-server.md#challenges-and-boards-what-the-server-offers-and-keeps),
+which has its own program mode, store and notice. The Online tab shows those two items only for such a server.
+
 ## What you need
 
 - A Linux machine you control (a small VPS is enough: one core and 512 MB of memory carry a few rooms; the shared world's

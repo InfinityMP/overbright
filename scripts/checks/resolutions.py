@@ -58,6 +58,10 @@ KNOWN = {
     # The calibration page's help line quotes the HDR pass's cost at the shot's own size ("+0.56 ms at
     # 1600x1200"), so its text differs from the 640x480 reference's (no layout change).
     ("1600x1200", "stretched", "hdr_calibration_pause"): "resind",
+    # The long board (ten rows of small text and edges) at 2.5x the smallest size: the downscale compare sees only
+    # resampling of the text's edges (the difference image holds outlines and nothing else); the layout matches.
+    ("1600x1200", "stretched", "rankings_board_long"): "resind",
+    ("1600x1200", "wide", "rankings_board_long"): "resind",
     ("1600x1200", "wide", "hdr_calibration_pause"): "resind",
 }
 
