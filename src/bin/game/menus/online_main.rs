@@ -53,7 +53,9 @@ pub(crate) struct ServerLink {
 
 impl PartialEq for ServerLink {
     fn eq(&self, o: &Self) -> bool {
-        self.addr == o.addr && self.cert == o.cert && self.key.as_ref().map(|k| k.public()) == o.key.as_ref().map(|k| k.public())
+        self.addr == o.addr
+            && self.cert == o.cert
+            && self.key.as_ref().map(|k| k.public()) == o.key.as_ref().map(|k| k.public())
     }
 }
 
@@ -129,6 +131,10 @@ impl Game {
         if self.fe.online_main.as_ref().is_some_and(|s| s.link.is_some()) {
             options.extend(screens::shared_world_options(self.shared_world_career()));
         }
+        // The server's daily run, time trials and boards (#780).
+        if self.fe.online_main.as_ref().is_some_and(|s| s.link.is_some()) {
+            options.extend(screens::server_boards_options());
+        }
         // UI_Main's own Options item (the last of the main menu's seven): the same icon and label.
         options.extend(screens::MAIN_MENU.iter().copied().filter(|o| o.action == Action::Options));
         options
@@ -159,7 +165,13 @@ impl Game {
     /// Every tick: a lost connection leaves the screen for the Servers screen with the notice, and the state is
     /// dropped once the player is back on the main menu.
     pub(crate) fn online_main_tick(&mut self) {
-        if matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main))) {
+        // A trial started from this screen is wound up by `trials_after_tick` on this same tick, which sends the
+        // player back here: its state must still be there.
+        let trial_ending = self
+            .trials
+            .as_ref()
+            .is_some_and(|t| t.entry != crate::trials::Entry::QuickRace && (t.run.is_some() || t.last.is_some()));
+        if matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main))) && !trial_ending {
             self.fe.online_main = None;
         }
         let lost = self.fe.online_main.as_ref().is_some_and(|s| !s.connected);

@@ -45,6 +45,7 @@ mod world_map;
 mod ingame_map;
 mod dialog;
 mod memcard;
+mod ranking_board;
 mod trial_board;
 mod lan_lobby;
 mod game_room;
@@ -61,12 +62,12 @@ mod controls;
 pub mod jukebox;
 mod splash;
 
-pub use menus::{CUSTOMIZE_MENU, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, TIME_TRIALS_OPTION, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, shared_world_options, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
+pub use menus::{CUSTOMIZE_MENU, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, TIME_TRIALS_OPTION, RANKING_ICON, RANKINGS_LABEL, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, shared_world_options, server_boards_options, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
 pub(crate) use menus::{ui_main};
 pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_zoom_count, world_map_region, world_map_region_track};
 pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
-pub use trial_board::{BoardKey, BoardText, TrialBoard};
+pub use trial_board::{BoardKey, BoardLook, BoardText, TrialBoard};
 pub use game_room::{
     CLIENT_OPTIONS_PACKAGE, GameRoom, HOST_OPTIONS_PACKAGE, OPTION_ROWS, ROOM_BUTTON, ROOM_BUTTON_GROUP, ROOM_PACKAGE, ROOM_ROWS, RoomAction,
     RoomFocus, RoomOption, RoomOptions, RoomSlot, RoomView, option_band, option_text, room_arrow, room_band, room_light, room_name,

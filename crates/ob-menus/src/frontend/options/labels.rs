@@ -204,6 +204,8 @@ pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 /// The Quick Race mode strip's entry for a verified-play server's time trials (listed only with Online and verified
 /// play on and a server listed).
 pub const TIME_TRIALS: u32 = 0xC1_04E1_05;
+/// The Online Main Menu's entry for the server's daily run and time trials (#780).
+pub const CHALLENGES: u32 = 0xC1_04E1_30;
 /// The title the trial strips give an entry before its own text is set.
 pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
 /// Create Game's Race Mode Options (#748): who may join the game, open on this network or with its join code.
@@ -365,6 +367,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         LET_BACK_IN => "Let Player Back In",
         REMOVED_PLAYER => "Removed Player",
         TIME_TRIALS => "Time Trials",
+        CHALLENGES => "Challenges",
         TRIAL_ENTRY => "Time Trial",
         LOBBY_ACCESS => "Access",
         LOBBY_OPEN => "Open",

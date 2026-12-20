@@ -71,6 +71,13 @@ pub enum Action {
     TrialCar(usize),
     /// The nth row of the board: race its ghost.
     TrialRow(usize),
+    /// The Online Main Menu's Challenges (#780): the server's daily run and time trials, the Time Trials screens
+    /// reached from the server the player is on.
+    OnlineChallenges,
+    /// The Online Main Menu's Rankings (#780): the server's boards, in the original's rankings screen.
+    OnlineRankings,
+    /// The nth trial of the Rankings strip: its board.
+    RankTrial(usize),
     // UI_OptionsMain (0x4B6240)
     Setting(u32),
     // UI_PauseOptionsMain (0x4C3000): the same handlers (0x49A620…) set

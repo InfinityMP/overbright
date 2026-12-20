@@ -404,7 +404,7 @@ fn post_setup(game: &mut Game, screen: &str, cust: bool) -> Result<Keys> {
         | "movie" | "music" | "wheel" | "dialog" => 2,
         "customize" | "custcars" => 0x20,
         // The online flow (0x4F98B0).
-        "ealogin" | "onlinemain" => 8,
+        "ealogin" | "onlinemain" | "rankings" | "challenges" => 8,
         _ if cust => 0x20,
         _ => 1,
     };

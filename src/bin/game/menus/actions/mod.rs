@@ -75,7 +75,7 @@ impl Game {
             Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) | Action::EnterWorld(_) => {
                 return Ok(());
             }
-            Action::TimeTrials | Action::Trial(_) | Action::TrialRace | Action::TrialBoard | Action::TrialCar(_) | Action::TrialRow(_) => return Ok(()),
+            Action::TimeTrials | Action::OnlineChallenges | Action::OnlineRankings | Action::RankTrial(_) | Action::Trial(_) | Action::TrialRace | Action::TrialBoard | Action::TrialCar(_) | Action::TrialRow(_) => return Ok(()),
             Action::Unavailable | Action::Inert => return Ok(()),
             Action::Career
             | Action::QuickRace
