@@ -9,6 +9,7 @@
 //!   connection, no other player, no shared traffic remains. A career profile's save is not touched.
 //! - A refusal (a server with no world) stops at the server's words over the Online Main Menu with nothing loaded.
 
+use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::online_main::{OnlineMainState, ServerLink};
 use crate::online_net::Link;
@@ -30,6 +31,7 @@ fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::S
     s.config.hub = true;
     s.config.traffic = traffic;
     s.max_per_ip = 32;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let addr = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr;
     // The key check keeps the certificate's whole SHA-256; its first bytes are the pin (the rest is not checked here).
@@ -118,8 +120,8 @@ fn enter(g: &mut Game, hz: u32, other: &mut Other) -> (u64, u64) {
     assert!(matches!(g.mode, Mode::Menu(Menu::Dialog(..))), "{hz} fps: the entering dialog");
     assert!(g.online_play.world.as_ref().is_some_and(|v| !v.entered && v.kind == WorldKind::FreeRun));
     let mut online_tick = None;
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && !matches!(g.mode, Mode::Explore) {
+    let mut end = Wait::secs(20);
+    while !end.out() && !matches!(g.mode, Mode::Explore) {
         other.pump();
         frame(g, hz, &mut |g| {
             let up = g
@@ -143,9 +145,9 @@ fn enter(g: &mut Game, hz: u32, other: &mut Other) -> (u64, u64) {
 /// Drives with the throttle held until the other player is known (or a second has passed).
 fn drive_with(g: &mut Game, hz: u32, other: &mut Other) {
     g.hold_next(KeyCode::ArrowUp, true);
-    let end = Instant::now() + Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     let mut frames = 0;
-    while Instant::now() < end && (frames < hz || !g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)) {
+    while !end.out() && (frames < hz || !g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)) {
         other.pump();
         frame(g, hz, &mut |_| {});
         frames += 1;
@@ -180,8 +182,8 @@ fn enter_and_leave_the_shared_world_at_30_60_120_and_200_fps() {
         assert!(g.online_play.net.is_none() && g.online_play.world.is_none(), "{hz} fps: the session ended");
         assert!(!g.online.active(), "{hz} fps: no other player kept");
         // The server let the player go: only the other player is left in its world.
-        let end = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < end && h.players() != 1 {
+        let mut end = Wait::secs(10);
+        while !end.out() && h.players() != 1 {
             other.pump();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -206,9 +208,9 @@ fn a_lost_server_leaves_the_player_driving_offline_at_30_60_120_and_200_fps() {
         let mut last = car_at(&g).expect("a car");
         let mut worst = 0.0f32;
         let mut lost_tick = None;
-        let end = Instant::now() + Duration::from_secs(30);
+        let mut end = Wait::secs(30);
         let mut after = 0;
-        while Instant::now() < end && after < hz {
+        while !end.out() && after < hz {
             frame(&mut g, hz, &mut |g| {
                 let now = car_at(g).expect("the car stays");
                 let step = now.0.distance(last.0) - now.1.max(last.1) / 60.0 * 1.5;
@@ -272,8 +274,8 @@ fn career_drive(
             assert!(g.shared_world_career());
             assert_eq!(g.shared_world_default(), WorldKind::Career);
             g.act(Action::EnterWorld(true), MenuKind::OnlineMain).unwrap();
-            let end = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < end && !matches!(g.mode, Mode::Explore) {
+            let mut end = Wait::secs(20);
+            while !end.out() && !matches!(g.mode, Mode::Explore) {
                 other.pump();
                 frame(&mut g, 60, &mut |_| {});
             }
@@ -282,8 +284,8 @@ fn career_drive(
             let from = g.online_play.world.as_ref().and_then(|v| v.entered_tick).expect("entered") + 1;
             start_seen = from;
             g.hold_next(KeyCode::ArrowUp, true);
-            let wall = Instant::now() + Duration::from_secs(60);
-            while g.next_tick() < from + ticks && Instant::now() < wall {
+            let mut wall = Wait::secs(60);
+            while g.next_tick() < from + ticks && !wall.out() {
                 other.pump();
                 if g.next_tick() >= from + lose_after
                     && let Some(h) = server.take()
@@ -391,8 +393,8 @@ fn a_server_with_no_world_refuses_with_its_words() {
     let (h, link) = server(false);
     let mut g = game_on_server("noworld", &link);
     g.act(Action::EnterWorld(false), MenuKind::OnlineMain).unwrap();
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && g.online_play.world.is_some() {
+    let mut end = Wait::secs(20);
+    while !end.out() && g.online_play.world.is_some() {
         frame(&mut g, 60, &mut |_| {});
     }
     let Mode::Menu(Menu::Dialog(d, then)) = &g.mode else { panic!("a dialog: {:?}", std::mem::discriminant(&g.mode)) };
@@ -458,14 +460,15 @@ fn the_servers_trust_checks_refuse_the_entry_with_their_words() {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
         s.config.world = true;
         setup(&mut s.config);
+        s.config = super::patient_cfg(std::mem::take(&mut s.config));
         let h = s.start().expect("server starts");
         let mut cert = [0u8; 32];
         cert[..ob_net::FINGERPRINT_LEN].copy_from_slice(&h.fingerprint());
         let link = ServerLink { addr: h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr, cert, key: Some(key.clone()) };
         let mut g = game_on_server(&format!("trust-{tag}"), &link);
         g.act(Action::EnterWorld(false), MenuKind::OnlineMain).unwrap();
-        let end = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < end && g.online_play.world.is_some() {
+        let mut end = Wait::secs(20);
+        while !end.out() && g.online_play.world.is_some() {
             frame(&mut g, 60, &mut |_| {});
         }
         let Mode::Menu(Menu::Dialog(d, then)) = &g.mode else { panic!("{tag}: a dialog") };
@@ -490,12 +493,12 @@ fn the_hub_and_the_shared_world_show_the_same_profile_name() {
     g.fe.online_main.as_mut().unwrap().profile = "ROADRUNNER".into();
     // The Server Lobby: its presence list holds the profile name.
     g.act(Action::ServerLobby, MenuKind::OnlineMain).unwrap();
-    let end = Instant::now() + Duration::from_secs(20);
+    let mut end = Wait::secs(20);
     let hub_names = |g: &Game| match &g.mode {
         Mode::Menu(Menu::ServerLobby(l)) => l.players.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
         _ => Vec::new(),
     };
-    while Instant::now() < end && !hub_names(&g).iter().any(|n| n == "ROADRUNNER") {
+    while !end.out() && !hub_names(&g).iter().any(|n| n == "ROADRUNNER") {
         other.pump();
         frame(&mut g, 60, &mut |_| {});
     }
@@ -503,8 +506,8 @@ fn the_hub_and_the_shared_world_show_the_same_profile_name() {
     assert!(hub.iter().any(|n| n == "ROADRUNNER") && !hub.iter().any(|n| n == "Ann"), "hub presence: {hub:?}");
     // The shared world, entered from there: the other player's list of the world has the same name.
     enter(&mut g, 60, &mut other);
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end && !other.names.iter().any(|n| n == "ROADRUNNER") {
+    let mut end = Wait::secs(10);
+    while !end.out() && !other.names.iter().any(|n| n == "ROADRUNNER") {
         other.pump();
         frame(&mut g, 60, &mut |_| {});
     }

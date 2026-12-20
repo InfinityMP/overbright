@@ -2,6 +2,7 @@
 //! and opens nothing; online on, the tab asks the network once; a game created in one game is listed in another, which
 //! joins it from the list and by its code; no joiner's name is listed; every control answers the keyboard, the pad and
 //! the mouse.
+use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::lan_lobby::TEST_DISCOVERY;
 use crate::menus::lan_online::LanPage;
@@ -70,9 +71,9 @@ fn dialog(game: &Game) -> &crate::menus::lan_online::LanOnline {
 
 /// Steps the game (real time passes, so the network threads run) until `done` or 8 s.
 fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
-    let end = Instant::now() + Duration::from_secs(8);
+    let mut end = Wait::secs(8);
     while !done(game) {
-        assert!(Instant::now() < end, "timed out waiting for {what}");
+        assert!(!end.out(), "timed out waiting for {what}");
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }

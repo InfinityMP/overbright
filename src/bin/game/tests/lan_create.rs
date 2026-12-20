@@ -3,6 +3,7 @@
 //! lobby game's rows); a lobby game is created with each mode a lobby races; settings the game cannot run are refused
 //! with a message; every control answers the keyboard, the pad and the mouse; with online play off the Quick Race
 //! screens are as before.
+use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::lan_create::{RACE_MODE_SELECT, TRACK_SELECT};
 use crate::menus::lan_lobby::TEST_DISCOVERY;
@@ -40,9 +41,9 @@ pub(super) fn quiet_port() -> u16 {
 }
 
 pub(super) fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
-    let end = Instant::now() + Duration::from_secs(8);
+    let mut end = Wait::secs(8);
     while !done(game) {
-        assert!(Instant::now() < end, "timed out waiting for {what}");
+        assert!(!end.out(), "timed out waiting for {what}");
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }

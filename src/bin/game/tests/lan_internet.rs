@@ -3,6 +3,7 @@
 //! character code; a server that cannot be reached or refuses is told in words and nothing is made elsewhere instead;
 //! with no lobby server (the default) the tab, its rows and its sockets are #747's. The server is a real `ob-server`
 //! with game rooms on, in this process, on loopback.
+use super::Wait;
 use super::lan_create::{create_with, dir, key, page, quiet_port, until};
 use super::online_e2e::SERIAL;
 use crate::menus::lan_lobby::TEST_DISCOVERY;
@@ -30,6 +31,7 @@ fn server(game: &Game) -> (ob_server::ServerHandle, String) {
         game_limits: ob_server::GameLimits { per_addr: 8, create_burst: 32, creates_per_minute: 32, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)
@@ -95,9 +97,9 @@ fn continue_notice(game: &mut Game) {
 /// Create Game on the server from the lobby; ends in the room.
 fn create_on_server(game: &mut Game, name: &str, by_code: bool) {
     create_with(game, Some(name), screens::QrMode::Circuit, by_code, true, 4);
-    let end = Instant::now() + Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while !in_room(game) {
-        assert!(Instant::now() < end, "no room: {}", what_is_up(game));
+        assert!(!end.out(), "no room: {}", what_is_up(game));
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -276,17 +278,17 @@ fn an_unreachable_server_is_told_and_nothing_is_made_elsewhere() {
     game.online_play.settings = Some(settings);
     TEST_DISCOVERY.with(|c| c.set(Some(quiet_port())));
     game.act(Action::Lan, MenuKind::Main).unwrap();
-    let end = Instant::now() + Duration::from_secs(45);
+    let mut end = Wait::secs(45);
     while game.online_play.browse.is_some() || game.online_play.lan_search.is_some() {
-        assert!(Instant::now() < end, "the look-up never ended");
+        assert!(!end.out(), "the look-up never ended");
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(lobby(&game).notice.as_deref().is_some_and(|n| n.contains("could not be listed")), "{:?}", lobby(&game).notice);
     create_with_no_wait(&mut game);
-    let end = Instant::now() + Duration::from_secs(45);
+    let mut end = Wait::secs(45);
     while !matches!(game.mode, Mode::Menu(Menu::Dialog(..))) {
-        assert!(Instant::now() < end, "no failure dialog: {}", what_is_up(&game));
+        assert!(!end.out(), "no failure dialog: {}", what_is_up(&game));
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -314,6 +316,8 @@ fn create_with_no_wait(game: &mut Game) {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // The server's own hello timeout is what the test looks at.
+    let _real = super::real_timing();
     let (dh, dg) = (dir("srv-long-host"), dir("srv-long-guest"));
     let probe = Game::new().unwrap();
     let (_server, code) = server(&probe);

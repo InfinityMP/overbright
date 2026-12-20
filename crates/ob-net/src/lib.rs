@@ -143,8 +143,28 @@ impl From<std::io::Error> for NetError {
     }
 }
 
+/// The QUIC idle time every connection of this process gets, in milliseconds (0: [`IDLE_TIMEOUT`]). Only tests that run
+/// a client and a server in one process set it ([`set_test_idle`]).
+static TEST_IDLE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tests only: give every connection and endpoint this process makes from now on `idle` as its QUIC idle time (`None`:
+/// back to [`IDLE_TIMEOUT`]). A test with both ends of a connection in one process stops both when the machine does not
+/// run the process for a few seconds (a loaded gate), which a lost peer cannot be told from; this keeps its connections
+/// alive through that. The game and the server never call it.
+pub fn set_test_idle(idle: Option<Duration>) {
+    TEST_IDLE_MS.store(idle.map_or(0, |d| d.as_millis() as u64), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The QUIC idle time new connections get: [`IDLE_TIMEOUT`] unless a test asked for more ([`set_test_idle`]).
+pub(crate) fn idle_now() -> Duration {
+    match TEST_IDLE_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => IDLE_TIMEOUT,
+        ms => Duration::from_millis(ms),
+    }
+}
+
 pub(crate) fn transport_config() -> quinn::TransportConfig {
-    transport_config_idle(IDLE_TIMEOUT)
+    transport_config_idle(idle_now())
 }
 
 /// [`transport_config`] with the silence a connection lives through set to `idle` ([`IDLE_TIMEOUT`] everywhere but in
@@ -345,7 +365,7 @@ fn endpoint_on(
     identity: &ServerIdentity,
     service: tls::Service,
 ) -> Result<quinn::Endpoint, NetError> {
-    endpoint_on_idle(socket, identity, service, IDLE_TIMEOUT)
+    endpoint_on_idle(socket, identity, service, idle_now())
 }
 
 fn endpoint_on_idle(

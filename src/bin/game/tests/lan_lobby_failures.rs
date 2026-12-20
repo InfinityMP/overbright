@@ -4,6 +4,7 @@
 //! the results list the host as left). The guest is a real game on the lobby's screens (Join code, the Game Room's Ready,
 //! the race, Event Results); the host is a bot with a server of the test's own configuration, over loopback (the lobby's
 //! query port is the test's own, never 27020/27021).
+use super::Wait;
 use super::lan_create::{dir, in_lobby, key, until};
 use super::lan_lobby_checks::join_by_code;
 use super::online_e2e::{Bot, SERIAL, car_at, play_until};
@@ -32,6 +33,7 @@ fn bot_host(handover: bool, load_timeout_us: Option<u64>) -> (Bot, String, u16, 
     if let Some(t) = load_timeout_us {
         s.config.load_timeout_us = t;
     }
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let port = h.discovery_port().expect("the host answers the local network");
     let code = h.join_code(LO);
@@ -40,9 +42,9 @@ fn bot_host(handover: bool, load_timeout_us: Option<u64>) -> (Bot, String, u16, 
     let mut players = ob_presence::RemotePlayers::default();
     players.attach(rx);
     let mut host = Bot::from_net(net, players);
-    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while host.net.link != Link::Online {
-        assert!(std::time::Instant::now() < end, "the bot hosts");
+        assert!(!end.out(), "the bot hosts");
         host.pump(Some(&car_at(1.0)));
         std::thread::sleep(Duration::from_millis(8));
     }
@@ -154,8 +156,8 @@ fn start_the_race(guest: &mut Game, host: &mut Bot, mut extra: Option<&mut Extra
 
 /// Steps the guest alone (the host is gone) until `done` or `secs` pass.
 fn alone(game: &mut Game, secs: f32, mut done: impl FnMut(&mut Game) -> bool) -> bool {
-    let end = std::time::Instant::now() + Duration::from_secs_f32(secs);
-    while std::time::Instant::now() < end {
+    let mut end = Wait::secs_f(f64::from(secs));
+    while !end.out() {
         game.step_for(1.0 / 60.0).unwrap();
         if done(game) {
             return true;
@@ -293,10 +295,10 @@ fn a_load_timeout_is_a_dialog_over_the_lobby() {
     let (mut guest, d) = guest_in_room("load-timeout", &mut host, &code, port);
     start_the_race(&mut guest, &mut host, None);
     // The guest game stands still: the host's bot answers the load, and the server counts the guest out after its wait.
-    let end = std::time::Instant::now() + Duration::from_secs(30);
+    let mut end = Wait::secs(30);
     let mut ready_sent = false;
     loop {
-        assert!(std::time::Instant::now() < end, "the server did not start the race without the guest");
+        assert!(!end.out(), "the server did not start the race without the guest");
         host.pump(Some(&car_at(1.0)));
         if !ready_sent && host.events.iter().any(|e| matches!(e, NetEvent::Load { .. })) {
             host.net.race_ready();

@@ -1,6 +1,7 @@
 //! #766: the Servers screen. Online off leaves the Online tab the original's and opens nothing; online on, the tab is the
 //! player's own list: Add server checks and stores an address and never connects, Remove asks first, Refresh asks each
 //! listed server once and nothing else does, and every control answers the keyboard, the pad and the mouse.
+use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::lan_online::LanPage;
 use crate::*;
@@ -191,9 +192,9 @@ fn refresh_asks_each_server_once_and_fills_the_rows() {
     key(&mut game, Key::Left);
     key(&mut game, Key::Accept);
     assert!(servers(&game).refreshing);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while servers(&game).refreshing {
-        assert!(std::time::Instant::now() < end, "Refresh did not finish");
+        assert!(!end.out(), "Refresh did not finish");
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }

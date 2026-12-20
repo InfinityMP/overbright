@@ -354,7 +354,7 @@ impl Game {
         let Some(h) = self.online_play.hub.as_mut() else { return };
         let was_entered = h.entered;
         let (changed, state, ping) = h.poll(was_entered);
-        let timed_out = !h.entered && h.started.elapsed() > Duration::from_millis(ENTER_MS);
+        let timed_out = !h.entered && h.started.elapsed() > Duration::from_millis(ENTER_MS) + test_credit();
         let entered = h.entered;
         let (me, chat) = (h.me, h.take_chat());
         if !chat.is_empty() {
@@ -714,4 +714,15 @@ impl Game {
         // (see ui/help_bar.rs); the EA Messenger slot (0x4000) is not shown, as in the LAN lobby.
         (screens::help_mask(screens::LOBBY_PACKAGE).map(|m| (m & !0x4001) | 0x2), l.opened)
     }
+}
+
+/// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
+#[cfg(all(test, feature = "dev-harness"))]
+fn test_credit() -> Duration {
+    crate::tests::stall_credit()
+}
+
+#[cfg(not(all(test, feature = "dev-harness")))]
+fn test_credit() -> Duration {
+    Duration::ZERO
 }

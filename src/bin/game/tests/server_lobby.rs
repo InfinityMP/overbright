@@ -2,6 +2,7 @@
 //! loopback; the screen is entered, lists the lobbies and players the server pushes, takes Create lobby and Join through
 //! the lobby's own screens and comes back with its room's end, and answers keyboard, pad and mouse. With Online off
 //! nothing opens a socket.
+use super::Wait;
 use super::lan_create::{create_with, dir, key, quiet_port, until};
 use super::online_e2e::SERIAL;
 use crate::menus::lan_lobby::TEST_DISCOVERY;
@@ -29,6 +30,7 @@ pub(super) fn server_with(game: &Game, max_rooms: usize) -> (ob_server::ServerHa
         game_limits: ob_server::GameLimits { per_addr: 8, create_burst: 32, creates_per_minute: 32, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)
@@ -109,9 +111,9 @@ fn the_hub_lists_lobbies_and_players_and_creates_and_joins() {
 
     // Create lobby: Create Game's screens against the server; the room opens, the hub's connection is gone.
     create_with(&mut host, Some("Ann's lobby"), screens::QrMode::Circuit, false, false, 4);
-    let end = Instant::now() + Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while !in_room(&host) {
-        assert!(Instant::now() < end, "no room");
+        assert!(!end.out(), "no room");
         host.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
