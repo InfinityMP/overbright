@@ -828,8 +828,9 @@ pub(super) fn challenge_accepted(
     let race = ChallengeRace { mode: setup.mode, track: setup.track, laps: setup.laps, direction: Direction::Forward };
     bot.net.challenge(host, race);
     assert!(
-        play(game, bot, 10.0, &mut |g, _| matches!(g.mode, Mode::Menu(Menu::PlayerChallenge(..)))),
-        "the challenge popup opens over free roam"
+        play(game, bot, 10.0, &mut |g, b| matches!(g.mode, Mode::Menu(Menu::PlayerChallenge(..)))
+            && b.events.iter().any(|e| matches!(e, NetEvent::Challenge(ChallengeEvent::Sent { .. })))),
+        "the challenge popup opens over free roam and the bot is told it went out"
     );
     let Mode::Menu(Menu::PlayerChallenge(p, under)) = &game.mode else { unreachable!() };
     assert!(matches!(**under, Mode::Explore));

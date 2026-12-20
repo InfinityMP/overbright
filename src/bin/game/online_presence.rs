@@ -371,7 +371,7 @@ impl Game {
         if !self.online.active() || !matches!(self.mode, Mode::Explore | Mode::Race(_)) || size.0 == 0 || size.1 == 0 {
             return;
         }
-        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        let Some(font) = self.game_data.assets.tt21i_font() else { return };
         let frame = UiFrame::new(size);
         let vp = cam.view_projection(size.0 as f32 / size.1 as f32);
         let eye = cam.position;

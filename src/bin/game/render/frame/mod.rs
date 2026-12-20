@@ -243,7 +243,7 @@ impl Game {
         let saving_showcase = matches!(&self.mode, Mode::Menu(Menu::Showcase(v)) if v.save_ticks.is_some());
         if !saving_showcase
             && self.platform.perf_overlay.shown.is_some()
-            && let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i"))
+            && let Some(font) = self.game_data.assets.tt21i_font()
         {
             let (settings, window) = (&self.settings, self.platform.window.as_ref());
             self.platform.perf_overlay.quads(
