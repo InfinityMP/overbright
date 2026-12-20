@@ -165,6 +165,12 @@ impl Game {
     /// The lobby game the screens set up, or why this game cannot create it (the server's own checks: the track is in
     /// this game and runs the mode and direction; the laps fit the mode; 2 to 8 players; the name).
     pub(crate) fn lan_create_setup(&self, mode: screens::QrMode, rows: LobbyRows) -> Result<LobbySetup, String> {
+        let name = self.online_play.create.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+        self.lan_create_setup_named(name, mode, rows)
+    }
+
+    /// [`Game::lan_create_setup`] for a game of this name (Quick match makes one without the name box).
+    pub(crate) fn lan_create_setup_named(&self, name: String, mode: screens::QrMode, rows: LobbyRows) -> Result<LobbySetup, String> {
         let refused = |why: &str| tx::fill("create.refused", &[("why", why)]);
         if !lobby_mode(mode) {
             return Err(refused(tx::get("create.mode")));
@@ -189,7 +195,6 @@ impl Game {
                 _ => "create.no_reverse",
             })));
         }
-        let name = self.online_play.create.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         let setup = LobbySetup {
             name,
             race,
@@ -213,6 +218,9 @@ impl Game {
         options: ob_menus::frontend::quick_race::QrOptions,
     ) {
         let rows = options.lobby.unwrap_or_default();
+        if let Some(l) = ob_menus::frontend::screens::LobbyMode::from_qr(mode) {
+            self.online_play.quick_last = Some((l, rows));
+        }
         if let Some(c) = self.online_play.create.as_mut() {
             c.rows = rows;
         }

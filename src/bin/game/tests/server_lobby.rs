@@ -12,6 +12,11 @@ use ob_pad::pad::host::Btn;
 use std::time::{Duration, Instant};
 
 pub(super) fn server(game: &Game) -> (ob_server::ServerHandle, String) {
+    server_with(game, 8)
+}
+
+/// [`server`] with at most `max_rooms` lobby games.
+pub(super) fn server_with(game: &Game, max_rooms: usize) -> (ob_server::ServerHandle, String) {
     let mut s = ob_server::Server::new("127.0.0.1:0".parse().unwrap());
     s.discovery = None;
     s.max_per_ip = 64;
@@ -20,7 +25,7 @@ pub(super) fn server(game: &Game) -> (ob_server::ServerHandle, String) {
         game_rooms: true,
         hub: true,
         tracks: Some(game.online_track_table()),
-        max_rooms: 8,
+        max_rooms,
         game_limits: ob_server::GameLimits { per_addr: 8, create_burst: 32, creates_per_minute: 32, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
@@ -174,9 +179,6 @@ fn back_logs_off_and_free_roam_says_so() {
     let code2 = code.clone();
     let mut game = game_in_hub(&d, "Ann", &code2);
     entered(&mut game);
-    key(&mut game, Key::Right);
-    key(&mut game, Key::Accept);
-    assert_eq!(hub(&game).notice.as_deref(), Some(ob_menus::frontend::online_text::get("hub.pick_lobby")));
     key(&mut game, Key::Back);
     assert!(!matches!(game.mode, Mode::Menu(Menu::ServerLobby(_))));
     assert!(game.online_play.hub.is_none(), "Logoff ends the connection");
@@ -345,4 +347,116 @@ fn a_failed_entry_is_retried_with_select_and_left_with_back() {
     key(&mut other, Key::Back);
     assert!(!matches!(other.mode, Mode::Menu(Menu::ServerLobby(_))), "Back leaves a failed lobby");
     let _ = std::fs::remove_dir_all(&d);
+}
+
+fn dialog_text(g: &Game) -> String {
+    match &g.mode {
+        Mode::Menu(Menu::Dialog(d, _)) => d.text.clone(),
+        _ => panic!("no dialog"),
+    }
+}
+
+/// The Join button, with no row chosen, is Quick match: on an empty server it makes a lobby of the player's usual
+/// settings (the status dialog says so), a second player's Quick match joins that lobby, and the two are in one room.
+/// The mode the first made is the mode the second's later Quick match asks for.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn quick_match_makes_a_lobby_when_none_fits_and_the_next_player_joins_it() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (dh, dg) = (dir("quick-host"), dir("quick-guest"));
+    let probe = Game::new().unwrap();
+    let (_server, code) = server(&probe);
+    drop(probe);
+    let mut host = game_in_hub(&dh, "Ann", &code);
+    entered(&mut host);
+    assert_eq!(host.online_play.quick_last, None);
+    key(&mut host, Key::Right);
+    key(&mut host, Key::Accept);
+    let said = match &host.mode {
+        Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Notice => {
+            key(&mut host, Key::Accept);
+            None
+        }
+        _ => None::<String>,
+    };
+    let _ = said;
+    if let Mode::Menu(Menu::LanOnline(o)) = &host.mode {
+        assert!(o.quick);
+        assert!(o.notice.as_deref().is_some_and(|n| n.starts_with("Quick match: no open lobby fits, making")), "{:?}", o.notice);
+    }
+    until(&mut host, "the room", in_room);
+    assert!(host.online_play.net.as_ref().is_some_and(|n| n.on_server && n.is_host()));
+    assert_eq!(host.online_play.quick_last.map(|l| l.0), Some(ob_menus::frontend::screens::LobbyMode::Circuit));
+
+    let mut guest = game_in_hub(&dg, "Bob", &code);
+    entered(&mut guest);
+    until(&mut guest, "the lobby in the list", |g| !hub(g).games.is_empty());
+    key(&mut guest, Key::Right);
+    key(&mut guest, Key::Accept);
+    if matches!(&guest.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Notice) {
+        key(&mut guest, Key::Accept);
+    }
+    if let Mode::Menu(Menu::LanOnline(o)) = &guest.mode {
+        assert!(o.notice.as_deref().is_some_and(|n| n.starts_with("Quick match: joining")), "{:?}", o.notice);
+    }
+    until(&mut guest, "the room", in_room);
+    until(&mut host, "the guest in the room", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2));
+    let _ = std::fs::remove_dir_all(&dh);
+    let _ = std::fs::remove_dir_all(&dg);
+}
+
+/// Limits: with the server at its lobby limit a Quick match that must make a lobby is refused with the server's words in
+/// a dialog over the lobby (OK returns, nothing was joined), and a lobby with a code is never taken by Quick match.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn quick_match_says_what_the_server_refuses() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (dh, dg) = (dir("quick-lim-host"), dir("quick-lim-guest"));
+    let probe = Game::new().unwrap();
+    let (_server, code) = server_with(&probe, 1);
+    drop(probe);
+    // The one lobby the server allows has a code.
+    let mut host = game_in_hub(&dh, "Ann", &code);
+    entered(&mut host);
+    create_with(&mut host, Some("Closed"), screens::QrMode::Circuit, true, false, 4);
+    until(&mut host, "the room", in_room);
+    let mut guest = game_in_hub(&dg, "Bob", &code);
+    entered(&mut guest);
+    until(&mut guest, "the lobby in the list", |g| !hub(g).games.is_empty());
+    assert!(hub(&guest).games[0].locked);
+    key(&mut guest, Key::Right);
+    key(&mut guest, Key::Accept);
+    if matches!(&guest.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Notice) {
+        key(&mut guest, Key::Accept);
+    }
+    until(&mut guest, "the refusal", |g| matches!(g.mode, Mode::Menu(Menu::Dialog(..))));
+    let words = dialog_text(&guest);
+    assert!(words.starts_with("Quick match did not work:"), "{words}");
+    assert!(words.contains(ob_menus::frontend::online_text::get("internet.too_many_games")), "{words}");
+    key(&mut guest, Key::Accept);
+    assert!(matches!(guest.mode, Mode::Menu(Menu::ServerLobby(_))), "OK: the Server Lobby again");
+    entered(&mut guest);
+    assert!(guest.online_play.net.is_none(), "nothing was joined");
+    let _ = std::fs::remove_dir_all(&dh);
+    let _ = std::fs::remove_dir_all(&dg);
+}
+
+/// Quick match, a guest and the host's Start Race: the race starts the same at 30, 60, 120 and 200 frames a second.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_race_started_from_quick_match_starts_the_same_at_30_60_120_and_200_fps() {
+    use super::online_e2e::{check_starts, race_start_quick};
+    let runs: Vec<_> = std::thread::scope(|s| {
+        let h: Vec<_> = [30u32, 60, 120, 200]
+            .into_iter()
+            .map(|fps| {
+                s.spawn(move || {
+                    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+                    race_start_quick(screens::QrMode::Sprint, fps)
+                })
+            })
+            .collect();
+        h.into_iter().map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
+    check_starts(screens::QrMode::Sprint, &runs);
 }

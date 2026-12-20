@@ -60,6 +60,8 @@ pub(crate) struct LanOnline {
     pub(crate) pending_server: Option<crate::online_internet::ServerAsk>,
     /// The server game being made (not joined) while the status dialog is up: its failure says no game was made elsewhere.
     pub(crate) server_create: bool,
+    /// The server game is a Quick match's (#776): its failure says so.
+    pub(crate) quick: bool,
 }
 
 impl LanOnline {
@@ -79,6 +81,7 @@ impl LanOnline {
             servers: None,
             pending_server: None,
             server_create: false,
+            quick: false,
         }
     }
 }
@@ -212,7 +215,7 @@ impl Game {
                 )
             }
             LanPage::Notice => (ob_net::privacy::WHAT_OTHERS_CAN_SEE.to_string(), vec!["Continue", "Back"]),
-            LanPage::Server => (tx::get("internet.connecting").to_string(), vec![tx::get("internet.cancel")]),
+            LanPage::Server => (l.notice.clone().unwrap_or_else(|| tx::get("internet.connecting").to_string()), vec![tx::get("internet.cancel")]),
             // Drawn as UI_PC_LAN (`lan_create_name_quads`); a dialog only for the mouse's buttons (none).
             LanPage::Name | LanPage::Address => (l.notice.clone().unwrap_or_default(), vec![tx::get("dialog.back")]),
             LanPage::Remove => (self.servers_remove_text(l), vec![tx::get("servers.remove_yes"), tx::get("dialog.back")]),
@@ -321,7 +324,10 @@ impl Game {
                 Key::Accept if l.pending_server.is_some() => {
                     let ask = l.pending_server.take().expect("checked");
                     let lobby = l.lobby.clone();
+                    // A Quick match's words (#776) waited with the game on this page.
+                    let note = l.notice.take();
                     self.lan_notice_confirmed();
+                    self.online_play.quick_note = note;
                     match lobby {
                         Some(lobby) => self.lan_server_go(lobby, ask, now),
                         None => self.mode = self.lan_back(now),
