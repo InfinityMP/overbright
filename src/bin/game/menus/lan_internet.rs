@@ -37,8 +37,17 @@ impl Game {
         {
             crate::online_net::offer_hub_client(c);
         }
+        // The players the Server Lobby's Invite picked are asked in once the lobby made on this connection is open.
+        if create && lobby.hub.is_some() {
+            crate::online_net::offer_hub_invites(std::mem::take(&mut self.online_play.pending_invite));
+        }
+        // What the box said in the Server Lobby does not follow the player into the game's room.
+        if lobby.hub.is_some() {
+            self.lan_room_chat_reset();
+        }
         let started = self.online_session_start_server(ask);
         crate::online_net::drop_hub_offer();
+        crate::online_net::offer_hub_invites(Vec::new());
         // A game made on the server stages its setup with the request itself (`CreateGame`): nothing waits for the room.
         match started {
             Ok(()) => {
@@ -70,12 +79,27 @@ impl Game {
             return;
         };
         if let crate::online_net::Link::Closed(why) = &net.link {
-            let words = start_failed_words(create, net.refused, why);
+            let mut words = start_failed_words(create, net.refused, why);
+            // A friend's lobby that could not be joined says whose it was (#774).
+            if let Some(friend) = self.online_play.friend.take()
+                && net.refused
+            {
+                let key = match net.refuse_kind {
+                    Some(crate::online_net::RefuseKind::Gone) => Some("friend.gone"),
+                    Some(crate::online_net::RefuseKind::Full) => Some("friend.full"),
+                    Some(crate::online_net::RefuseKind::Locked) => Some("friend.locked"),
+                    None => None,
+                };
+                if let Some(key) = key {
+                    words = ob_menus::frontend::online_text::fill(key, &[("name", &friend)]);
+                }
+            }
             self.online_session_leave();
             self.lan_server_failed(lobby, &words);
             return;
         }
         if net.me.is_some() && net.room.is_some() {
+            self.online_play.friend = None;
             let now = self.now();
             self.lan_room_open(lobby, now);
         }

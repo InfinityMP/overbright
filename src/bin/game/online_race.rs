@@ -181,6 +181,10 @@ pub(crate) struct OnlinePlay {
     /// The Servers screen's Refresh running (#766): one question per listed server, answers still to come.
     /// The Server Lobby screen's connection (#773), while the screen is up.
     pub(crate) hub: Option<crate::menus::server_lobby::HubSession>,
+    /// The players the Server Lobby's Invite asked for (number, name): invited once the lobby it makes is open (#774).
+    pub(crate) pending_invite: Vec<(u32, String)>,
+    /// The friend whose lobby Join friend is joining (name), for the words of a failure (#774).
+    pub(crate) friend: Option<String>,
     pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,

@@ -159,6 +159,16 @@ impl Game {
     pub(super) fn mouse_server_lobby(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
         use ob_menus::frontend::screens::{LOBBY_ARROWS, LOBBY_BUTTONS, LOBBY_LABELS, LOBBY_PACKAGE as P, LOBBY_ROWS, PanelFocus, lobby_band, lobby_field};
         let now = self.now();
+        // The chat box (#774) first, as the Game Room's.
+        {
+            use crate::menus::room_chat::ChatMouse;
+            let p = c.canvas() + glam::Vec2::new(320.0, 240.0);
+            match self.lan_room_chat_mouse(p, c.m.pressed, c.m.wheel) {
+                ChatMouse::Taken => return Ok(()),
+                ChatMouse::Press => return self.mouse_key(Key::Accept),
+                ChatMouse::Free => {}
+            }
+        }
         let Mode::Menu(Menu::ServerLobby(l)) = &mut self.mode else { return Ok(()) };
         let len = l.len();
         if let Some(i) = (0..4).find(|&i| c.drawn(P, LOBBY_BUTTONS[i]) || c.drawn(P, LOBBY_LABELS[i])) {

@@ -133,6 +133,18 @@ pub(super) fn create_with(
     players: u8,
 ) {
     key(game, Key::Accept);
+    create_from_name(game, name, mode, by_code, on_server, players);
+}
+
+/// [`create_with`] from where Create Game's first screen (the notice, or the name box) is up already.
+pub(super) fn create_from_name(
+    game: &mut Game,
+    name: Option<&str>,
+    mode: screens::QrMode,
+    by_code: bool,
+    on_server: bool,
+    players: u8,
+) {
     if page(game) == Some(LanPage::Notice) {
         key(game, Key::Accept);
     }

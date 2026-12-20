@@ -91,6 +91,17 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("server_lobby_players", server_lobby),
     Target::name("server_lobby_players_empty", server_lobby),
     Target::name("server_lobby_failed", server_lobby),
+    Target::name("server_lobby_chat", server_lobby),
+    Target::name("server_lobby_chat_long", server_lobby),
+    Target::name("server_lobby_chat_typing", server_lobby),
+    Target::name("server_lobby_chat_keys", server_lobby),
+    Target::name("server_lobby_invited", server_lobby),
+    Target::name("server_lobby_invite_dialog", server_lobby),
+    Target::name("server_lobby_invite_ask", server_lobby),
+    Target::name("server_lobby_invite_gone", server_lobby),
+    Target::name("server_lobby_friend_gone", server_lobby),
+    Target::name("server_lobby_friend_full", server_lobby),
+    Target::name("server_lobby_friend_locked", server_lobby),
     Target::name("lan_create_name", lan_create),
     Target::name("lan_create_name_keys", lan_create),
     Target::name("lan_create_mode", lan_create),
@@ -421,8 +432,8 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 /// entered with nothing in it (`server_lobby_empty`), twenty lobbies with the selection low in the list
 /// (`server_lobby_list`), the players page (`server_lobby_players`) and an empty one (`server_lobby_players_empty`), and
 /// a server that could not be entered (`server_lobby_failed`).
-pub(super) fn server_lobby(_game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
-    use ob_menus::frontend::screens::{HubGame, HubPlayer, HubState, HubWhere, LobbyMode, LobbyPage, PanelFocus, ServerLobby};
+pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::{Dialog, HubGame, HubPlayer, HubState, HubWhere, LobbyMode, LobbyPage, PanelFocus, ServerLobby};
     let at = shot_ms();
     let mut s = ServerLobby::new(0.0);
     s.panel.focus_since = lit_dialog_opened(at);
@@ -436,6 +447,90 @@ pub(super) fn server_lobby(_game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     }
     let modes = [LobbyMode::Circuit, LobbyMode::Sprint, LobbyMode::Drag, LobbyMode::Drift, LobbyMode::StreetX];
     let tracks = ["Resort Loop", "Bayview Run", "Beacon Hill", "City Center", "Airport Strip"];
+    let chat = screen.starts_with("server_lobby_chat");
+    let dialogs = ["server_lobby_invite_dialog", "server_lobby_invite_ask", "server_lobby_invite_gone", "server_lobby_friend_gone", "server_lobby_friend_full", "server_lobby_friend_locked"];
+    if chat || dialogs.contains(&screen) || screen == "server_lobby_invited" {
+        // The lobby page with a few players and lobbies, the chat box (#774) on.
+        s.games = (0..3)
+            .map(|i| HubGame {
+                id: 100 + i as u32,
+                name: format!("Night {}", i + 1),
+                mode: modes[i % 5],
+                racers: 1 + (i % 4) as u8,
+                max_players: 4,
+                course: tracks[i % 5].into(),
+                locked: i == 1,
+                racing: false,
+            })
+            .collect();
+        s.players = (0..5)
+            .map(|i| HubPlayer {
+                id: i,
+                name: ["Rook", "Juno", "Vex", "Mako", "Sable"][i as usize].into(),
+                at: if i % 2 == 0 { HubWhere::InHub } else { HubWhere::InGame(Some("Night 2".into())) },
+                game: (i % 2 == 1).then_some(101),
+                invited_me: screen == "server_lobby_invited" && i == 1,
+                muted: screen == "server_lobby_invited" && i == 4,
+            })
+            .collect();
+        s.changed();
+    }
+    if screen == "server_lobby_invited" {
+        s.set_page(LobbyPage::Players, 0.0);
+        s.panel.focus_since = lit_dialog_opened(at);
+        s.panel.focus = PanelFocus::List;
+        s.panel.selected = 1;
+    }
+    if chat {
+        use ob_menus::frontend::screens::ChatKind::*;
+        game.online_play.chat.shot = true;
+        let c = &mut game.online_play.chat.chat;
+        c.push(Say, "Rook", "who is up for a sprint round Bayview?");
+        c.push(Mine, "You", "me, give me a minute");
+        c.push(Say, "Juno", "join Night 2, it is open");
+        if screen == "server_lobby_chat_long" {
+            c.push(Say, "Nightrider", "this is a very long line to see how the lobby chat wraps it onto the next rows of the box without running over the edge");
+            c.push(Say, "Eddie", &"W".repeat(70));
+            c.push(Note, "", "Sable is hidden");
+            c.scroll_by(true, 2);
+        }
+        if screen == "server_lobby_chat_typing" {
+            c.focused = true;
+            "see you on the grid".chars().for_each(|ch| {
+                c.field.type_char(ch);
+            });
+        }
+        if screen == "server_lobby_chat_keys" {
+            c.focused = true;
+            "gl hf".chars().for_each(|ch| {
+                c.field.type_char(ch);
+            });
+            c.toggle_keys();
+        }
+    }
+    if dialogs.contains(&screen) {
+        let hub = s.clone();
+        let words = match screen {
+            "server_lobby_invite_dialog" => ob_menus::frontend::online_text::fill("invite.received", &[("name", "Juno"), ("game", "Night 2")]),
+            "server_lobby_invite_ask" => ob_menus::frontend::online_text::fill("invite.ask", &[("name", "Vex")]),
+            "server_lobby_invite_gone" => ob_menus::frontend::online_text::get("invite.gone").to_string(),
+            "server_lobby_friend_gone" => ob_menus::frontend::online_text::fill("friend.gone", &[("name", "Juno")]),
+            "server_lobby_friend_full" => ob_menus::frontend::online_text::fill("friend.full", &[("name", "Juno")]),
+            _ => ob_menus::frontend::online_text::fill("friend.locked", &[("name", "Juno")]),
+        };
+        let back = Mode::Menu(Menu::ServerLobby(Box::new(hub.clone())));
+        let tx = ob_menus::frontend::online_text::get;
+        let ok = game.label(0x0639, "OK");
+        let buttons: Vec<&str> = match screen {
+            "server_lobby_invite_dialog" => vec![tx("invite.accept"), tx("invite.decline")],
+            "server_lobby_invite_ask" => vec![tx("invite.make"), tx("invite.cancel")],
+            _ => vec![ok.as_str()],
+        };
+        let d = Dialog::new(screens::dialog_package(&game.game_data.assets, &words), &words, &buttons, lit_dialog_opened(at));
+        let outcomes = if buttons.len() == 2 { vec![back, Mode::Menu(Menu::ServerLobby(Box::new(hub)))] } else { vec![back] };
+        let m = crate::menus::dialogs::dialog_over(Mode::Menu(Menu::Dialog(d, outcomes)), false, None);
+        return Ok(if screen == "server_lobby_invite_dialog" { crate::menus::dialogs::focus_no(m) } else { m });
+    }
     if matches!(screen, "server_lobby_list" | "server_lobby_players") {
         s.games = (0..20)
             .map(|i| HubGame {
@@ -459,6 +554,9 @@ pub(super) fn server_lobby(_game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                     2 => HubWhere::Racing(Some("Night 4".into())),
                     _ => HubWhere::FreeRoam(1 + (i / 4) as u16),
                 },
+                game: None,
+                invited_me: false,
+                muted: false,
             })
             .collect();
         s.changed();

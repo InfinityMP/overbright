@@ -383,4 +383,31 @@ counters and the headers (`panel_quads` with a `PanelView`). Nothing in it is sp
 - **The connection** (`src/bin/game/menus/server_lobby.rs`) lives only while the screen is up (`GameAsk::Hub`: the greeting,
   then `EnterHub`), and is dropped for Create lobby, Join and the room, which use the lobby server's existing game flow
   (`lan_create_open`, `lan_server_go`) over a `LanLobby` that carries the hub screen (`LanLobby::hub`) so Back and the
-  room's end return to it. Invites and Free roam (#771) are not on the screen yet.
+  room's end return to it. Free roam (#771) is not on the screen yet.
+
+## Server Lobby (#774): chat, invitations and friends
+
+All **inferred** (the original has no server lobby); the look is the lobby's (`PC_OL_Lobby`), the dialogs are the
+original's generic ones (one button, or Accept / Decline), the chat box is the Game Room's (`RoomChat`, #757).
+
+- **Chat.** The Game Room's box and rules, on the lobby's own channel (`room-protocol.md`, "Chat in the lobby"). It sits in
+  the empty strip under the list (`HUB_CHAT_AREA`, one history row and the typing line, "Chat here" while idle). Tab, the
+  pad's Button1 or a click give it the focus, Enter sends, Esc leaves, Page Up / Page Down and the wheel scroll; the pad's
+  triggers keep paging the list. **Button3** (or `.`) on a row of the players page hides that player's lines for this
+  player only ("(hidden)" in the row): the lobby has no host, so there is no server mute. The box starts empty at every
+  visit and is emptied when a game's room opens. Every line is cleaned again before it is drawn (`chat_safe`).
+- **Players page.** The buttons are **Create lobby, Join friend, Invite, Lobbies**. **Join friend** takes the selected
+  player's lobby (the server lists it by number: `JoinGame { Listed }`); the server decides, and a refusal is a dialog
+  in the friend's name: gone ("left that lobby, or it closed"), full, locked ("Ask NAME to invite you": a code lobby's
+  invitation is its admission). A player that is not in a lobby, or has left the list, says so; nothing is sent.
+- **Invite.** Invitations are sent from inside a lobby game (server rule), so **Invite** asks "Invite NAME? The invitation
+  goes out as soon as your lobby is made." with Create lobby / Cancel; Create lobby runs Create Game's screens, and the
+  invitation goes out with the room's `Joined` (`Net::invite_after_join`). The room's notes say "NAME was invited" and
+  "NAME declined your invitation", and the server's refusals (too many, a pause after a decline). **Not built:** inviting
+  from inside a room the player is in already: the server pushes no presence list to a member in a game, so such a list
+  would be stale (a protocol question for a later slice).
+- **Invited.** An invitation shows as a dialog over the screen at once ("NAME invites you to GAME." Accept / Decline; Back
+  declines) and, while open, the row of the inviter says **Invited you**. Accept joins the game on the lobby's own
+  connection (`AnswerInvite`, the server joins it, a code lobby too); one that ran out says so ("not open any more").
+  An invitation that arrives while the player is in Create lobby's screens or a room is kept until it expires and is
+  not shown.

@@ -60,6 +60,8 @@ pub(crate) struct Member {
     /// unless the join names its own.
     pub(crate) features: u32,
     invites: Bucket,
+    /// Chat lines it may still send in the lobby (the chat allowance, as a room player's).
+    chat: Bucket,
 }
 
 struct Invite {
@@ -194,11 +196,60 @@ impl Hub {
         self.next_player += 1;
         let lim = &self.cfg.hub_limits;
         let invites = Bucket::new(f64::from(lim.invite_burst), f64::from(lim.invites_per_minute) / 60.0, now);
-        self.hubs.members.insert(cid, Member { id, profile, features, invites });
+        let (burst, window) = (self.cfg.chat_burst, self.cfg.chat_window_us.max(1));
+        let chat = Bucket::new(f64::from(burst), f64::from(burst) * 1e6 / window as f64, now);
+        self.hubs.members.insert(cid, Member { id, profile, features, invites, chat });
         self.hubs.by_id.insert(id, cid);
         log::info!("player {id} enters the server lobby ({} there)", self.hubs.members.len());
         self.send(cid, ServerMsg::HubEntered { player: id });
         self.hub_snapshot(cid);
+    }
+
+    /// `ClientMsg::ChatKey` from a member in the lobby: the key it chats under (one per connection, as in a room).
+    pub(crate) fn hub_chat_key(&mut self, cid: ConnId, proof: KeyProof, now: u64) {
+        let Some(m) = self.hubs.members.get(&cid) else { return };
+        if m.features & features::CHAT == 0 {
+            return self.send(cid, ServerMsg::ChatRefused(ChatRefusal::Off));
+        }
+        let Some(conn) = self.conns.get_mut(&cid) else { return };
+        if conn.key.is_some() {
+            return;
+        }
+        if !conn.binding.is_some_and(|b| ob_net::player_key::room_key_proven(&proof, &b)) {
+            log::info!("chat: a lobby member sent a key proof that does not hold");
+            return self.strike_conn(cid, now);
+        }
+        conn.key = Some(proof.key);
+    }
+
+    /// `ClientMsg::Chat` from a member in the lobby: relayed to the members in the lobby screen that have chat. The
+    /// same rules as a room's (key, operator bans, the chat allowance); nobody is muted by a host (the lobby has none:
+    /// every player hides the lines it does not want to see, on its own side).
+    pub(crate) fn hub_chat(&mut self, cid: ConnId, text: String, now: u64) {
+        let on = self.hubs.members.get(&cid).is_some_and(|m| m.features & features::CHAT != 0);
+        let key = self.conns.get(&cid).and_then(|c| c.key);
+        let why = if !on {
+            Some(ChatRefusal::Off)
+        } else if let Some(key) = key {
+            if self.banned_key(&key) {
+                Some(ChatRefusal::Banned)
+            } else if !self.hubs.members.get_mut(&cid).is_some_and(|m| m.chat.take(now)) {
+                Some(ChatRefusal::TooFast)
+            } else {
+                None
+            }
+        } else {
+            Some(ChatRefusal::NoKey)
+        };
+        if let Some(why) = why {
+            return self.send(cid, ServerMsg::ChatRefused(why));
+        }
+        let Some(id) = self.hubs.members.get(&cid).map(|m| m.id) else { return };
+        for c in self.viewers() {
+            if self.hubs.members.get(&c).is_some_and(|m| m.features & features::CHAT != 0) {
+                self.send(c, ServerMsg::Chat { player: id, text: text.clone() });
+            }
+        }
     }
 
     /// `Leave` from a member in the lobby: out of the presence list (its open invites end).

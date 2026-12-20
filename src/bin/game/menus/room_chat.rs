@@ -44,14 +44,21 @@ fn unix_now() -> u64 {
 impl Game {
     /// Chat is on in this room: the server offers it and this game took it.
     pub(crate) fn lan_room_chat_on(&self) -> bool {
+        if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
+            // The Server Lobby's own channel (#774): on while its connection has chat.
+            return self.online_play.hub.as_ref().map_or(self.online_play.chat.shot, |h| h.chat_on());
+        }
         self.online_play.net.as_ref().map_or(self.online_play.chat.shot, |n| n.chat_on())
+    }
+
+    /// A screen with the chat box: the Game Room and the Server Lobby (#774).
+    pub(crate) fn chat_screen(&self) -> bool {
+        matches!(self.mode, Mode::Menu(Menu::LanRoom(_) | Menu::ServerLobby(_)))
     }
 
     /// The chat box has the focus (typing).
     pub(crate) fn lan_room_chat_focused(&self) -> bool {
-        matches!(self.mode, Mode::Menu(Menu::LanRoom(_)))
-            && self.lan_room_chat_on()
-            && self.online_play.chat.chat.focused
+        self.chat_screen() && self.lan_room_chat_on() && self.online_play.chat.chat.focused
     }
 
     pub(crate) fn lan_room_chat_mode(&self) -> ChatMode {
@@ -83,6 +90,11 @@ impl Game {
     pub(crate) fn lan_room_chat_take(&mut self) {
         let Some(events) = self.online_play.net.as_mut().map(|n| n.take_chat()) else { return };
         let me = self.online_play.net.as_ref().and_then(|n| n.me);
+        self.lan_room_chat_apply(events, me);
+    }
+
+    /// Chat events (the room's, or the Server Lobby's) into the box.
+    pub(crate) fn lan_room_chat_apply(&mut self, events: Vec<ChatIn>, me: Option<u32>) {
         for e in events {
             match e {
                 ChatIn::Line { player, name, text } => {
@@ -95,16 +107,11 @@ impl Game {
                 ChatIn::Join(name) => self.lan_room_chat_line(ChatKind::Join, "", &format!("{name} joined")),
                 ChatIn::Leave(name) => self.lan_room_chat_line(ChatKind::Leave, "", &format!("{name} left")),
                 ChatIn::Refused(why) => {
-                    let text = match why {
-                        ChatRefusal::TooFast => "Slow down: wait a moment before the next line",
-                        ChatRefusal::Muted => "The host muted you: nobody sees your lines",
-                        ChatRefusal::Banned => "This server does not let you chat",
-                        ChatRefusal::NoKey => "Chat is not ready yet; try again in a moment",
-                        ChatRefusal::Off => continue,
-                    };
+                    let Some(text) = chat_refusal_words(why) else { continue };
                     self.lan_room_chat_line(ChatKind::Note, "", text);
                 }
                 ChatIn::Muted(players) => self.online_play.chat.muted = players,
+                ChatIn::Note(text) => self.lan_room_chat_line(ChatKind::Note, "", &text),
             }
         }
     }
@@ -157,7 +164,11 @@ impl Game {
     /// Sends the typed line.
     fn lan_room_chat_send(&mut self) {
         let Some(text) = self.online_play.chat.chat.take_input() else { return };
-        if let Some(n) = self.online_play.net.as_ref() {
+        if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
+            if let Some(h) = self.online_play.hub.as_ref() {
+                h.chat_send(&text);
+            }
+        } else if let Some(n) = self.online_play.net.as_ref() {
             n.chat_send(&text);
         } else if self.online_play.chat.shot {
             // A shot's room has no connection: the line comes back as the server would send it.
@@ -214,12 +225,19 @@ impl Game {
                 }
                 true
             }
+            // The Server Lobby's triggers page its list; its chat scrolls with Page Up / Page Down and the wheel.
+            Key::LTrigger | Key::RTrigger if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) => false,
             Key::LTrigger => {
                 c.scroll_by(true, 1);
                 true
             }
             Key::RTrigger => {
                 c.scroll_by(false, 1);
+                true
+            }
+            // Hide / show the chat of the player on the Server Lobby's selected row (its own mute: no host there).
+            Key::Button3 if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) => {
+                self.hub_chat_toggle_hidden();
                 true
             }
             Key::Button3 => {
@@ -238,7 +256,7 @@ impl Game {
 
     /// Tab on the room: the box takes the focus; with it, the on-screen keys show or hide.
     pub(crate) fn lan_room_chat_tab(&mut self) -> bool {
-        if !matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) || !self.lan_room_chat_on() {
+        if !self.chat_screen() || !self.lan_room_chat_on() {
             return false;
         }
         let c = &mut self.online_play.chat.chat;
@@ -292,8 +310,34 @@ impl Game {
 
     /// The room's chat as quads (the room's own pass draws the package).
     pub(crate) fn lan_room_chat_quads(&self, now: f32) -> Vec<Quad> {
-        if self.lan_room_chat_on() { self.online_play.chat.chat.quads(&self.game_data.assets, now) } else { Vec::new() }
+        if !self.lan_room_chat_on() {
+            return Vec::new();
+        }
+        let (area, rows) = self.chat_area();
+        let prompt = matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))).then(|| ob_menus::frontend::online_text::get("hub.chat_here"));
+        self.online_play.chat.chat.quads_in(&self.game_data.assets, now, area, rows, prompt)
     }
+
+    /// The box's place on the screen that is up and how many history rows it shows: the Game Room's own, or the Server
+    /// Lobby's strip (#774).
+    pub(crate) fn chat_area(&self) -> ([f32; 4], usize) {
+        if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
+            (ob_menus::frontend::screens::HUB_CHAT_AREA, ob_menus::frontend::screens::HUB_CHAT_ROWS)
+        } else {
+            (ob_menus::frontend::screens::CHAT_AREA, 4)
+        }
+    }
+}
+
+/// What a refused line says (`None`: nothing, chat is off).
+pub(crate) fn chat_refusal_words(why: ChatRefusal) -> Option<&'static str> {
+    Some(match why {
+        ChatRefusal::TooFast => "Slow down: wait a moment before the next line",
+        ChatRefusal::Muted => "The host muted you: nobody sees your lines",
+        ChatRefusal::Banned => "This server does not let you chat",
+        ChatRefusal::NoKey => "Chat is not ready yet; try again in a moment",
+        ChatRefusal::Off => return None,
+    })
 }
 
 /// What the mouse did to the chat box.
@@ -315,8 +359,9 @@ impl Game {
         if !self.lan_room_chat_on() {
             return ChatMouse::Free;
         }
+        let area = self.chat_area().0;
         let c = &mut self.online_play.chat.chat;
-        if wheel != 0.0 && RoomChat::over(p) {
+        if wheel != 0.0 && RoomChat::over_in(area, p) {
             c.scroll_by(wheel > 0.0, 1);
             return ChatMouse::Taken;
         }
@@ -329,13 +374,13 @@ impl Game {
                 }
                 None if pressed && !keys.over(p) => {
                     c.field.keys = None;
-                    c.focused = RoomChat::over(p);
+                    c.focused = RoomChat::over_in(area, p);
                     ChatMouse::Taken
                 }
                 None => ChatMouse::Taken,
             };
         }
-        if pressed && RoomChat::over(p) {
+        if pressed && RoomChat::over_in(area, p) {
             if c.focused {
                 c.toggle_keys();
             }

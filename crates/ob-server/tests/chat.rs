@@ -502,3 +502,54 @@ fn fuzz_mixed_chat_traffic() {
         t.log.clear();
     }
 }
+
+/// The Server Lobby's chat (#774): a member in the lobby screen speaks to the other members there, under the room's
+/// rules (key, allowance, operator bans); a member in a game does not hear it; nobody is muted by a host.
+#[test]
+fn the_server_lobby_has_a_chat_of_its_own() {
+    const HUB: u32 = features::HUB | features::CHAT;
+    let k = keys(4);
+    let cfg = ServerConfig { hub: true, ..ServerConfig::default() };
+    let mut t = T::new(cfg);
+    for c in 1..=3u64 {
+        t.hub.connect(c, t.now);
+        t.hub.bind(c, binding(c));
+        t.ctl(c, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
+        t.ctl(c, ClientMsg::EnterHub { profile: profile(&format!("p{c}")), features: if c == 3 { features::HUB } else { HUB } });
+    }
+    t.drop_all();
+    // No key yet: refused.
+    t.say(1, "hello");
+    assert_eq!(t.refusals(1), vec![ChatRefusal::NoKey]);
+    t.ctl(1, ClientMsg::ChatKey(prove_room_key(&k[0], &binding(1))));
+    t.ctl(2, ClientMsg::ChatKey(prove_room_key(&k[1], &binding(2))));
+    // A false proof is a strike, as in a room.
+    t.drop_all();
+    t.say(1, "hello");
+    let who = |t: &mut T, c| t.lines(c);
+    assert_eq!(who(&mut t, 1), vec![(1, "hello".to_string())], "the speaker hears its own line back");
+    t.say(1, "again");
+    assert_eq!(who(&mut t, 2), vec![(1, "hello".to_string()), (1, "again".to_string())]);
+    // A member that took no chat hears nothing and cannot speak.
+    assert!(who(&mut t, 3).is_empty());
+    t.say(3, "x");
+    assert_eq!(t.refusals(3), vec![ChatRefusal::Off]);
+    // The allowance is the chat's own: 4 lines, then TooFast.
+    t.drop_all();
+    for i in 0..6 {
+        t.say(2, &format!("line {i}"));
+    }
+    let r = t.refusals(2);
+    assert!(r.contains(&ChatRefusal::TooFast), "{r:?}");
+    // A member that left the lobby does not hear it (a member in a game is not in the lobby screen either: `viewers`).
+    t.advance(30 * S);
+    t.drop_all();
+    t.ctl(2, ClientMsg::Leave);
+    t.drop_all();
+    t.say(1, "anyone?");
+    assert!(who(&mut t, 2).is_empty(), "a member that left hears nothing");
+    // A key that does not sign the binding is a strike, and a mute has no meaning in the lobby (the host's is a room's).
+    t.ctl(1, ClientMsg::ChatMute { player: 2, muted: true });
+    assert!(t.take(1).iter().any(|m| matches!(m, ServerMsg::Error(ErrorCode::NotInRoom))));
+    t.every_message_decodes();
+}

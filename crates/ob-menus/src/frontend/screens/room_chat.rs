@@ -176,13 +176,18 @@ impl RoomChat {
 
     /// Whether a canvas point is on the chat area.
     pub fn over(p: Vec2) -> bool {
-        p.x >= AREA[0] && p.x <= AREA[2] && p.y >= AREA[1] && p.y <= AREA[3]
+        Self::over_in(AREA, p)
+    }
+
+    /// Whether a canvas point is on a chat area of `area` (left, top, right, bottom).
+    pub fn over_in(area: [f32; 4], p: Vec2) -> bool {
+        p.x >= area[0] && p.x <= area[2] && p.y >= area[1] && p.y <= area[3]
     }
 
     /// The history as rows no wider than the area: each line's speaker first, then the words, wrapped at spaces (a word
     /// longer than a row is cut where it fills the row).
-    fn rows(&self, font: &Font) -> Vec<Row> {
-        let width = (AREA[2] - AREA[0] - 16.0) / SCALE;
+    fn rows(&self, font: &Font, area: [f32; 4]) -> Vec<Row> {
+        let width = (area[2] - area[0] - 16.0) / SCALE;
         let mut out = Vec::new();
         for l in &self.lines {
             let prefix = match l.kind {
@@ -199,6 +204,11 @@ impl RoomChat {
     /// The box as quads: a dark panel, the newest rows with their speakers, the typing line while typing and the
     /// on-screen keys while they are up. Nothing is drawn when the font is missing.
     pub fn quads(&self, assets: &Assets, now: f32) -> Vec<Quad> {
+        self.quads_in(assets, now, AREA, ROWS, None)
+    }
+
+    /// The box in `area` showing `rows` history rows above the typing line (the Game Room's is [`AREA`], 4 rows).
+    pub fn quads_in(&self, assets: &Assets, now: f32, area: [f32; 4], rows_shown: usize, prompt: Option<&str>) -> Vec<Quad> {
         let mut out = Vec::new();
         let Some(font) = chat_font(assets) else { return out };
         let flat = |lo: Vec2, hi: Vec2, color: [f32; 4], z: f32| Quad {
@@ -211,12 +221,12 @@ impl RoomChat {
             place: Place::CENTRE,
         };
         let keys = self.field.keys.as_ref();
-        out.push(flat(Vec2::new(AREA[0], AREA[1]), Vec2::new(AREA[2], AREA[3]), [0.0, 0.0, 0.0, 0.55], 3.0));
-        let (x0, mut y) = (AREA[0] + 8.0, AREA[1] + 4.0);
+        out.push(flat(Vec2::new(area[0], area[1]), Vec2::new(area[2], area[3]), [0.0, 0.0, 0.0, 0.55], 3.0));
+        let (x0, mut y) = (area[0] + 8.0, area[1] + 4.0);
         if keys.is_none() {
-            let rows = self.rows(font);
+            let rows = self.rows(font, area);
             let end = rows.len().saturating_sub(self.scroll);
-            let start = end.saturating_sub(ROWS);
+            let start = end.saturating_sub(rows_shown);
             for row in &rows[start..end] {
                 let (name_colour, text_colour) = match row.kind {
                     ChatKind::Say => ([0.72, 0.95, 0.2, 1.0], [1.0, 1.0, 1.0, 1.0]),
@@ -250,12 +260,16 @@ impl RoomChat {
                     "...",
                     0,
                     Vec2::splat(SCALE),
-                    Vec2::new(AREA[2] - 30.0, AREA[1] + 2.0),
+                    Vec2::new(area[2] - 30.0, area[1] + 2.0),
                     [0.72, 0.95, 0.2, 1.0],
                     1.0,
                     &mut out,
                 );
             }
+        }
+        // Nothing typed: a prompt where the package has none of its own (the Server Lobby's).
+        if let (false, Some(prompt)) = (self.typing(), prompt) {
+            text_quads(assets, font, prompt, 0, Vec2::splat(SCALE), Vec2::new(x0, area[3] - 21.0), [0.62, 0.72, 0.62, 1.0], 1.0, &mut out);
         }
         // The typing line (the package's prompt string stands there while nothing is typed).
         if self.typing() {
@@ -264,7 +278,7 @@ impl RoomChat {
             // The newest end of a long line stays in view.
             let mut start = 0;
             let chars: Vec<char> = shown.chars().collect();
-            while font.measure(&chars[start..].iter().collect::<String>()) * SCALE > AREA[2] - AREA[0] - 16.0 {
+            while font.measure(&chars[start..].iter().collect::<String>()) * SCALE > area[2] - area[0] - 16.0 {
                 start += 1;
             }
             let shown: String = chars[start..].iter().collect();
@@ -274,7 +288,7 @@ impl RoomChat {
                 &shown,
                 0,
                 Vec2::splat(SCALE),
-                Vec2::new(x0, AREA[3] - 21.0),
+                Vec2::new(x0, area[3] - 21.0),
                 [1.0, 1.0, 1.0, 1.0],
                 1.0,
                 &mut out,

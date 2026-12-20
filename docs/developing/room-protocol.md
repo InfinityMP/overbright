@@ -558,6 +558,15 @@ The server's own lobby: who is on the server and what each is doing, the lobby g
   tells the sides that are still there, but not the one that answered: `Accepted` or `NotJoined` (the accept's join
   was refused) and `Declined` go to the inviter; `Expired` (60 s), `Left` (the inviter left its game, or either side
   the lobby or the server) and `GameClosed` to both sides still in the lobby's list.
+- **Chat in the lobby (#774).** The lobby has a chat channel of its own, with no new message: `ClientMsg::Chat` and
+  `ChatKey` from a member in the lobby screen (greeted, not in a room) are the room's messages with the room's rules
+  (`chat.rs`): both sides must have `CHAT` (the entry's `features`), a key must be proven first (`ChatKey` on the
+  connection; the game sends it after `HubEntered` as it does after `Joined`, and the one key holds in the room it joins
+  later), the operator's bans hold, and a member's allowance is its own (`chat_burst` lines per `chat_window_us`, kept per
+  member in `Member::chat`). A line goes to every member in the lobby screen that took chat, the speaker included
+  (`ServerMsg::Chat { player }`, the presence number); a member in a game or the world hears the game's chat only. The
+  refusals are the room's (`ChatRefused`: `Off`, `NoKey`, `TooFast`, `Banned`). The lobby has no host, so `ChatMute` is
+  `Error(NotInRoom)` there: a mute is each player's own, a local hide by presence number. The server keeps no line.
 - **Refusals.** `InviteRefused`: `Off` (no lobby, or the sender is not a member), `NoSuchPlayer` (no member has the
   number: an unknown id is never an error that closes), `Yourself`, `NotInGame`, `AlreadyThere`, `AlreadyInvited`
   (one open invite per pair), `TooFast`, `TooMany`, `Cooldown`, `NoSuchInvite` (no open invite for this member has

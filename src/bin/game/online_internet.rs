@@ -65,6 +65,8 @@ pub(crate) enum ServerAsk {
     Listed(u32),
     /// Join with the game's join code.
     Code(GameCode),
+    /// Take an invite of the Server Lobby (#774): the server joins the game it names.
+    Invite(u32),
 }
 
 impl ServerAsk {
@@ -73,6 +75,7 @@ impl ServerAsk {
             ServerAsk::Create(setup) => GameAsk::Create { setup: setup.clone() },
             ServerAsk::Listed(game) => GameAsk::Join { target: GameTarget::Listed { game: *game } },
             ServerAsk::Code(code) => GameAsk::Join { target: GameTarget::Code { code: code.bits() } },
+            ServerAsk::Invite(invite) => GameAsk::Accept { invite: *invite },
         }
     }
 
@@ -80,6 +83,11 @@ impl ServerAsk {
     pub(crate) fn hosts(&self) -> bool {
         matches!(self, ServerAsk::Create(_))
     }
+}
+
+/// The words for an invite that is not open any more (it ran out, the inviter left or the game closed).
+pub(crate) fn invite_gone_words() -> String {
+    tx::get("invite.gone").to_string()
 }
 
 /// The words for a server's refusal of a list, a new game or a join.

@@ -32,6 +32,10 @@ impl Game {
         if key == Key::Button3 && matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             return self.lan_room_key(key, now);
         }
+        // The Server Lobby's Hide (#774), the same.
+        if key == Key::Button3 && matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
+            return self.server_lobby_key(key, now);
+        }
         if !self.menu_key_sound(key) {
             return Ok(());
         }
