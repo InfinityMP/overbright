@@ -66,6 +66,10 @@ struct Other {
     me: Option<u32>,
     /// The names of the world's players the server told this client of.
     names: Vec<String>,
+    /// The same players by number (#779's challenges name a player by it).
+    ids: Vec<(u32, String)>,
+    /// Challenge events this client was sent.
+    challenges: Vec<ob_net_proto::ChallengeEvent>,
 }
 
 impl Other {
@@ -74,13 +78,39 @@ impl Other {
         let opts = ClientOptions { build: "test".into(), ..ClientOptions::default() };
         let join =
             WorldJoin { profile: NetProfile { name: "Bo".into(), car: 0, color: 1 }, resume: None, instance: None };
-        Other { c: Client::connect_world(&code, join, opts).expect("client starts"), me: None, names: Vec::new() }
+        Other {
+            c: Client::connect_world(&code, join, opts).expect("client starts"),
+            me: None,
+            names: Vec::new(),
+            ids: Vec::new(),
+            challenges: Vec::new(),
+        }
+    }
+    /// The same player, taking player challenges.
+    fn enter_challenging(link: &ServerLink) -> Other {
+        let code = ob_net::JoinCode { addr: link.addr, auth: ob_net::Auth::Fingerprint(link.pin()) };
+        let opts = ClientOptions { build: "test".into(), challenges: true, ..ClientOptions::default() };
+        let join =
+            WorldJoin { profile: NetProfile { name: "Bo".into(), car: 0, color: 1 }, resume: None, instance: None };
+        Other {
+            c: Client::connect_world(&code, join, opts).expect("client starts"),
+            me: None,
+            names: Vec::new(),
+            ids: Vec::new(),
+            challenges: Vec::new(),
+        }
     }
     fn pump(&mut self) {
         for e in self.c.poll_events() {
             match e {
                 ClientEvent::Msg(ServerMsg::Joined { player, .. }) => self.me = Some(player),
-                ClientEvent::Msg(ServerMsg::World(u)) => self.names.extend(u.players.into_iter().map(|p| p.profile.name)),
+                ClientEvent::Msg(ServerMsg::World(u)) => {
+                    for p in u.players {
+                        self.ids.push((p.id, p.profile.name.clone()));
+                        self.names.push(p.profile.name);
+                    }
+                }
+                ClientEvent::Msg(ServerMsg::Challenge(ev)) => self.challenges.push(ev),
                 _ => {}
             }
         }
@@ -530,5 +560,84 @@ fn the_key_question_is_answered_by_a_world_server() {
     assert!(matches!(probe_game(link.addr, Some(cert), wait), Ok(Probe::Reached { cert: c }) if c == cert));
     let other = [0x5A; 32];
     assert!(matches!(probe_game(link.addr, Some(other), wait), Ok(Probe::CertChanged { seen }) if seen == cert));
+    h.stop();
+}
+
+/// #779, #761 in the shared world (found by the server-challenge case, #781): the pause menu's Challenge and Report Player
+/// list the other players of the world instance. A world session has no room, so the lists came from the room's players
+/// only and were empty in the world.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_pause_menu_offers_challenge_and_report_in_the_shared_world() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (h, link) = server(true);
+    let mut other = Other::enter(&link);
+    let mut g = game_on_server("challenge-list", &link);
+    enter(&mut g, 60, &mut other);
+    drive_with(&mut g, 60, &mut other);
+    let n = g.online_play.net.as_ref().expect("connected");
+    assert!(n.challenges_on(), "the world server takes challenges");
+    assert!(g.challenge_offered(), "Challenge is offered with another player in the world");
+    let ids = g.challenge_candidates();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(g.online_play.net.as_ref().unwrap().name_of(ids[0]), "Bo");
+    g.mode = g.icon_menu(MenuKind::ExplorePause);
+    let Mode::Menu(Menu::Icons(m, _)) = &g.mode else { panic!("the pause menu") };
+    assert!(m.options.iter().any(|o| o.action == Action::Challenge), "the pause menu lists Challenge");
+    h.stop();
+}
+
+/// #779 in the shared world (found by the server-challenge case, #781): a challenge from another player of the instance
+/// reaches the game as the original's popup over free roam (the game knows the sender from the world's player list, not
+/// a room's), and the Back key declines it: the challenger is told.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_challenge_in_the_shared_world_opens_the_popup_and_a_decline_goes_back() {
+    use ob_net_proto::{ChallengeEnd, ChallengeEvent, ChallengeRace, ClientMsg, Direction, RaceMode};
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (h, link) = server(true);
+    let mut other = Other::enter_challenging(&link);
+    let mut g = game_on_server("challenge-popup", &link);
+    enter(&mut g, 60, &mut other);
+    drive_with(&mut g, 60, &mut other);
+    // The challenger says it is in free roam (a game does each tick) and challenges the game's player.
+    other.c.send(ClientMsg::SetActivity(ob_net_proto::Activity::FreeRoam));
+    let mut end = Wait::secs(10);
+    while !end.out() && !other.ids.iter().any(|(_, n)| n.eq_ignore_ascii_case("ann")) {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    let ann = other.ids.iter().find(|(_, n)| n.eq_ignore_ascii_case("ann")).expect("the game's player is in the world's list").0;
+    let track = g.quick_track_select(screens::QrMode::Sprint, 0.0).expect("a Sprint track").tracks[0].number;
+    let race = ChallengeRace { mode: RaceMode::Sprint, track: track as u32, laps: 1, direction: Direction::Forward };
+    g.mode = Mode::Explore;
+    // Busy while the game's activity is still on its way to the server: asked again every two seconds, as a player would.
+    let mut end = Wait::secs(20);
+    let mut asked = Instant::now() - Duration::from_secs(5);
+    while !end.out() && !matches!(g.mode, Mode::Menu(Menu::PlayerChallenge(..))) {
+        if asked.elapsed() > Duration::from_secs(2) {
+            asked = Instant::now();
+            other.c.send(ClientMsg::Challenge { to: ann, race });
+        }
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    let Mode::Menu(Menu::PlayerChallenge(p, under)) = &g.mode else {
+        panic!("no popup: {:?} / {:?}", g.online_play.notice_text(), other.challenges)
+    };
+    assert_eq!(p.name, "Bo");
+    assert!(matches!(**under, Mode::Explore));
+    g.menu_key(Key::Back).unwrap();
+    assert!(matches!(g.mode, Mode::Explore), "the popup closed");
+    let mut end = Wait::secs(10);
+    while !end.out() && !other.challenges.iter().any(|e| matches!(e, ChallengeEvent::Ended { why: ChallengeEnd::Declined, .. })) {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    assert!(
+        other.challenges.iter().any(|e| matches!(e, ChallengeEvent::Ended { why: ChallengeEnd::Declined, .. })),
+        "the challenger is told: {:?}",
+        other.challenges
+    );
     h.stop();
 }

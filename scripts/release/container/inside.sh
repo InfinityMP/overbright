@@ -70,8 +70,8 @@ build() { # build <name> <triple> <target dir> <exe suffix>
     if [ "${ONLY_SERVER:-0}" = 1 ]; then
         # The meeting server and its probe only (the router test network's rendezvous case; no game, no shipping set).
         echo "== $name: ob-server (--bins)"
-        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-server --bins
-        cp -p "$tdir/$triple/release/ob-server$ext" "$tdir/$triple/release/ob-rv-probe$ext" "$out-dev/"
+        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-server --bins -p ob-verify-worker
+        cp -p "$tdir/$triple/release/ob-server$ext" "$tdir/$triple/release/ob-rv-probe$ext" "$tdir/$triple/release/ob-verify-worker$ext" "$out-dev/"
         return 0
     fi
     echo "== $name: shipping (--bins, with the vr feature: VR stays off until --vr)"
@@ -96,8 +96,8 @@ build() { # build <name> <triple> <target dir> <exe suffix>
         cp -p "$tdir/$triple/release/overbright$ext" "$out-dev/"
         # The meeting server and its probe (scripts/checks/online_two_hosts.sh, case rendezvous).
         if [ "$name" = linux ]; then
-            cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-server --bins
-            cp -p "$tdir/$triple/release/ob-server" "$tdir/$triple/release/ob-rv-probe" "$out-dev/"
+            cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-server --bins -p ob-verify-worker
+            cp -p "$tdir/$triple/release/ob-server" "$tdir/$triple/release/ob-rv-probe" "$tdir/$triple/release/ob-verify-worker" "$out-dev/"
         fi
     fi
     if [ "${TESTS:-0}" = 1 ]; then
