@@ -240,6 +240,27 @@ fn wait_registered(h: &ServerHandle, rv: SocketAddr) -> Result<String, String> {
 thread_local! {
     /// The Server Lobby's connection, handed to the next game made or joined on the lobby server (#773).
     static HUB_CLIENT: std::cell::RefCell<Option<Client>> = const { std::cell::RefCell::new(None) };
+    /// The players the Server Lobby's Invite asked for, invited once the game made on that connection is joined (#774).
+    static HUB_INVITES: std::cell::RefCell<Vec<(u32, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The players (number, name) to invite into the game the next start makes on the Server Lobby's connection.
+pub(crate) fn offer_hub_invites(players: Vec<(u32, String)>) {
+    HUB_INVITES.with(|s| *s.borrow_mut() = players);
+}
+
+fn take_hub_invites() -> Vec<(u32, String)> {
+    HUB_INVITES.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
+/// Why a join from the Server Lobby was turned down, for the words of its failure dialog (#774).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RefuseKind {
+    /// The game is gone, or its host left it, or the invite ended.
+    Gone,
+    Full,
+    /// A game with a join code: only the host's invite or the code lets a player in.
+    Locked,
 }
 
 /// Hands `c` (the Server Lobby's connection) to the next server game this thread starts.
@@ -346,6 +367,8 @@ pub(crate) enum ChatIn {
     Refused(ob_net_proto::ChatRefusal),
     /// The players the host muted, as the server lists them.
     Muted(Vec<u32>),
+    /// The game's own note in the box (an invitation sent, answered or refused, #774).
+    Note(String),
 }
 
 /// The local car as the game hands it over: plain numbers in the game's world axes.
@@ -456,6 +479,13 @@ pub(crate) struct Net {
     pub(crate) refused: bool,
     /// The connection ended on the server's own word (a refusal or a removal, with its reason), not the transport's.
     pub(crate) server_said: bool,
+    /// What the refusal was, when it is one of those a friend's lobby or an invite has its own words for (#774).
+    pub(crate) refuse_kind: Option<RefuseKind>,
+    /// Players to invite once this game is joined, and the players invited (their names, for the notes) (#774).
+    invite_after_join: Vec<(u32, String)>,
+    invited: HashMap<u32, String>,
+    /// The invites sent, by their number: whom each is for.
+    invite_names: HashMap<u32, String>,
     /// Where the connection status is kept, what was written last and when.
     status_file: Option<PathBuf>,
     last_status: Option<(ob_net::ConnStatus, std::time::Instant)>,
@@ -843,6 +873,7 @@ impl Net {
                     ob_net::GameAsk::Join { target } => ClientMsg::JoinGame { target, profile: profile.clone(), features },
                     ob_net::GameAsk::List { from } => ClientMsg::ListGames { from },
                     ob_net::GameAsk::Hub => ClientMsg::EnterHub { profile: profile.clone(), features },
+                    ob_net::GameAsk::Accept { invite } => ClientMsg::AnswerInvite { invite, accept: true },
                 });
                 Ok(c)
             }
@@ -865,6 +896,10 @@ impl Net {
             game_number: None,
             refused: false,
             server_said: false,
+            refuse_kind: None,
+            invite_after_join: if games_on_server { take_hub_invites() } else { Vec::new() },
+            invited: HashMap::new(),
+            invite_names: HashMap::new(),
             client,
             rendezvous: false,
             server,
@@ -1373,6 +1408,11 @@ impl Net {
                 if self.world.is_some() {
                     self.client.send(ClientMsg::WorldList);
                 }
+                // The Server Lobby's Invite (#774): the game is made, so the players picked there are asked in.
+                for (id, name) in std::mem::take(&mut self.invite_after_join) {
+                    self.invited.insert(id, name);
+                    self.client.send(ClientMsg::Invite { player: id });
+                }
                 // A new room (or a new host after a failover) knows nothing of what this player is doing.
                 self.activity_told = None;
             }
@@ -1464,6 +1504,11 @@ impl Net {
             }
             // The server did not make or open the game (#764): the connection is of no use, and the words say why.
             ServerMsg::GameRefused(why) => {
+                self.refuse_kind = match why {
+                    ob_net_proto::GameRefusal::NoSuchGame => Some(RefuseKind::Gone),
+                    ob_net_proto::GameRefusal::NeedsCode => Some(RefuseKind::Locked),
+                    _ => None,
+                };
                 let why = crate::online_internet::refusal_words(why);
                 self.refused = true;
                 self.link = Link::Closed(why.clone());
@@ -1490,11 +1535,62 @@ impl Net {
             ServerMsg::HubEntered { .. }
             | ServerMsg::Presence(_)
             | ServerMsg::Lobbies(_)
-            | ServerMsg::Invited(_)
-            | ServerMsg::InviteSent { .. }
-            | ServerMsg::InviteEnded { .. }
-            | ServerMsg::InviteRefused(_)
-            | ServerMsg::HubRefused(_) => {}
+            | ServerMsg::Invited(_) => {}
+            // The answers to the invites this player sent from its game (#774): notes in the room's chat box.
+            ServerMsg::InviteSent { invite, to } => {
+                if let Some(name) = self.invited.get(&to).cloned() {
+                    self.note_in_chat(format!("{name} was invited"));
+                    self.invite_names.insert(invite, name);
+                }
+            }
+            ServerMsg::InviteEnded { invite, why } => {
+                use ob_net_proto::InviteEnd as E;
+                let text = match why {
+                    E::Declined => "declined your invitation",
+                    E::Expired => "did not answer your invitation",
+                    E::NotJoined => "could not join",
+                    E::Accepted | E::Left | E::GameClosed => "",
+                };
+                if !text.is_empty() {
+                    let name = self.invite_names.remove(&invite).unwrap_or_else(|| "An invited player".to_string());
+                    self.note_in_chat(format!("{name} {text}"));
+                }
+            }
+            // An invite this player took that is not open any more, or one it sent that the server did not act on.
+            ServerMsg::InviteRefused(why) => {
+                use ob_net_proto::InviteRefusal as R;
+                if self.me.is_none() {
+                    // The accept of an invite: the game was never joined.
+                    self.refused = true;
+                    self.refuse_kind = Some(RefuseKind::Gone);
+                    let words = crate::online_internet::invite_gone_words();
+                    self.link = Link::Closed(words.clone());
+                    self.out.push(NetEvent::Closed(words));
+                } else {
+                    let text = match why {
+                        R::TooFast | R::TooMany => "Too many invitations: wait a moment",
+                        R::Cooldown => "That player declined a moment ago: try again later",
+                        R::AlreadyInvited => "That player has your invitation already",
+                        R::AlreadyThere => "That player is in your game already",
+                        R::NoSuchPlayer => "That player is not on the server any more",
+                        R::Off | R::NotInGame | R::NotInHub | R::Yourself | R::NoSuchInvite => "The invitation did not go out",
+                    };
+                    self.note_in_chat(text.to_string());
+                }
+            }
+            // A join made from the Server Lobby that the server turned down (#774): the connection would stay in the
+            // lobby, but the game's session is over, and the lobby screen takes the player back.
+            ServerMsg::HubRefused(why) => {
+                self.refuse_kind = match why {
+                    RefuseReason::RoomFull => Some(RefuseKind::Full),
+                    RefuseReason::Removed => None,
+                    _ => None,
+                };
+                let words = crate::online_internet::refused_words(&why);
+                self.refused = true;
+                self.link = Link::Closed(words.clone());
+                self.out.push(NetEvent::Closed(words));
+            }
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1524,6 +1620,15 @@ impl Net {
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }
+        }
+    }
+
+    /// A note for the room's chat box (the toast when the room has no chat).
+    fn note_in_chat(&mut self, text: String) {
+        if self.chat_on() {
+            self.push_chat(ChatIn::Note(text));
+        } else {
+            self.out.push(NetEvent::Notice(text));
         }
     }
 

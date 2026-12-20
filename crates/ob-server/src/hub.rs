@@ -1116,6 +1116,9 @@ impl Hub {
             }
             // Leave in the Server Lobby leaves it (nothing for a connection that is not in it).
             (Stage::Greeted, ClientMsg::Leave) => self.leave_hub(cid),
+            // Chat in the Server Lobby (#774): the lobby's own channel; a member's mute is its own, never the server's.
+            (Stage::Greeted, ClientMsg::Chat { text }) => self.hub_chat(cid, text, now),
+            (Stage::Greeted, ClientMsg::ChatKey(proof)) => self.hub_chat_key(cid, proof, now),
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
             (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
         }

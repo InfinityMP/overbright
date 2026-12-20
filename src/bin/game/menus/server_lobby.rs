@@ -14,11 +14,12 @@
 use crate::menus::lan_lobby::lobby_mode;
 use crate::menus::lan_online::LanPage;
 use crate::online_internet::{Route, server_unreachable};
+use crate::online_net::{ChatIn, clean_remote_chat};
 use crate::*;
 use ob_menus::frontend::online_text as tx;
-use ob_menus::frontend::screens::{HubGame, HubPlayer, HubState, HubWhere, LanLobby, ServerLobby, ServerLobbyAction};
+use ob_menus::frontend::screens::{ChatKind, Dialog, HubGame, HubIntent, HubPlayer, HubState, HubWhere, LanLobby, ServerLobby, ServerLobbyAction};
 use ob_net::{Client, ClientEvent, ClientOptions, GameAsk, JoinRequest};
-use ob_net_proto::{Access, GamePhase, GameEntry, PresenceEntry, PresenceState, Profile, RefuseReason, ServerMsg};
+use ob_net_proto::{Access, ClientMsg, GamePhase, GameEntry, PresenceEntry, PresenceState, Profile, RefuseReason, ServerMsg};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,17 @@ pub(crate) struct HubSession {
     hello_at: Option<Instant>,
     games: BTreeMap<u32, GameEntry>,
     players: BTreeMap<u32, PresenceEntry>,
+    /// This player's number in the presence list (`HubEntered`).
+    pub(crate) me: Option<u32>,
+    /// Moves on with every change of the lists or the invitations (a screen kept over a dialog compares it).
+    pub(crate) version: u32,
+    /// The invitations this player got and has not answered, and those already put to it in a dialog.
+    invites: Vec<ob_net_proto::InviteInfo>,
+    asked: std::collections::BTreeSet<u32>,
+    /// The chat events since the last tick (#774).
+    chat_in: Vec<ChatIn>,
+    /// The players whose chat lines this player hides (the lobby has no host: a mute is each player's own).
+    pub(crate) hidden: std::collections::BTreeSet<u32>,
 }
 
 impl Drop for HubSession {
@@ -48,6 +60,65 @@ impl HubSession {
     /// The connection, for a game made or joined from the lobby (the session ends here, the connection goes on).
     pub(crate) fn take_client(&mut self) -> Option<Client> {
         self.client.take()
+    }
+
+    /// Chat is on in the lobby: the server offers it and this game took it.
+    pub(crate) fn chat_on(&self) -> bool {
+        self.client.as_ref().is_some_and(|c| c.chat_on())
+    }
+
+    /// Sends the typed line to the lobby.
+    pub(crate) fn chat_send(&self, text: &str) -> bool {
+        self.client.as_ref().is_some_and(|c| c.chat(text))
+    }
+
+    /// The name of a player of the presence list, cleaned for the font.
+    pub(crate) fn name_of(&self, id: u32) -> String {
+        self.players
+            .get(&id)
+            .map(|p| p.profile.name.chars().filter(|c| ob_net_proto::remote_glyph(*c)).take(24).collect::<String>().trim().to_string())
+            .unwrap_or_default()
+    }
+
+    /// The presence entry of a player.
+    pub(crate) fn player(&self, id: u32) -> Option<&PresenceEntry> {
+        self.players.get(&id)
+    }
+
+    /// The lobby game's name as the list shows it.
+    pub(crate) fn game_name(&self, id: u32) -> Option<String> {
+        self.games.get(&id).map(|g| g.setup.name.chars().filter(|c| ob_net_proto::remote_glyph(*c)).collect())
+    }
+
+    /// An invitation not yet put to the player: the first one still open.
+    pub(crate) fn next_invite(&mut self) -> Option<ob_net_proto::InviteInfo> {
+        let i = self.invites.iter().find(|i| !self.asked.contains(&i.invite))?.clone();
+        self.asked.insert(i.invite);
+        Some(i)
+    }
+
+    /// The invitation with this number, when it is still open.
+    pub(crate) fn invite(&self, id: u32) -> Option<&ob_net_proto::InviteInfo> {
+        self.invites.iter().find(|i| i.invite == id)
+    }
+
+    /// Whether an invitation from this player is open.
+    pub(crate) fn invited_by(&self, player: u32) -> bool {
+        self.invites.iter().any(|i| i.from == player)
+    }
+
+    /// Answers an invitation: a decline goes out here; an accept is the game's start (it takes the connection).
+    pub(crate) fn decline(&mut self, id: u32) {
+        if let Some(c) = &self.client {
+            c.send(ClientMsg::AnswerInvite { invite: id, accept: false });
+        }
+        self.invites.retain(|i| i.invite != id);
+        self.version += 1;
+    }
+
+    /// The chat events the connection brought since the last call.
+    pub(crate) fn take_chat(&mut self) -> Vec<ChatIn> {
+        std::mem::take(&mut self.chat_in)
     }
 
     fn start(route: Route, name: &str, key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>) -> Result<HubSession, String> {
@@ -66,7 +137,20 @@ impl HubSession {
             ..ClientOptions::default()
         };
         let client = route.connect(join, opts).map_err(|e| server_unreachable(&e.to_string()))?;
-        Ok(HubSession { client: Some(client), entered: false, started: Instant::now(), hello_at: None, games: BTreeMap::new(), players: BTreeMap::new() })
+        Ok(HubSession {
+            client: Some(client),
+            entered: false,
+            started: Instant::now(),
+            hello_at: None,
+            games: BTreeMap::new(),
+            players: BTreeMap::new(),
+            me: None,
+            version: 1,
+            invites: Vec::new(),
+            asked: Default::default(),
+            chat_in: Vec::new(),
+            hidden: Default::default(),
+        })
     }
 
     /// What the server said since the last call: whether the lists changed, and a state the screen goes to.
@@ -76,7 +160,8 @@ impl HubSession {
         for ev in events {
             match ev {
                 ClientEvent::Msg(ServerMsg::Hello { .. }) => self.hello_at = Some(Instant::now()),
-                ClientEvent::Msg(ServerMsg::HubEntered { .. }) => {
+                ClientEvent::Msg(ServerMsg::HubEntered { player }) => {
+                    self.me = Some(player);
                     self.entered = true;
                     ping = self.hello_at.map(|t| t.elapsed().as_millis().min(9_999) as u32);
                     state = Some(HubState::In);
@@ -100,6 +185,30 @@ impl HubSession {
                     }
                     changed = true;
                 }
+                // The lobby's chat (#774): each line is cleaned again, whatever the server checked.
+                ClientEvent::Msg(ServerMsg::Chat { player, text }) => {
+                    let text = clean_remote_chat(&text);
+                    if !text.trim().is_empty() && self.chat_on() {
+                        let name = self.name_of(player);
+                        if self.chat_in.len() >= 400 {
+                            self.chat_in.remove(0);
+                        }
+                        self.chat_in.push(ChatIn::Line { player, name, text });
+                    }
+                }
+                ClientEvent::Msg(ServerMsg::ChatRefused(why)) => self.chat_in.push(ChatIn::Refused(why)),
+                // Invitations (#774): kept until answered or ended; the screen puts each to the player.
+                ClientEvent::Msg(ServerMsg::Invited(info)) => {
+                    if !self.invites.iter().any(|i| i.invite == info.invite) && self.invites.len() < 16 {
+                        self.invites.push(info);
+                        changed = true;
+                    }
+                }
+                ClientEvent::Msg(ServerMsg::InviteEnded { invite, .. }) => {
+                    self.invites.retain(|i| i.invite != invite);
+                    self.asked.remove(&invite);
+                    changed = true;
+                }
                 ClientEvent::Msg(ServerMsg::HubRefused(why) | ServerMsg::Refused(why)) => {
                     state = Some(HubState::Failed(match why {
                         RefuseReason::NoHub => tx::get("hub.no_hub").to_string(),
@@ -116,6 +225,9 @@ impl HubSession {
                 }
                 _ => {}
             }
+        }
+        if changed {
+            self.version += 1;
         }
         (changed, state, ping)
     }
@@ -175,11 +287,13 @@ impl Game {
         }
     }
 
-    /// The screen, or a screen of Create lobby's or Join's that carries it (their Back returns here), is up: the player
-    /// stays in the Server Lobby's presence meanwhile.
+    /// The screen, a dialog over it, or a screen of Create lobby's or Join's that carries it (their Back returns here), is
+    /// up: the player stays in the Server Lobby's presence meanwhile.
     fn hub_wanted(&self) -> bool {
+        let is_hub = |m: &Mode| matches!(m, Mode::Menu(Menu::ServerLobby(_)));
         match &self.mode {
             Mode::Menu(Menu::ServerLobby(_)) => true,
+            Mode::Menu(Menu::Dialog(_, outcomes)) => outcomes.iter().any(is_hub),
             Mode::Menu(Menu::LanOnline(o)) => o.lobby.as_ref().is_some_and(|l| l.hub.is_some()),
             _ => self.online_play.create.as_ref().is_some_and(|c| c.lobby.hub.is_some()),
         }
@@ -193,6 +307,10 @@ impl Game {
             return;
         }
         let on_screen = matches!(self.mode, Mode::Menu(Menu::ServerLobby(_)));
+        if on_screen {
+            // Back on the screen: what an Invite had queued for a lobby that was not made is dropped.
+            self.online_play.pending_invite.clear();
+        }
         let connecting = matches!(&self.mode, Mode::Menu(Menu::ServerLobby(s)) if s.state == HubState::Connecting);
         if self.online_play.hub.is_none() {
             // Only the screen itself connects; a screen of Create / Join that lost the connection goes on without it.
@@ -210,7 +328,11 @@ impl Game {
                 }),
             };
             match started {
-                Ok(h) => self.online_play.hub = Some(h),
+                Ok(h) => {
+                    // A new visit: the box starts empty.
+                    self.lan_room_chat_reset();
+                    self.online_play.hub = Some(h)
+                }
                 Err(why) => {
                     if let Some(s) = self.server_lobby_mut() {
                         s.state = HubState::Failed(why);
@@ -224,13 +346,19 @@ impl Game {
         let (changed, state, ping) = h.poll(was_entered);
         let timed_out = !h.entered && h.started.elapsed() > Duration::from_millis(ENTER_MS);
         let entered = h.entered;
-        let (games, players) = if changed || (connecting && entered) { (Some(self.hub_games()), Some(self.hub_players())) } else { (None, None) };
+        let (me, chat) = (h.me, h.take_chat());
+        if !chat.is_empty() {
+            self.hub_chat_in(chat, me);
+        }
+        let version = self.online_play.hub.as_ref().map_or(0, |h| h.version);
         let failed = matches!(state, Some(HubState::Failed(_)));
         let count = if changed { self.online_play.hub.as_ref().map(|h| h.players.len()) } else { None };
         if let Some(n) = count {
             self.online_main_note_players(u16::try_from(n).unwrap_or(u16::MAX));
         }
         if on_screen {
+            let stale = matches!(&self.mode, Mode::Menu(Menu::ServerLobby(s)) if s.seen != version) || (connecting && entered);
+            let lists = stale.then(|| (self.hub_games(), self.hub_players()));
             let Some(s) = self.server_lobby_mut() else { return };
             if let Some(st) = state {
                 s.state = st;
@@ -243,20 +371,113 @@ impl Game {
             if let Some(p) = ping {
                 s.ping_ms = Some(p);
             }
-            if let (Some(g), Some(p)) = (games, players) {
+            if let Some((g, p)) = lists {
                 s.games = g;
                 s.players = p;
+                s.seen = version;
                 s.changed();
             }
+            let pending = s.pending.take();
             if matches!(s.state, HubState::Failed(_)) {
                 self.online_play.hub = None;
                 // A connection that was up and ended is the Online Main Menu's lost connection.
                 if was_entered {
                     self.online_main_connection_lost();
                 }
+            } else if let Some(i) = pending {
+                self.hub_intent(i);
+            } else {
+                self.hub_invite_dialog();
             }
         } else if failed {
             self.online_play.hub = None;
+        }
+    }
+
+    /// The lobby's chat events into the box, lines of players this one hides left out.
+    fn hub_chat_in(&mut self, events: Vec<ChatIn>, me: Option<u32>) {
+        let hidden = self.online_play.hub.as_ref().map(|h| h.hidden.clone()).unwrap_or_default();
+        let events = events.into_iter().filter(|e| !matches!(e, ChatIn::Line { player, .. } if hidden.contains(player) && Some(*player) != me)).collect();
+        self.lan_room_chat_apply(events, me);
+    }
+
+    /// Hides (or shows again) the chat of the player on the players page's selected row: this player's own mute.
+    pub(crate) fn hub_chat_toggle_hidden(&mut self) {
+        let Mode::Menu(Menu::ServerLobby(s)) = &self.mode else { return };
+        let Some(id) = s.selected_player() else { return };
+        let Some(h) = self.online_play.hub.as_mut() else { return };
+        if Some(id) == h.me {
+            return;
+        }
+        let name = h.name_of(id);
+        let on = h.hidden.insert(id);
+        if !on {
+            h.hidden.remove(&id);
+        }
+        h.version += 1;
+        let text = if on { format!("{name} is hidden") } else { format!("{name} is not hidden") };
+        self.lan_room_chat_line(ChatKind::Note, "", &text);
+    }
+
+    /// An invitation the player has not been asked about yet: the dialog (Accept / Decline) over the screen.
+    fn hub_invite_dialog(&mut self) {
+        let Mode::Menu(Menu::ServerLobby(s)) = &self.mode else { return };
+        let Some(h) = self.online_play.hub.as_mut() else { return };
+        if !h.entered {
+            return;
+        }
+        let Some(info) = h.next_invite() else { return };
+        let who = Some(h.name_of(info.from)).filter(|n| !n.is_empty()).unwrap_or_else(|| "A player".to_string());
+        let game: String = info.game.setup.name.chars().filter(|c| ob_net_proto::remote_glyph(*c)).collect();
+        let text = if game.trim().is_empty() {
+            tx::fill("invite.received_plain", &[("name", &who)])
+        } else {
+            tx::fill("invite.received", &[("name", &who), ("game", game.trim())])
+        };
+        let (mut yes, mut no) = ((**s).clone(), (**s).clone());
+        yes.pending = Some(HubIntent::Accept(info.invite));
+        no.pending = Some(HubIntent::Decline(info.invite));
+        let d = Dialog::new(
+            screens::dialog_package(&self.game_data.assets, &text),
+            &text,
+            &[tx::get("invite.accept"), tx::get("invite.decline")],
+            self.now(),
+        );
+        // The invitation comes unasked, over whatever the player is pressing: it opens on Decline (as the original's
+        // questions open on No), so a key press meant for the list never takes it.
+        self.mode = crate::menus::dialogs::focus_no(crate::menus::dialogs::dialog_over(
+            Mode::Menu(Menu::Dialog(d, vec![Mode::Menu(Menu::ServerLobby(Box::new(yes))), Mode::Menu(Menu::ServerLobby(Box::new(no)))])),
+            false,
+            None,
+        ));
+    }
+
+    /// What a dialog over the screen asked for.
+    pub(crate) fn hub_intent(&mut self, intent: HubIntent) {
+        let now = self.now();
+        let Mode::Menu(Menu::ServerLobby(s)) = &self.mode else { return };
+        let hub = (**s).clone();
+        match intent {
+            HubIntent::Decline(id) => {
+                if let Some(h) = self.online_play.hub.as_mut() {
+                    h.decline(id);
+                }
+            }
+            HubIntent::Accept(id) => {
+                let Some(info) = self.online_play.hub.as_ref().and_then(|h| h.invite(id)).cloned() else {
+                    // It ran out while the dialog was up.
+                    let back = Mode::Menu(Menu::ServerLobby(Box::new(hub)));
+                    self.mode = self.lan_create_refused(&crate::online_internet::invite_gone_words(), back);
+                    return;
+                };
+                let _ = info;
+                self.online_play.friend = None;
+                self.lan_server_go(Self::hub_carrier(&hub), crate::online_internet::ServerAsk::Invite(id), now);
+            }
+            HubIntent::InviteCreate(id, name) => {
+                self.online_play.pending_invite = vec![(id, name)];
+                self.lan_create_open(*Self::hub_carrier(&hub), now);
+            }
         }
     }
 
@@ -284,7 +505,7 @@ impl Game {
     }
 
     /// The presence list as the list shows it: names the font draws, where each player is.
-    fn hub_players(&self) -> Vec<HubPlayer> {
+    pub(crate) fn hub_players(&self) -> Vec<HubPlayer> {
         let Some(h) = self.online_play.hub.as_ref() else { return Vec::new() };
         let game_name = |g: Option<u32>| g.and_then(|g| h.games.get(&g)).map(|g| g.setup.name.chars().filter(|c| ob_net_proto::remote_glyph(*c)).collect::<String>());
         h.players
@@ -298,11 +519,21 @@ impl Game {
                     PresenceState::Racing { game } => HubWhere::Racing(game_name(game)),
                     PresenceState::FreeRoam { instance } => HubWhere::FreeRoam(instance),
                 },
+                game: match p.state {
+                    PresenceState::InGame { game } | PresenceState::Racing { game } => game,
+                    _ => None,
+                },
+                invited_me: h.invited_by(p.id),
+                muted: h.hidden.contains(&p.id),
             })
             .collect()
     }
 
     pub(crate) fn server_lobby_key(&mut self, key: Key, now: f32) -> Result<()> {
+        // The chat box (#774) first: it has the focus while typing, and takes its own button and Hide.
+        if self.lan_room_chat_key(key) {
+            return Ok(());
+        }
         let Mode::Menu(Menu::ServerLobby(s)) = &mut self.mode else { return Ok(()) };
         s.notice = None;
         // A lobby that could not be entered: Select tries again, Back leaves.
@@ -328,6 +559,8 @@ impl Game {
                 let kind = self.shared_world_default();
                 self.mode = self.enter_shared_world(kind);
             }
+            ServerLobbyAction::JoinFriend(id) => self.hub_join_friend(hub, id, now),
+            ServerLobbyAction::Invite(id) => self.hub_invite(hub, id, now),
             ServerLobbyAction::Join(None) => {
                 if let Some(s) = self.server_lobby_mut() {
                     s.notice = Some(tx::get("hub.pick_lobby").to_string());
@@ -345,6 +578,69 @@ impl Game {
             }
         }
         Ok(())
+    }
+
+    /// A one-button dialog over the screen (`words`), the screen back on OK.
+    fn hub_say(&mut self, hub: ServerLobby, words: &str) {
+        let back = Mode::Menu(Menu::ServerLobby(Box::new(hub)));
+        self.mode = self.lan_create_refused(words, back);
+    }
+
+    /// Join friend: the selected player's lobby. The player must still be in the lobby list, and in a lobby game; the
+    /// server has the last word (it closed, full, locked) and its answer is a failure dialog in the friend's words.
+    pub(crate) fn hub_join_friend(&mut self, hub: ServerLobby, id: Option<u32>, now: f32) {
+        let Some(id) = id else {
+            if let Some(s) = self.server_lobby_mut() {
+                s.notice = Some(tx::get("hub.pick_friend").to_string());
+            }
+            return;
+        };
+        let Some(h) = self.online_play.hub.as_ref() else { return };
+        if Some(id) == h.me {
+            return self.hub_say(hub, tx::get("friend.self"));
+        }
+        let name = h.name_of(id);
+        let name = if name.is_empty() { "That player".to_string() } else { name };
+        let Some(p) = h.player(id) else {
+            // The list moved on: the player left the Server Lobby (or the server).
+            return self.hub_say(hub, &tx::fill("friend.gone", &[("name", &name)]));
+        };
+        let game = match p.state {
+            PresenceState::InGame { game: Some(g) } | PresenceState::Racing { game: Some(g) } if h.game_name(g).is_some() => g,
+            _ => return self.hub_say(hub, &tx::fill("friend.not_in_lobby", &[("name", &name)])),
+        };
+        self.online_play.friend = Some(name);
+        self.lan_server_go(Self::hub_carrier(&hub), crate::online_internet::ServerAsk::Listed(game), now);
+    }
+
+    /// Invite: the selected player is asked into the lobby this player makes next (invites are sent from inside a
+    /// lobby game, so the question leads to Create lobby).
+    fn hub_invite(&mut self, hub: ServerLobby, id: Option<u32>, now: f32) {
+        let Some(id) = id else {
+            if let Some(s) = self.server_lobby_mut() {
+                s.notice = Some(tx::get("hub.pick_player").to_string());
+            }
+            return;
+        };
+        let Some(h) = self.online_play.hub.as_ref() else { return };
+        if Some(id) == h.me {
+            return self.hub_say(hub, tx::get("invite.self"));
+        }
+        let name = h.name_of(id);
+        if h.player(id).is_none() || name.is_empty() {
+            let name = if name.is_empty() { "That player".to_string() } else { name };
+            return self.hub_say(hub, &tx::fill("friend.gone", &[("name", &name)]));
+        }
+        let text = tx::fill("invite.ask", &[("name", &name)]);
+        let (mut yes, mut no) = (hub.clone(), hub);
+        yes.pending = Some(HubIntent::InviteCreate(id, name));
+        no.pending = None;
+        let d = Dialog::new(screens::dialog_package(&self.game_data.assets, &text), &text, &[tx::get("invite.make"), tx::get("invite.cancel")], now);
+        self.mode = crate::menus::dialogs::dialog_over(
+            Mode::Menu(Menu::Dialog(d, vec![Mode::Menu(Menu::ServerLobby(Box::new(yes))), Mode::Menu(Menu::ServerLobby(Box::new(no)))])),
+            false,
+            None,
+        );
     }
 
     pub(crate) fn server_lobby_help(l: &ServerLobby) -> (Option<u32>, f32) {

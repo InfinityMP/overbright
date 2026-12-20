@@ -34,6 +34,10 @@ impl Hub {
         r.muted.iter().any(|(p, k)| *p == pid || (k.is_some() && *k == key))
     }
 
+    pub(crate) fn banned_key(&self, key: &[u8; 32]) -> bool {
+        self.banned(key)
+    }
+
     fn banned(&self, key: &[u8; 32]) -> bool {
         if self.cfg.chat_bans.is_empty() {
             return false;

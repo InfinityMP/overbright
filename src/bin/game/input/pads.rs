@@ -258,7 +258,7 @@ impl Game {
                 keys_open = m.osk.is_some();
             }
             // The Game Room's chat, with its on-screen keys up: the top button erases.
-            if matches!(&self.mode, Mode::Menu(Menu::LanRoom(_)))
+            if self.chat_screen()
                 && self.online_play.chat.chat.focused
                 && self.online_play.chat.chat.keys_open()
                 && codes.contains(&KeyCode::Comma)

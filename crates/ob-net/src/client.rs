@@ -110,6 +110,9 @@ pub enum GameAsk {
     /// Enter the server's Server Lobby ([`ClientMsg::EnterHub`], #772): presence, the pushed lobby list and invites;
     /// the connection stays outside any room, so a game can still be made or joined on it with [`Client::send`].
     Hub,
+    /// Accept an invite ([`ClientMsg::AnswerInvite`], #774): only on the Server Lobby's connection, where the server
+    /// joins the game the invite names as it does for [`ClientMsg::JoinGame`].
+    Accept { invite: u32 },
 }
 
 /// A room code joined through a meeting server.
@@ -647,6 +650,9 @@ async fn run(
                                                     setup: setup.clone(),
                                                     features: take,
                                                 },
+                                                Some(GameAsk::Accept { invite }) => {
+                                                    ClientMsg::AnswerInvite { invite: *invite, accept: true }
+                                                }
                                                 Some(GameAsk::Hub) => ClientMsg::EnterHub {
                                                     profile: join.profile().clone(),
                                                     features: take,
@@ -701,6 +707,22 @@ async fn run(
                                                 if let Err(e) = write_frame(&mut send, &ClientMsg::SuccessorKey { fingerprint }).await {
                                                     result = Err(e);
                                                     break 'main;
+                                                }
+                                            }
+                                        }
+                                        ServerMsg::HubEntered { .. } => {
+                                            // The Server Lobby's chat (#774): the same key proof, on this connection, before the first line.
+                                            if sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
+                                                if chat_key.is_none() {
+                                                    chat_key = crate::player_key::PlayerKey::generate().ok().map(Arc::new);
+                                                }
+                                                let proof = chat_key.as_ref().zip(crate::player_key::room_binding(&conn));
+                                                if let Some((k, b)) = proof {
+                                                    let m = ClientMsg::ChatKey(crate::player_key::prove_room_key(k, &b));
+                                                    if let Err(e) = write_frame(&mut send, &m).await {
+                                                        result = Err(e);
+                                                        break 'main;
+                                                    }
                                                 }
                                             }
                                         }

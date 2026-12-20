@@ -18,6 +18,11 @@ use super::*;
 use crate::frontend::online_text as tx;
 use super::lan_lobby::LobbyMode;
 
+/// The Server Lobby's chat strip on the 640 × 480 canvas: left, top, right, bottom (**inferred**: the package has no chat
+/// area of its own; the strip sits under the list), and the history rows it shows above the typing line.
+pub const HUB_CHAT_AREA: [f32; 4] = [28.0, 431.0, 466.0, 477.0];
+pub const HUB_CHAT_ROWS: usize = 1;
+
 /// Which list the panel shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyPage {
@@ -41,6 +46,12 @@ pub struct HubPlayer {
     pub id: u32,
     pub name: String,
     pub at: HubWhere,
+    /// The lobby game the player is in (what Join friend asks for); `None` when it is in no listed game.
+    pub game: Option<u32>,
+    /// The player's invitation to this one is open: the row says so (#774).
+    pub invited_me: bool,
+    /// This player's chat lines are hidden here (its own mute: the lobby has no host).
+    pub muted: bool,
 }
 
 /// One open lobby.
@@ -73,7 +84,22 @@ pub enum ServerLobbyAction {
     /// Join (or Accept on a row): the lobby's number, None when none is picked.
     Join(Option<u32>),
     FreeRoam,
+    /// Join friend (the players page): the player's number.
+    JoinFriend(Option<u32>),
+    /// Invite (the players page): the player's number.
+    Invite(Option<u32>),
     Back,
+}
+
+/// What an answered dialog over the screen asks the game to do when the screen is back (the dialogs' outcomes are
+/// screens, so the answer travels in one).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HubIntent {
+    /// Take an invitation (its number).
+    Accept(u32),
+    Decline(u32),
+    /// Make a lobby and invite this player (number, name) into it.
+    InviteCreate(u32, String),
 }
 
 #[derive(Clone, Debug)]
@@ -87,6 +113,10 @@ pub struct ServerLobby {
     /// The connection's answer time, ms (shown in every lobby's Connection column).
     pub ping_ms: Option<u32>,
     pub notice: Option<String>,
+    /// The answer of a dialog that stood over the screen, for the game to carry out.
+    pub pending: Option<HubIntent>,
+    /// The game's list version these lists are from (the lists are refreshed when it moved on).
+    pub seen: u32,
 }
 
 impl ServerLobby {
@@ -101,6 +131,8 @@ impl ServerLobby {
             players: Vec::new(),
             ping_ms: None,
             notice: None,
+            pending: None,
+            seen: 0,
         }
     }
 
@@ -146,6 +178,11 @@ impl ServerLobby {
         (self.page == LobbyPage::Lobbies).then(|| self.games.get(self.panel.selected).map(|g| g.id)).flatten()
     }
 
+    /// The selected player's number (the players page only).
+    pub fn selected_player(&self) -> Option<u32> {
+        (self.page == LobbyPage::Players).then(|| self.players.get(self.panel.selected).map(|p| p.id)).flatten()
+    }
+
     /// Keys as the lobby's: Left / Right along the buttons, Down into the list, Up from its first row back to Join;
     /// Accept presses the focused button or joins the selected lobby; Back leaves.
     pub fn key(&mut self, key: Key, now: f32) -> Option<ServerLobbyAction> {
@@ -153,11 +190,9 @@ impl ServerLobby {
         Some(match self.panel.key(key, len, now)? {
             PanelKey::Back => ServerLobbyAction::Back,
             PanelKey::Button(0) => ServerLobbyAction::Create,
-            PanelKey::Button(1) if self.page == LobbyPage::Players => {
-                self.set_page(LobbyPage::Lobbies, now);
-                return None;
-            }
+            PanelKey::Button(1) if self.page == LobbyPage::Players => ServerLobbyAction::JoinFriend(self.selected_player()),
             PanelKey::Button(1) => ServerLobbyAction::Join(self.selected_game()),
+            PanelKey::Button(2) if self.page == LobbyPage::Players => ServerLobbyAction::Invite(self.selected_player()),
             PanelKey::Button(2) => ServerLobbyAction::FreeRoam,
             PanelKey::Button(_) => {
                 let to = if self.page == LobbyPage::Lobbies { LobbyPage::Players } else { LobbyPage::Lobbies };
@@ -203,10 +238,10 @@ impl ServerLobby {
                             (tx::get("hub.status.roam"), tx::fill("hub.where.roam", &[("n", &n.to_string())]))
                         }
                     };
-                    PanelRow {
-                        cells: [p.name.clone(), status.to_string(), String::new(), String::new(), at],
-                        lock: None,
-                    }
+                    // An open invitation to this player shows in the status; a hidden player says so in the next column.
+                    let status = if p.invited_me { tx::get("hub.status.invited") } else { status };
+                    let muted = if p.muted { tx::get("hub.muted").to_string() } else { String::new() };
+                    PanelRow { cells: [p.name.clone(), status.to_string(), muted, String::new(), at], lock: None }
                 })
                 .collect(),
         }
@@ -239,8 +274,8 @@ impl ServerLobby {
             counters,
             labels: [
                 Some(tx::get("hub.create").to_string()),
-                Some(tx::get("hub.join").to_string()),
-                Some(tx::get("hub.free_roam").to_string()),
+                Some(tx::get(if lobbies { "hub.join" } else { "hub.join_friend" }).to_string()),
+                Some(tx::get(if lobbies { "hub.free_roam" } else { "hub.invite" }).to_string()),
                 Some(tx::get(if lobbies { "hub.players" } else { "hub.lobbies" }).to_string()),
             ],
             headers,
@@ -260,7 +295,7 @@ mod tests {
     }
 
     fn player(i: u32) -> HubPlayer {
-        HubPlayer { id: i, name: format!("P{i}"), at: HubWhere::InHub }
+        HubPlayer { id: i, name: format!("P{i}"), at: HubWhere::InHub, game: None, invited_me: false, muted: false }
     }
 
     #[test]
@@ -301,9 +336,15 @@ mod tests {
         assert_eq!(l.key(Key::Accept, 1.0), None, "a player row takes nothing");
         l.key(Key::Up, 1.0);
         assert_eq!(l.panel.focus, PanelFocus::Button(1));
-        assert_eq!(l.key(Key::Accept, 1.0), None, "Join on the players page goes back to the lobbies");
-        assert_eq!(l.page, LobbyPage::Lobbies);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::JoinFriend(Some(0))), "Join friend takes the selected player");
+        l.key(Key::Right, 1.0);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Invite(Some(0))), "Invite takes the selected player");
+        l.key(Key::Right, 1.0);
+        assert_eq!(l.key(Key::Accept, 1.0), None);
+        assert_eq!(l.page, LobbyPage::Lobbies, "the fourth button goes back to the lobbies");
         assert_eq!(l.selected_game(), Some(100));
+        assert_eq!(l.key(Key::Left, 1.0), None);
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::FreeRoam), "Free roam is on the lobbies page");
     }
 
     #[test]

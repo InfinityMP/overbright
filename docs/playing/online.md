@@ -540,6 +540,23 @@ the Server Lobby. With Online play off the Online tab is the original's and none
 The game remembers the server you connected to last and the profile you brought to each server in
 `online-choices.txt` beside `online.txt` (readable by you only; addresses, key hashes and profile names, no secret).
 
+## In the Server Lobby: chat, friends and invitations
+
+The Server Lobby (a server that has one) shows the open lobbies and the players on the server. Under the list is a chat
+box for the players in the Server Lobby: press **Tab** (or the pad's top button, or click the box) and type, **Enter**
+sends, **Esc** leaves the box; **Page Up / Page Down** and the mouse wheel scroll it. The box is the Game Room's. Nothing
+you type is kept by the server, and the lines of other players are cleaned before they are drawn. The lobby has no host to
+silence a player: on the players page, **Button3** (or **.**) on a row hides that player's lines for you only; press it again to
+show them.
+
+On the **Players** page the buttons are **Join friend**, which joins the lobby the selected player is in, and **Invite**,
+which asks the selected player into a lobby you make next (the game asks, then Create lobby's screens follow; the invitation
+goes out as soon as your lobby is open). An invitation arrives as a question over the screen ("NAME invites you to GAME")
+with **Accept** and **Decline** (it opens on Decline, and Back declines); while it is open the sender's row says **Invited
+you**. A lobby with a join code takes you when you accept an invitation to it. A lobby that closed, is full or is locked
+says so in a short message ("NAME's lobby is full", "NAME's lobby is locked. Ask NAME to invite you."), and an invitation
+that ran out says so; you stay in the Server Lobby. With Online play off none of this exists.
+
 ## What a verified-play server gets and keeps
 
 The first time you open **Time Trials** the game shows two dialogs before it connects to anything: what it sends (your

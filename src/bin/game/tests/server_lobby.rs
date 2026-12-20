@@ -42,7 +42,7 @@ pub(super) fn game_in_hub(d: &std::path::Path, name: &str, lobby_server: &str) -
     game
 }
 
-fn hub(game: &Game) -> &ServerLobby {
+pub(super) fn hub(game: &Game) -> &ServerLobby {
     match &game.mode {
         Mode::Menu(Menu::ServerLobby(l)) => l,
         Mode::Menu(Menu::LanOnline(o)) => o.lobby.as_deref().and_then(|l| l.hub.as_deref()).expect("a dialog over the hub"),
@@ -55,17 +55,17 @@ pub(super) fn entered(game: &mut Game) {
     assert_eq!(hub(game).state, HubState::In, "{:?}", hub(game).state);
 }
 
-fn in_room(g: &Game) -> bool {
+pub(super) fn in_room(g: &Game) -> bool {
     matches!(g.mode, Mode::Menu(Menu::LanRoom(_)))
 }
 
-fn ticks(game: &mut Game, n: usize) {
+pub(super) fn ticks(game: &mut Game, n: usize) {
     for _ in 0..n {
         game.advance(1.0 / 60.0).unwrap();
     }
 }
 
-fn press(game: &mut Game, b: Btn) {
+pub(super) fn press(game: &mut Game, b: Btn) {
     game.platform.pads.devices[0].inputs.buttons[b as usize] = true;
     ticks(game, 1);
     game.platform.pads.devices[0].inputs.buttons[b as usize] = false;
@@ -130,10 +130,10 @@ fn the_hub_lists_lobbies_and_players_and_creates_and_joins() {
     }
     key(&mut guest, Key::Accept);
     assert_eq!(hub(&guest).page, LobbyPage::Players);
-    key(&mut guest, Key::Left);
-    key(&mut guest, Key::Left);
-    key(&mut guest, Key::Accept); // Join on the players page: back to the lobbies
+    key(&mut guest, Key::Accept); // the fourth button again: back to the lobbies
     assert_eq!(hub(&guest).page, LobbyPage::Lobbies);
+    key(&mut guest, Key::Left);
+    key(&mut guest, Key::Left);
     key(&mut guest, Key::Accept); // Join the selected lobby
     if matches!(&guest.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Notice) {
         key(&mut guest, Key::Accept);
