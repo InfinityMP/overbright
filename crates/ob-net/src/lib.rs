@@ -315,6 +315,30 @@ pub fn listen_meeting_q(
     Ok((endpoint_on(socket, identity, tls::Service::Game)?, punch, relay))
 }
 
+/// Makes a game's server endpoint (any of the `listen*` above but the meeting server's) also answer verified play
+/// on the same socket (#991): a connection whose handshake picked [`ob_net_proto::verified::VERIFIED_ALPN`] is a
+/// verified-play session, every other one is the game's as before. `identity` must be the one the endpoint was made
+/// with. Connections already open are not touched.
+pub fn answer_verified_too(ep: &quinn::Endpoint, identity: &ServerIdentity) -> Result<(), NetError> {
+    ep.set_server_config(Some(server_config(identity, tls::Service::GameAndVerified, IDLE_TIMEOUT)?));
+    Ok(())
+}
+
+/// The ALPN name a server connection's handshake chose (None: none, or not a rustls connection).
+pub fn chosen_alpn(conn: &quinn::Connection) -> Option<Vec<u8>> {
+    conn.handshake_data()
+        .and_then(|d| d.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
+        .and_then(|d| d.protocol.clone())
+}
+
+fn server_config(identity: &ServerIdentity, service: tls::Service, idle: Duration) -> Result<quinn::ServerConfig, NetError> {
+    let crypto = tls::server_crypto(identity, service)?;
+    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    cfg.transport_config(Arc::new(transport_config_idle(idle)));
+    cfg.migration(false);
+    Ok(cfg)
+}
+
 fn endpoint_on(
     socket: Arc<dyn quinn::AsyncUdpSocket>,
     identity: &ServerIdentity,
@@ -329,10 +353,7 @@ fn endpoint_on_idle(
     service: tls::Service,
     idle: Duration,
 ) -> Result<quinn::Endpoint, NetError> {
-    let crypto = tls::server_crypto(identity, service)?;
-    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    cfg.transport_config(Arc::new(transport_config_idle(idle)));
-    cfg.migration(false);
+    let cfg = server_config(identity, service, idle)?;
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     Ok(quinn::Endpoint::new_with_abstract_socket(relay::endpoint_config(), Some(cfg), socket, runtime)?)
 }

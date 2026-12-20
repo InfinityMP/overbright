@@ -109,3 +109,49 @@ fn the_command_line_comes_after_the_file() {
     assert_eq!(out, ["--port", "1", "--world", "--port", "2"]);
     assert!(ob_server::config::expand(vec!["--config".into(), d.join("missing").display().to_string()]).unwrap_err().contains("cannot read"));
 }
+
+/// One server for lobby, world, challenges and rankings (#991): `store` in a lobby server's config turns verified
+/// play on at the lobby's own address; without it that address says it has no challenges.
+#[test]
+fn a_store_turns_challenges_and_rankings_on_at_the_lobbys_address() {
+    for with in [true, false] {
+        let d = dir(if with { "one-server" } else { "lobby-only" });
+        let conf = d.join("s.conf");
+        let mut text = format!("port = 0\nbind = 127.0.0.1\nworld\nidentity = {}\n", d.join("server.id").display());
+        if with {
+            text += &format!("store = {}\n", d.join("runs.sqlite").display());
+        }
+        std::fs::write(&conf, &text).unwrap();
+        let check = bin().args(["--config", conf.to_str().unwrap(), "--check-config"]).output().unwrap();
+        let t = String::from_utf8_lossy(&check.stdout);
+        let want = if with { "challenges and rankings: on" } else { "challenges and rankings: off" };
+        assert!(t.contains(want), "{t}");
+        assert!(!d.join("runs.sqlite").exists(), "--check-config opens nothing");
+        let mut child = bin().args(["--config", conf.to_str().unwrap()]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let (mut addr, mut said_on) = (None, false);
+        for l in lines.by_ref().take(40) {
+            let l = l.unwrap();
+            said_on |= l.starts_with("challenges and rankings: on, on this address");
+            if let Some(a) = l.strip_prefix("ob-server listening on ") {
+                addr = Some(a.trim().parse::<std::net::SocketAddr>().unwrap());
+                break;
+            }
+        }
+        let a = addr.expect("the server printed its address");
+        let vp = ob_net::verified::probe(a, None, None, Duration::from_secs(3));
+        let game = ob_net::verified::probe_game(a, None, Duration::from_secs(3));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(said_on, with);
+        assert!(matches!(game, Ok(ob_net::verified::Probe::Reached { .. })), "the lobby answers: {game:?}");
+        if with {
+            let Ok(ob_net::verified::Probe::Reached { cert }) = vp else { panic!("verified play answers: {vp:?}") };
+            let Ok(ob_net::verified::Probe::Reached { cert: lobby }) = game else { unreachable!() };
+            assert_eq!(cert, lobby, "the same certificate");
+            assert!(d.join("runs.sqlite").exists());
+        } else {
+            assert!(matches!(vp, Err(ob_net::verified::VpError::NotOffered)), "{vp:?}");
+        }
+    }
+}
