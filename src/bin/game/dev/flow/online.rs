@@ -17,6 +17,12 @@
 //!   hosts, the room code, the cars drawn). Lines "online: handover ready" and "online: race running" tell the checks
 //!   when to kill the host (#719, #720).
 //!
+//! - `OB_ONLINE_CAREER=1` (#790): every game has a career loaded (a fresh one past the intro, kept in memory only: it
+//!   writes no save) with "Online races count for my career" on, and the host picks the first open career event of
+//!   `OB_ONLINE_MODE` instead of a Quick Race track. The report adds the career line, what was counted, and whether the
+//!   career's progress (cash, reputation, stage, events won, filed and tried, races entered, open events) changed. A game whose room is gone with nobody carrying it on (the host killed, no successor) does not
+//!   fail: it plays on `OB_ONLINE_GONE_LINGER` seconds (default 3) and reports where it is (`room_gone=1`).
+//!
 //! Frames are paced like the window's frame loop at `OB_ONLINE_FPS` (default 60): each waits for its slot and steps
 //! by the time that really passed. `OB_ONLINE_TIMEOUT` (seconds, default 600) bounds the run.
 
@@ -75,14 +81,43 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let report = std::env::var_os("OB_ONLINE_REPORT").map(std::path::PathBuf::from);
     game.quick.car = Some(std::env::var("OB_ONLINE_CAR").unwrap_or_else(|_| "350Z".into()));
     game.race_flow.quick_free_run = true;
+    let career = var("OB_ONLINE_CAREER", 0u8) != 0;
+    if career {
+        let mut p = career::Profile::new("ONLINE");
+        p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+        p.scratch = true;
+        game.profile = Some(p);
+    }
     game.explore(None)?;
     game.online_net_start();
+    if career {
+        let s = game.online_play.settings.get_or_insert_with(|| ob_net::session::Settings {
+            name: std::env::var("OVERBRIGHT_ONLINE_NAME").unwrap_or_default(),
+            rendezvous: String::new(),
+            relay: true,
+            portmap: false,
+            address: String::new(),
+            chat_log: false,
+            lobby_server: String::new(),
+            career_counts: true,
+            identity: std::path::PathBuf::new(),
+            session: std::path::PathBuf::new(),
+            connection: std::path::PathBuf::new(),
+        });
+        s.career_counts = true;
+    }
+    let profile_before = game.profile.clone();
+    let cash_before = game.profile.as_ref().map(|p| p.cash);
+    let mut room_gone: Option<Instant> = None;
     let net = game
         .online_play
         .net
         .as_ref()
         .context("no online request in the environment (OVERBRIGHT_ONLINE_HOST / _JOIN)")?;
-    println!("online: role {} fps {fps} players {players}", if net.code.is_some() { "host" } else { "join" });
+    // Only the game that hosts from the start picks: a successor that hosts after a takeover leaves the room's next race
+    // alone (the run ends with the race it was in).
+    let first_host = net.code.is_some();
+    println!("online: role {} fps {fps} players {players}", if first_host { "host" } else { "join" });
     if let Some(code) = net.code.as_deref() {
         println!("online: join code {code}");
     }
@@ -96,7 +131,7 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let mut seen = Seen::default();
     let roam = var("OB_ONLINE_ROAM", 0u8) != 0;
     let roam_linger = Duration::from_secs(var("OB_ONLINE_ROAM_LINGER", 6u64));
-    let mut picked = roam;
+    let mut picked = roam || !first_host;
     let mut ready_logged = false;
     let mut running_logged = false;
     let mut link_lost = false;
@@ -155,7 +190,16 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
         })?;
         let Some(net) = game.online_play.net.as_ref() else { anyhow::bail!("online: the connection was dropped") };
         if let Link::Closed(why) = &net.link {
-            anyhow::bail!("online: connection closed: {why}");
+            anyhow::ensure!(career, "online: connection closed: {why}");
+            // A career run: the room is gone; the game plays on offline for a moment, then says where it is.
+            if room_gone.is_none() {
+                println!("online: connection closed: {why}");
+            }
+            link_lost = true;
+            if room_gone.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(var("OB_ONLINE_GONE_LINGER", 3u64)) {
+                break Vec::new();
+            }
+            continue;
         }
         if net.link == Link::Online && !online_logged {
             online_logged = true;
@@ -203,17 +247,33 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             && all_in.is_some_and(|t| t.elapsed() >= Duration::from_secs(2))
             && matches!(game.mode, Mode::Explore)
         {
-            let list = game.quick_track_select(qr_mode, 0.0).context("the track list")?;
-            let t = track_wanted.unwrap_or(list.tracks[0].number);
             let kind = crate::online_race::race_mode(qr_mode).context("a mode that races online")?;
-            let setup = ob_net_proto::RaceSetup {
-                mode: kind,
-                track: u32::from(t),
-                laps: if kind.lapped() { laps_wanted } else { 1 },
-                options: 0,
-            };
-            println!("online: {count} players in; picking {setup:?}");
-            game.online_play.net.as_ref().unwrap().pick_race(setup);
+            if career {
+                // The first open career event of the mode, as the host's Career strip lists it (#787).
+                let events = &game.game_data.career.events;
+                let (e, setup) = game
+                    .online_career_list()
+                    .into_iter()
+                    .filter_map(|i| {
+                        let r = career::online::OnlineRace::of_event(&events[i])?;
+                        game.online_career_setup(&r).filter(|s| s.mode == kind).map(|s| (&events[i], s))
+                    })
+                    .next()
+                    .context("no open career event of that mode")?;
+                println!("online: {count} players in; picking career event {} {setup:?}", e.name);
+                game.online_play.net.as_ref().unwrap().pick_career_race(setup, e.unlock);
+            } else {
+                let list = game.quick_track_select(qr_mode, 0.0).context("the track list")?;
+                let t = track_wanted.unwrap_or(list.tracks[0].number);
+                let setup = ob_net_proto::RaceSetup {
+                    mode: kind,
+                    track: u32::from(t),
+                    laps: if kind.lapped() { laps_wanted } else { 1 },
+                    options: 0,
+                };
+                println!("online: {count} players in; picking {setup:?}");
+                game.online_play.net.as_ref().unwrap().pick_race(setup);
+            }
             picked = true;
         }
         if !running_logged && game.online_play.stage == Stage::Running {
@@ -334,6 +394,44 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             l.status,
             l.time_ms.or(l.score()).map_or_else(|| "-".to_string(), |t| t.to_string())
         );
+    }
+    if career {
+        let p = game.profile.as_ref();
+        let _ = writeln!(out, "room_gone={}", u8::from(room_gone.is_some()));
+        let _ = writeln!(out, "in_free_roam={}", u8::from(matches!(game.mode, Mode::Explore)));
+        let _ = writeln!(out, "online_stage={:?}", game.online_play.stage);
+        let _ = writeln!(out, "career_loaded={}", u8::from(p.is_some()));
+        let _ = writeln!(out, "career_line={}", game.online_play.career_line.map_or("-", |l| l.words()));
+        let _ = writeln!(out, "career_applied={}", u8::from(game.online_play.career_applied_at.is_some()));
+        let _ = writeln!(out, "career_note={}", game.online_play.career_note.as_deref().unwrap_or("-"));
+        let _ = writeln!(out, "notice={}", game.online_play.notice_text().unwrap_or_default());
+        let _ = writeln!(out, "career_cash_before={}", cash_before.map_or_else(|| "-".to_string(), |c| c.to_string()));
+        let _ = writeln!(out, "career_cash_after={}", p.map_or_else(|| "-".to_string(), |p| p.cash.to_string()));
+        // The career as a counted result changes it (#788's list); free roam's own clocks (the hints' driving clock, the
+        // outrun timer, the car's place) move on as offline while the player drives, and the save keeps them.
+        let progress = |p: &career::Profile| {
+            format!("{:?}", (p.cash, p.reputation, p.stage, &p.completed, &p.filed, &p.tried, p.races_entered, &p.open))
+        };
+        let same = profile_before.as_ref().map(progress).is_some() && profile_before.as_ref().map(progress) == p.map(progress);
+        let after = p;
+        let _ = writeln!(out, "career_progress_same={}", u8::from(same));
+        // The first field that differs, for a check that fails.
+        let diff = match (profile_before.as_ref(), after) {
+            (Some(a), Some(b)) if !same => {
+                let (a, b) = (format!("{a:#?}"), format!("{b:#?}"));
+                let (a, b): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+                match a.iter().zip(&b).position(|(x, y)| x != y) {
+                    // With the field it is in: the nearest line above that names one.
+                    Some(i) => {
+                        let field = a[..i].iter().rev().find(|l| l.contains(": ")).map_or("", |l| l.trim());
+                        format!("{field} ... {} -> {}", a[i].trim(), b[i].trim())
+                    }
+                    None => String::new(),
+                }
+            }
+            _ => "-".to_string(),
+        };
+        let _ = writeln!(out, "career_progress_diff={diff}");
     }
     let _ = writeln!(out, "seconds={:.1}", began.elapsed().as_secs_f32());
     print!("{out}");

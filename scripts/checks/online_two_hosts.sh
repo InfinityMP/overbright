@@ -33,6 +33,12 @@
 #                    client is back within 10 s in the same room with the same code and names (#719)
 #   host-leaves-mid-race  the same during a race, clients at 30 and 200 fps: both finish, their results lists agree and
 #                    show the old host as "left" (#720)
+#   career-host-leaves  host-leaves-mid-race with a career loaded in every game (#790): the host picks an open career
+#                    event, both clients see "Counts for your career", the host is killed mid-race, both finish at the
+#                    successor and both results are counted (the winner's cash went up, the career's progress changed)
+#   career-no-successor  the host and one client that offers itself to nobody (OB_ONLINE_UNREACHABLE): the host is
+#                    killed mid-race of a counted career event and nobody carries the room on; the client is back in
+#                    career free roam, its career still loaded, nothing counted and its career's progress as it was
 #   nat-blocked      the host behind a router without a forwarded port: the client cannot reach it, a passing
 #                    negative check (the client must fail with a connection error, no race, no report)
 #   nat-forwarded    the same, with the router forwarding the host's UDP port: the race is played (the control that
@@ -1450,18 +1456,22 @@ run_lan_discovery() {
 #                         room code and the same names, one of them hosts, and each sees the other's car.
 #   host-leaves-mid-race  a sprint, killed 8 s after both clients' cars were released: both finish, on one results list that
 #                         both games show, the host's line is not a finish, and each game's reported time is its crossing's.
-# run_leave NAME MID CLIENT1FPS CLIENT2FPS
+#   career-host-leaves    host-leaves-mid-race with OB_ONLINE_CAREER=1 (#790, see the case list above).
+#   career-no-successor   the host and one client that nobody can take as successor; the client's report says where it is.
+# run_leave NAME MID CLIENT1FPS CLIENT2FPS [CAREER] [NOSUCC]  (NOSUCC=1: one client, unreachable, no successor)
 run_leave() {
-  local name=$1 mid=$2 f1=$3 f2=$4 hfps=60
+  local name=$1 mid=$2 f1=$3 f2=$4 career=${5:-0} nosucc=${6:-0} hfps=60
   N=$((N + 1)); reap
-  local port=$((PORT_BASE + N)) d=$O/$name roam=$((1 - mid)) players=3
+  local port=$((PORT_BASE + N)) d=$O/$name roam=$((1 - mid)) players=3 clients="1 2"
+  [ "$nosucc" = 1 ] && { players=2; clients="1"; }
   mkdir -p "$d/host" "$d/client1" "$d/client2"
   net_up || { fail "$name" "$NET_WHY"; return; }
   local hname="ob-online-$$-$N-host" tmo=$((150 + 150 * mid))
-  say "$name: host (container, $hfps fps, public) killed $([ $mid = 1 ] && echo mid-race || echo in free roam); clients $f1 and $f2 fps on the same network; port $port"
+  say "$name: host (container, $hfps fps, public) killed $([ $mid = 1 ] && echo mid-race || echo in free roam); clients $f1$([ "$nosucc" = 1 ] || echo " and $f2") fps on the same network$([ "$career" = 1 ] && echo ", a career in every game")$([ "$nosucc" = 1 ] && echo ", no successor"); port $port"
   CONTAINERS+=("$hname")
   local cenvc=(-e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info
-    -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE=sprint -e OB_ONLINE_REPORT=/work/report.txt -e OB_ONLINE_ROAM="$roam" -e OB_ONLINE_TIMEOUT="$tmo")
+    -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE=sprint -e OB_ONLINE_REPORT=/work/report.txt -e OB_ONLINE_ROAM="$roam" -e OB_ONLINE_TIMEOUT="$tmo"
+    -e OB_ONLINE_CAREER="$career")
   "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN --network "$(net pub):ip=10.$NB.0.10" \
     -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
     -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id -e OVERBRIGHT_ONLINE_ADVERTISE="10.$NB.0.10" \
@@ -1477,11 +1487,11 @@ run_leave() {
   [ -n "$code" ] || { stop_ctr "$hname"; wait "$hpid" 2> /dev/null; fail "$name" "the host printed no join code; $d/host.log"; return; }
   local room; room=$(sed -n 's/^online: room code //p' "$d/host.log" | head -1)
   local cpids=() n fps
-  for n in 1 2; do
+  for n in $clients; do
     fps=$f1; [ $n = 2 ] && fps=$f2
     local cn="ob-online-$$-$N-c$n"; CONTAINERS+=("$cn")
     "$PODMAN" run --rm --stop-timeout 1 --name "$cn" --cap-add NET_ADMIN --network "$(net pub):ip=10.$NB.0.$((29 + n))" \
-      -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/client$n:/work" "${cenvc[@]}" \
+      -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/client$n:/work" "${cenvc[@]}" -e OB_ONLINE_UNREACHABLE="$nosucc" \
       -e OVERBRIGHT_ONLINE_NAME="Guest$([ $n = 1 ] || echo 2)" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$fps" -e OB_ONLINE_CAR=350Z \
       "$IMG" sh -c "exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
     cpids+=($!)
@@ -1489,7 +1499,10 @@ run_leave() {
   local why=() ready=0 kill_ms=0 t
   # Wait until the moment: everybody holds the successor's key (and, mid-race, both cars are released), then kill the host.
   for t in $(seq 360); do
-    if grep -q '^online: handover ready' "$d/client1.log" && grep -q '^online: handover ready' "$d/client2.log" \
+    if [ "$nosucc" = 1 ]; then
+      # No successor: nobody ever holds a successor's key; the moment is the client's race running.
+      grep -q '^online: race running' "$d/client1.log" && { ready=1; break; }
+    elif grep -q '^online: handover ready' "$d/client1.log" && grep -q '^online: handover ready' "$d/client2.log" \
       && { [ $mid = 0 ] || { grep -q '^online: race running' "$d/client1.log" && grep -q '^online: race running' "$d/client2.log"; }; }; then
       ready=1; break
     fi
@@ -1505,10 +1518,10 @@ run_leave() {
   fi
   wait "$hpid" 2> /dev/null
   local crcs=()
-  for n in 1 2; do wait "${cpids[$((n - 1))]}"; crcs+=($?); done
+  for n in $clients; do wait "${cpids[$((n - 1))]}"; crcs+=($?); done
   stop_ctr "$hname"
   local c1=$d/client1/report.txt c2=$d/client2/report.txt
-  for n in 1 2; do
+  for n in $clients; do
     [ -s "$d/client$n/report.txt" ] || why+=("no client $n report (rc ${crcs[$((n - 1))]}; $(grep -m1 -E 'online: (connection closed|no results)' "$d/client$n.log" | cut -c1-160))")
     [ "$(ck_bad "$d/client$n.log")" = 0 ] || why+=("client $n log has panic/validation lines")
     [ "$(kv "$d/client$n/report.txt" link_lost)" = 1 ] || why+=("client $n never lost its link: the host was not really gone")
@@ -1516,7 +1529,18 @@ run_leave() {
   local touched; touched=$(player_touched)
   [ -z "$touched" ] || why+=("the player's folders changed: $touched")
   local sum="kill at $kill_ms"
-  if [ ${#why[@]} = 0 ] && [ $mid = 0 ]; then
+  if [ ${#why[@]} = 0 ] && [ "$nosucc" = 1 ]; then
+    # No successor (#790): the room is gone, the client is back in career free roam, nothing was counted.
+    [ "$(kv "$c1" room_gone)" = 1 ] || why+=("client 1 never saw the room end (room_gone=$(kv "$c1" room_gone))")
+    [ "$(kv "$c1" in_free_roam)" = 1 ] || why+=("client 1 is not back in free roam")
+    [ "$(kv "$c1" online_stage)" = None ] || why+=("client 1 still holds the race ($(kv "$c1" online_stage))")
+    [ "$(kv "$c1" career_loaded)" = 1 ] || why+=("client 1 has no career loaded any more")
+    [ "$(kv "$c1" career_line)" = "Counts for your career" ] || why+=("client 1's race did not count for its career to begin with ($(kv "$c1" career_line))")
+    [ "$(kv "$c1" career_applied)" = 0 ] || why+=("client 1 applied a result: $(kv "$c1" career_note)")
+    [ "$(kv "$c1" career_progress_same)" = 1 ] || why+=("client 1's career changed: $(kv "$c1" career_progress_diff)")
+    grep -q '^result=' "$c1" && why+=("client 1 got results: $(grep '^result=' "$c1" | tr '\n' ' ')")
+    sum="$sum; client1 room_gone $(kv "$c1" room_gone) free_roam $(kv "$c1" in_free_roam) applied $(kv "$c1" career_applied) progress_same $(kv "$c1" career_progress_same) cash $(kv "$c1" career_cash_before)->$(kv "$c1" career_cash_after)"
+  elif [ ${#why[@]} = 0 ] && [ $mid = 0 ]; then
     local hosts=0 back
     for n in 1 2; do
       local f=$d/client$n/report.txt
@@ -1545,6 +1569,22 @@ run_leave() {
       awk -v d="$(kv "$f" finish_drift_ms)" 'BEGIN { if (d < 0) d = -d; exit !(d == d + 0 && d <= 250) }' \
         || why+=("$(basename "$(dirname "$f")") crossed the line at $(kv "$f" crossed_ms) ms race time, $(kv "$f" crossed_server_ms) ms on the new server's clock")
     done
+    if [ "$career" = 1 ]; then
+      # Both results counted for the career (#790): the room's line said so, the note says what was counted, the save
+      # changed, and the guest the results put first was paid.
+      for f in "$c1" "$c2"; do
+        local who; who=$(basename "$(dirname "$f")")
+        [ "$(kv "$f" career_line)" = "Counts for your career" ] || why+=("$who: the race did not count for its career ($(kv "$f" career_line))")
+        [ "$(kv "$f" career_applied)" = 1 ] || why+=("$who: nothing was counted ($(kv "$f" notice))")
+        case "$(kv "$f" career_note)" in "Counted for your career"*) ;; *) why+=("$who: the note is '$(kv "$f" career_note)'") ;; esac
+        [ "$(kv "$f" career_progress_same)" = 0 ] || why+=("$who: the career did not change")
+        if [ "$(kv "$f" result_place)" = 1 ]; then
+          [ "$(kv "$f" career_cash_after)" -gt "$(kv "$f" career_cash_before)" ] 2> /dev/null \
+            || why+=("$who won but was not paid: cash $(kv "$f" career_cash_before) -> $(kv "$f" career_cash_after)")
+        fi
+        sum="$sum; $who place $(kv "$f" result_place): $(kv "$f" career_note), cash $(kv "$f" career_cash_before)->$(kv "$f" career_cash_after)"
+      done
+    fi
     sum="$sum; $(grep '^result=' "$c1" | tr '\n' ' '); client1 role $(kv "$c1" role) finish $(kv "$c1" finish_ms) crossed $(kv "$c1" crossed_ms) drift $(kv "$c1" finish_drift_ms); client2 role $(kv "$c2" role) finish $(kv "$c2" finish_ms) crossed $(kv "$c2" crossed_ms) drift $(kv "$c2" finish_drift_ms)"
   fi
   if [ ${#why[@]} = 0 ]; then say "$name: PASS ($sum)"; else fail "$name" "$(IFS=';'; echo "${why[*]}") ($sum)"; fi
@@ -1573,6 +1613,8 @@ for c in $CASES; do
     lan-short-code) run_case "$c" 60 public 0 race-lan linux:120:direct ;;
     host-leaves) run_leave "$c" 0 60 60 ;;
     host-leaves-mid-race) run_leave "$c" 1 30 200 ;;
+    career-host-leaves) run_leave "$c" 1 30 200 1 0 ;;
+    career-no-successor) run_leave "$c" 1 60 60 1 1 ;;
     rendezvous) run_rendezvous ;;
     relay) run_relay ;;
     room-relay) run_room_relay ;;

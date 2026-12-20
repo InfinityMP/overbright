@@ -126,8 +126,11 @@ once you are back in free roam (your autosave, or the save question). A line und
 counted, for example "Counted for your career: won - $1200 and 300 reputation". Your race's track records and race
 totals stay those of an online race, and the career's after-race scenes do not play.
 
-Nothing is applied when the race has no results for you: the host cancelled it or left, you quit it, or it ran out of
-time before you finished. An event you have already won pays nothing again, as offline. The host's pick is the host's word: it only decides which race everybody
+Nothing is applied when the race has no results for you: the host cancelled it, you quit it, or it ran out of
+time before you finished. If the host leaves in the middle of the race and another player's game takes the room over
+([When the host leaves](#when-the-host-leaves)), the race goes on and its results from the new host count exactly as
+they would have; if nobody takes over, the race is over for you, you are back in free roam with your career as it was,
+and nothing is counted. An event you have already won pays nothing again, as offline. The host's pick is the host's word: it only decides which race everybody
 loads and what the line says.
 
 ## Join a game
@@ -523,6 +526,12 @@ changes:
   for it until then.
 - The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
 - Players removed for flagged results by the old host are not barred any more at the new one.
+- A race that counts for your career still counts: the new host's results go through your career as any other
+  results do. One exception: if your game is the one that took over and nobody else came back to it (the old host
+  only went quiet, which looks the same as your own connection failing), the results are of a room of your own and
+  count for nothing; a line says so. If the old host said it was leaving, or somebody is back with you, they count.
+- With nobody to take over, the race is over for everybody still in it: each game is back in free roam where the race
+  was picked, and nothing is counted for anybody's career.
 
 **Your career save is never at risk.** Whatever happens to the connection (the host leaves, the server stops, your
 network drops or stalls) while you are in free roam, a career race, a shop or an autosave, your game stays where you
