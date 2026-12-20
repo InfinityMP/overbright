@@ -112,6 +112,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("server_lobby_friend_gone", server_lobby),
     Target::name("server_lobby_friend_full", server_lobby),
     Target::name("server_lobby_friend_locked", server_lobby),
+    Target::name("server_lobby_report", server_lobby),
     Target::name("lan_create_name", lan_create),
     Target::name("lan_create_name_keys", lan_create),
     Target::name("lan_create_mode", lan_create),
@@ -141,6 +142,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_room_guest_options", lan_room),
     Target::name("lan_room_countdown", lan_room),
     Target::name("lan_room_kicked", lan_room),
+    Target::name("lan_room_report_options", lan_room),
+    Target::name("lan_room_report", lan_room),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -496,7 +499,7 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let modes = [LobbyMode::Circuit, LobbyMode::Sprint, LobbyMode::Drag, LobbyMode::Drift, LobbyMode::StreetX];
     let tracks = ["Resort Loop", "Bayview Run", "Beacon Hill", "City Center", "Airport Strip"];
     let chat = screen.starts_with("server_lobby_chat");
-    let dialogs = ["server_lobby_invite_dialog", "server_lobby_invite_ask", "server_lobby_invite_gone", "server_lobby_friend_gone", "server_lobby_friend_full", "server_lobby_friend_locked"];
+    let dialogs = ["server_lobby_invite_dialog", "server_lobby_invite_ask", "server_lobby_invite_gone", "server_lobby_friend_gone", "server_lobby_friend_full", "server_lobby_friend_locked", "server_lobby_report"];
     if chat || dialogs.contains(&screen) || screen == "server_lobby_invited" {
         // The lobby page with a few players and lobbies, the chat box (#774) on.
         s.games = (0..3)
@@ -564,6 +567,8 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             "server_lobby_invite_gone" => ob_menus::frontend::online_text::get("invite.gone").to_string(),
             "server_lobby_friend_gone" => ob_menus::frontend::online_text::fill("friend.gone", &[("name", "Juno")]),
             "server_lobby_friend_full" => ob_menus::frontend::online_text::fill("friend.full", &[("name", "Juno")]),
+            // #761: the Report question over the players page, Cancel focused.
+            "server_lobby_report" => crate::online_report::report_words("Vex"),
             _ => ob_menus::frontend::online_text::fill("friend.locked", &[("name", "Juno")]),
         };
         let back = Mode::Menu(Menu::ServerLobby(Box::new(hub.clone())));
@@ -572,12 +577,13 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         let buttons: Vec<&str> = match screen {
             "server_lobby_invite_dialog" => vec![tx("invite.accept"), tx("invite.decline")],
             "server_lobby_invite_ask" => vec![tx("invite.make"), tx("invite.cancel")],
+            "server_lobby_report" => vec![tx("report.send"), tx("report.cancel")],
             _ => vec![ok.as_str()],
         };
         let d = Dialog::new(screens::dialog_package(&game.game_data.assets, &words), &words, &buttons, lit_dialog_opened(at));
         let outcomes = if buttons.len() == 2 { vec![back, Mode::Menu(Menu::ServerLobby(Box::new(hub)))] } else { vec![back] };
         let m = crate::menus::dialogs::dialog_over(Mode::Menu(Menu::Dialog(d, outcomes)), false, None);
-        return Ok(if screen == "server_lobby_invite_dialog" { crate::menus::dialogs::focus_no(m) } else { m });
+        return Ok(if matches!(screen, "server_lobby_invite_dialog" | "server_lobby_report") { crate::menus::dialogs::focus_no(m) } else { m });
     }
     if matches!(screen, "server_lobby_list" | "server_lobby_players") {
         s.games = (0..20)
@@ -791,6 +797,8 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         game.online_play.lobby_countdown = Some(c);
     }
     game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
+    // #761: a server that takes reports (the guest's options end with Report Player).
+    game.online_play.report_shot = matches!(cx.screen, "lan_room_report_options" | "lan_room_report");
     if cx.screen == "lan_room_code" {
         // A game made on a lobby server shows the code the server made (#764).
         game.online_play.room_shot_code = Some("7K2QM-X94DF".into());
@@ -801,7 +809,7 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         "lan_room_host" => RoomFocus::Row(0),
         "lan_room_guest" => RoomFocus::Row(1),
         "lan_room_full" => RoomFocus::Row(7),
-        "lan_room_host_options" => RoomFocus::Row(1),
+        "lan_room_host_options" | "lan_room_report_options" | "lan_room_report" => RoomFocus::Row(1),
         "lan_room_own_options" | "lan_room_guest_options" => RoomFocus::Row(0),
         _ => RoomFocus::Button,
     };
@@ -842,6 +850,24 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
                 && let Some(o) = r.options.as_mut()
             {
+                o.since = lit_dialog_opened(at);
+            }
+        }
+        "lan_room_report_options" | "lan_room_report" => {
+            // The host's options on the guest's row, Report Player focused; then (`lan_room_report`) its question.
+            game.menu_key(Key::Accept)?;
+            game.menu_key(Key::Up)?;
+            if cx.screen == "lan_room_report" {
+                let Mode::Menu(Menu::LanRoom(r)) = &game.mode else { anyhow::bail!("the room") };
+                let back = Mode::Menu(Menu::LanRoom(r.clone()));
+                game.online_report_ask(11, "Guest", crate::online_report::ReportVia::Session, back);
+                if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                    d.opened = lit_dialog_opened(at);
+                }
+            } else if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
+                && let Some(o) = r.options.as_mut()
+            {
+                anyhow::ensure!(o.items.last() == Some(&ob_menus::frontend::screens::RoomOption::Report), "Report is listed");
                 o.since = lit_dialog_opened(at);
             }
         }

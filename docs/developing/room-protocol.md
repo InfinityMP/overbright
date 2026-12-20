@@ -20,12 +20,12 @@ is `crates/ob-net/src/pake.rs`.
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 | 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
-| 6 | 0.15 | `overbright/1` | sha256:cc1a05de931c861f4a2bfb97990e62a0f092f7b1ce0c388df6c6b13681eb0e57 |
+| 6 | 0.15 | `overbright/1` | sha256:c21d01eb210d4e94be0492604055452f8b655f944d4152f011dbc6046e910933 |
 
 Version 5 is 0.14's (released): game rooms on a server (#762), the shared world room (#759), shared traffic (#864), the
 Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits.
 Version 6 is 0.15's: its blocks are appended after version 5's in the order they landed (a career event as the picked
-race, #787; tuned cars, #791; player challenges, #778). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
+race, #787; tuned cars, #791; player challenges, #778; chat reports, #761). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
 `version_5_vectors_are_byte_identical` check their digests against their rows.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
@@ -64,9 +64,12 @@ and its bytes, in the test's order).
 | `HUB` | 32 | version 5: the Server Lobby: presence, the pushed list of lobby games and invites (#772, below) |
 | `CAR_LOOK` | 64 | version 6: each player says how its tuned car looks and the room is told (#791) |
 | `CHALLENGES` | 128 | version 6: players challenge each other to two-player races (#778, below) |
+| `REPORT` | 256 | version 6: the server's operator takes chat reports (#761, "Chat reports" below) |
 
 `features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`,
-`CAR_LOOK` and `CHALLENGES`; each feature's change sets its bit. A server offers `CHALLENGES` unless its operator turns
+`CAR_LOOK`, `CHALLENGES` and `REPORT`; each feature's change sets its bit. A server offers `REPORT` only when its
+operator named a place for reports (`report-log` or `report-url`) and chat is on; a client takes it whenever it is
+offered (it only shows Report). A server offers `CHALLENGES` unless its operator turns
 it off (`ServerConfig::challenges`, `ob-server --no-challenges`); a client takes it only when its game asks
 (`ClientOptions::challenges`, off by default; the game asks since its challenge popup, #779). A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
 `ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
@@ -137,6 +140,8 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   `ChallengeEvent`, `ChallengeRefusal`, `ChallengeEnd`, `ChallengeVerdict`, `NotCounted`; the feature bit
   `CHALLENGES` (128). All appended after version 5's last variants; every version 5 message keeps its bytes. Rules:
   "Player challenges" below.
+- Chat reports (#761), after the challenges': `ClientMsg::ChatReport { player }` (37) and the feature bit `REPORT`
+  (256). Never answered. Rules: "Chat reports" below.
 - A version 5 build (0.14) is refused at the hello with the version refusal every version keeps: "This game is older
   than the server (online version 5 here, 6 there): update Overbright to play with it."; this build at a version 5
   server says "The server is older than this game (online version 5 there, 6 here): ...".
@@ -150,8 +155,6 @@ them; when a change lands, its rows leave this table and its numbers move to the
 
 | Reserved | Number | For |
 |---|---|---|
-| `ClientMsg` | 37 | `ChatReport { player }`, a chat report (#761) |
-| feature bit | 256 | `REPORT`, chat reports (#761) |
 | `ClientMsg` | 38 | one server for the lobby and the boards (#991) |
 | `ServerMsg` | 36 | one server for the lobby and the boards (#991) |
 | feature bit | 512 | one server for the lobby and the boards (#991) |
@@ -391,8 +394,8 @@ is a different format on a different port; the two never answer each other.
 
 Typed chat in a room, and in a shared world instance (#761: the same messages, unchanged; a world has no host, so
 `ChatMute` there is `Error(InWorld)`, and the instance has an allowance of its own, `world_chat_per_sec`, past which
-a line is `ChatRefused(TooFast)`). A server that keeps lines for operator reports (#761, `report.rs`) needs a client
-message for Report (a player number only); it is a 0.15 number, not given yet. Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
+a line is `ChatRefused(TooFast)`). A server that keeps lines for operator reports (#761, `report.rs`) takes a player's
+Report as `ChatReport` (version 6, "Chat reports" below). Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
 code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size, mutes or bans.
 
 - **Both sides.** Chat is used only when the server's hello and the player's join both have `CHAT`. A player without it
@@ -753,6 +756,26 @@ two-player race; the other one sees the original's challenge popup (#779) and ac
   a 1/60 s tick, results) and ends in free roam, with the verdict as a note. A room race's phase never gives a
   challenge racer its go time (`Net`'s `challenge_race`). Code: `src/bin/game/online_challenge.rs`,
   `crates/ob-menus/src/frontend/screens/player_challenge.rs`.
+- **Online off** is native: no socket, nothing of this reachable.
+
+## Chat reports (version 6, the `REPORT` feature bit, #761)
+
+A player reports another player's chat to the server's operator. Code: `crates/ob-server/src/report.rs`; tests:
+`crates/ob-server/tests/report_e2e.rs` (over QUIC: a pressed Report reaches the operator once, no Report sends nothing),
+`crates/ob-server/tests/chat_extras.rs` (the Hub's rules), the vectors below and the fuzz lists. What a report holds and
+where it goes: docs/playing/online.md "What Report sends" and docs/running-a-lobby-server.md "Chat reports".
+
+- **Offered only when reports are on.** A server offers `REPORT` only when its operator named a place for reports
+  (`report-log`, `report-url`) and chat is on; a game shows Report only when the server's hello has the bit. A game
+  hosting a room keeps no reports and never offers it.
+- **The message.** `ChatReport { player }`: the player's number in the reporter's room, world instance or Server Lobby.
+  Nothing else: the reported key and lines come from the server's own copy of what it relayed, never from the
+  reporter. Valid from a room, a world instance and the Server Lobby.
+- **Never answered.** Reports off, no proven key on the reporter's connection, the player not here (and not heard here
+  lately), the reporter itself, a key reported again within ten minutes, past the reporter's or the server's allowance:
+  the report is dropped without a message, so a reporter learns nothing about the checks.
+- **The game asks first.** A game sends it only after the player confirmed a dialog saying what is sent; Cancel sends
+  nothing.
 - **Online off** is native: no socket, nothing of this reachable.
 
 ## The join code's lockout
@@ -1139,3 +1162,11 @@ Version 6 (player challenges, #778), after the tuned cars' vectors:
 | `challenge-result-not-seen` | 5 | `2305050100` |
 | `challenge-result-no-finish` | 5 | `2305050101` |
 | `challenge-result-flagged` | 5 | `2305050102` |
+
+Version 6 (chat reports, #761), after the challenges' vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `down-hello-report` | 9 | `0006c096b1021e8202` |
+| `up-chat-report` | 3 | `25ac02` |
+| `up-chat-report-zero` | 2 | `2500` |

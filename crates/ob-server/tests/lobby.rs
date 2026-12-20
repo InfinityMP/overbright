@@ -129,7 +129,7 @@ fn the_hello_offers_this_builds_features_and_slots_are_unique() {
         server_time_us: MS,
         pose_hz: 30,
         // Game rooms, the shared world and the Server Lobby (version 5) are offered only by a server that turns them on.
-        features: features::THIS_BUILD & !features::GAME_ROOMS & !features::WORLD & !features::HUB
+        features: features::THIS_BUILD & !features::GAME_ROOMS & !features::WORLD & !features::HUB & !features::REPORT
     }));
     t.join(2, "bob");
     t.join(3, "cy");

@@ -94,12 +94,15 @@ impl Game {
                 };
                 // The code the server made for a game this player created on it (#764): shown to be read out.
                 view.join_code = n.code.clone().filter(|_| n.on_server);
+                view.report = n.reports_on();
                 view
             }
             None => match self.online_play.room_shot.as_ref() {
                 Some((room, me)) => {
                     let mut view = self.lan_room_view_of(room, Some(*me));
                     view.join_code = self.online_play.room_shot_code.clone();
+                    // A shot's room shows Report as a server that takes reports would, when the shot asks (#761).
+                    view.report = self.online_play.report_shot;
                     view
                 }
                 None => RoomView::default(),
@@ -185,6 +188,14 @@ impl Game {
                 }
             }
             RoomAction::Mute(player, muted) => self.lan_room_chat_mute_player(player, muted),
+            // Report Player (#761): the question over the room, which both answers return to.
+            RoomAction::Report(player) if self.report_on_session() => {
+                let Mode::Menu(Menu::LanRoom(r)) = &self.mode else { return Ok(()) };
+                let back = Mode::Menu(Menu::LanRoom(r.clone()));
+                let name = self.online_play.net.as_ref().map(|n| n.name_of(player)).unwrap_or_default();
+                self.online_report_ask(player, &name, crate::online_report::ReportVia::Session, back);
+            }
+            RoomAction::Report(_) => {}
         }
         Ok(())
     }

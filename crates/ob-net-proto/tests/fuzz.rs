@@ -100,6 +100,8 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::ChallengeAnswer { challenge: u32::MAX, accept: true },
         ClientMsg::ChallengeAnswer { challenge: 1, accept: false },
         ClientMsg::ChallengeWithdraw { challenge: u32::MAX },
+        ClientMsg::ChatReport { player: u32::MAX },
+        ClientMsg::ChatReport { player: 0 },
     ]
 }
 

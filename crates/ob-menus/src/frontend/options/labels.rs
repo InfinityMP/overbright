@@ -206,6 +206,11 @@ pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 pub const TIME_TRIALS: u32 = 0xC1_04E1_05;
 /// The Online Main Menu's entry for the server's daily run and time trials (#780).
 pub const CHALLENGES: u32 = 0xC1_04E1_30;
+/// The pause menu's item that lists the players to report to the server's operator (#761; listed only when the server
+/// takes reports).
+pub const REPORT_PLAYER: u32 = 0xC1_04E1_31;
+/// The title the report strip gives an entry before the player's name is set.
+pub const REPORTED_PLAYER: u32 = 0xC1_04E1_32;
 /// The title the trial strips give an entry before its own text is set.
 pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
 /// Create Game's Race Mode Options (#748): who may join the game, open on this network or with its join code.
@@ -372,6 +377,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         REMOVED_PLAYER => "Removed Player",
         TIME_TRIALS => "Time Trials",
         CHALLENGES => "Challenges",
+        REPORT_PLAYER => "Report Player",
+        REPORTED_PLAYER => "Player",
         TRIAL_ENTRY => "Time Trial",
         LOBBY_ACCESS => "Access",
         LOBBY_OPEN => "Open",

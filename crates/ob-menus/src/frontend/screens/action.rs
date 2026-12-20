@@ -103,6 +103,10 @@ pub enum Action {
     Challenge,
     /// Challenge the nth listed player: the race is picked next.
     ChallengePlayer(usize),
+    /// The pause menu's Report Player (#761, online only, the server taking reports): the players to report.
+    Report,
+    /// Report the nth listed player: the confirm dialog says what is sent.
+    ReportPlayer(usize),
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

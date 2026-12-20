@@ -145,7 +145,7 @@ impl Game {
             MenuKind::SavedRaces => self.leave_saved_races(),
             // Back to the Online Race modes (the pick goes on: `picking` stays set).
             MenuKind::OnlineCareer => self.icon_menu(MenuKind::QrMode),
-            MenuKind::RemovedPlayers | MenuKind::ChallengePlayers => self.icon_menu(MenuKind::ExplorePause),
+            MenuKind::RemovedPlayers | MenuKind::ChallengePlayers | MenuKind::ReportPlayers => self.icon_menu(MenuKind::ExplorePause),
             MenuKind::Trials => self.icon_menu(self.trials_home()),
             MenuKind::RankTrials => self.icon_menu(MenuKind::OnlineMain),
             MenuKind::TrialActions => self.icon_menu(MenuKind::Trials),

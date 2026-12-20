@@ -89,6 +89,7 @@ impl Game {
             MenuKind::OnlineCareer => return self.online_career_menu(),
             MenuKind::RemovedPlayers => return self.removed_players_menu(),
             MenuKind::ChallengePlayers => return self.challenge_players_menu(),
+            MenuKind::ReportPlayers => return self.report_players_menu(),
             MenuKind::Trials | MenuKind::RankTrials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
             MenuKind::OnlineMain => (None, self.online_main_menu()),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
@@ -183,13 +184,18 @@ impl Game {
             // when the clone's writer sets the byte (**inferred** setter).
             MenuKind::ExplorePause => {
                 let garage = self.profile.as_ref().is_some_and(|p| p.won(&self.game_data.career, career::DDAY_EVENT_B));
-                (None, screens::explore_pause_menu_online(
+                let mut v = screens::explore_pause_menu_online(
                         self.profile.is_some() && !self.race_flow.quick_free_run,
                         garage,
                         self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
                         self.online_play.net.as_ref().is_some_and(|n| !n.barred().is_empty()),
                         self.challenge_offered(),
-                    ))
+                    );
+                // Report Player (#761): last, only when the server takes reports and somebody else is here.
+                if self.report_offered() {
+                    v.push(screens::report_option());
+                }
+                (None, v)
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY
             // (the first is taken on the green light's frame).

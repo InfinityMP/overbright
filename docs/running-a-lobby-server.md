@@ -327,6 +327,9 @@ another player's words; the lines are the server's own copy of what it relayed, 
   this machine or your own network (`localhost`, a loopback or private address). A public address is refused at the
   start, because the report would cross the internet unencrypted: run a small relay on the server that forwards to
   where you read them (a chat webhook, a mail). An answer other than 2xx is logged; a report is not retried.
+- Players see Report only on a server that takes reports: the server offers the `REPORT` feature bit only when
+  `report-log` or `report-url` is set (and chat is on), and a game shows Report only then (the protocol's
+  `ChatReport`, docs/developing/room-protocol.md "Chat reports").
 - Limits: a reporter needs a proven key and must be where the reported player is (or was, for a player who just
   left); each reporter may report a key once in ten minutes and at most three keys in ten minutes; the server writes at
   most 20 reports a minute and drops reports when its queue of 32 is full. A refused report is not answered.

@@ -57,6 +57,7 @@ KNOWN = {
     ("1080x1920", "stretched", "online_world_chat"): "flat",
     ("1080x1920", "stretched", "online_results_career"): "flat",
     ("1080x1920", "stretched", "online_challenge"): "flat",
+    ("1080x1920", "stretched", "online_report_ask"): "flat",
     ("1080x1920", "stretched", "hdr_calibration_pause"): "flat",
     # The calibration page's help line quotes the HDR pass's cost at the shot's own size ("+0.56 ms at
     # 1600x1200"), so its text differs from the 640x480 reference's (no layout change).
@@ -133,6 +134,7 @@ SCREENS = {
     "server_lobby_friend_gone": ("server_lobby_friend_gone", "fe"),
     "server_lobby_friend_full": ("server_lobby_friend_full", "fe"),
     "server_lobby_friend_locked": ("server_lobby_friend_locked", "fe"),
+    "server_lobby_report": ("server_lobby_report", "fe"),
     "lan_create_name": ("lan_create_name", "fe"),
     "lan_create_name_keys": ("lan_create_name_keys", "fe"),
     "lan_create_mode": ("lan_create_mode", "fe"),
@@ -163,6 +165,8 @@ SCREENS = {
     "lan_room_guest_options": ("lan_room_guest_options", "fe"),
     "lan_room_countdown": ("lan_room_countdown", "fe"),
     "lan_room_kicked": ("lan_room_kicked", "fe"),
+    "lan_room_report_options": ("lan_room_report_options", "fe"),
+    "lan_room_report": ("lan_room_report", "fe"),
     "online_main": ("onlinemain", "fe"),
     "online_main_logoff": ("onlinemain_logoff", "fe"),
     "online_main_lost": ("onlinemain_lost", "fe"),
@@ -185,6 +189,8 @@ SCREENS = {
     "online_results_career": ("online_results_career", "game"),
     "online_challenge": ("online_challenge", "game"),
     "online_challenge_players": ("online_challenge_players", "fe"),
+    "online_report_players": ("online_report_players", "fe"),
+    "online_report_ask": ("online_report_ask", "fe"),
     "pause": ("pause", "game"),
     "loading": ("loading", "pillar"),
     "dialog": ("dialog", "fe"),

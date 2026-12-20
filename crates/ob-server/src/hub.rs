@@ -340,6 +340,10 @@ impl ServerConfig {
         if !self.chat {
             bits &= !features::CHAT;
         }
+        // Report only where the operator named a place for reports, and only with chat to report (#761).
+        if !self.chat || !self.reports.on() {
+            bits &= !features::REPORT;
+        }
         if !self.server_query {
             bits &= !features::SERVER_QUERY;
         }
@@ -1179,6 +1183,12 @@ impl Hub {
             // Chat in the Server Lobby (#774): the lobby's own channel; a member's mute is its own, never the server's.
             (Stage::Greeted, ClientMsg::Chat { text }) => self.hub_chat(cid, text, now),
             (Stage::Greeted, ClientMsg::ChatKey(proof)) => self.hub_chat_key(cid, proof, now),
+            // A chat report (#761, report.rs): from a room, a world instance or the Server Lobby alike. Never answered:
+            // a refused report is dropped without a word, so a reporter learns nothing from it.
+            (Stage::Greeted | Stage::Joined(_), ClientMsg::ChatReport { player }) => {
+                let outcome = self.report_chat(cid, player, now);
+                log::debug!("conn {cid}: chat report: {outcome:?}");
+            }
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
             (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
         }
@@ -1347,7 +1357,8 @@ impl Hub {
             | ClientMsg::JoinWorld { .. }
             | ClientMsg::EnterHub { .. }
             | ClientMsg::Invite { .. }
-            | ClientMsg::AnswerInvite { .. } => unreachable!("handled by the stage match"),
+            | ClientMsg::AnswerInvite { .. }
+            | ClientMsg::ChatReport { .. } => unreachable!("handled by the stage match"),
             ClientMsg::Leave => {
                 self.remove_player(pid, now, false);
                 if let Some(c) = self.conns.get_mut(&cid) {

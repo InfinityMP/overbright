@@ -240,6 +240,8 @@ mod online_session;
 mod online_career_apply;
 #[path = "game/online_challenge.rs"]
 mod online_challenge;
+#[path = "game/online_report.rs"]
+mod online_report;
 #[path = "game/online_traffic.rs"]
 mod online_traffic;
 #[path = "game/online_world.rs"]

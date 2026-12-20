@@ -67,6 +67,16 @@ impl HubSession {
         self.client.as_ref().is_some_and(|c| c.chat_on())
     }
 
+    /// The server's operator takes chat reports (#761): the lobby's connection has `REPORT`.
+    pub(crate) fn reports_on(&self) -> bool {
+        self.client.as_ref().is_some_and(|c| c.reports_on())
+    }
+
+    /// Reports a member of the Server Lobby to the server's operator (only after the player confirmed it).
+    pub(crate) fn report(&self, player: u32) -> bool {
+        self.client.as_ref().is_some_and(|c| c.report(player))
+    }
+
     /// Sends the typed line to the lobby.
     pub(crate) fn chat_send(&self, text: &str) -> bool {
         self.client.as_ref().is_some_and(|c| c.chat(text))
@@ -561,6 +571,16 @@ impl Game {
             }
             ServerLobbyAction::JoinFriend(id) => self.hub_join_friend(hub, id, now),
             ServerLobbyAction::Invite(id) => self.hub_invite(hub, id, now),
+            // Accept on another member's row (#761): the Report question, when the server takes reports.
+            ServerLobbyAction::Report(id) => {
+                let Some(h) = self.online_play.hub.as_ref() else { return Ok(()) };
+                if !h.reports_on() || Some(id) == h.me || h.player(id).is_none() {
+                    return Ok(());
+                }
+                let name = h.name_of(id);
+                let back = Mode::Menu(Menu::ServerLobby(Box::new(hub)));
+                self.online_report_ask(id, &name, crate::online_report::ReportVia::Hub, back);
+            }
             ServerLobbyAction::QuickMatch => self.hub_quick_match(hub, now),
             ServerLobbyAction::Join(id) => {
                 // The mode of a lobby the player chose is what a later Quick match goes by.

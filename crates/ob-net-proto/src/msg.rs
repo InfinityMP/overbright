@@ -315,6 +315,13 @@ pub enum ClientMsg {
     ChallengeAnswer { challenge: u32, accept: bool },
     /// The challenger takes its open challenge back before it is answered (version 6).
     ChallengeWithdraw { challenge: u32 },
+    // Version 6 (0.15), chat reports (#761): a block of its own, after the challenges'.
+    /// Report a player's chat to the server's operator (version 6, [`features::REPORT`](crate::features::REPORT),
+    /// #761): `player` is its number in this room, world instance or the Server Lobby. Sent only when the player
+    /// confirmed it. The server sends that player's key and its own copy of the player's last few lines to the place
+    /// its operator configured; nothing comes from the reporter but the number. Never answered: a report the server
+    /// refuses (reports off, no proven key, not together, too many) is dropped without a word.
+    ChatReport { player: u32 },
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
