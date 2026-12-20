@@ -78,7 +78,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -108,6 +108,7 @@ fn usage() -> ! {
          --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)\n  \
          --no-chat          offer no typed chat in the rooms\n  \
+         --no-challenges    offer no player challenges (version 6)\n  \
          --chat-ban FP      refuse chat from the key with this fingerprint (as the log writes it); repeat for more\n  \
          --game-rooms       hosts create lobby games here, each with a join code this server makes and resolves,\n                     and players see the server's list of games (protocol version 5)\n  \
          --max-games N      with --game-rooms: most rooms at once (default 16)\n  \
@@ -291,6 +292,7 @@ fn main() {
                 cfg.accept_builds.push(b);
             }
             "--reset-notice-file" => cfg.reset_notice_file = Some(val().into()),
+            "--no-challenges" => cfg.challenges = false,
             "--game-rooms" => cfg.game_rooms = true,
             "--max-games" => cfg.max_rooms = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--rooms-per-address" => cfg.game_limits.per_addr = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),

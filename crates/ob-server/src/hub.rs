@@ -278,6 +278,21 @@ pub struct ServerConfig {
     /// The operator's ban file (`ob-server --ban-file`, #760, `trust::Moderation`): read at the start and again
     /// within a few seconds of every change. A file that does not read keeps the last list in force.
     pub ban_file: Option<std::path::PathBuf>,
+    /// Player challenges (version 6, #778, [`features::CHALLENGES`]): a player challenges another of its room or world
+    /// instance to a two-player race. Default on (a game that hosts takes them too); `ob-server --no-challenges` turns
+    /// it off.
+    pub challenges: bool,
+    /// How long a challenge waits for its answer before it expires. Default 20 s.
+    pub challenge_expiry_us: u64,
+    /// A challenge race's result counts only when the server saw both cars race: from each racer, while the race ran,
+    /// at least this many poses (taken by the pose rate limit, so the same at any frame rate; default 30, one second
+    /// at the default pose rate) ...
+    pub challenge_seen_poses: u32,
+    /// ... over at least this long (from the first to the last of them; default 5 s, or the racer's whole race when it
+    /// was shorter, a drag) ...
+    pub challenge_seen_us: u64,
+    /// ... covering at least this many metres of checked positions (default 100).
+    pub challenge_seen_m: f32,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -331,6 +346,9 @@ impl ServerConfig {
         }
         if !self.hub {
             bits &= !features::HUB;
+        }
+        if !self.challenges {
+            bits &= !features::CHALLENGES;
         }
         bits
     }
@@ -431,6 +449,11 @@ impl Default for ServerConfig {
             world_bar_us: 600_000_000,
             world_reset_burst: 10,
             ban_file: None,
+            challenges: true,
+            challenge_expiry_us: 20_000_000,
+            challenge_seen_poses: 30,
+            challenge_seen_us: 5_000_000,
+            challenge_seen_m: 100.0,
         }
     }
 }
@@ -662,6 +685,8 @@ pub struct Hub {
     pub(crate) hubs: crate::presence::HubState,
     /// Bans, kicks and bars (#760, `trust.rs`).
     pub(crate) moderation: crate::trust::Mod,
+    /// Player challenges (version 6, `challenge.rs`).
+    pub(crate) challenges: crate::challenge::Challenges,
     out: Vec<Out>,
 }
 
@@ -696,6 +721,7 @@ impl Hub {
             traffic: Default::default(),
             traffic_now: 0,
             hubs: crate::presence::HubState::new(),
+            challenges: crate::challenge::Challenges::default(),
             out: Vec::new(),
         }
     }
@@ -925,6 +951,7 @@ impl Hub {
         self.flush_looks(now);
         self.release_countdowns(now);
         self.advance_races(now);
+        self.challenge_tick(now);
         self.carry_tick(now);
         self.traffic_tick(now);
         self.hub_tick(now);
@@ -1317,6 +1344,16 @@ impl Hub {
             // Shared traffic (#864), in a room or a world instance alike.
             ClientMsg::TrafficTake { car, .. } => self.traffic_take(pid, car, now),
             ClientMsg::TrafficGive { cars, .. } => self.traffic_give(pid, cars, now),
+            // Player challenges (version 6, challenge.rs): in a room and in the world alike, and the race messages of
+            // a player in a challenge race go to that race.
+            m @ (ClientMsg::Challenge { .. } | ClientMsg::ChallengeAnswer { .. } | ClientMsg::ChallengeWithdraw { .. }) => {
+                self.challenge_msg(cid, pid, &room, m, now)
+            }
+            m @ (ClientMsg::RaceReady | ClientMsg::FinishReport(_) | ClientMsg::DidNotFinish)
+                if self.challenges.racing(pid).is_some() =>
+            {
+                self.challenge_race_msg(cid, pid, m, now)
+            }
             m if self.rooms.get(&room).is_some_and(|r| r.world.is_some()) => self.world_msg(cid, pid, &room, m, now),
             ClientMsg::WorldList => self.world_list(cid),
             ClientMsg::SetProfile(profile) => {
@@ -1403,6 +1440,7 @@ impl Hub {
         }
         let room = p.room;
         self.traffic_gone(pid, now);
+        self.challenge_player_gone(pid, now);
         self.player_left_race(&room, pid, now);
         let Some(r) = self.rooms.get_mut(&room) else { return };
         r.players.retain(|&x| x != pid);

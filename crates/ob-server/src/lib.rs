@@ -16,6 +16,7 @@
 pub mod config;
 pub mod failover;
 mod activity;
+mod challenge;
 mod chat;
 mod games;
 mod handover;

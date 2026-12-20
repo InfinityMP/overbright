@@ -1699,6 +1699,9 @@ impl Net {
                 self.link = Link::Closed(words.clone());
                 self.out.push(NetEvent::Closed(words));
             }
+            // Player challenges (version 6, #778): the game takes them with their screen (#779); until then its join
+            // does not take the feature, so none comes.
+            ServerMsg::Challenge(_) => {}
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;

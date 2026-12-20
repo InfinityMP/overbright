@@ -67,6 +67,8 @@ impl Hub {
         let mut out = Vec::new();
         for &id in players {
             let a = self.players.get(&id).map_or(Activity::FreeRoam, |p| p.activity);
+            // A player in a challenge race (#778) races already, whatever its game said last.
+            let a = if self.challenges.racing(id).is_some() { Activity::Racing } else { a };
             if a.loadable() {
                 racers.push(id);
             } else {

@@ -1,4 +1,5 @@
-//! Overbright's online wire protocol, version 4 (0.13: the lobby; 0.12's race and handover messages, 0.11's race
+//! Overbright's online wire protocol, version 6 (0.15: career events, tuned cars, player challenges; 0.14: game rooms, the
+//! shared world, shared traffic, the Server Lobby; 0.13: the lobby; 0.12's race and handover messages, 0.11's race
 //! messages, and the room code's join exchange before them, see ob-net's `pake`). The spec, with a vector for every
 //! message: docs/developing/room-protocol.md (`tests/room_spec.rs` checks it).
 //!
@@ -50,7 +51,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`; trust and moderation, #760: `RefuseReason::BadCar`,
 /// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). 6: 0.15 (a career event as the picked
 /// race, #787: `PickCareerRace` up, `RaceEvent::CareerEvent` down; tuned cars, #791, behind [`features::CAR_LOOK`]:
-/// `SetLook` up, `Look` down). Every version 4 and 5 message keeps its bytes.
+/// `SetLook` up, `Look` down; player challenges, #778, behind [`features::CHALLENGES`]: `Challenge`, `ChallengeAnswer`,
+/// `ChallengeWithdraw` up, `Challenge(ChallengeEvent)` down). Every version 4 and 5 message keeps its bytes.
 pub const PROTOCOL_VERSION: u16 = 6;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -77,10 +79,14 @@ pub mod features {
     /// Tuned cars (version 6, #791): each player says how its car looks ([`crate::ClientMsg::SetLook`]) and the room
     /// is told ([`crate::ServerMsg::Look`]), so the others draw it as built.
     pub const CAR_LOOK: u32 = 1 << 6;
+    /// Player challenges (version 6, #778): a player challenges another of its room or world instance to a
+    /// two-player race ([`crate::ClientMsg::Challenge`]); the result counts only when the server saw both cars race.
+    pub const CHALLENGES: u32 = 1 << 7;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK;
-    /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES;
+    /// The bits this build offers and takes (each feature's slice adds its bit when it is built). A game takes
+    /// [`CHAT`], [`TRAFFIC`] and [`CHALLENGES`] only when it asks for them (`ob_net::ClientOptions`).
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES;
 }
 
 /// Which side of a version refusal is older.

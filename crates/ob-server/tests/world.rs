@@ -284,14 +284,15 @@ fn an_older_build_is_refused_with_words() {
     t.hub.connect(1, t.now);
     t.ctl(1, ClientMsg::Hello { version: 4, build: "ob 0.13.0".into() });
     let m = t.take(1);
-    assert_eq!(m, [ServerMsg::Refused(RefuseReason::VersionMismatch { server: 5 })]);
+    assert_eq!(m, [ServerMsg::Refused(RefuseReason::VersionMismatch { server: PROTOCOL_VERSION })]);
     // The refusal's bytes are the ones version 4 knows (variant 2, reason 0, the version): 0.13 decodes them.
-    assert_eq!(ob_net_proto::codec::encode_control(&m[0]).unwrap(), [3, 0, 2, 0, 5]);
+    assert_eq!(ob_net_proto::codec::encode_control(&m[0]).unwrap(), [3, 0, 2, 0, PROTOCOL_VERSION as u8]);
     assert!(t.log.iter().any(|o| *o == Out::Close(1)));
     // A version 4 game reads the refusal with its own version_words(theirs = 5): "This game is older than the server
     // (online version 4 here, 5 there): update Overbright to play with it." (busy.rs checks the words of both sides.)
     // And this build against a version 4 server: the server is the older side.
-    assert!(version_words("the server", 4).starts_with("The server is older than this game (online version 4 there, 5 here)"));
+    let want = format!("The server is older than this game (online version 4 there, {PROTOCOL_VERSION} here)");
+    assert!(version_words("the server", 4).starts_with(&want));
     // Rooms still work on a world server.
     t.greet(2);
     t.ctl(2, ClientMsg::Join { room: "r".into(), profile: profile("Ann"), resume: None, features: 0 });

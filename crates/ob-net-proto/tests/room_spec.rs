@@ -512,6 +512,7 @@ fn vectors() -> Vec<V> {
     let mut v = v5_set();
     v.extend(career_vectors());
     v.extend(look_vectors());
+    v.extend(challenge_vectors());
     v
 }
 
@@ -764,6 +765,143 @@ fn career_vectors() -> Vec<V> {
             W::default().u(5).u(5).u(0xDD60_E402),
         ),
     ]
+}
+
+fn challenge_race() -> ChallengeRace {
+    ChallengeRace { mode: RaceMode::Circuit, track: 4021, laps: 3, direction: Direction::Reverse }
+}
+fn challenge_race_hand(w: W) -> W {
+    w.u(1).u(4021).byte(3).u(1)
+}
+
+const ALL_CHALLENGE_REFUSALS: [ChallengeRefusal; 7] = [
+    ChallengeRefusal::Off,
+    ChallengeRefusal::NoSuchPlayer,
+    ChallengeRefusal::Yourself,
+    ChallengeRefusal::Busy,
+    ChallengeRefusal::Pending,
+    ChallengeRefusal::TooFast,
+    ChallengeRefusal::Race(ErrorCode::TrackNotForMode),
+];
+const CHALLENGE_REFUSAL_NAMES: [&str; 7] = [
+    "challenge-refused-off",
+    "challenge-refused-no-such-player",
+    "challenge-refused-yourself",
+    "challenge-refused-busy",
+    "challenge-refused-pending",
+    "challenge-refused-too-fast",
+    "challenge-refused-race",
+];
+const ALL_CHALLENGE_ENDS: [ChallengeEnd; 5] =
+    [ChallengeEnd::Declined, ChallengeEnd::Withdrawn, ChallengeEnd::Expired, ChallengeEnd::Left, ChallengeEnd::NoRace];
+const CHALLENGE_END_NAMES: [&str; 5] =
+    ["challenge-ended-declined", "challenge-ended-withdrawn", "challenge-ended-expired", "challenge-ended-left", "challenge-ended-no-race"];
+const ALL_NOT_COUNTED: [NotCounted; 3] = [NotCounted::NotSeen, NotCounted::NoFinish, NotCounted::Flagged];
+const NOT_COUNTED_NAMES: [&str; 3] =
+    ["challenge-result-not-seen", "challenge-result-no-finish", "challenge-result-flagged"];
+
+/// Version 6 (0.15): player challenges (#778), after the tuned cars': the hello at version 6, the three messages up, every
+/// `ChallengeEvent` down with every refusal, end and verdict.
+fn challenge_vectors() -> Vec<V> {
+    let ev = |e: ChallengeEvent| ServerMsg::Challenge(e);
+    let drag = ChallengeRace { mode: RaceMode::Drag, track: 7, laps: 1, direction: Direction::Forward };
+    let mut v = vec![
+        up("up-hello-v6", ClientMsg::Hello { version: 6, build: "ob".into() }, W::default().u(0).u(6).s("ob")),
+        down(
+            "down-hello-v6",
+            ServerMsg::Hello { version: 6, server_time_us: 5_000_000, pose_hz: 30, features: features::CHALLENGES },
+            W::default().u(0).u(6).u(5_000_000).byte(30).u(128),
+        ),
+        refused("refused-version-v6", RefuseReason::VersionMismatch { server: 6 }, W::default().u(0).u(6)),
+        up(
+            "up-challenge",
+            ClientMsg::Challenge { to: 300, race: challenge_race() },
+            challenge_race_hand(W::default().u(34).u(300)),
+        ),
+        up("up-challenge-drag", ClientMsg::Challenge { to: 2, race: drag }, W::default().u(34).u(2).u(4).u(7).byte(1).u(0)),
+        up("up-challenge-accept", ClientMsg::ChallengeAnswer { challenge: 5, accept: true }, W::default().u(35).u(5).b(true)),
+        up("up-challenge-decline", ClientMsg::ChallengeAnswer { challenge: 5, accept: false }, W::default().u(35).u(5).b(false)),
+        up("up-challenge-withdraw", ClientMsg::ChallengeWithdraw { challenge: 5 }, W::default().u(36).u(5)),
+        down(
+            "down-challenge-sent",
+            ev(ChallengeEvent::Sent { challenge: 5, to: 300, race: challenge_race() }),
+            challenge_race_hand(W::default().u(35).u(0).u(5).u(300)),
+        ),
+        down(
+            "down-challenge-offered",
+            ev(ChallengeEvent::Offered { challenge: 5, from: 2, race: challenge_race() }),
+            challenge_race_hand(W::default().u(35).u(1).u(5).u(2)),
+        ),
+        down("down-challenge-accepted", ev(ChallengeEvent::Accepted { challenge: 5 }), W::default().u(35).u(3).u(5)),
+        down(
+            "challenge-result-won",
+            ev(ChallengeEvent::Result { challenge: 5, verdict: ChallengeVerdict::Won { winner: 300 } }),
+            W::default().u(35).u(5).u(5).u(0).u(300),
+        ),
+    ];
+    for (i, r) in ALL_CHALLENGE_REFUSALS.iter().enumerate() {
+        let hand = W::default().u(35).u(2).u(i as u64);
+        let hand = match r {
+            ChallengeRefusal::Race(e) => hand.u(error_index(e) as u64),
+            _ => hand,
+        };
+        v.push(down(CHALLENGE_REFUSAL_NAMES[i], ev(ChallengeEvent::Refused(*r)), hand));
+    }
+    for (i, why) in ALL_CHALLENGE_ENDS.iter().enumerate() {
+        let hand = W::default().u(35).u(4).u(5).u(i as u64);
+        v.push(down(CHALLENGE_END_NAMES[i], ev(ChallengeEvent::Ended { challenge: 5, why: *why }), hand));
+    }
+    for (i, n) in ALL_NOT_COUNTED.iter().enumerate() {
+        let hand = W::default().u(35).u(5).u(5).u(1).u(i as u64);
+        let verdict = ChallengeVerdict::NotCounted(*n);
+        v.push(down(NOT_COUNTED_NAMES[i], ev(ChallengeEvent::Result { challenge: 5, verdict }), hand));
+    }
+    v
+}
+
+fn challenge_event_index(e: &ChallengeEvent) -> usize {
+    match e {
+        ChallengeEvent::Sent { .. } => 0,
+        ChallengeEvent::Offered { .. } => 1,
+        ChallengeEvent::Refused(_) => 2,
+        ChallengeEvent::Accepted { .. } => 3,
+        ChallengeEvent::Ended { .. } => 4,
+        ChallengeEvent::Result { .. } => 5,
+    }
+}
+fn challenge_refusal_index(r: &ChallengeRefusal) -> usize {
+    match r {
+        ChallengeRefusal::Off => 0,
+        ChallengeRefusal::NoSuchPlayer => 1,
+        ChallengeRefusal::Yourself => 2,
+        ChallengeRefusal::Busy => 3,
+        ChallengeRefusal::Pending => 4,
+        ChallengeRefusal::TooFast => 5,
+        ChallengeRefusal::Race(_) => 6,
+    }
+}
+fn challenge_end_index(e: &ChallengeEnd) -> usize {
+    match e {
+        ChallengeEnd::Declined => 0,
+        ChallengeEnd::Withdrawn => 1,
+        ChallengeEnd::Expired => 2,
+        ChallengeEnd::Left => 3,
+        ChallengeEnd::NoRace => 4,
+    }
+}
+fn verdict_index(v: &ChallengeVerdict) -> usize {
+    match v {
+        ChallengeVerdict::Won { .. } => 0,
+        ChallengeVerdict::NotCounted(NotCounted::NotSeen) => 1,
+        ChallengeVerdict::NotCounted(NotCounted::NoFinish) => 2,
+        ChallengeVerdict::NotCounted(NotCounted::Flagged) => 3,
+    }
+}
+fn direction_index(d: &Direction) -> usize {
+    match d {
+        Direction::Forward => 0,
+        Direction::Reverse => 1,
+    }
 }
 
 /// Version 5's new messages (0.14): game rooms on a server (#762).
@@ -1055,9 +1193,12 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::AnswerInvite { .. } => 31,
         ClientMsg::PickCareerRace { .. } => 32,
         ClientMsg::SetLook(_) => 33,
+        ClientMsg::Challenge { .. } => 34,
+        ClientMsg::ChallengeAnswer { .. } => 35,
+        ClientMsg::ChallengeWithdraw { .. } => 36,
     }
 }
-const UP_VARIANTS: usize = 34;
+const UP_VARIANTS: usize = 37;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -1096,9 +1237,10 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::InviteRefused(_) => 32,
         ServerMsg::HubRefused(_) => 33,
         ServerMsg::Look { .. } => 34,
+        ServerMsg::Challenge(_) => 35,
     }
 }
-const DOWN_VARIANTS: usize = 35;
+const DOWN_VARIANTS: usize = 36;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -1218,6 +1360,7 @@ fn every_message_has_a_vector() {
     let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);
     let mut traffic_modes = [0; 3];
     let (mut game_refusals, mut phases, mut targets) = ([0; 8], [0; 3], [0; 2]);
+    let (mut ch_events, mut ch_refusals, mut ch_ends, mut verdicts, mut directions) = ([0; 6], [0; 7], [0; 5], [0; 4], [0; 2]);
     for x in &v {
         match &x.msg {
             M::Up(m) => {
@@ -1227,6 +1370,9 @@ fn every_message_has_a_vector() {
                 }
                 if let ClientMsg::JoinGame { target, .. } = m {
                     targets[game_target_index(target)] += 1;
+                }
+                if let ClientMsg::Challenge { race, .. } = m {
+                    directions[direction_index(&race.direction)] += 1;
                 }
             }
             M::Down(m) => {
@@ -1245,6 +1391,15 @@ fn every_message_has_a_vector() {
                     ServerMsg::InviteRefused(r) => invite_refusals[invite_refusal_index(r)] += 1,
                     ServerMsg::Presence(u) => {
                         u.players.iter().for_each(|p| presence_states[presence_state_index(&p.state)] += 1)
+                    }
+                    ServerMsg::Challenge(e) => {
+                        ch_events[challenge_event_index(e)] += 1;
+                        match e {
+                            ChallengeEvent::Refused(r) => ch_refusals[challenge_refusal_index(r)] += 1,
+                            ChallengeEvent::Ended { why, .. } => ch_ends[challenge_end_index(why)] += 1,
+                            ChallengeEvent::Result { verdict, .. } => verdicts[verdict_index(verdict)] += 1,
+                            _ => {}
+                        }
                     }
                     _ => {}
                 }
@@ -1275,6 +1430,11 @@ fn every_message_has_a_vector() {
         ("InviteEnd", &invite_ends[..]),
         ("InviteRefusal", &invite_refusals[..]),
         ("PresenceState", &presence_states[..]),
+        ("ChallengeEvent", &ch_events[..]),
+        ("ChallengeRefusal", &ch_refusals[..]),
+        ("ChallengeEnd", &ch_ends[..]),
+        ("ChallengeVerdict", &verdicts[..]),
+        ("Direction", &directions[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),
     ] {
@@ -1388,6 +1548,50 @@ fn version_5_vectors_are_byte_identical() {
     assert_eq!(d, "1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf");
 }
 
+/// Version 6's blocks (career events #787, tuned cars #791, player challenges #778) hold only what version 6 appended:
+/// the variants after version 5's last ones, and no version 5 message changed (above).
+#[test]
+fn version_6_appends_after_version_5() {
+    for x in career_vectors().into_iter().chain(look_vectors()).chain(challenge_vectors()) {
+        match &x.msg {
+            M::Up(ClientMsg::Hello { .. }) | M::Down(ServerMsg::Hello { .. } | ServerMsg::Refused(_)) => {}
+            M::Up(m) => assert!(up_index(m) >= 32, "{}", x.name),
+            // A version 6 race event rides in version 5's `Race` message: the event itself is new.
+            M::Down(ServerMsg::Race(e)) => assert!(event_index(e) >= 5, "{}", x.name),
+            M::Down(m) => assert!(down_index(m) >= 34, "{}", x.name),
+            _ => panic!("{}: no datagram changes in version 6", x.name),
+        }
+    }
+    // The bits are new: no version 5 bit is reused, and none twice.
+    let v5 = features::SERVER_QUERY | features::CHAT | features::GAME_ROOMS | features::WORLD | features::TRAFFIC | features::HUB;
+    assert_eq!((features::CAR_LOOK | features::CHALLENGES) & v5, 0);
+    assert_eq!(features::CAR_LOOK & features::CHALLENGES, 0);
+}
+
+/// The spec's numbers reserved for changes that have not landed (its "Numbers reserved for version 6" table) are free in
+/// this build: past the last `ClientMsg` and `ServerMsg` variant, and no feature bit this version defines.
+#[test]
+fn reserved_numbers_are_free() {
+    let spec = spec();
+    let at = spec.find("### Numbers reserved for version 6").expect("the spec has the table of reserved numbers");
+    let mut rows = 0;
+    for l in spec[at..].lines().take_while(|l| !l.starts_with("## ")) {
+        let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+        let (Some(kind), Some(n)) = (cells.get(1), cells.get(2).and_then(|c| c.parse::<u64>().ok())) else { continue };
+        match *kind {
+            "`ClientMsg`" => assert!(n as usize >= UP_VARIANTS, "ClientMsg {n} is reserved but taken: {l}"),
+            "`ServerMsg`" => assert!(n as usize >= DOWN_VARIANTS, "ServerMsg {n} is reserved but taken: {l}"),
+            "feature bit" => {
+                assert!(n.is_power_of_two() && n <= u64::from(u32::MAX), "{l}");
+                assert_eq!(n as u32 & features::DEFINED, 0, "feature bit {n} is reserved but taken: {l}");
+            }
+            _ => continue,
+        }
+        rows += 1;
+    }
+    assert!(rows >= 1, "the reserved table has rows");
+}
+
 #[test]
 fn the_spec_limits_table_equals_the_constants() {
     let spec = spec();
@@ -1429,6 +1633,7 @@ fn the_spec_limits_table_equals_the_constants() {
         ("WORLD", features::WORLD),
         ("HUB", features::HUB),
         ("CAR_LOOK", features::CAR_LOOK),
+        ("CHALLENGES", features::CHALLENGES),
     ] {
         let want = format!("| `{n}` | {bit} |");
         assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");
