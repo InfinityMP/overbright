@@ -552,19 +552,27 @@ pub(super) fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64, lobb
 /// countdown, the guest takes its ready mark back (the countdown stops), marks itself ready again and the host's
 /// Start Race starts a new countdown, which loads the race; after the start both end the race and the results come.
 pub(super) fn race_start_with(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool) -> StartAt {
-    race_start_impl(mode, fps, stall_ms, lobby, restart, Hub::No)
+    race_start_impl(mode, fps, stall_ms, lobby, restart, Hub::No, false)
 }
 
 /// [`race_start_at`] from the Server Lobby (#773): the host enters the lobby of a real `ob-server`, makes a lobby with
 /// Create lobby, a guest bot joins it on the server, marks itself ready and the host's Start Race counts down and loads
 /// the race; the start is measured as for a lobby race.
 pub(super) fn race_start_hub(mode: screens::QrMode, fps: u32) -> StartAt {
-    race_start_impl(mode, fps, 0, true, false, Hub::Create)
+    race_start_impl(mode, fps, 0, true, false, Hub::Create, false)
 }
 
 /// [`race_start_hub`] with Quick match making the lobby (#776): no lobby fits, so one is made with the usual settings.
 pub(super) fn race_start_quick(mode: screens::QrMode, fps: u32) -> StartAt {
-    race_start_impl(mode, fps, 0, true, false, Hub::Quick)
+    race_start_impl(mode, fps, 0, true, false, Hub::Quick, false)
+}
+
+/// [`race_start_with`]; with `challenge` (#779) the race is a player challenge from free roam: the guest bot challenges
+/// the host game, the game's challenge popup (UI_OL_Challenge) opens over free roam and its Accept answers; the race
+/// that loads is the challenge's. After the start both end the race: the results and the server's verdict come, the
+/// results on a tick, and the game is back in free roam.
+pub(super) fn race_start_run(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, challenge: bool) -> StartAt {
+    race_start_impl(mode, fps, stall_ms, lobby, restart, Hub::No, challenge)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -574,9 +582,11 @@ enum Hub {
     Quick,
 }
 
-fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: Hub) -> StartAt {
-    let dir = std::env::temp_dir()
-        .join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub:?}", std::process::id()));
+fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: Hub, challenge: bool) -> StartAt {
+    let dir = std::env::temp_dir().join(format!(
+        "ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub:?}-{challenge}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let mut game = Game::new().unwrap();
     game.quick.car = Some("350Z".into());
@@ -736,6 +746,8 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         lobby_restart(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
     } else if lobby {
         lobby_start(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
+    } else if challenge {
+        challenge_accepted(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
     } else {
         game.online_play.net.as_ref().unwrap().pick_race(setup);
     }
@@ -747,11 +759,19 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
     if lobby {
         assert!(game.online_play.from_lobby, "the race came from the lobby");
     }
-    if restart {
+    if restart || challenge {
         // Both end the race (a believable finish needs the whole route): the results come, taken on a tick.
         game.online_report_did_not_finish();
         bot.net.did_not_finish();
         assert!(play(&mut game, &mut bot, 20.0, &mut |g, _, s| s.results_tick.is_some() && g.online_play.results.is_some()));
+    }
+    if challenge {
+        // Back in free roam, and the server's verdict on the challenge reaches both (nobody finished: not counted).
+        assert!(matches!(game.mode, Mode::Explore), "the challenge race returns to free roam");
+        let verdict = |e: &NetEvent| matches!(e, NetEvent::Challenge(ob_net_proto::ChallengeEvent::Result { .. }));
+        assert!(play(&mut game, &mut bot, 10.0, &mut |g, b, _| b.events.iter().any(verdict)
+            && g.online_play.challenges.racing.is_none()), "the verdict came");
+        assert!(game.online_play.notice().is_some_and(|t| t.starts_with("Challenge not counted")), "{:?}", game.online_play.notice());
     }
     let (green_err_ms, clock_at_green) = seen.green.unwrap();
     let out = StartAt {
@@ -770,6 +790,38 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);
     out
+}
+
+/// A player challenge's way to a race (#779), from free roam: the guest bot challenges the host game to `setup`; the
+/// game shows the original's challenge popup with the race's rows over free roam and its Accept (focused first)
+/// answers; the server loads the race for the two of them only.
+pub(super) fn challenge_accepted(
+    game: &mut Game,
+    bot: &mut Bot,
+    setup: RaceSetup,
+    play: &mut dyn FnMut(&mut Game, &mut Bot, f32, &mut dyn FnMut(&Game, &Bot) -> bool) -> bool,
+) {
+    use ob_net_proto::{ChallengeEvent, ChallengeRace, Direction};
+    assert!(game.online_play.net.as_ref().unwrap().challenges_on(), "the host's join took challenges");
+    assert!(bot.net.challenges_on(), "the bot's join took challenges");
+    assert!(game.challenge_offered(), "the pause menu offers Challenge");
+    let host = game.online_play.net.as_ref().unwrap().me.unwrap();
+    let race = ChallengeRace { mode: setup.mode, track: setup.track, laps: setup.laps, direction: Direction::Forward };
+    bot.net.challenge(host, race);
+    assert!(
+        play(game, bot, 10.0, &mut |g, _| matches!(g.mode, Mode::Menu(Menu::PlayerChallenge(..)))),
+        "the challenge popup opens over free roam"
+    );
+    let Mode::Menu(Menu::PlayerChallenge(p, under)) = &game.mode else { unreachable!() };
+    assert!(matches!(**under, Mode::Explore));
+    assert_eq!(p.name, "Guest");
+    assert_eq!(p.rows.laps, setup.mode.lapped().then_some(setup.laps));
+    assert!(p.accept_focused(), "Accept is focused first");
+    // The popup holds free roam as the pause does: the server may load the race.
+    assert_eq!(game.online_activity(), Activity::Paused);
+    assert!(bot.events.iter().any(|e| matches!(e, NetEvent::Challenge(ChallengeEvent::Sent { .. }))), "the bot was told it went out");
+    game.menu_key(Key::Accept).unwrap();
+    assert!(matches!(game.mode, Mode::Explore), "the popup closed");
 }
 
 /// The lobby's way to a race (#751), from a host on the lobby's screen with a guest bot: the game enters the lobby
@@ -1000,6 +1052,30 @@ fn the_online_street_x_race_starts_the_same_at_30_60_120_and_200_fps() {
 /// A drag's staging and start lights are the common countdown (the original has no staging or Christmas tree of its
 /// own: docs/formats/career-2.md): the held start is released on the tick the go time falls on, at every display rate,
 /// and the race clock's green (the lights' end) is on the go time.
+/// #779: a player challenge from free roam (a circuit, laps 2) starts the same at every display rate: released on the
+/// go time's tick, green at the go time, the race clock the same a second later; the results come on a tick and the
+/// game is back in free roam with the server's verdict.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_player_challenge_starts_and_ends_the_same_at_30_60_120_and_200_fps() {
+    let runs: Vec<StartAt> = std::thread::scope(|s| {
+        let runs: Vec<_> = [(30, 0), (60, 0), (120, 0), (200, 0), (60, 400)]
+            .into_iter()
+            .map(|(fps, stall)| {
+                s.spawn(move || {
+                    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+                    race_start_run(screens::QrMode::Circuit, fps, stall, false, false, true)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
+    check_starts(screens::QrMode::Circuit, &runs);
+    for r in &runs {
+        assert!(r.results_tick.is_some(), "{} fps: the results on a tick", r.fps);
+    }
+}
+
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn the_online_drag_staging_and_start_lights_fall_on_the_same_step_at_30_60_120_and_200_fps() {
@@ -1447,7 +1523,7 @@ fn online_off_makes_no_network_attempt() {
     assert!(OnlineConfig::from_vars(|_| None).is_none());
     let p = crate::online_race::OnlinePlay::default();
     assert!(p.net.is_none());
-    let v = screens::explore_pause_menu_online(false, false, false, true);
+    let v = screens::explore_pause_menu_online(false, false, false, true, false);
     assert!(v.iter().all(|o| o.action != Action::OnlineRace), "the native list is unchanged");
     assert_eq!(ob_net::network_attempts_here(), before);
     assert_eq!(ob_net::player_key::key_store_uses_here(), keys, "no verified-play key is read or made");
@@ -1839,4 +1915,118 @@ fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
     assert!(run(&mut [&mut a, &mut b], 5, |x| x[1].net.room.as_ref().is_some_and(|r| r.race == RacePhase::Idle)));
     b.net.close();
     a.net.close();
+}
+
+/// #779, the challenger's side through the menus: the host game's pause menu offers Challenge, the strip lists the
+/// guest, the race is picked on the Online Race screens and goes to the guest only; a decline comes back as a note and
+/// the menu offers Challenge again; a second challenge the guest accepts loads the race in the game.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_pause_menu_challenges_a_player_who_declines_then_accepts() {
+    use ob_net_proto::ChallengeEvent;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("ob-online-challenge-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.race_flow.quick_free_run = true;
+    game.explore(None).unwrap();
+    let cfg = OnlineConfig {
+        name: "Host".into(),
+        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
+        rendezvous: None,
+        relay: true,
+        connection_file: None,
+    };
+    game.online_net_begin(cfg);
+    let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
+    for _ in 0..1000 {
+        game.step_for(1.0 / 60.0).unwrap();
+        if game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut bot = Bot::join("Guest", &code, 2);
+    let pump = |game: &mut Game, bot: &mut Bot, secs: f32, done: &mut dyn FnMut(&Game, &Bot) -> bool| -> bool {
+        let end = Instant::now() + Duration::from_secs_f32(secs);
+        while Instant::now() < end {
+            game.step_for(1.0 / 60.0).unwrap();
+            bot.pump(Some(&car_at(5.0)));
+            if done(game, bot) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        false
+    };
+    assert!(pump(&mut game, &mut bot, 20.0, &mut |g, _| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)
+        && g.challenge_offered()));
+    let guest = bot.net.me.unwrap();
+    // The pause menu, its Challenge, the strip of players.
+    let challenge_once = |game: &mut Game| {
+        game.mode = game.icon_menu(MenuKind::ExplorePause);
+        let Mode::Menu(Menu::Icons(m, _)) = &game.mode else { panic!("the pause menu") };
+        assert!(m.options.iter().any(|o| o.action == Action::Challenge), "the pause menu offers Challenge");
+        game.act(Action::Challenge, MenuKind::ExplorePause).unwrap();
+        let Mode::Menu(Menu::Icons(m, MenuKind::ChallengePlayers)) = &game.mode else { panic!("the players strip") };
+        assert_eq!(m.options.len(), 1);
+        game.act(Action::ChallengePlayer(0), MenuKind::ChallengePlayers).unwrap();
+        assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::QrMode))), "the race is picked next");
+        assert_eq!(game.online_play.challenges.picking_for, Some(guest));
+        let ty = ob_menus::frontend::quick_race::race_type(screens::QrMode::Sprint);
+        game.settings.qr[ty].track = game.quick_track_select(screens::QrMode::Sprint, 0.0).unwrap().tracks[0].number;
+        game.online_pick_done(screens::QrMode::Sprint);
+        assert!(matches!(game.mode, Mode::Explore), "back in free roam");
+    };
+    let offered = |b: &Bot| {
+        b.events.iter().rev().find_map(|e| match e {
+            NetEvent::Challenge(ChallengeEvent::Offered { challenge, race, .. }) => Some((*challenge, *race)),
+            _ => None,
+        })
+    };
+    challenge_once(&mut game);
+    assert!(pump(&mut game, &mut bot, 10.0, &mut |g, b| offered(b).is_some() && g.online_play.challenges.sent.is_some()));
+    let (first, race) = offered(&bot).unwrap();
+    assert_eq!(race.mode, RaceMode::Sprint);
+    assert!(!game.challenge_offered(), "no second challenge while one is open");
+    bot.net.answer_challenge(first, false);
+    assert!(pump(&mut game, &mut bot, 10.0, &mut |g, _| g.online_play.challenges.sent.is_none()));
+    assert_eq!(game.online_play.notice(), Some("Guest declined your challenge"));
+    bot.events.clear();
+    challenge_once(&mut game);
+    assert!(pump(&mut game, &mut bot, 10.0, &mut |_, b| offered(b).is_some()));
+    let (second, _) = offered(&bot).unwrap();
+    assert_ne!(first, second);
+    bot.net.answer_challenge(second, true);
+    assert!(pump(&mut game, &mut bot, 30.0, &mut |g, b| matches!(g.mode, Mode::Race(_))
+        && matches!(g.online_play.stage, Stage::Ready { .. })
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))), "the accepted challenge's race loads");
+    assert_eq!(game.online_play.challenges.racing, Some(second));
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #779: with online off the pause menu has no Challenge and nothing of it is reachable.
+#[test]
+fn online_off_offers_no_challenge() {
+    let p = crate::online_race::OnlinePlay::default();
+    assert!(p.net.is_none());
+    for career in [false, true] {
+        let v = screens::explore_pause_menu_online(career, false, false, false, false);
+        let actions = |v: &[screens::IconOption]| v.iter().map(|o| o.action).collect::<Vec<_>>();
+        assert_eq!(actions(&v), actions(&screens::explore_pause_menu(career, false)), "the native list");
+    }
+}
+
+/// #779: the pause menu's Challenge comes after every native item (Quit included), so a career with a room attached
+/// selects and steps its pause menu as offline (`online_career`'s equality).
+#[test]
+fn challenge_is_listed_after_the_native_pause_items() {
+    for career in [false, true] {
+        let native: Vec<_> = screens::explore_pause_menu(career, false).iter().map(|o| o.action).collect();
+        let v: Vec<_> = screens::explore_pause_menu_online(career, false, false, false, true).iter().map(|o| o.action).collect();
+        assert_eq!(&v[..native.len()], &native[..]);
+        assert_eq!(v[native.len()..], [Action::Challenge]);
+    }
 }

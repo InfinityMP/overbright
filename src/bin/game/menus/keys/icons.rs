@@ -145,7 +145,7 @@ impl Game {
             MenuKind::SavedRaces => self.leave_saved_races(),
             // Back to the Online Race modes (the pick goes on: `picking` stays set).
             MenuKind::OnlineCareer => self.icon_menu(MenuKind::QrMode),
-            MenuKind::RemovedPlayers => self.icon_menu(MenuKind::ExplorePause),
+            MenuKind::RemovedPlayers | MenuKind::ChallengePlayers => self.icon_menu(MenuKind::ExplorePause),
             MenuKind::Trials => self.icon_menu(self.trials_home()),
             MenuKind::RankTrials => self.icon_menu(MenuKind::OnlineMain),
             MenuKind::TrialActions => self.icon_menu(MenuKind::Trials),
@@ -154,6 +154,11 @@ impl Game {
             // The host's Online Race pick goes back to the pause menu it came from.
             // Create Game's Race Mode Select (#748) goes back to its name box.
             MenuKind::QrMode if self.lan_creating() => self.lan_create_back_to_name(self.now()),
+            // A challenge's race pick goes back to the players to challenge (#779).
+            MenuKind::QrMode if self.online_play.picking && self.online_play.challenges.picking_for.take().is_some() => {
+                self.online_play.picking = false;
+                self.icon_menu(MenuKind::ChallengePlayers)
+            }
             MenuKind::QrMode if std::mem::take(&mut self.online_play.picking) => self.icon_menu(MenuKind::ExplorePause),
             // (OnlineMain asks the Logoff question in `icons_key`.)
             MenuKind::Career | MenuKind::QrMode | MenuKind::Profile | MenuKind::OnlineMain => self.icon_menu(MenuKind::Main),

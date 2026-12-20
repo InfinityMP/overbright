@@ -361,6 +361,8 @@ pub(crate) enum NetEvent {
     /// The host took this player out of the room (#750): the connection is over, as for [`NetEvent::Closed`], and the
     /// game says so with the original's own words ("The host has removed you from the game.").
     Kicked,
+    /// A player challenge's step (#778, #779): checked here (a player named is one of the room, or this game).
+    Challenge(ob_net_proto::ChallengeEvent),
 }
 
 /// A chat line from the connection, cleaned again here whatever the server checked (#757): only characters the native font
@@ -567,6 +569,8 @@ pub(crate) struct Net {
     traffic: bool,
     /// The connection is in the server's shared world (#771), not a room: its players come as `ServerMsg::World`.
     pub(crate) world: Option<WorldSeen>,
+    /// The race loaded or run is this accepted player challenge's (#779), not the room's.
+    challenge_race: Option<u32>,
 }
 
 /// Shared traffic (#864) as the connection hands it to the game: the group role last told, cars handed to this game
@@ -861,7 +865,14 @@ impl Net {
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
         // Typed chat (#756) is asked for; the room's chat box (#757) is on only when the server offers it too.
-        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), chat: true, traffic, ..ClientOptions::default() };
+        // Player challenges (#778) too: this game has their popup (#779); the server's rules decide the rest.
+        let mut opts = ClientOptions {
+            build: ob_core::build_info::VERSION.to_string(),
+            chat: true,
+            traffic,
+            challenges: true,
+            ..ClientOptions::default()
+        };
         // What the others are told about taking this game as their host if the host left (#719). The host's own game is
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
@@ -975,6 +986,7 @@ impl Net {
             traffic_in: TrafficInbox::default(),
             traffic,
             world,
+            challenge_race: None,
         };
         Ok((net, rx))
     }
@@ -1699,9 +1711,9 @@ impl Net {
                 self.link = Link::Closed(words.clone());
                 self.out.push(NetEvent::Closed(words));
             }
-            // Player challenges (version 6, #778): the game takes them with their screen (#779); until then its join
-            // does not take the feature, so none comes.
-            ServerMsg::Challenge(_) => {}
+            // Player challenges (version 6, #778, #779): a step naming a player this game does not have in its room is
+            // dropped (the server names only room players; a late one after a leave says nothing new).
+            ServerMsg::Challenge(ev) => self.on_challenge(ev),
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1797,7 +1809,8 @@ impl Net {
         // A game that loaded the race and was not told the go time (the countdown message was with the host that left)
         // learns it from the room's phase (#720).
         if let RacePhase::Countdown { go_at_us, .. } | RacePhase::Running { go_at_us, .. } = rs.race {
-            if self.ready_sent.get() && self.go_told != Some(go_at_us) {
+            // A challenge race (#779) is not the room's: its go time comes only with its own countdown.
+            if self.ready_sent.get() && self.go_told != Some(go_at_us) && self.challenge_race.is_none() {
                 self.go_told = Some(go_at_us);
                 self.out.push(NetEvent::Go { go_at_us });
             }
@@ -1839,6 +1852,71 @@ impl Net {
         self.ready_sent.set(false);
         self.finish_sent.set(None);
         self.go_told = None;
+        self.challenge_race = None;
+    }
+
+    /// A player challenge's step from the server (#779). `Accepted` marks the race that follows as the challenge's: the
+    /// room's own race phase is then not this game's (its go time comes only from the challenge's countdown).
+    fn on_challenge(&mut self, ev: ob_net_proto::ChallengeEvent) {
+        use ob_net_proto::{ChallengeEvent as E, ChallengeVerdict as V};
+        let known = |id: u32| Some(id) == self.me || self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == id));
+        let ok = match ev {
+            E::Sent { to, .. } => known(to),
+            E::Offered { from, .. } => known(from) && Some(from) != self.me,
+            E::Result { verdict: V::Won { winner }, .. } => known(winner) || self.names.contains_key(&winner),
+            _ => true,
+        };
+        if !ok {
+            return;
+        }
+        match ev {
+            E::Accepted { challenge } => self.challenge_race = Some(challenge),
+            E::Ended { challenge, .. } if self.challenge_race == Some(challenge) => self.challenge_race = None,
+            _ => {}
+        }
+        self.out.push(NetEvent::Challenge(ev));
+    }
+
+    /// The server takes player challenges from this game (it offers the feature and the join took it).
+    pub(crate) fn challenges_on(&self) -> bool {
+        self.live() && self.client.features() & ob_net_proto::features::CHALLENGES != 0
+    }
+
+    /// The other players of the room this game can challenge: everybody but this game, as the room lists them.
+    pub(crate) fn challengeable(&self) -> Vec<u32> {
+        let me = self.me;
+        self.room.as_ref().map(|r| r.players.iter().map(|p| p.id).filter(|&id| Some(id) != me).collect()).unwrap_or_default()
+    }
+
+    /// Challenges `to` to `race` (#778). The room is told this game is in free roam first: the server's busy test
+    /// reads the last activity it was told, and the screens the race was picked on are busy.
+    pub(crate) fn challenge(&mut self, to: u32, race: ob_net_proto::ChallengeRace) {
+        self.set_activity_now(Activity::FreeRoam);
+        self.client.send(ClientMsg::Challenge { to, race });
+    }
+
+    /// The answer to an offered challenge. An accept tells the room this game is free first, for the same reason.
+    pub(crate) fn answer_challenge(&mut self, challenge: u32, accept: bool) {
+        if accept {
+            self.set_activity_now(Activity::FreeRoam);
+        }
+        self.client.send(ClientMsg::ChallengeAnswer { challenge, accept });
+    }
+
+    /// Takes this game's open challenge back.
+    pub(crate) fn withdraw_challenge(&self, challenge: u32) {
+        self.client.send(ClientMsg::ChallengeWithdraw { challenge });
+    }
+
+    /// Tells the room the activity now, whatever the pacing of [`Net::set_activity`].
+    fn set_activity_now(&mut self, a: Activity) {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() {
+            return;
+        }
+        if self.activity_told.map(|t| t.0) != Some(a) {
+            self.client.send(ClientMsg::SetActivity(a));
+            self.activity_told = Some((a, self.ticks));
+        }
     }
 
     fn on_race(&mut self, ev: RaceEvent) {

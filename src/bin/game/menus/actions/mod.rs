@@ -27,6 +27,14 @@ impl Game {
             self.mode = self.icon_menu(MenuKind::RemovedPlayers);
             return Ok(());
         }
+        if action == Action::Challenge {
+            self.mode = self.icon_menu(MenuKind::ChallengePlayers);
+            return Ok(());
+        }
+        if let Action::ChallengePlayer(i) = action {
+            self.online_challenge_pick(i);
+            return Ok(());
+        }
         if let Action::LetBackInPlayer(i) = action {
             self.online_let_back_in(i);
             return Ok(());
@@ -72,7 +80,7 @@ impl Game {
         }
         let next = match action {
             // Handled at the top.
-            Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) | Action::EnterWorld(_) => {
+            Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) | Action::EnterWorld(_) | Action::Challenge | Action::ChallengePlayer(_) => {
                 return Ok(());
             }
             Action::TimeTrials | Action::OnlineChallenges | Action::OnlineRankings | Action::RankTrial(_) | Action::Trial(_) | Action::TrialRace | Action::TrialBoard | Action::TrialCar(_) | Action::TrialRow(_) => return Ok(()),

@@ -55,6 +55,7 @@ KNOWN = {
     ("1080x1920", "stretched", "online_tags"): "flat",
     ("1080x1920", "stretched", "online_world_note"): "flat",
     ("1080x1920", "stretched", "online_results_career"): "flat",
+    ("1080x1920", "stretched", "online_challenge"): "flat",
     ("1080x1920", "stretched", "hdr_calibration_pause"): "flat",
     # The calibration page's help line quotes the HDR pass's cost at the shot's own size ("+0.56 ms at
     # 1600x1200"), so its text differs from the 640x480 reference's (no layout change).
@@ -180,6 +181,8 @@ SCREENS = {
     "online_tags": ("online_tags", "game"),
     "online_world_note": ("online_world_note", "game"),
     "online_results_career": ("online_results_career", "game"),
+    "online_challenge": ("online_challenge", "game"),
+    "online_challenge_players": ("online_challenge_players", "fe"),
     "pause": ("pause", "game"),
     "loading": ("loading", "pillar"),
     "dialog": ("dialog", "fe"),

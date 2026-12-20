@@ -230,8 +230,10 @@ pub fn explore_pause_menu(career: bool, garage: bool) -> Vec<IconOption> {
 }
 
 /// [`explore_pause_menu`] with the host's "Online Race" item before Quit when `online`, and "Let Player Back In" after
-/// it while the server holds removed players (`removed`) (never otherwise: the native list is unchanged).
-pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, removed: bool) -> Vec<IconOption> {
+/// it while the server holds removed players (`removed`) (never otherwise: the native list is unchanged). `challenge`
+/// (#779, any player of a session whose server takes player challenges, with somebody to challenge): "Challenge" (the
+/// original's string 0x6945BB41, PC_OL_Lobby's) after Quit, so every item of the native list keeps its place.
+pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, removed: bool, challenge: bool) -> Vec<IconOption> {
     let mut v = explore_pause_menu(career, garage);
     if online {
         let at = v.len().saturating_sub(1);
@@ -239,6 +241,9 @@ pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, remov
         if removed {
             v.insert(at + 1, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::LET_BACK_IN, Action::LetBackIn));
         }
+    }
+    if challenge {
+        v.push(opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, CHALLENGE_LABEL, Action::Challenge));
     }
     v
 }
@@ -253,6 +258,19 @@ pub fn shared_world_options(career: bool) -> Vec<IconOption> {
     }
     v.push(opt(fe_ids::QR_MODE_FREE_RUN_ICON, fe_ids::QR_MODE_FREE_RUN_LABEL, Action::EnterWorld(false)));
     v
+}
+
+/// "Challenge" in the original's strings (PC_OL_Lobby's button, 0x6945BB41).
+pub const CHALLENGE_LABEL: u32 = 0x6945_BB41;
+
+/// The strip of players to challenge (#779): one entry per name, nearest first, titled with the name as the removed
+/// players' strip is.
+pub fn challenge_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let options = (0..names.len())
+        .map(|i| opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, CHALLENGE_LABEL, Action::ChallengePlayer(i)))
+        .collect();
+    let extra = names.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
 }
 
 /// The strip of removed players (the host's way to let one back in): one entry per name, titled with the name (as

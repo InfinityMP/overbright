@@ -1403,6 +1403,7 @@ pub(crate) fn world_under(mode: &Mode, loaded: bool) -> bool {
             | Menu::Engage(_)
             | Menu::ShopEngage(_)
             | Menu::Challenge(_)
+            | Menu::PlayerChallenge(..)
             | Menu::Showcase(_)
             | Menu::Reward(_)
             | Menu::Results(..)

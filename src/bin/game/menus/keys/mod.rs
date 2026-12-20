@@ -90,6 +90,8 @@ impl Game {
             // 0x499C00: left / right move the focus, accept acts on it
             // (`DialogFocus`).
             Menu::Engage(..) => self.engage_key(key, now)?,
+            // UI_OL_Challenge (#779): Accept / Decline.
+            Menu::PlayerChallenge(..) => self.player_challenge_key(key, now)?,
             Menu::SponsorPopup(..) => self.sponsor_popup_key(key)?,
             // UG_LS_Splash (0x4C5580): Accept or Start once the prompt is
             // prov: open game.menu_key-4
@@ -220,6 +222,7 @@ impl Game {
                 | Menu::Engage(_)
                 | Menu::ShopEngage(_)
                 | Menu::Challenge(_)
+                | Menu::PlayerChallenge(..)
                 | Menu::SponsorPopup(_) => control::BUTTON,
                 _ => control::GENERIC,
             };

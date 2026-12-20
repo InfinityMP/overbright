@@ -88,6 +88,7 @@ impl Game {
             MenuKind::SavedRaces => return self.saved_races_menu(),
             MenuKind::OnlineCareer => return self.online_career_menu(),
             MenuKind::RemovedPlayers => return self.removed_players_menu(),
+            MenuKind::ChallengePlayers => return self.challenge_players_menu(),
             MenuKind::Trials | MenuKind::RankTrials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
             MenuKind::OnlineMain => (None, self.online_main_menu()),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
@@ -187,6 +188,7 @@ impl Game {
                         garage,
                         self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
                         self.online_play.net.as_ref().is_some_and(|n| !n.barred().is_empty()),
+                        self.challenge_offered(),
                     ))
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY

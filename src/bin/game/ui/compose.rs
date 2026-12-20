@@ -140,6 +140,7 @@ impl Game {
                 now,
             ),
             Menu::Challenge(e) => e.quads(&self.game_data.assets, &self.game_data.career, now),
+            Menu::PlayerChallenge(p, _) => p.quads(&self.game_data.assets, now),
             Menu::Parts(b) => self.parts_quads(b, now),
             Menu::ChooseHud(c) => {
                 let mut quads = self.fe.hud_overlay.as_deref().map_or_else(Vec::new, |m| self.menu_of_quads(m, now));

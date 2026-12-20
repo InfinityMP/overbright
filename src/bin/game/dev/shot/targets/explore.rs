@@ -51,6 +51,10 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("online_world_note", online_world_note),
     Target::name("online_results", online_results),
     Target::name("online_results_career", online_results),
+    Target::name("online_challenge", online_challenge),
+    Target::name("online_challenge_decline", online_challenge),
+    Target::name("online_challenge_drag", online_challenge),
+    Target::name("online_challenge_players", online_challenge_players),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
     Target::name("hood", explore),
@@ -1326,4 +1330,42 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         game.online_play.career_note = Some("Counted for your career: won - $1200 and 300 reputation".into());
     }
     Ok(mode)
+}
+
+/// `online_challenge` (#779): a player challenge offered over free roam with the other players' cars: the original's
+/// UI_OL_Challenge with the race's rows (a two-lap circuit; `_drag` a drag, its laps "N/A", reversed) and Accept focused
+/// (`_decline`: Decline).
+pub(super) fn online_challenge(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let _ = online_roam(game, cx)?;
+    let drag = cx.screen == "online_challenge_drag";
+    let mode = if drag { screens::QrMode::Drag } else { screens::QrMode::Circuit };
+    let qr = game.quick_track_select(mode, 0.0).context("no track")?;
+    let number = qr.tracks.first().context("a track")?.number;
+    let track = game.game_data.career.tracks.get(&number).context("the track")?;
+    let name = ob_menus::frontend::quick_race::track_name(&game.game_data.assets, &game.game_data.career, track.number, false);
+    let kind = crate::online_race::race_mode(mode).context("an online mode")?;
+    let rows = screens::ChallengeRows {
+        mode: crate::online_challenge::mode_label(kind),
+        track: name,
+        laps: kind.lapped().then_some(2),
+        reverse: drag,
+    };
+    // Opened 440 ms before the shot: the focused button's HIGHLIGHT pulse (1200 ms, from transparent) is at full.
+    let mut p = screens::PlayerChallenge::new(1, 2, "Night Rider".into(), rows, -440.0);
+    if cx.screen == "online_challenge_decline" {
+        p.focus = (false, -440.0);
+    }
+    Ok(Mode::Menu(Menu::PlayerChallenge(p, Box::new(Mode::Explore))))
+}
+
+/// `online_challenge_players` (#779): the pause menu's Challenge: the players of the room, nearest first, in the Quick
+/// Race mode strip's package as the removed players' strip.
+pub(super) fn online_challenge_players(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let _ = online_roam(game, cx)?;
+    let names = ["Night Rider".to_string(), "Apex".to_string()];
+    let (options, extra) = screens::challenge_players_menu(&names);
+    let title = game.label(screens::CHALLENGE_LABEL, "Challenge");
+    let mut m = IconMenu::new(MenuKind::ChallengePlayers.package(), Some(&title), options, 0.0);
+    m.extra = extra;
+    Ok(Mode::Menu(Menu::Icons(m, MenuKind::ChallengePlayers)))
 }
