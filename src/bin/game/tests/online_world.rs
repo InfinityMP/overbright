@@ -509,3 +509,20 @@ fn the_hub_and_the_shared_world_show_the_same_profile_name() {
     assert!(!other.names.iter().any(|n| n == "Ann"), "the online name must not show: {:?}", other.names);
     h.stop();
 }
+
+/// The Online tab's key question (#775) is answered by a lobby and world server (its own protocol, not the verified-play
+/// one): the certificate it shows is the one its join code pins; another pin is a changed key, never a refusal.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_key_question_is_answered_by_a_world_server() {
+    use ob_net::verified::{Probe, probe_game};
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (h, link) = server(true);
+    let wait = Duration::from_secs(10);
+    let Probe::Reached { cert } = probe_game(link.addr, None, wait).expect("the server answers") else { panic!("reached") };
+    assert_eq!(cert[..ob_net::FINGERPRINT_LEN], h.fingerprint()[..], "the certificate the join code pins");
+    assert!(matches!(probe_game(link.addr, Some(cert), wait), Ok(Probe::Reached { cert: c }) if c == cert));
+    let other = [0x5A; 32];
+    assert!(matches!(probe_game(link.addr, Some(other), wait), Ok(Probe::CertChanged { seen }) if seen == cert));
+    h.stop();
+}

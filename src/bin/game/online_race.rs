@@ -224,6 +224,12 @@ impl OnlinePlay {
         self.notice = Some((text.into(), Instant::now()));
     }
 
+    /// A note for a shot (#775): stamped an hour ahead, so a slow render does not outlast its six seconds.
+    #[cfg(feature = "dev-harness")]
+    pub(crate) fn note_for_shot(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), Instant::now() + Duration::from_secs(3600)));
+    }
+
     /// The notice on screen now (its text), if any.
     pub(crate) fn notice(&self) -> Option<&str> {
         self.notice.as_ref().filter(|n| n.1.elapsed() < NOTICE_SHOWN).map(|n| n.0.as_str())

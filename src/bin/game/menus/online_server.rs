@@ -1,7 +1,7 @@
 //! Connecting to a listed server from the Online tab (#768): the server's key check and Choose profile.
 //!
 //! The Servers screen's Connect (#766) calls [`Game::online_server_connect`] with the row's server; the flow asks the
-//! server once for its key (`ob_net::verified::probe`, no sign-in, nothing signed), then:
+//! server once for its key (`ob_net::verified::probe_game`: one handshake on a lobby and world server's own protocol, nothing signed), then:
 //! - the first answer pins the key; the pinned key goes on; **another key stops at a blocking question** in the game's
 //!   own dialog look ("Connect anyway" or "Back", Back focused and Back's key answering Back). Only Connect anyway keeps
 //!   the new key; Back stores nothing and returns to the Servers screen;
@@ -111,7 +111,7 @@ impl Game {
         let (tx, rx) = mpsc::channel();
         let (addr, pin) = (s.server.addr, s.pin);
         let spawned = std::thread::Builder::new().name("online-server-key".into()).spawn(move || {
-            let r = ob_net::verified::probe(addr, pin, None, ASK_WAIT).map_err(|e| ob_net::verified::failure_words(&e, addr));
+            let r = ob_net::verified::probe_game(addr, pin, ASK_WAIT).map_err(|e| ob_net::verified::failure_words(&e, addr));
             let _ = tx.send(r);
         });
         match spawned {

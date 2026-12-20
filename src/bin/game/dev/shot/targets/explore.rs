@@ -47,6 +47,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("race", explore),
     Target::name("online_roam", online_roam),
     Target::name("online_tags", online_tags),
+    Target::name("online_world_note", online_world_note),
     Target::name("online_results", online_results),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
@@ -1244,6 +1245,16 @@ pub(super) fn online_tags(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     anyhow::ensure!(game.online.labelled().count() == 4, "all four names");
     let tags: Vec<_> = game.online.cars.values().filter_map(|c| c.tag).collect();
     anyhow::ensure!(tags == ["Career race", "Paused", "In a shop", "In a scene"], "the tags: {tags:?}");
+    Ok(mode)
+}
+
+/// `online_world_note` (#771, #775): free roam in the shared world with the other players' names, and the note a lost
+/// server leaves (the player drives on offline).
+pub(super) fn online_world_note(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let mode = online_tags(game, cx)?;
+    let text = ob_menus::frontend::online_text::fill("world.lost", &[("server", "203.0.113.5:27040")]);
+    // Stamped ahead of now: the shot's render may take longer than the note's six seconds on screen.
+    game.online_play.note_for_shot(text);
     Ok(mode)
 }
 

@@ -10,6 +10,7 @@ pub(crate) mod outrun;
 pub(crate) mod rain;
 pub(crate) mod rate_flows;
 pub(crate) mod resume;
+pub(crate) mod server_world;
 pub(crate) mod soak;
 
 /// A check aid (`--flow newcareer`): a player's path from the main menu
@@ -27,6 +28,9 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
     use common::flow_tap as tap;
     if what == "online" {
         return online::flow_online(game);
+    }
+    if what == "server-world" {
+        return server_world::flow_server_world(game);
     }
     if what == "lan-lobby" {
         return lan_lobby::flow_lan_lobby(game);
