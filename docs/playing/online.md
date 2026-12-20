@@ -595,6 +595,16 @@ career race, a shop, the garage or a scene) is never pulled into it: that game s
 next one from free roam. Each game tells the room what its player is doing, so the room's race does not wait for a
 busy player, the others are told who sat out and why, and the results list only the players who raced.
 
+On a server that runs a shared world, the server checks every position before the others see it: a car that jumps
+across the map, drives faster than its model can or sends controls no game sends is not shown, and after repeated
+flags (three by default) the player is taken out of the world for 10 minutes. The world asks your game for your
+player key when you enter; the server's operator can ban a key or take it off the server for a while, and you are told
+which ("this server's operator banned your key", "removed by the server; you can come back in 10 min"). The server
+only knows your name, your car's model and its colour: your money, cars and upgrades stay on your machine, and a car
+the server's copy of the game does not let a player own is refused ("that server does not let players drive this
+car"). Operators can also refuse names with words they list. Everything is checked on the server, nothing on your
+game; how it works is in [Running ob-server, Trust model](../developing/ob-server.md#trust-model-and-moderation-760).
+
 ## Good to know
 
 - A join gets the time a poor connection needs: a slow or lossy link that keeps making progress is given up to 30

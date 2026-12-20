@@ -1286,6 +1286,7 @@ impl Net {
                     RefuseReason::Other(s) => s,
                     RefuseReason::NoWorld => "that server runs no shared world".to_string(),
                     RefuseReason::NoHub => "that server runs no Server Lobby".to_string(),
+                    RefuseReason::BadCar => "that server does not let players drive this car".to_string(),
                 };
                 self.refused = true;
                 self.link = Link::Closed(why.clone());
@@ -1299,6 +1300,11 @@ impl Net {
                     KickReason::Replaced => "joined again from elsewhere".to_string(),
                     KickReason::ServerClosing => "the server stopped".to_string(),
                     KickReason::Other(s) => s,
+                    KickReason::Banned => "this server's operator banned your key".to_string(),
+                    KickReason::Barred { secs } => {
+                        format!("removed by the server; you can come back in {} min", secs.div_ceil(60).max(1))
+                    }
+                    KickReason::NoKey => "the shared world needs your player key and none came".to_string(),
                 };
                 self.link = Link::Closed(why.clone());
                 self.forget_all();
@@ -1402,6 +1408,8 @@ impl Net {
                     E::TooFast => "Too fast",
                     E::InWorld => "The shared world has no host, lobby or race",
                     E::NoWorld => "This server runs no shared world",
+                    E::BadName => "This server does not allow that name",
+                    E::BadCar => "This server does not let players drive that car",
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }

@@ -281,6 +281,12 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::HubRefused(RefuseReason::Other("é".repeat(limits::TEXT_CHARS))),
         ServerMsg::HubRefused(RefuseReason::NoHub),
         ServerMsg::Refused(RefuseReason::NoHub),
+        ServerMsg::Refused(RefuseReason::BadCar),
+        ServerMsg::Kicked(KickReason::Banned),
+        ServerMsg::Kicked(KickReason::Barred { secs: u32::MAX }),
+        ServerMsg::Kicked(KickReason::NoKey),
+        ServerMsg::Error(ErrorCode::BadName),
+        ServerMsg::Error(ErrorCode::BadCar),
     ]
 }
 
@@ -1135,7 +1141,7 @@ fn hub_messages_are_capped_and_validated() {
     assert!(decode_control::<ClientMsg>(&[31, 7, 2]).is_err(), "an answer that is not a bool");
     assert!(decode_control::<ServerMsg>(&[31, 7, 6]).is_err(), "an unknown invite end");
     assert!(decode_control::<ServerMsg>(&[32, 11]).is_err(), "an unknown invite refusal");
-    assert!(decode_control::<ServerMsg>(&[33, 10]).is_err(), "an unknown refusal");
+    assert!(decode_control::<ServerMsg>(&[33, 11]).is_err(), "an unknown refusal");
     let one = postcard::to_stdvec(&ServerMsg::Presence(PresenceUpdate {
         count: 1,
         players: vec![pe(1, "A", PresenceState::InHub)],

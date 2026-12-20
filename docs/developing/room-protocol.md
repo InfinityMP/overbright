@@ -19,10 +19,10 @@ is `crates/ob-net/src/pake.rs`.
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
-| 5 | 0.14 | `overbright/1` | sha256:017ce6fb70203962e54a838cad9ba6fdb8cf4c5a27ab591757965aff1730f70e |
+| 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
 
 Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762),
-the shared world room (#759) and the Server Lobby (#772); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
+the shared world room (#759), the Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
 their bytes: `version_4_vectors_are_byte_identical` checks their digest against the version 4 row.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
@@ -111,6 +111,8 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   `RefuseReason::NoHub` (9); the types `PresenceState`, `PresenceEntry`, `PresenceUpdate`, `LobbyUpdate`,
   `InviteInfo`, `InviteEnd`, `InviteRefusal`; the limit `HUB_BATCH`; the feature bit `HUB` (32). All appended after shared traffic's.
   Rules: "The Server Lobby" below.
+- Trust and moderation (#760), appended after the Server Lobby's: `RefuseReason::BadCar` (10); `KickReason::Banned` (6), `Barred { secs: u32 }`
+  (7), `NoKey` (8); `ErrorCode::BadName` (19), `BadCar` (20). Rules: "Trust and moderation" below.
 - A version 4 build (0.13) is refused at the hello with the version refusal every version keeps, so its own dialog says "This game is older than the server (online version 4
   here, 5 there): update Overbright to play with it."; this build at a version 4 server says "The server is older
   than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
@@ -476,8 +478,8 @@ closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/wo
   player. The server's `max_players` counts world and room players together.
 - **No host.** A world has no host, no lobby game, no race, no handover and no mute list: `PickRace`, `RaceReady`,
   `FinishReport`, `AbortRace`, `DidNotFinish`, `LetRejoin`, `SuccessorKey`, `SuccessorAck`, `StageSetup`,
-  `SetReady`, `Start` and `ChatMute` are `Error(InWorld)`. `Reach` and `ChatKey` are taken and ignored (a game sends
-  them after any join). Typed chat in the world comes with #761: until then `Chat` is `ChatRefused(Off)`. Quick chat
+  `SetReady`, `Start` and `ChatMute` are `Error(InWorld)`. `Reach` is taken and ignored (a game sends it after any
+  join); `ChatKey` proves the player's key (below). Typed chat in the world comes with #761: until then `Chat` is `ChatRefused(Off)`. Quick chat
   (`Say`) reaches the instance, under the same allowance as in a room.
 - **What a player is told.** Never a room state (an instance has more players than a race grid has slots). Right
   after `Joined`, the joiner gets the whole instance as `World(WorldUpdate)` messages of at most `WORLD_BATCH`
@@ -509,6 +511,14 @@ closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/wo
 - **Validation.** A receiver refuses an update with instance 0, a capacity of 0, a count above the capacity, more than
   `WORLD_BATCH` players or left, a number twice, or a name outside the remote-text rule; a `Worlds` answer with a
   capacity of 0, more than `MAX_WORLD_LIST` instances, instances not ascending or a count above the capacity.
+- **Trust and moderation (#760).** The client proves a player key (`ChatKey`) right after every world join, whether
+  or not chat is on; a player that proves none within the operator's wait (default 10 s) is `Kicked(NoKey)`. Every
+  pose is checked before it is relayed (ranges, the car's speed, teleports, resets per minute); a flagged one is not
+  relayed, and repeated flags end in `Removed(Flagged)` and a bar from the world (`Refused(Removed)` by name,
+  `Kicked(Barred { secs })` by key). A car the server's car table does not have is `Refused(BadCar)` (rooms too) and
+  a profile change to one `Error(BadCar)`; a name the operator's filter refuses is `Refused(BadName)` or
+  `Error(BadName)`. A key on the operator's ban list is `Kicked(Banned)` in any room; one the operator kicked
+  `Kicked(Barred { secs })` with the seconds left. The rules: [ob-server.md, Trust model](ob-server.md#trust-model-and-moderation-760).
 - **Keys.** A world is kept in the server under a name no client room can have (it starts with a control character,
   which the remote-text rule refuses in a room name), so `Join` never reaches a world.
 
@@ -873,3 +883,14 @@ Version 5 (the Server Lobby, #772), after shared traffic's vectors:
 | `down-hub-refused-full` | 2 | `2102` |
 | `refused-no-hub` | 2 | `0209` |
 | `down-hub-refused-no-hub` | 2 | `2109` |
+
+Version 5 (trust and moderation, #760), after the Server Lobby's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `refused-bad-car` | 2 | `020a` |
+| `kicked-banned` | 2 | `0706` |
+| `kicked-barred` | 4 | `0707d804` |
+| `kicked-no-key` | 2 | `0708` |
+| `error-bad-name` | 2 | `0613` |
+| `error-bad-car` | 2 | `0614` |

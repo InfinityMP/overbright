@@ -1,6 +1,6 @@
 //! `ob-server`: Overbright's own online server as a program.
 //!
-//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N]]
+//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N]] [--world ...] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE]
 //!
 //! `--rendezvous` runs a meeting server instead (no rooms of its own): hosts register the room part of their code with
 //! it and joiners look it up. It never learns the secret part of a code; only `--port`, `--bind`, `--identity` and
@@ -78,7 +78,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]] [--traffic shared|ghost|local] [--hub] [--accept-build BUILD]... [--reset-notice-file FILE]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -129,7 +129,11 @@ fn usage() -> ! {
          --chat-burst N, --chat-window-secs N  chat lines a player may send per window (default 4 per 8 s)\n  \
          --tries-per-address N, --lockout-minutes N  join code tries one address may have (default 3), lockout (default 10)\n  \
          --connections-per-address N, --handshake-burst N, --handshakes-per-minute N  (defaults 8, 8, 12)\n  \
-         --game-code-misses N, --game-lockout-minutes N  with --game-rooms (defaults 5, 10)"
+         --game-code-misses N, --game-lockout-minutes N  with --game-rooms (defaults 5, 10)\n  \
+         --world-key-wait SECS  with --world: how long a player has to prove its key after entering (default 10; 0: no key needed,\n                     and then no ban by key holds in the world)\n  \
+         --ban FP           remove the key with this fingerprint from the server (rooms, games, world) whenever it proves itself;\n                     repeat for more\n  \
+         --ban-file FILE    the ban file: a line 'FINGERPRINT [note]' bans a key, 'kick FINGERPRINT [note]' takes it off the server\n                     once and bars it for 10 minutes; # comments. Read again within seconds of every change\n  \
+         --name-filter FILE  words a player name may not contain, one per line (case, spaces and punctuation ignored)"
     );
     std::process::exit(2)
 }
@@ -363,6 +367,37 @@ fn main() {
             }
             "--check-config" => check_config = true,
             "--config" => usage(),
+            "--ban" => {
+                let fp = val().to_ascii_lowercase();
+                if !ob_server::trust_fingerprint_ok(&fp) {
+                    usage()
+                }
+                cfg.bans.push(fp);
+            }
+            "--ban-file" => {
+                let path: std::path::PathBuf = val().into();
+                // Read once now, so a mistake stops the start with its line instead of a log line later.
+                match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| ob_server::Moderation::parse(&t)) {
+                    Ok(_) => cfg.ban_file = Some(path),
+                    Err(e) => {
+                        eprintln!("ob-server: ban file {}: {e}", path.display());
+                        std::process::exit(1);
+                    }
+                }
+            }
+            "--name-filter" => {
+                let path = val();
+                match std::fs::read_to_string(&path) {
+                    Ok(t) => cfg.name_filter = ob_server::parse_name_filter(&t),
+                    Err(e) => {
+                        eprintln!("ob-server: name filter {path}: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            "--world-key-wait" => {
+                cfg.world_key_wait_us = val().parse::<u64>().ok().filter(|s| *s <= 600).unwrap_or_else(|| usage()) * 1_000_000
+            }
             _ => usage(),
         }
     }
@@ -391,6 +426,9 @@ fn main() {
                     println!("{line}");
                 }
                 cfg.tracks = Some(ob_server::operator::track_table(&data));
+                let cars = ob_server::operator::car_table(&data);
+                println!("cars: {} a player may drive; each pose is held to its car's top speed", cars.0.len());
+                cfg.cars = Some(cars);
             }
             Err(e) => {
                 eprintln!("ob-server: {e}");

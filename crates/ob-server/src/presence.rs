@@ -170,6 +170,10 @@ impl Hub {
         if profile.name.trim() != profile.name || profile.name.is_empty() {
             return self.send(cid, ServerMsg::HubRefused(RefuseReason::BadName));
         }
+        // The operator's car table and name filter (#760) hold here as on every other way in.
+        if let Some(why) = self.profile_refusal(&profile) {
+            return self.send(cid, ServerMsg::HubRefused(why));
+        }
         let lower = profile.name.to_lowercase();
         let taken = self.hubs.members.iter().any(|(&c, m)| c != cid && m.profile.name.to_lowercase() == lower);
         if taken {

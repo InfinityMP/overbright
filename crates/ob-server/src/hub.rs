@@ -251,6 +251,28 @@ pub struct ServerConfig {
     /// game shows as the reason it was disconnected (a wipe's "reset" notice). Missing or empty: the usual "the server
     /// stopped".
     pub reset_notice_file: Option<std::path::PathBuf>,
+    /// The server's car table (#760, `trust.rs`): the cars a player may drive and each car's top speed, from the
+    /// operator's copy of the game (`--game-dir`). `None`: every car number is taken and the poses are held to
+    /// `max_speed_mps`.
+    pub cars: Option<crate::trust::CarTable>,
+    /// Keys banned from the whole server by fingerprint (`ob-server --ban`; the ban file adds to them, #760).
+    pub bans: Vec<String>,
+    /// Words a player name may not contain (`ob-server --name-filter`, #760), as `trust::parse_name_filter` makes
+    /// them. Empty: no filter (the default).
+    pub name_filter: Vec<String>,
+    /// How long a shared-world player has to prove its key after the join (#760): without one an operator's ban could
+    /// not hold. 0: no key needed. Default 10 s.
+    pub world_key_wait_us: u64,
+    /// How long an operator's kick bars the key from the server (#760). Default 10 minutes.
+    pub kick_bar_us: u64,
+    /// How long a player taken out of the shared world for flagged poses is barred from it, by name and key (#760).
+    /// Default 10 minutes.
+    pub world_bar_us: u64,
+    /// Resets (pose epochs) a world player may make in a burst; they come back at this many a minute (#760).
+    pub world_reset_burst: u32,
+    /// The operator's ban file (`ob-server --ban-file`, #760, `trust::Moderation`): read at the start and again
+    /// within a few seconds of every change. A file that does not read keeps the last list in force.
+    pub ban_file: Option<std::path::PathBuf>,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -394,6 +416,14 @@ impl Default for ServerConfig {
             hub_limits: crate::presence::HubLimits::default(),
             accept_builds: Vec::new(),
             reset_notice_file: None,
+            cars: None,
+            bans: Vec::new(),
+            name_filter: Vec::new(),
+            world_key_wait_us: 10_000_000,
+            kick_bar_us: 600_000_000,
+            world_bar_us: 600_000_000,
+            world_reset_burst: 10,
+            ban_file: None,
         }
     }
 }
@@ -512,6 +542,12 @@ pub(crate) struct Player {
     pub activity: Activity,
     /// A changed activity waits for the lobby allowance before it goes out in a room state.
     pub activity_unsent: bool,
+    /// When the player joined (the world's key wait, #760).
+    pub since_us: u64,
+    /// The shared world's pose checks for this player (#760; a race keeps its own per race).
+    pub watch: crate::plausible::Watch,
+    /// Resets it may still make in the shared world.
+    pub resets: Bucket,
 }
 
 /// The handover a room has prepared (#718).
@@ -611,6 +647,8 @@ pub struct Hub {
     pub(crate) traffic_now: u64,
     /// The Server Lobby (version 5, `presence.rs`).
     pub(crate) hubs: crate::presence::HubState,
+    /// Bans, kicks and bars (#760, `trust.rs`).
+    pub(crate) moderation: crate::trust::Mod,
     out: Vec<Out>,
 }
 
@@ -626,6 +664,7 @@ fn fresh_token() -> [u8; 16] {
 impl Hub {
     pub fn new(cfg: ServerConfig) -> Self {
         Self {
+            moderation: crate::trust::Mod::new(&cfg.bans),
             cfg,
             conns: HashMap::new(),
             players: HashMap::new(),
@@ -807,6 +846,9 @@ impl Hub {
             chat,
             activity: Activity::FreeRoam,
             activity_unsent: false,
+            since_us: now,
+            watch: crate::plausible::Watch::default(),
+            resets: Bucket::new(f64::from(c.world_reset_burst), f64::from(c.world_reset_burst) / 60.0, now),
         }
     }
 
@@ -860,6 +902,7 @@ impl Hub {
             }
         }
         self.reservations.retain(|_, r| r.until_us > now);
+        self.trust_tick(now);
         self.flush_activities(now);
         self.release_countdowns(now);
         self.advance_races(now);
@@ -960,6 +1003,12 @@ impl Hub {
                 self.watch_pose(pid, &pose, now);
                 self.traffic_now = now;
                 self.traffic_pose(pid, &pose);
+                let Some(p) = self.players.get(&pid) else { return };
+                // A world player's pose is checked before anybody sees it (#760): a flagged one is not relayed.
+                let room = p.room.clone();
+                if self.rooms.get(&room).is_some_and(|r| r.world.is_some()) && !self.world_pose(pid, &pose, now) {
+                    return;
+                }
                 let Some(p) = self.players.get(&pid) else { return };
                 // Every pose is relayed, also one that overtook a newer one on a jittery link: the receiver orders
                 // by time and uses what is still useful (the rate cap above is what bounds the traffic).
@@ -1075,6 +1124,9 @@ impl Hub {
     pub(crate) fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, features: u32, now: u64) {
         if profile.name.trim() != profile.name || profile.name.is_empty() {
             return self.refuse_join(cid, RefuseReason::BadName, now);
+        }
+        if let Some(why) = self.profile_refusal(&profile) {
+            return self.refuse(cid, why, now);
         }
         // Taking a slot back: the token must match a reservation, or a player still held by a dead connection.
         let mut reuse_id = None;
@@ -1253,6 +1305,9 @@ impl Hub {
                 });
                 if profile.name.trim() != profile.name || taken {
                     return self.send(cid, ServerMsg::Error(ErrorCode::NameTaken));
+                }
+                if let Some(e) = self.profile_error(&profile) {
+                    return self.send(cid, ServerMsg::Error(e));
                 }
                 if let Some(p) = self.players.get_mut(&pid) {
                     p.profile = profile;

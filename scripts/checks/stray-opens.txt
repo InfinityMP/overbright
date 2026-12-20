@@ -122,3 +122,5 @@ crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen p
 crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders
 src/bin/game/menus/servers.rs	2	the program's own data: the server list in the launcher's online.txt (read when the screen opens, read and rewritten when a server is added or removed)
 crates/ob-server/src/hub.rs	1	the test server operator's own reset-notice file named in the config (--reset-notice-file, #783), read once as the server stops
+crates/ob-server/src/main.rs	2	the operator's ban file (--ban-file) and name filter (--name-filter), read at the start (#760)
+crates/ob-server/src/server.rs	2	the operator's ban file (--ban-file): its time and size, and the file again when they change (#760)

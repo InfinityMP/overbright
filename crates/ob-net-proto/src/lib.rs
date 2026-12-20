@@ -47,7 +47,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// [`features::TRAFFIC`]: `TrafficTake`, `TrafficGive` up, `Traffic`, `TrafficCars` down, the datagrams
 /// `DatagramUp::Traffic` and `DatagramDown::Traffic`; the Server Lobby, #772, behind [`features::HUB`]:
 /// `EnterHub`, `Invite`, `AnswerInvite` up, `HubEntered`, `Presence`, `Lobbies`, `Invited`, `InviteSent`,
-/// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`). Every version 4 message keeps its bytes.
+/// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`; trust and moderation, #760: `RefuseReason::BadCar`,
+/// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). Every version 4 message keeps its bytes.
 pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])

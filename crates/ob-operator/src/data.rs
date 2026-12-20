@@ -70,6 +70,37 @@ impl OperatorData {
             .collect()
     }
 
+    /// Each car a player can own (the car lots' cars, SUVs included; no traffic car) by its number in the table (the
+    /// online profile's `car`), with the fastest its engine drives it on the flat in m/s: the drag-limited top speed
+    /// (0x5B5940: where the drag passes the acceleration curve), stock and with every performance package fitted at
+    /// level 3 (the performance ECUs take the record's limiter off), whichever is higher. The gearing's ceiling (top
+    /// gear at its shift rpm, 0x5B5AC0) is not used: it sits at the table's 92-step cap for most cars and would tell
+    /// them apart by nothing. The server's car table (#760) is made from it.
+    pub fn car_top_speeds(&self) -> Vec<(u16, f32)> {
+        let globalb = &self.tables.globalb;
+        let packages = &self.tables.packages;
+        let mut maxed = std::collections::BTreeSet::new();
+        for category in 0..10u8 {
+            ob_assets::performance::fit_category(&mut maxed, packages, category, 3);
+        }
+        let top = |mut h: ob_assets::handling::Handling| {
+            ob_assets::handling::setup_performance(&mut h, ob_core::race_mode::RaceMode::FreeRoam);
+            h.computed_top_speed
+        };
+        self.tables
+            .car_types
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| t.stock_car && !t.traffic && *i <= usize::from(u16::MAX))
+            .map(|(i, t)| {
+                let stock = top(t.handling.clone());
+                let upgraded = ob_assets::car::parse_car_type_upgraded(globalb, &t.name, packages, &|id| maxed.contains(&id))
+                    .map_or(0.0, |u| top(u.handling));
+                (i as u16, stock.max(upgraded))
+            })
+            .collect()
+    }
+
     /// What a time trial's world is built from.
     pub fn trial_data(&self) -> TrialData<'_> {
         TrialData {

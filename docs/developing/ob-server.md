@@ -45,6 +45,10 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--world-instances N` | 4 | With `--world`: most world instances. A new player goes into the lowest-numbered instance with room; when every running one is full a new one starts; when all are running and full, the server is full for world players. `--max-players` counts world and room players together: left out, it becomes 64 plus every world seat (capacity x instances), so every instance can fill; given smaller than the world's seats, it is kept and the server says at start that the last instances cannot fill (#793). |
 | `--traffic MODE` | `shared` | Free roam's traffic for players driving near each other (protocol version 5, #864; [room protocol, Shared traffic](room-protocol.md#shared-traffic-version-5-the-traffic-feature-bit-864)): `shared`, the same cars for all of a group, one game running them; `ghost`, shared, but players' cars go through them; `local`, every player runs its own, as offline. Rooms and the shared world alike. |
 | `--hub` | off | The Server Lobby (protocol version 5, #772): who is on the server and what each is doing (in the lobby, in a game, racing, in the shared world), the lobby games pushed to the lobby, and invites into lobby games ([room protocol, The Server Lobby](room-protocol.md#the-server-lobby-version-5-the-hub-feature-bit-772)). Only players that entered the lobby are listed. Invites are held to 3 at once and 6 a minute per player, 8 open per player each way, and a 2-minute pause after a decline. Lobby members count against `--max-players`. Without it the hello leaves the `HUB` feature bit out; a game that hosts never runs one. |
+| `--world-key-wait SECS` | 10 | With `--world`: how long a player has to prove its player key after entering the world (`KickReason::NoKey` after it). 0: no key is asked, and then no ban by key holds in the world. See [Trust model](#trust-model-and-moderation-760). |
+| `--ban FINGERPRINT` | none | Take the key with this fingerprint off the server (rooms, game rooms and the world) whenever it proves itself (`KickReason::Banned`); repeat for more. Unlike `--chat-ban`, the player cannot stay to race. |
+| `--ban-file FILE` | none | The ban file, read at the start (a mistake stops the start with its line) and again within 2 s of every change: `FINGERPRINT [note]` bans a key, `kick FINGERPRINT [note]` takes the key off the server once, when the line is new, and bars it for 10 minutes (`KickReason::Barred`); `#` starts a comment. A file that does not read later keeps the last list in force and says so in the log. |
+| `--name-filter FILE` | none | Words a player name may not contain, one per line, `#` comments. Case, spaces, punctuation and anything but letters and digits are ignored on both sides ("R.u.d-e" contains "rude"). A join is refused (`BadName`), a name change answered `Error(BadName)`. |
 
 Every 10 seconds while players are on, the server prints `traffic: P players in R rooms, X B/s in, Y B/s out`: the
 messages it took and relayed (without QUIC's own bytes); when a connection goes, its log line says its bytes, its
@@ -56,6 +60,56 @@ settings, `--chat-ban-file` and the chat limits that only the file and these fla
 [Running a lobby and world server](../running-a-lobby-server.md).
 
 Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
+
+## Trust model and moderation (#760)
+
+Nothing is checked on the client. The server takes what a game says (its name, car number and colour, its poses, its
+finish report) as a claim and checks it with its own clock and its own data; the game's own checks are only there to
+spare an honest player a refusal. What this does and does not give:
+
+- **A profile is identity and look only.** It carries a name, a car number and a colour. Money, owned cars and
+  upgrades stay on the player's machine; the server never asks for them and never believes a performance figure from
+  a client. What a car can do is the server's **car table** (`ob_server::CarTable`), made with `--game-dir` from the
+  operator's own copy of the game: every car a player can own (the car lots' cars and SUVs; no traffic car), each with
+  its fastest believable speed: its drag-limited top speed (where the drag passes the acceleration curve, 0x5B5940)
+  with every performance package fitted at level 3, or stock if higher (`OperatorData::car_top_speeds`; 91 to 101
+  m/s for the 31 ownable cars of the PC copy), plus a quarter and 10 m/s for nitrous, downhill runs, slipstream and
+  bumps (`CarTable::believable`: 124 to 136 m/s; the margin is **inferred**, no honest drive was measured against
+  it). A join or a profile change with a car not in the table
+  is refused (`RefuseReason::BadCar`, `ErrorCode::BadCar`); every pose of the player, in a race and in the world, is
+  held to its car's speed (never above `max_speed_mps`, 150 m/s). Without game data the server knows no car: every
+  car number is taken and the server-wide limit holds.
+- **Poses** are range checked on decoding (finite, coordinates within 100 km, speeds within 1000 m/s, rpm, spin; a
+  pose that fails is a malformed message) and on the server: in the shared world, steering outside -1..1, pedals
+  outside 0..1 (the game clamps both before it sends) or an orientation that is not a unit quaternion
+  (`Violation::Range`), a speed above the car's, a jump farther than the speed allows in the time since on the
+  server's clock (a teleport), and more than `world_reset_burst` resets (10, back at 10 a minute) are flagged. A
+  flagged world pose is not relayed. Flags count at most once per `flag_cooldown_us` (1 s), so a burst of glitches is
+  one flag; at `max_flags` (3) the player is taken out of the world (`Removed(Flagged)`) and its name and key are
+  barred from the world for `world_bar_us` (10 minutes; `Refused(Removed)`, `Kicked(Barred)`). Races keep their own
+  checks ([Fair play](../playing/online.md#fair-play)): there a flagged pose is still relayed and the result is marked.
+- **Rates.** Every connection has its own limits: control messages (15 a second, a burst of 30; 60 over the limit is
+  a kick), poses (the hello's rate and a little more; eight times the rate for a second is a kick), clock pings,
+  lobby messages, quick chat and chat lines. Joins have a step budget and a cap, addresses a handshake and a try
+  limit (three join-code tries under way or wrong from one address lock it out for 10 minutes), game codes a lockout.
+- **Results** come from the server's clock and its view of the race: the go time is the server's, a finish time is
+  held to the time since go (`finish_tolerance_ms`, `finish_drift_permille`), to the track's minimum lap time and the
+  distance the positions covered, a drift score to `max_score_per_s`. Boards built from them are this server's only,
+  not verified worldwide (verified play is a different thing: [Verified-play server](#verified-play-server---verified)).
+- **Keys.** A game proves a player key on its connection by signing the connection's TLS binding
+  (`ClientMsg::ChatKey`; one key per connection, a second proof is ignored, a proof for another connection is a
+  strike). Rooms see a key when chat is on; the shared world asks every player for one within `--world-key-wait`.
+  A key on the ban list (`--ban`, the ban file) is taken off the server as soon as it proves itself, and at once when
+  it is banned while connected; a kicked key is barred for `kick_bar_us` (10 minutes). **A new key is a new player**:
+  a ban stops a key, not a person, and a player who makes a new key comes back as a stranger. A room's host keeps
+  its own tools (kick, mute, let back in); the operator's work on the whole server.
+- **Names** pass the remote-text rule (the native font's characters) and, with `--name-filter`, the operator's word
+  list. A name is not an identity: two servers, or one server on two days, can see the same name for two people.
+
+`crates/ob-server/tests/trust.rs` holds these rules: out-of-range poses, teleports and removal with the bar, a burst
+of bad poses as one flag, speeds against the car table, the reset rate, pose and message floods, the car table and the
+name filter on every way in, bans from the config, the ban file's bans and kicks while the server runs, the world's
+key wait and one key per connection. `crates/ob-operator/tests/time_trial.rs` builds the car table from a real copy.
 
 ## Network
 
