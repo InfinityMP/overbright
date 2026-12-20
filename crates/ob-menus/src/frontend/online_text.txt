@@ -51,7 +51,6 @@ server.connect_anyway = Connect anyway
 server.back = Back
 server.choose_profile = Choose profile
 server.no_profile = You need a career profile to bring to a server. Make one in the Profile Manager first.
-server.ready = {profile} is ready for {server}.^Your key on this server: {key}
 server.key_unusable = Your key for this server could not be read or made. See the log.
 server.ok = OK
 # The Servers screen (#766)
@@ -103,3 +102,8 @@ internet.name_taken = That name is taken in that game: pick another.
 internet.bad_name = That name is not allowed.
 internet.removed = You were removed from that game and cannot come back while it lasts.
 internet.refused = The server refused the request.
+#
+# The Online Main Menu (#769): the status line under the title and the lost-connection notice.
+online_main.status = {server}
+online_main.status_count = {server} - {players} players online
+online_main.lost = The connection to {server} was lost. You are back at your list of servers.

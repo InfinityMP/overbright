@@ -27,6 +27,7 @@ mod lan_create;
 mod lan_internet;
 mod lan_lobby;
 mod servers;
+mod online_main;
 #[cfg(test)]
 mod lan_room;
 // #754: the lobby's failure cases (wrong code, full room, host gone) and its screens with online off.

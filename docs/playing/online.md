@@ -195,6 +195,11 @@ With a server set up:
   game's own 1/60 s clock (the same at any frame rate), the race and the results, chat. The server keeps the room, and
   hands it to the next player when the host leaves; the game ends with its last player and its code stops working.
 - What the server and its other players see is what the note above says: your name, your car and your address.
+## The Online tab and its main menu
+
+With **Online play** off (the default) the game's Online tab is the original's: "Initializing network ...", the EA login screens and the message that the connection to the EA server was lost. Nothing else happens and no connection is made.
+
+With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: today **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server. The Server Lobby itself, with its players, lobbies and chat, comes in a following step of the online tab (#773).
 
 ## The Game Room
 

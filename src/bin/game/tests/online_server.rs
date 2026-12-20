@@ -48,6 +48,17 @@ fn said(game: &Game) -> String {
     }
 }
 
+/// The connect went through: the Online Main Menu for `ADDR` with `profile` brought.
+fn entered(game: &Game, profile: &str) {
+    entered_on(game, ADDR, profile)
+}
+
+fn entered_on(game: &Game, addr: &str, profile: &str) {
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::OnlineMain))), "the Online Main Menu");
+    let s = game.fe.online_main.as_ref().expect("the shell's state");
+    assert_eq!((s.server.as_str(), s.profile.as_str(), s.connected), (addr, profile, true));
+}
+
 fn at_main(game: &Game) -> bool {
     matches!(game.mode, Mode::Menu(Menu::Servers(_)))
 }
@@ -60,7 +71,7 @@ fn a_changed_key_stops_at_a_blocking_question_and_back_keeps_nothing() {
     profile_on_disk("ANN");
     // The pinned key answers: no question, on to the profile (one profile: skipped) and the lobby's hand-over.
     connect(&mut game, &d, Some(OLD), Ok(Probe::Reached { cert: OLD }));
-    assert!(said(&game).contains("ANN is ready for 203.0.113.5:27040"), "{}", said(&game));
+    entered(&game, "ANN");
     // Another key: the question, Back focused; the dialog names both fingerprints and both answers.
     for back in [Key::Back, Key::Accept] {
         connect(&mut game, &d, Some(OLD), Ok(Probe::CertChanged { seen: NEW }));
@@ -84,17 +95,16 @@ fn a_changed_key_stops_at_a_blocking_question_and_back_keeps_nothing() {
     connect(&mut game, &d, Some(OLD), Ok(Probe::CertChanged { seen: NEW }));
     key(&mut game, Key::Left);
     key(&mut game, Key::Accept);
-    assert!(said(&game).contains("ANN is ready"), "{}", said(&game));
+    entered(&game, "ANN");
     let r = Remembered::load(&d);
     assert_eq!(r.pin_for(ADDR, Some(OLD)), Some(NEW));
     // Next time the launcher still passes the old pin: the new key is the one in force, so no question.
     connect(&mut game, &d, Some(OLD), Ok(Probe::Reached { cert: NEW }));
-    assert!(said(&game).contains("ANN is ready"));
-    // The player's key is per server key: the new one has a key of its own, and its fingerprint is what was shown.
+    entered(&game, "ANN");
+    // The player's key is per server key: the new one has a key of its own.
     let store = ob_net::player_key::KeyStore::new(d.join(KEYS_DIR));
     let (old_fp, new_fp) = (store.existing(&OLD).unwrap().unwrap().fingerprint(), store.existing(&NEW).unwrap().unwrap().fingerprint());
     assert_ne!(old_fp, new_fp);
-    assert!(said(&game).contains(&new_fp));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -105,7 +115,7 @@ fn the_first_answer_is_pinned_and_a_failure_is_said() {
     let mut game = Game::new().unwrap();
     profile_on_disk("ANN");
     connect(&mut game, &d, None, Ok(Probe::Reached { cert: OLD }));
-    assert!(said(&game).contains("ANN is ready"));
+    entered(&game, "ANN");
     assert_eq!(Remembered::load(&d).pin_for(ADDR, None), Some(OLD));
     // From then on another key is the question even though the launcher passes no pin.
     connect(&mut game, &d, None, Ok(Probe::Reached { cert: NEW }));
@@ -140,13 +150,13 @@ fn the_profile_is_chosen_once_per_server_and_remembered() {
     connect(&mut game, &d, Some(OLD), Ok(Probe::Reached { cert: OLD }));
     key(&mut game, Key::Down);
     key(&mut game, Key::Accept);
-    assert!(said(&game).contains("BOB is ready"), "{}", said(&game));
+    entered(&game, "BOB");
     assert_eq!(profiles::current_name().as_deref(), Some("BOB"));
     let r = Remembered::load(&d);
     assert_eq!((r.last_server.as_deref(), r.profile_for(ADDR)), (Some(ADDR), Some("BOB")));
     // Next connect: skipped, BOB again.
     connect(&mut game, &d, Some(OLD), Ok(Probe::Reached { cert: OLD }));
-    assert!(said(&game).contains("BOB is ready"));
+    entered(&game, "BOB");
     // Another server: the list, at the loaded profile; picking another profile asks the original's load question
     // (No focused); No goes back to the list, Yes loads it.
     let other = ServerEntry { addr: "198.51.100.7:27040".parse().unwrap(), cert: Some(NEW) };
@@ -164,7 +174,7 @@ fn the_profile_is_chosen_once_per_server_and_remembered() {
     key(&mut game, Key::Accept);
     key(&mut game, Key::Left);
     key(&mut game, Key::Accept);
-    assert!(said(&game).contains("CY is ready"), "{}", said(&game));
+    entered_on(&game, "198.51.100.7:27040", "CY");
     assert_eq!(profiles::current_name().as_deref(), Some("CY"));
     let r = Remembered::load(&d);
     assert_eq!(r.last_server.as_deref(), Some("198.51.100.7:27040"));

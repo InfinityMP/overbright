@@ -40,8 +40,12 @@ fn key(game: &mut Game, k: Key) {
     game.menu_key(k).unwrap();
 }
 
+/// Online: "Initializing network ..." first, then its next tick hands over to the Servers screen (#738's flow).
 fn open_tab(game: &mut Game) {
     game.act(Action::Online, MenuKind::Main).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::IspConnect(_))), "Initializing network first");
+    game.mode = Mode::Menu(Menu::IspConnect(game.now() - ISP_TRY_MS));
+    game.menu_tick();
 }
 
 fn type_text(game: &mut Game, t: &str) {
@@ -63,7 +67,7 @@ fn stored(d: &std::path::Path) -> Vec<String> {
 fn online_off_the_online_tab_is_the_originals_and_opens_nothing() {
     let before = ob_net::network_attempts_here();
     let mut game = Game::new().unwrap();
-    open_tab(&mut game);
+    game.act(Action::Online, MenuKind::Main).unwrap();
     assert!(matches!(game.mode, Mode::Menu(Menu::IspConnect(_))));
     for _ in 0..40 {
         game.step_for(1.0 / 60.0).unwrap();

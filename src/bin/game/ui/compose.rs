@@ -104,6 +104,11 @@ impl Game {
                     ),
                     None => m.quads(&self.game_data.assets, menu_profile, now),
                 };
+                if *kind == MenuKind::OnlineMain
+                    && let Some(text) = self.online_main_status()
+                {
+                    quads.extend(screens::online_main_status_quads(&self.game_data.assets, &text));
+                }
                 if *kind == MenuKind::PerfPackage
                     && m.selected == 0
                     && let Some(list) = &self.shop.perf_parts

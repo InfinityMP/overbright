@@ -25,11 +25,8 @@ impl Game {
             },
             // Online (0x4AECB0 → UI_Main's 0xD05FC3A3, 0x4F98B0): game
             // mode 8 and the online flow's first screen, UI_OLISPConnect.
-            // Online play on (the launcher's switch): the player's own list of servers (#766).
-            Action::Online if self.online_on() => {
-                self.race_flow.game_mode = 8;
-                self.servers_open(now)
-            }
+            // Online play on too: the same "Initializing network ..." screen first; its tick hands over to the player's own
+            // list of servers (#766, `online_after_network`, #738's flow). Online off: on to EA Login.
             Action::Online => {
                 self.race_flow.game_mode = 8;
                 Mode::Menu(Menu::IspConnect(now))
@@ -57,7 +54,7 @@ impl Game {
             // UI_Main's Options (0x4AECE0): the save-point snapshot
             // (0x52A470(0)) and the save-prompts option kept (0x836360).
             Action::Options => {
-                if kind == MenuKind::Main {
+                if matches!(kind, MenuKind::Main | MenuKind::OnlineMain) {
                     self.take_snapshot(false);
                     self.fe.options_prompts = self.settings.save_prompts;
                     // No profile: the snapshot is of the memory state, so

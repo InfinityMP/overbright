@@ -336,6 +336,7 @@ impl Game {
             Mode::Menu(Menu::Icons(_, kind)) => matches!(
                 kind,
                 MenuKind::Main
+                    | MenuKind::OnlineMain
                     | MenuKind::Career
                     | MenuKind::Options
                     | MenuKind::Profile
