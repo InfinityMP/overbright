@@ -9,7 +9,8 @@ no list, and players type the address of the server they want.
 Tell your players what you keep (below: almost nothing) and keep the server up to date. For time trials and a daily run
 there is a different kind of server, [the verified-play server](running-a-server.md); its set-up (user, folders, unit
 file, container) is the same, and this page says only what differs. The options one by one are in
-[ob-server.md](developing/ob-server.md); the messages in [the room protocol](developing/room-protocol.md).
+[ob-server.md](developing/ob-server.md); the messages in [the room protocol](developing/room-protocol.md). For a short-lived server for testing a build with
+friends (a pinned build, a smoke case, a wipe) see [running a test server](testing-an-online-test-server.md).
 
 ## What you need
 

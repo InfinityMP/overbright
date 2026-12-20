@@ -36,6 +36,7 @@ pub mod rendezvous;
 pub mod run_store;
 mod server;
 mod traffic;
+pub mod smoke;
 #[cfg(feature = "store")]
 pub mod trials;
 mod world;

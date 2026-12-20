@@ -76,6 +76,9 @@ fn main() {
         ["room-flood", jc, game, secs] => room(jc, Some(game), secs, None, Role::Flood),
         ["room-silent", jc, game, secs] => room(jc, Some(game), secs, None, Role::Silent),
         ["room-create", jc] => room(jc, None, "0", None, Role::CreateOnly),
+        ["hold", jc, build, secs] => hold(jc, build, secs),
+        ["smoke", jc] => smoke(jc, "rv-probe"),
+        ["smoke", jc, build] => smoke(jc, build),
         ["world", code, n, secs] => world(code, n, secs, "sim", "10", &|| None),
         ["world", code, n, secs, prefix] => world(code, n, secs, prefix, "10", &|| None),
         ["world", code, n, secs, prefix, spacing] => world(code, n, secs, prefix, spacing, &|| None),
@@ -128,6 +131,51 @@ fn host(rv: &str, port: &str, secs: &str, wish: Option<&str>, relay: bool) {
 
 fn parse_room(code: &str) -> JoinTarget {
     JoinTarget::parse(code).unwrap_or_else(|e| die(&format!("bad code: {e}")))
+}
+
+/// The test server's smoke case (#783, `ob_server::smoke`): prints one `SMOKE step ok|SKIP|FAIL ...` line per step and
+/// `SMOKE-OK` or `SMOKE-FAIL`; exits 1 on a failure.
+fn smoke(jc: &str, build: &str) {
+    let JoinTarget::Direct(code) = parse_room(jc) else { die("not the server's join code") };
+    let steps = ob_server::smoke::run(&code, build);
+    for s in &steps {
+        println!("{}", s.line());
+    }
+    if ob_server::smoke::passed(&steps) {
+        println!("SMOKE-OK");
+    } else {
+        println!("SMOKE-FAIL");
+        std::process::exit(1);
+    }
+}
+
+/// One game that joins a room and stays (#783): prints `JOINED`, then `CLOSED <what the game would show>` when the server
+/// ends the connection (a reset notice arrives as `KICKED <text>`), or `STAYED` when `secs` pass first.
+fn hold(jc: &str, build: &str, secs: &str) {
+    use ob_net::{Client, ClientEvent, ClientOptions, JoinRequest};
+    use ob_net_proto::{KickReason, Profile, ServerMsg};
+    let JoinTarget::Direct(code) = parse_room(jc) else { die("not the server's join code") };
+    let secs: u64 = secs.parse().unwrap_or_else(|_| die("bad seconds"));
+    let req = JoinRequest { room: "hold".into(), profile: Profile { name: "Holder".into(), car: 2, color: 0x336699 }, resume: None };
+    let c = Client::connect(&code, req, ClientOptions { build: build.into(), ..ClientOptions::default() }).unwrap_or_else(|e| die(&format!("connect: {e}")));
+    let end = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < end {
+        for e in c.poll_events() {
+            match e {
+                ClientEvent::Msg(ServerMsg::Joined { .. }) => println!("JOINED"),
+                ClientEvent::Msg(ServerMsg::Kicked(KickReason::Other(t))) => println!("KICKED {t}"),
+                ClientEvent::Msg(ServerMsg::Kicked(k)) => println!("KICKED {k:?}"),
+                ClientEvent::Msg(ServerMsg::Refused(why)) => println!("REFUSED {why:?}"),
+                ClientEvent::Closed(why) => {
+                    println!("CLOSED {why}");
+                    return;
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("STAYED");
 }
 
 fn lookup(rv: &str, room: ob_net::RoomId) -> Option<ob_net::rendezvous::Found> {

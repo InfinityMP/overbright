@@ -78,7 +78,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]] [--traffic shared|ghost|local] [--hub]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]] [--traffic shared|ghost|local] [--hub] [--accept-build BUILD]... [--reset-notice-file FILE]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -122,6 +122,8 @@ fn usage() -> ! {
          --traffic MODE     free roam's traffic for nearby players: shared (default; the same cars for all), ghost\n                     (shared, but cars go through each other) or local (each player its own, as offline)\n  \
          --hub              the Server Lobby: who is on the server, the lobby games pushed to it, and invites\n  \
          --config FILE      read settings from FILE (name = value lines; the options without the dashes); the command line wins\n  \
+         --accept-build B   a test server: take only build B (repeat for more); another build is refused with words naming B\n  \
+         --reset-notice-file F  a test server: on stop, the first line of F is what players' games show as the reason (a wipe's notice)\n  \
          --check-config     read the settings, say what would run, and stop\n  \
          --chat-ban-file F  the ban list: one key fingerprint a line, # comments\n  \
          --chat-burst N, --chat-window-secs N  chat lines a player may send per window (default 4 per 8 s)\n  \
@@ -270,6 +272,21 @@ fn main() {
                 cfg.countdown_us = (s * 1.0e6) as u64;
             }
             "--no-chat" => cfg.chat = false,
+            // A test server (#783): the builds it takes, and the notice file a wipe leaves for the players.
+            "--accept-build" => {
+                use ob_net_proto::Validate;
+                let b = val();
+                if b.is_empty() || (ob_net_proto::ClientMsg::Hello { version: 0, build: b.clone() }).validate().is_err() {
+                    usage()
+                }
+                let shown = ob_net_proto::ServerMsg::Refused(ob_net_proto::RefuseReason::Other(format!("This test server takes only build {b}: install that build.")));
+                if shown.validate().is_err() {
+                    eprintln!("ob-server: --accept-build {b}: the name is too long, or holds characters a game cannot show");
+                    std::process::exit(2);
+                }
+                cfg.accept_builds.push(b);
+            }
+            "--reset-notice-file" => cfg.reset_notice_file = Some(val().into()),
             "--game-rooms" => cfg.game_rooms = true,
             "--max-games" => cfg.max_rooms = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--rooms-per-address" => cfg.game_limits.per_addr = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
