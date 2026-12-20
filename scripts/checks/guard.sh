@@ -13,7 +13,7 @@
 #                           counts as progress, never toward the limit, so a hang is caught and a runaway compiler in
 #                           the server is not (the wasm32 build there is small; release_features is the one at risk).
 #                           A starved tree still gets CPU ticks and so counts as alive; a tree something stopped (SIGSTOP:
-#                           the lead's disk drain pauses compilers for up to 15 minutes) is paused, not hung. Its wall
+#                           the disk drain pauses compilers for up to 15 minutes) is paused, not hung. Its wall
 #                           time is unlimited.
 # The reason of a kill is printed to stderr (the step's log): "guard: …". Poll step GUARD_POLL seconds (default 5).
 set -u

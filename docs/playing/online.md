@@ -768,7 +768,7 @@ game; how it works is in [Running ob-server, Trust model](../developing/ob-serve
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol (0.13 speaks version 4; 0.12 spoke 3); a game with
+- All players need a release with the same online protocol (0.14 speaks version 5; 0.13 spoke 4); a game with
   another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
@@ -796,14 +796,14 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 
 - Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- Lobby games beyond your own network, through a server: #764. Every game in the list asks for its join code today,
-  open or not. A list of servers, Quick match and an Online tab: #738.
-- Many players at once, beyond eight: #793, #794.
+- Quick match: #738.
+- More than eight players in a race: a race grid has eight slots. The shared world holds many more players than that
+  (64 unless its operator sets another number, measured with 256: #793).
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
   ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
   not verified.
-- No collisions between players, no spectating, no voice chat, no shared traffic and no PCP or IPv6 port
-  opening: #616.
+- No collisions between players, no spectating, no voice chat, no shared traffic outside a server's shared world
+  and no PCP or IPv6 port opening: #616.
 
 ## When something does not work
 
