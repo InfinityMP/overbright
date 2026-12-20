@@ -167,3 +167,13 @@ pub(crate) fn frame_trace(game: &Game, poses: &crate::render::snapshot::FramePos
         t.z
     );
 }
+
+/// The shared-traffic trace's tap (`traffic_tap`): the cars this game sends as the owner.
+pub(crate) fn traffic_out(batches: &[(f64, Vec<ob_world::traffic::shared::SharedCarState>)]) {
+    super::traffic_tap::out(batches);
+}
+
+/// The shared-traffic trace's tap: the cars this game receives from the server.
+pub(crate) fn traffic_in(batches: &[(f64, Vec<ob_net_proto::SharedCar>)]) {
+    super::traffic_tap::received(batches);
+}
