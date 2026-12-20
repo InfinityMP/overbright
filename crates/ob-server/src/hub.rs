@@ -231,6 +231,13 @@ pub struct ServerConfig {
     /// playing gets here. 0: off (the default; a game that hosts keeps its players however quiet). `ob-server` runs
     /// with 60 s.
     pub idle_timeout_us: u64,
+    /// How long the server waits for a connection it closes to take the last bytes (a kick notice, a refusal) before it
+    /// closes it hard. Tests that run the server and its clients in one process on a loaded machine give it seconds.
+    pub close_wait_us: u64,
+    /// How long the server lets a closing connection's reader take what it was sent after the connection has
+    /// acknowledged it, before it closes the connection (an acknowledged stream is lost when the close arrives before the
+    /// reader has taken it). 0 (the default): at once. Tests with both ends in one process give it a moment.
+    pub close_linger_us: u64,
     /// Run the shared world (#759, [`features::WORLD`]): free roam with no host, in instances. A game that hosts has
     /// none (default off); `ob-server --world` runs one.
     pub world: bool,
@@ -442,6 +449,8 @@ impl Default for ServerConfig {
             player_burst_bytes: 16 * 1024,
             max_message: MAX_CONTROL,
             idle_timeout_us: 0,
+            close_wait_us: 500_000,
+            close_linger_us: 0,
             world: false,
             world_capacity: 64,
             world_instances: 4,

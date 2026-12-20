@@ -701,6 +701,10 @@ impl Net {
                 // The session must outlive this game (#718): the server prepares its handover while everybody is connected
                 // (a reachable successor, its key's fingerprint held by every player, the meeting server's token).
                 s.config = ServerConfig { tracks, prepare_handover: true, ..ServerConfig::default() };
+                #[cfg(all(test, feature = "dev-harness"))]
+                {
+                    s.config = crate::tests::patient_cfg(s.config);
+                }
                 // The local network's questions (#744, #747): on the discovery port (tests: one of their own).
                 s.discovery = Some(crate::menus::lan_lobby::discovery_port());
                 // Tests host on any free port (0): unless the test named a discovery port of its own, their LAN discovery
@@ -1385,6 +1389,10 @@ impl Net {
     /// The host's server went quiet (about two seconds without a word, a pose or a clock answer: a killed game or a
     /// pulled cable): the others carry on without it.
     fn watch_host(&mut self) {
+        #[cfg(all(test, feature = "dev-harness"))]
+        if crate::tests::just_stalled() {
+            return;
+        }
         if matches!(self.link, Link::Online) && self.client.silent_for() >= HOST_SILENT && self.can_carry_on() {
             self.begin_failover(false);
         }
@@ -1397,6 +1405,10 @@ impl Net {
         let successor = self.name_of(info.player);
         let mut server = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), self.standby.unwrap_or(DEFAULT_PORT)));
         server.config = ServerConfig { tracks: self.tracks.clone(), prepare_handover: true, ..ServerConfig::default() };
+        #[cfg(all(test, feature = "dev-harness"))]
+        {
+            server.config = crate::tests::patient_cfg(server.config);
+        }
         // Tests: the successor's LAN discovery answers on any free port, not the fixed one other test runs on this
         // machine would meet. The shipped game's successor answers on 27021 like any host.
         #[cfg(test)]

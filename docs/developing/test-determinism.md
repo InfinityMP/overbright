@@ -124,6 +124,16 @@ in force; regression test
   inline render jobs or the preloads. `tests::streak_ticks::a_redrawn_frame_is_the_same_image`
   draws it 2000 more times (a few seconds); the checks and parity gates already ran with DCC
   off (docs/developing/perf-gates.md, "Determinism notes").
+* Online tests (a game and its server, or two games, in one process): a connection's waits are wall clock, and a
+  machine that does not run the test process for a few seconds (a loaded gate, a debugger) stops both ends at once, which
+  a lost server cannot be told from. Never budget a wait by `Instant::now() + 8 s`: use `tests::Wait` (a budget that does
+  not run through a stall: a gap of over 250 ms between two looks counts as 250 ms). The process's connections get
+  `tests::PATIENCE` from `Game::new` (`ob_net::set_test_idle`: QUIC's idle time; `tests::patient_cfg` for a test
+  server: its hello and join steps and its wait for a closing connection), and the game's own waits for a server (the
+  Server Lobby's entry, the look-up, the world's entry, the host's silence) do not count the time a stall took
+  (`tests::note_step`, `stall_credit`, `just_stalled`). A test of the lost or silent peer itself takes
+  `tests::real_timing()` after the serial lock. Reproduce with SIGSTOP of the test process (your own PID) for 9 s once its
+  first UDP sockets are open. Product timeouts are untouched (`ServerConfig::close_wait_us` defaults to its old 500 ms).
 * Read a drawn frame back only after `WindowState::settle`: the frame's
   last command buffers are submitted from a worker (`FrameEnd`), so a
   read-back queued right after `draw` can copy the target before them and

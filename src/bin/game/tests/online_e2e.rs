@@ -1,6 +1,7 @@
 //! Online play end to end on loopback (experimental): a server, game clients (the transport adapter, and a real
 //! `Game` where the player's files are there), poses through ob-presence, and a sprint from the pick to the results.
 
+use super::Wait;
 use crate::online_net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::Stage;
 use crate::*;
@@ -79,6 +80,7 @@ pub(super) fn start_server() -> (ob_server::ServerHandle, JoinCode) {
     s.config.countdown_us = 600_000;
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     (h, code)
@@ -133,6 +135,7 @@ pub(super) fn hosting(name: &str) -> (Bot, JoinCode) {
     s.discovery = None;
     s.max_per_ip = 16;
     s.config.prepare_handover = true;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();
@@ -146,9 +149,9 @@ pub(super) fn hosting(name: &str) -> (Bot, JoinCode) {
 
 /// Ticks every bot at 60 Hz until `done` or `secs` pass.
 pub(super) fn run(bots: &mut [&mut Bot], secs: u64, mut done: impl FnMut(&mut [&mut Bot]) -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(secs);
+    let mut end = Wait::secs(secs);
     let mut x = 0.0f32;
-    while Instant::now() < end {
+    while !end.out() {
         x += 0.33;
         for b in bots.iter_mut() {
             b.pump(Some(&car_at(x)));
@@ -179,8 +182,8 @@ fn a_jump_reaches_the_other_player_as_a_snap_never_a_glide() {
     let mut x = 0.0f32;
     let (mut drawn, mut paused_seen, mut far_seen) = (0, false, false);
     for (secs, y, dx, activity) in phases {
-        let end = Instant::now() + Duration::from_secs_f64(secs);
-        while Instant::now() < end {
+        let mut end = Wait::secs_f(f64::from(secs));
+        while !end.out() {
             let moving = activity != Activity::Paused;
             if moving {
                 x += 0.33;
@@ -354,6 +357,7 @@ fn a_room_holds_eight_players_and_refuses_the_ninth() {
     s.discovery = Some(0);
     s.max_per_ip = 32;
     s.limits.handshake_burst = 32;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     let mut bots: Vec<Bot> = Vec::new();
@@ -410,9 +414,24 @@ fn a_leaver_disappears_for_the_others() {
     let (server, code) = start_server();
     let mut a = Bot::join("Ann", &code, 0);
     let mut b = Bot::join("Bob", &code, 1);
-    assert!(run(&mut [&mut a, &mut b], 10, |x| x[0].players.drawn().count() == 1));
+    assert!(
+        run(&mut [&mut a, &mut b], 10, |x| x[0].players.drawn().count() == 1),
+        "Bob drawn for Ann: {} players known, link {:?}/{:?}, ann {:?}, bob {:?}",
+        a.players.len(),
+        a.net.link,
+        b.net.link,
+        a.events,
+        b.events
+    );
     b.net.client().close();
-    assert!(run(&mut [&mut a], 10, |x| x[0].players.drawn().count() == 0 && x[0].net.player_count() == 1));
+    assert!(
+        run(&mut [&mut a], 10, |x| x[0].players.drawn().count() == 0 && x[0].net.player_count() == 1),
+        "Bob gone for Ann: {} drawn, {} players, link {:?}, ann {:?}",
+        a.players.drawn().count(),
+        a.net.player_count(),
+        a.net.link,
+        a.events
+    );
     drop((a, b));
     server.stop();
 }
@@ -449,8 +468,8 @@ fn the_game_hosts_a_sprint_with_a_bot() {
     assert!(game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online), "the host is online");
     let mut bot = Bot::join("Guest", &code, 2);
     let mut pump = |game: &mut Game, bot: &mut Bot, secs: f32, mut done: &mut dyn FnMut(&Game, &Bot) -> bool| -> bool {
-        let end = Instant::now() + Duration::from_secs_f32(secs);
-        while Instant::now() < end {
+        let mut end = Wait::secs_f(f64::from(secs));
+        while !end.out() {
             game.step_for(1.0 / 60.0).unwrap();
             bot.pump(Some(&car_at(5.0)));
             if done(game, bot) {
@@ -613,9 +632,9 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         } else {
             super::lan_create::create_with(&mut game, Some("Hub race"), mode, false, false, 4);
         }
-        let end = Instant::now() + Duration::from_secs(10);
+        let mut end = Wait::secs(10);
         while !matches!(game.mode, Mode::Menu(Menu::LanRoom(_))) {
-            assert!(Instant::now() < end, "no room");
+            assert!(!end.out(), "no room");
             game.step_for(1.0 / 60.0).unwrap();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -679,8 +698,8 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
     }
     let mut seen = Seen::default();
     let mut play = |game: &mut Game, bot: &mut Bot, secs: f32, done: &mut dyn FnMut(&Game, &Bot, &Seen) -> bool| {
-        let end = Instant::now() + Duration::from_secs_f32(secs);
-        while Instant::now() < end {
+        let mut end = Wait::secs_f(f64::from(secs));
+        while !end.out() {
             if let Some(w) = (last + frame).checked_duration_since(Instant::now()) {
                 std::thread::sleep(w);
             }
@@ -1173,8 +1192,8 @@ pub(super) fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let mut bot = Bot::join("Guest", &code, 2);
-    let end = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < end {
+    let mut end = Wait::secs(30);
+    while !end.out() {
         game.step_for(1.0 / 60.0).unwrap();
         bot.pump(Some(&car_at(5.0)));
         if game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2) && bot.players.drawn().count() == 1 {
@@ -1188,8 +1207,8 @@ pub(super) fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
 
 /// Steps the game and the bot at 60 Hz for up to `secs` or until `done`.
 pub(super) fn play_until(game: &mut Game, bot: &mut Bot, secs: f32, mut done: impl FnMut(&mut Game, &mut Bot) -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs_f32(secs);
-    while Instant::now() < end {
+    let mut end = Wait::secs_f(f64::from(secs));
+    while !end.out() {
         game.step_for(1.0 / 60.0).unwrap();
         bot.pump(Some(&car_at(5.0)));
         if done(game, bot) {
@@ -1389,8 +1408,8 @@ fn play_until_with(
     mut drive: impl FnMut(&mut Game, &mut Bot),
     mut done: impl FnMut(&mut Game) -> bool,
 ) -> bool {
-    let end = Instant::now() + Duration::from_secs_f32(secs);
-    while Instant::now() < end {
+    let mut end = Wait::secs_f(f64::from(secs));
+    while !end.out() {
         game.step_for(1.0 / 60.0).unwrap();
         drive(game, bot);
         if done(game) {
@@ -1467,9 +1486,9 @@ fn the_host_lets_a_removed_player_back_in_from_the_pause_menu() {
     let mut fast = car_at(5.0);
     fast.speed = 400.0;
     fast.velocity = [400.0, 0.0, 0.0];
-    let end = Instant::now() + Duration::from_secs(60);
+    let mut end = Wait::secs(60);
     let mut host_told = false;
-    while Instant::now() < end && !host_told {
+    while !end.out() && !host_told {
         game.step_for(1.0 / 60.0).unwrap();
         bot.pump(Some(&fast));
         host_told = game.online_play.net.as_ref().is_some_and(|n| n.barred() == ["guest"]);
@@ -1497,8 +1516,8 @@ fn the_host_lets_a_removed_player_back_in_from_the_pause_menu() {
     }
     assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "the pause menu again");
     let mut told = false;
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && !told {
+    let mut end = Wait::secs(20);
+    while !end.out() && !told {
         game.step_for(1.0 / 60.0).unwrap();
         told = game.online_play.net.as_ref().is_some_and(|n| n.barred().is_empty());
         std::thread::sleep(Duration::from_millis(8));
@@ -1555,6 +1574,7 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
     s.config.load_timeout_us = 3_000_000;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     let mut ann = Bot::join("Ann", &code, 0);
@@ -1572,8 +1592,8 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
         cid.pump(Some(&car_at(9.0)));
         std::thread::sleep(Duration::from_millis(8));
     };
-    let end = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3) {
+    let mut end = Wait::secs(30);
+    while !end.out() && !game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3) {
         step(&mut game, &mut ann, &mut cid);
     }
     assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "all three are in the room");
@@ -1599,8 +1619,8 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     let (na, nc) = (ann.events.len(), cid.events.len());
     ann.net.pick_race(setup);
     let (mut go, mut loaded) = (None, false);
-    let end = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < end && go.is_none() {
+    let mut end = Wait::secs(30);
+    while !end.out() && go.is_none() {
         step(&mut game, &mut ann, &mut cid);
         assert_eq!(game.online_play.stage, Stage::None, "the busy guest is not pulled in");
         assert!(busy_still(&game), "its screen is untouched");
@@ -1618,15 +1638,15 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
         ann.events[na..].iter().any(|e| matches!(e, NetEvent::SatOut { name, activity, .. } if name == "Guest" && Some(*activity) == told)),
         "the host is told the guest sat out and why"
     );
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end && ann.net.server_time_us() < go + 2_000_000 {
+    let mut end = Wait::secs(10);
+    while !end.out() && ann.net.server_time_us() < go + 2_000_000 {
         step(&mut game, &mut ann, &mut cid);
     }
     ann.net.finish_value(RaceValue::Time(1_900));
     cid.net.finish_value(RaceValue::Time(2_100));
     let mut lines = Vec::new();
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && lines.is_empty() {
+    let mut end = Wait::secs(20);
+    while !end.out() && lines.is_empty() {
         step(&mut game, &mut ann, &mut cid);
         lines = ann.events[na..]
             .iter()
@@ -1648,8 +1668,8 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     }
     let nc = cid.events.len();
     ann.net.pick_race(setup);
-    let end = Instant::now() + Duration::from_secs(60);
-    while Instant::now() < end && !matches!(game.online_play.stage, Stage::Ready { .. }) {
+    let mut end = Wait::secs(60);
+    while !end.out() && !matches!(game.online_play.stage, Stage::Ready { .. }) {
         step(&mut game, &mut ann, &mut cid);
         if cid.events[nc..].iter().any(|e| matches!(e, NetEvent::Load { .. })) {
             cid.net.race_ready();
@@ -1734,14 +1754,15 @@ fn the_host_is_told_when_its_code_is_renewed() {
     s.accept_long_codes = false;
     // All tries come from 127.0.0.1 here; through a relay they would come from one address too.
     s.limits = ob_net::Limits { failures_per_address: 100, ..ob_net::Limits::default() };
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let own = h.join_code(lo);
     let text = own.to_text();
     let (mut net, _rx) =
         Net::connect("Host", own, 0, 0, vec!["CAR".into()], Some((h, lo)), Some(text.clone())).unwrap();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while net.link != Link::Online && std::time::Instant::now() < end {
+    let mut end = Wait::secs(10);
+    while net.link != Link::Online && !end.out() {
         net.poll();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -1752,8 +1773,8 @@ fn the_host_is_told_when_its_code_is_renewed() {
         assert!(ob_net::discovery::probe(&wrong).is_err());
     }
     let mut notice = None;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while notice.is_none() && std::time::Instant::now() < end {
+    let mut end = Wait::secs(10);
+    while notice.is_none() && !end.out() {
         notice = net.poll().into_iter().find_map(|e| match e {
             NetEvent::Notice(t) if t.starts_with("Code renewed") => Some(t),
             _ => None,
@@ -1780,6 +1801,7 @@ fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
     s.discovery = None;
     s.max_per_ip = 16;
     s.config.prepare_handover = true;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();
@@ -1841,6 +1863,7 @@ fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
     s.max_per_ip = 16;
     s.config.prepare_handover = true;
     s.config.countdown_us = 600_000;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();
@@ -1949,8 +1972,8 @@ fn the_pause_menu_challenges_a_player_who_declines_then_accepts() {
     }
     let mut bot = Bot::join("Guest", &code, 2);
     let pump = |game: &mut Game, bot: &mut Bot, secs: f32, done: &mut dyn FnMut(&Game, &Bot) -> bool| -> bool {
-        let end = Instant::now() + Duration::from_secs_f32(secs);
-        while Instant::now() < end {
+        let mut end = Wait::secs_f(f64::from(secs));
+        while !end.out() {
             game.step_for(1.0 / 60.0).unwrap();
             bot.pump(Some(&car_at(5.0)));
             if done(game, bot) {

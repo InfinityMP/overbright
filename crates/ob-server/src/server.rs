@@ -569,7 +569,12 @@ async fn serve(
 ) {
     let origin = Instant::now();
     let max_conns = cfg.max_players * 2;
-    let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
+    let budget = JoinBudget {
+        step: Duration::from_micros(cfg.hello_timeout_us),
+        cap: Duration::from_micros(cfg.join_cap_us),
+        close_wait: Duration::from_micros(cfg.close_wait_us),
+        close_linger: Duration::from_micros(cfg.close_linger_us),
+    };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
     let ban_file = cfg.ban_file.clone();
     // Chat reports (#761): a sink only when the operator named a place for them; otherwise nothing is started.
@@ -774,6 +779,10 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
 struct JoinBudget {
     step: Duration,
     cap: Duration,
+    /// [`ServerConfig::close_wait_us`].
+    close_wait: Duration,
+    /// [`ServerConfig::close_linger_us`].
+    close_linger: Duration,
 }
 
 impl JoinBudget {
@@ -851,7 +860,7 @@ async fn connection(
     if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding, ip)).await.is_err() {
         return;
     }
-    let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));
+    let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx, budget.close_wait, budget.close_linger));
     let mut frames = FrameReader::new();
     let mut buf = vec![0u8; 4096];
     'main: loop {
@@ -892,11 +901,11 @@ async fn connection(
     }
     let _ = ev.send(Ev::Disconnect(cid)).await;
     // Let the writer flush what the hub queued last (a kick notice), then close.
-    let _ = tokio::time::timeout(Duration::from_millis(700), writer).await;
+    let _ = tokio::time::timeout(budget.close_wait + budget.close_linger + Duration::from_millis(200), writer).await;
     conn.close(0u32.into(), b"");
 }
 
-async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx: mpsc::Receiver<ConnOut>) {
+async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx: mpsc::Receiver<ConnOut>, close_wait: Duration, close_linger: Duration) {
     while let Some(o) = rx.recv().await {
         match o {
             ConnOut::Frame(f) => {
@@ -909,7 +918,10 @@ async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx
             }
             ConnOut::Close => {
                 let _ = send.finish();
-                let _ = tokio::time::timeout(Duration::from_millis(500), send.stopped()).await;
+                let _ = tokio::time::timeout(close_wait, send.stopped()).await;
+                if !close_linger.is_zero() {
+                    tokio::time::sleep(close_linger).await;
+                }
                 conn.close(2u32.into(), b"closed by the server");
                 break;
             }

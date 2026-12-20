@@ -32,6 +32,126 @@ pub(crate) fn patient(mut config: crate::trials::config::Config) -> crate::trial
     config
 }
 
+/// Whether the online tests run with patient waits (the default of every test process, see [`calm_net`]).
+static CALM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Every online test runs with both ends of its connections in this process, and the connections' waits are wall clock
+/// (QUIC's idle time of 6 s, the server's hello and join steps, its wait for a closing connection to take the last
+/// bytes). A machine that does not run the test process for a few seconds (a loaded gate) stops both ends at once, which
+/// a lost peer cannot be told from, and the test fails with a closed connection or a join that ran out. So the process's
+/// connections get [`PATIENCE`] (`ob_net::set_test_idle`, [`patient_cfg`]); the tests of the lost peer itself take
+/// [`real_timing`]. Called by `Game::new`, once.
+pub(crate) fn calm_net() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        ob_net::set_test_idle(Some(PATIENCE));
+        CALM.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+}
+
+/// `config` with the server's waits for the joiners and for a closing connection given patience (as they are in a test
+/// process with [`calm_net`], unless the test asked for [`real_timing`]).
+pub(crate) fn patient_cfg(mut config: ob_server::ServerConfig) -> ob_server::ServerConfig {
+    // Tests with bots and no `Game` start their server here first.
+    calm_net();
+    if CALM.load(std::sync::atomic::Ordering::SeqCst) {
+        config.hello_timeout_us = PATIENCE.as_micros() as u64;
+        config.join_cap_us = PATIENCE.as_micros() as u64;
+        config.close_wait_us = 10_000_000;
+        config.close_linger_us = 300_000;
+    }
+    config
+}
+
+/// While it lives the process's connections have the product's own waits again (QUIC's 6 s idle time, the server's
+/// 5 s hello): a test of a lost or stalled peer takes it after the serial lock, as the closing of the connection is the
+/// thing it looks at. Dropping it restores [`calm_net`]'s patience.
+pub(crate) struct RealTiming;
+
+pub(crate) fn real_timing() -> RealTiming {
+    calm_net();
+    ob_net::set_test_idle(None);
+    CALM.store(false, std::sync::atomic::Ordering::SeqCst);
+    RealTiming
+}
+
+impl Drop for RealTiming {
+    fn drop(&mut self) {
+        ob_net::set_test_idle(Some(PATIENCE));
+        CALM.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+thread_local! {
+    /// When this test thread last stepped a game, the stalls it lived through, and when the last one ended.
+    static LAST_STEP: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    static STALLED_FOR: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
+    static STALLED_AT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// A game is about to step. A gap of over a second since the thread's last step means the test process was not run (a
+/// loaded machine, a debugger) or a step took that long: the game's own wall-clock waits for the server (the Server
+/// Lobby's, the look-up's, the world entry's, the host's silence) would count it against a server that was stopped too.
+/// The gap is noted ([`stall_credit`], [`just_stalled`]).
+pub(crate) fn note_step() {
+    if !CALM.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let now = std::time::Instant::now();
+    if let Some(last) = LAST_STEP.with(|l| l.replace(Some(now))) {
+        let gap = now.saturating_duration_since(last);
+        if gap > std::time::Duration::from_secs(1) {
+            STALLED_FOR.with(|s| s.set(s.get() + gap));
+            STALLED_AT.with(|s| s.set(Some(now)));
+        }
+    }
+}
+
+/// The time this thread's test has lived through in stalls: added to a wall-clock wait of the game's.
+pub(crate) fn stall_credit() -> std::time::Duration {
+    STALLED_FOR.with(|s| s.get())
+}
+
+/// A stall ended a moment ago: what a server was silent about for the length of it is not yet a lost server.
+pub(crate) fn just_stalled() -> bool {
+    STALLED_AT.with(|s| s.get()).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(4))
+}
+
+/// A test's wait for something to happen while it steps the game: a budget of wall time that does not run during a stall
+/// of the test process. A gap between two looks at it longer than [`Wait::GAP`] (the process was not run, or a step took
+/// long on a loaded machine) counts as that much, so a wait of 10 s still lets the game and the server take 10 s of
+/// steps, whatever the machine does between them. A wait that never ends still ends, after the budget of steps.
+pub(crate) struct Wait {
+    left: std::time::Duration,
+    last: std::time::Instant,
+}
+
+impl Wait {
+    /// The longest gap between two looks that counts as it is.
+    pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(250);
+
+    pub(crate) fn secs(secs: u64) -> Wait {
+        Wait::of(std::time::Duration::from_secs(secs))
+    }
+
+    pub(crate) fn secs_f(secs: f64) -> Wait {
+        Wait::of(std::time::Duration::from_secs_f64(secs))
+    }
+
+    pub(crate) fn of(budget: std::time::Duration) -> Wait {
+        Wait { left: budget, last: std::time::Instant::now() }
+    }
+
+    /// Whether the budget is used up (each look takes the time since the last one, at most [`Wait::GAP`]).
+    pub(crate) fn out(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        let gap = now.saturating_duration_since(self.last).min(Wait::GAP);
+        self.last = now;
+        self.left = self.left.saturating_sub(gap);
+        self.left.is_zero()
+    }
+}
+
 #[cfg(test)]
 mod online_drift;
 // #791: a tuned car's look reaches the others, and what they do not know is the stock part.
