@@ -195,6 +195,7 @@ With a server set up:
   game's own 1/60 s clock (the same at any frame rate), the race and the results, chat. The server keeps the room, and
   hands it to the next player when the host leaves; the game ends with its last player and its code stops working.
 - What the server and its other players see is what the note above says: your name, your car and your address.
+- On a server you picked on the Online tab, every place you go there (the Server Lobby, its lobbies, the shared world) shows the profile you chose for that server; the online name from the Online page is used only by the LAN tab's own searches and a lobby server set up in the launcher, which have no profile to go by.
 ## The Online tab and its main menu
 
 With **Online play** off (the default) the game's Online tab is the original's: "Initializing network ...", the EA login screens and the message that the connection to the EA server was lost. Nothing else happens and no connection is made.

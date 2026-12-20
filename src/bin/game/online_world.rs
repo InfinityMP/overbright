@@ -85,13 +85,18 @@ impl Game {
         let Some(settings) = self.online_play.settings.clone() else {
             return failed(self, "Online play is off. Switch it on in the launcher.");
         };
-        if let Some(why) = settings.name_problem() {
+        // One name on one server (#768): the profile brought to it, as the Server Lobby and its lobbies use. Only a
+        // server entered with no profile name falls back to the online name, which then has to be a valid one.
+        let name = self.hub_name();
+        if home.profile.trim().is_empty()
+            && let Some(why) = settings.name_problem()
+        {
             return failed(self, &why);
         }
         let kind = if kind == WorldKind::Career && !self.shared_world_career() { WorldKind::FreeRun } else { kind };
         let server = ob_net::JoinCode { addr: link.addr, auth: ob_net::Auth::Fingerprint(link.pin()) };
         let cfg = OnlineConfig {
-            name: settings.name.trim().to_string(),
+            name,
             role: Role::World {
                 route: crate::online_internet::Route::to(server),
                 instance: None,
