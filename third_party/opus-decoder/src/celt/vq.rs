@@ -115,7 +115,9 @@ fn extract_collapse_mask(iy: &[i32], n: usize, b: usize) -> u8 {
             nonzero |= iy[i * n0 + j];
         }
         if nonzero != 0 {
-            mask |= 1 << i;
+            // libopus keeps the mask in an unsigned char, so the bit of a block past the eighth falls off. (A damaged
+            // stream can make `b` larger; the plain shift overflowed in a debug build and wrapped to a wrong bit in release.)
+            mask |= 1u8.checked_shl(i as u32).unwrap_or(0);
         }
     }
     mask
