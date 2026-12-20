@@ -66,6 +66,7 @@ pub(crate) fn exchange(
 ) {
     if let Some(s) = traffic.shared.as_mut() {
         let out = std::mem::take(&mut s.out);
+        crate::dev_hooks::traffic_out(&out.batches);
         let (group, epoch) = (s.group, s.epoch);
         for (t, cars) in out.batches {
             let sent_us = (t * 1e6) as u64 as u32;
@@ -98,6 +99,7 @@ pub(crate) fn exchange(
         let cars: Vec<SharedCarState> = handed.iter().map(car_in).collect();
         shared::cars_given(world, traffic, &cars);
     }
+    crate::dev_hooks::traffic_in(&batches);
     let Some(s) = traffic.shared.as_mut() else { return };
     if (s.clock_s - now_s).abs() > CLOCK_SNAP_S {
         s.clock_s = now_s;

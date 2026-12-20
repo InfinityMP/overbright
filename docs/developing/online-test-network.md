@@ -49,6 +49,8 @@ rules inside a container with two interfaces.
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
 | `world-16` | `ob-server` with its shared world (#759, `--world --world-capacity 16`) on the public network; 16 simulated players (`ob-rv-probe world`: real QUIC clients, no game) enter it, 8 behind each of two cone routers, and drive circles sending their pose at the server's rate for 20 s (`WORLD_SECS`). Every player is in instance 1, sees all 16 in its world updates and takes poses from the 15 others; the case reports the server's CPU and peak memory and each player's bandwidth (below) |
 | `server-world` | the Online tab on a server (#775): `ob-server --world --game-rooms` on the public network and four native games (`--flow server-world`, `src/bin/game/dev/flow/server_world.rs`, keyed as a player keys it) in containers: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile, so it enters with Career), game 3 behind another cone router (120 fps) and game 4 on the public network (200 fps). Each opens Online, types the test network's address into Add server, Refreshes (the row must read the server's name), Connects (the key question, Choose profile), enters the shared world (the entering dialog, then free roam), opens the Server Lobby (game 1 creates "Friday Sprint", game 2 joins it from the list, both chat, ready up and race; games 3 and 4 see it listed with its racers, the players "in a game" and "racing", and the lobby go), takes the lobby's Free roam into the world, sees the three others by name in instance 1 for 10 s while driving, takes Quit to Main Menu back to the Online Main Menu of the same server (the session over), and logs off to the main menu. Game 4 stays; once games 1 to 3 are done the server is stopped, and game 4 must show the note, keep driving offline (it moves), have no other cars left, and reach the main menu through Quit. The server's log counts four entries and an empty world. Nothing in the player's own folders changes |
+| `server-traffic` | shared traffic with four real games (#864): `ob-server --world --traffic shared` on the public network and four games (`--flow server-world` with `OB_SW_TRAFFIC=scenario`, same routers and rates as `server-world`: 30, 60, 120 and 200 fps) entering the world one after the other (game 1 first, so the owner; game 4 25 s late). Each game writes `trace.txt` (the traffic cars it sent and received, and what it drew on a 100 ms grid of the server's clock) and `scripts/checks/traffic_trace.py` sets the four side by side: every received car is, to the bit, the car some game sent at that send time; the cars drawn at the same grid time are the same to the bit in every game; the owner leaves and another game is the owner within 3 s; the late game has cars the owner sent before it came within 3 s; game 3, put 4 km away, is alone within 2 s and receives nothing, and is in the group again within 3 s of being put back; never two owners of one group at once. **Currently fails** (a game of the group that hits a shared car is removed by the server for sending it twice, see "The server-traffic case"), so the same scenario runs as `server-traffic-ghost` (`--traffic ghost`, no car is taken), which passes |
+| `traffic-measure` | the bandwidth and CPU with the traffic off (`--traffic local`) and on (`ghost`, and `shared` as far as it survives), four games per run, 40 s after 8 s, per game and for the server, against the protocol's budget; report-only (numbers below, "The server-traffic case") |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
 | `lan-lobby` | two native games on this machine (no containers, loopback, ports of their own) through the LAN lobby's screens: Create Game, the list, Join code, car and Ready, chat, countdown, Kick Player, and two races: Start Race, an AI-driven race in both games (host 30 fps, guest 200 fps), Event Results, Continue to the LAN Lobby, Create Game and Join code again, race again; results lists, go times, held ticks and green agree (#747-#752, #754) |
 | `lan-lobby-three` | three native games through the same screens, two runs: host 30 and guests 120 and 200 fps, then host 200 and guests 60 and 30 fps, each guest in another car; every game's results list is the same and each green falls on the go time (#754) |
@@ -185,6 +187,55 @@ key, Choose profile and its load question, the key that could not be made, the O
 the lost-server screen, the world's entering and refused dialogs and the free-roam note after a lost server
 (`online_world_note`). With online off, `online_off.sh` also traces `--flow server-world` with `OB_SW_OFF=1`: the Online tab is the
 original's EA login, no Servers screen opens, and the run makes no socket call.
+
+## The server-traffic case (#864)
+
+`online_two_hosts.sh OUT server-traffic-ghost` (and `server-traffic`) runs the scenario of `traffic_phase`
+(`src/bin/game/dev/flow/server_world.rs`, `OB_SW_TRAFFIC=scenario`) with the four games of the server-world case: games enter
+the world at `OB_TW_WAIT` seconds (0, 4, 8, 25), game 1 leaves 10 s after game 4 came, then game 3 is put on the shop trigger farthest
+from the group (4147 m here) for 10 s and back. The games drive nothing. `dev::traffic_tap` (the hooks `traffic_out` and
+`traffic_in` in `dev_hooks.rs`; stubs in the shipped game) writes `trace.txt`: `S` lines for the cars a game sent, `R` for the
+cars it received, each with the send's server time, the car's identity and a hash of its wire fields; `D` lines for the cars it drew at
+a 100 ms grid time of the server's clock within 140 m of its own car; `E` lines for its role (alone, owner or member of a group) and what its
+traffic holds. `traffic_trace.py` judges them (rules in its header) and prints the numbers; the `FINDING_takeover` line is report-only.
+At 30, 60, 120 and 200 fps the same sends reach every game bit for bit (2842 cars received, none differing, 603 cars drawn in two games at the
+same grid time, none differing; 2026-12-20).
+
+**Findings of the case** (open, not fixed here):
+
+- With `--traffic shared`, a member that hits a shared car takes it, and in the real game its sends then list that car twice with different
+  states (the trace: the same send time and identity, two hashes). The server refuses a batch that names a car twice (`car twice`), counts a strike
+  per batch and removes the game ("removed for bad messages") after a few seconds; in all three runs with shared traffic (games 2 and 4, or 4, were removed) the removed games were ones whose
+  cars stood where the traffic ran into them. `ghost` (no takes) and `local` are not affected. The in-process test
+  (`test_city_shared_traffic.rs`) does not show it.
+- When the owner leaves, the new owner adopts the cars it was drawing, but the ones it adopts without a lane (cars that rest after a hit) are not sent on, so
+  they vanish for the others after 1.5 s; the cars it places itself carry on under its own identities. In the runs the new owner had 2 of the old
+  owner's 6 cars in view and sent none of them on.
+- A game that becomes a member gives its own placed cars to the owner wherever they are: the owner sent cars 4 km from its group.
+
+## The traffic measure (#864)
+
+`online_two_hosts.sh OUT traffic-measure` runs the four games (30, 60, 120, 200 fps, all at the spawn, no driving) three times, with the server's
+traffic `local` (nothing shared on the wire), `ghost` and `shared`, 8 s warm-up and a 40 s window. Each game counts its own CPU time and its
+container's network bytes (IP packets with their QUIC headers) over the window; the server's CPU is read from its `/proc/1/stat` over the same seconds and its byte rates
+from its own `traffic:` lines. The budget is the protocol's: a member's allowance is 250 cars a second and the owner's sends 120 a second, a car about 50.7
+bytes on the wire (456 bytes for nine), so at most 12.4 KB/s more download for a member and 5.9 KB/s more upload for the owner, and the server thread under three
+quarters of one core (as the 256-player measure). Recorded 2026-12-20 on the 16-thread desktop, shared with other work (load 15 to 23; the games run headless, so
+their CPU is the game's own, no drawing):
+
+| Game (fps) | Download off, on | Upload off, on | CPU off, on (share of one core) |
+|---|---|---|---|
+| 1, the owner (30) | 11.8, 11.9 KB/s (+0.1) | 6.7, 8.8 KB/s (+2.2) | 1.4 %, 1.6 % |
+| 2, member (60) | 11.7, 12.5 KB/s (+0.9) | 6.7, 6.9 KB/s (+0.2) | 1.5 %, 1.5 % |
+| 3, member (120) | 11.7, 12.5 KB/s (+0.8) | 6.7, 6.9 KB/s (+0.2) | 1.6 %, 1.6 % |
+| 4, member (200) | 13.3, 13.8 KB/s (+0.6) | 5.9, 6.1 KB/s (+0.2) | 1.6 %, 1.6 % |
+| Server, four players | 8.3, 11.7 KB/s in | | 0.6 %, 0.7 % of one core; out 25.0, 26.5 KB/s |
+
+Within the budget everywhere: the owner's +2.2 KB/s upload against 5.9, a member's at most +0.9 KB/s download against 12.4, the server at 0.7 % of a core.
+The rest of the bytes (about 12 KB/s down and 6.7 KB/s up in every row) are the players' own poses and acknowledgements, and the same with the traffic off. What the
+numbers do not show: the free-roam traffic around four players at the spawn is a few cars (the pool holds about 3 per game), so the traffic uses only a small
+share of its allowance; the allowance itself, 250 cars a second to a member, is the worst case and is within the budget by its definition. A run with
+`shared` (takes on) loses games 2 and 4 within the window (the finding above), so it has no numbers.
 
 ## The wine image
 

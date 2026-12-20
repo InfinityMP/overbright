@@ -14,6 +14,10 @@
 //! With `OB_SW_ROLE=lose` the game stays in the world after the hold until the server is gone (the check stops it) and
 //! reports the note it shows and that it keeps driving offline from the same place (#771).
 //!
+//! With `OB_SW_TRAFFIC=scenario|steady` the world's part is the shared traffic's check (#864, case `server-traffic`): the
+//! game records the traffic cars it sends and receives (`dev::traffic_tap`, written to `OB_SW_TRACE`) and plays its part
+//! of the scenario (`traffic_phase`); see there.
+//!
 //! The report (`OB_SW_REPORT`, key=value lines) holds each step's outcome; `OB_SW_TIMEOUT` (seconds, default 120) bounds
 //! the run and `OB_SW_FPS` (default 60) paces the frames like the window's loop.
 
@@ -89,6 +93,197 @@ fn via<T>(run: &mut Run, f: impl FnOnce(&mut ll::Run) -> Result<T>) -> Result<T>
     let r = f(&mut lr);
     run.out.push_str(&lr.out);
     r
+}
+
+fn traffic_mode() -> Option<String> {
+    std::env::var("OB_SW_TRAFFIC").ok().filter(|v| !v.is_empty() && v != "0")
+}
+
+/// This process's CPU time (user + system) in milliseconds, from `/proc/self/stat`.
+fn cpu_ms() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    // The fields after the command's closing bracket; utime and stime are the 12th and 13th of them.
+    let rest = stat.rsplit_once(')').map_or("", |x| x.1);
+    let f: Vec<u64> = rest.split_whitespace().skip(11).take(2).filter_map(|x| x.parse().ok()).collect();
+    (f.iter().sum::<u64>()) * 1000 / 100
+}
+
+/// Bytes received and sent on the container's network interfaces (not the loopback), from `/proc/net/dev`.
+fn net_bytes() -> (u64, u64) {
+    let dev = std::fs::read_to_string("/proc/net/dev").unwrap_or_default();
+    let (mut rx, mut tx) = (0, 0);
+    for line in dev.lines().skip(2) {
+        let Some((name, rest)) = line.split_once(':') else { continue };
+        if name.trim() == "lo" {
+            continue;
+        }
+        let f: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        if f.len() >= 9 {
+            rx += f[0];
+            tx += f[8];
+        }
+    }
+    (rx, tx)
+}
+
+/// What the traffic scenario watches in the game each frame: the traffic's role (an event line when it changes) and
+/// the cars as drawn on a 100 ms grid of the server's clock, 0.6 s behind the drawing time, so the same grid times of
+/// every game can be set side by side.
+#[derive(Default)]
+struct Watch {
+    role: Option<Option<(u32, u16, bool)>>,
+    grid: Option<i64>,
+    /// The server second of the last `cars` line.
+    cars_at: u64,
+}
+
+impl Watch {
+    fn observe(&mut self, game: &Game) {
+        use ob_world::traffic::shared::{DRAW_DELAY_S, sample_car};
+        let Some(net) = game.online_play.net.as_ref() else { return };
+        let st = net.server_time_us();
+        let shared = game.sim.traffic.as_ref().and_then(|t| t.shared.as_ref());
+        let role = shared.map(|s| (s.group, s.epoch, s.owner));
+        if self.role != Some(role) {
+            let text = match role {
+                None => "role alone".to_string(),
+                Some((g, e, o)) => format!("role group {g} epoch {e} {}", if o { "owner" } else { "member" }),
+            };
+            crate::dev::traffic_tap::event(st, &text);
+            self.role = Some(role);
+            self.cars_at = 0;
+        }
+        // What the game's own traffic holds: every second after a role change and then every 2 s, as an event line.
+        if let Some(t) = game.sim.traffic.as_ref()
+            && st / 1_000_000 >= self.cars_at + if self.cars_at == 0 { 0 } else { 2 }
+        {
+            self.cars_at = st / 1_000_000;
+            let lane = t.cars.iter().filter(|c| c.lane.is_some()).count();
+            let remote = t.cars.iter().filter(|c| c.remote).count();
+            let own: Vec<u32> = t.cars.iter().filter(|c| !c.remote && c.lane.is_some() && c.shared_id != 0).map(|c| c.shared_id).collect();
+            crate::dev::traffic_tap::event(st, &format!("cars {} lane {lane} remote {remote} own_ids {own:?}", t.cars.len()));
+        }
+        let (Some(s), Some(d)) = (shared, game.sim.drive.as_ref()) else { return };
+        if s.owner {
+            return;
+        }
+        let latest = ((s.clock_s - DRAW_DELAY_S - 0.6) / 0.1).floor() as i64;
+        let from = self.grid.map_or(latest, |g| (g + 1).max(latest - 20));
+        for g in from..=latest {
+            for q in s.feed.values() {
+                if let Some(c) = sample_car(q, g as f64 * 0.1)
+                    && c.position.distance(d.state.position) < 140.0
+                {
+                    crate::dev::traffic_tap::drawn((g * 100_000) as u32, &c);
+                }
+            }
+        }
+        self.grid = Some(latest);
+    }
+
+    fn event(game: &Game, text: &str) {
+        if let Some(n) = game.online_play.net.as_ref() {
+            crate::dev::traffic_tap::event(n.server_time_us(), text);
+        }
+    }
+
+    /// Frames for `secs` seconds of wall time.
+    fn secs(&mut self, game: &mut Game, run: &Run, secs: f64) -> Result<()> {
+        let until = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < until {
+            anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out in the traffic scenario");
+            frame(game, run)?;
+            anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: left free roam on its own");
+            anyhow::ensure!(game.online_play.net.is_some(), "server-world: the server connection was lost in the traffic scenario");
+            self.observe(game);
+        }
+        Ok(())
+    }
+
+    fn until(&mut self, game: &mut Game, run: &Run, what: &str, mut done: impl FnMut(&Game) -> bool) -> Result<()> {
+        while !done(game) {
+            anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out waiting for {what}");
+            frame(game, run)?;
+            anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: left free roam on its own");
+            anyhow::ensure!(game.online_play.net.is_some(), "server-world: the server connection was lost in the traffic scenario");
+            self.observe(game);
+        }
+        Ok(())
+    }
+}
+
+/// The shop trigger farthest from the car (at least 700 m: beyond the traffic group's 600 m margin), its place.
+fn far_place(game: &Game) -> Option<glam::Vec3> {
+    let here = game.sim.drive.as_ref()?.state.position;
+    game.game_data
+        .career
+        .shops
+        .iter()
+        .filter_map(|s| game.sim.route_triggers.find(s.trigger))
+        .map(|t| ((t.min + t.max) * 0.5).extend(t.position.z))
+        .filter(|p| p.truncate().distance(here.truncate()) >= 700.0)
+        .max_by(|a, b| a.truncate().distance(here.truncate()).total_cmp(&b.truncate().distance(here.truncate())))
+}
+
+/// The shared traffic's scenario (#864, T8; `OB_SW_TRAFFIC=scenario`), four games in the shared world, game 4 entering late:
+/// - game 1 (the first in, so the owner) leaves once game 4 has been there `OB_TW_SETTLE` seconds: the owner leaves;
+/// - the others settle `OB_TW_SETTLE` seconds, then game 3 is put `OB_TW_AWAY` seconds at the shop farthest from the
+///   group (a split: it runs its own traffic) and back where it was (a merge); games 2 and 4 stay in the group until it is back.
+///
+/// `OB_SW_TRAFFIC=steady` only drives nothing for `OB_TW_STEADY` seconds (the bandwidth and CPU measure): after
+/// `OB_TW_WARM` seconds the game counts its CPU time and the bytes of its network, and reports them (`win_*`).
+fn traffic_phase(game: &mut Game, run: &mut Run, mode: &str, idx: usize, players: usize) -> Result<()> {
+    let settle = var("OB_TW_SETTLE", 10.0f64);
+    let away = var("OB_TW_AWAY", 10.0f64);
+    let mut w = Watch::default();
+    Watch::event(game, "enter");
+    if mode == "steady" {
+        w.secs(game, run, var("OB_TW_WARM", 8.0))?;
+        let (cpu0, (rx0, tx0), t0) = (cpu_ms(), net_bytes(), Instant::now());
+        Watch::event(game, "window begin");
+        w.secs(game, run, var("OB_TW_STEADY", 40.0))?;
+        let secs = t0.elapsed().as_secs_f64();
+        let (cpu1, (rx1, tx1)) = (cpu_ms(), net_bytes());
+        Watch::event(game, "window end");
+        run.say(format!("win_secs={secs:.2}"));
+        run.say(format!("win_cpu_ms={}", cpu1 - cpu0));
+        run.say(format!("win_rx_bytes={}", rx1 - rx0));
+        run.say(format!("win_tx_bytes={}", tx1 - tx0));
+        run.say(format!("win_traffic_cars={}", game.sim.traffic.as_ref().map_or(0, |t| t.cars.iter().filter(|c| c.lane.is_some()).count())));
+        return Ok(());
+    }
+    if idx == 1 {
+        w.until(game, run, "the late game", |g| others(g).len() + 1 >= players)?;
+        w.secs(game, run, settle)?;
+        Watch::event(game, "owner leaves");
+        return Ok(());
+    }
+    // The others: wait for everybody to be there, then for game 1 to go (the list of players falls by one), settle.
+    w.until(game, run, "all the games", |g| others(g).len() + 1 >= players)?;
+    w.until(game, run, "game 1 to leave", |g| others(g).len() + 2 == players)?;
+    Watch::event(game, "game 1 gone");
+    w.secs(game, run, settle)?;
+    if idx == 3 {
+        let home = game.sim.drive.as_ref().map(|d| d.state.position).context("the car")?;
+        let far = far_place(game).context("no place 700 m from the group to split to")?;
+        Watch::event(game, &format!("away {:.0} m", far.truncate().distance(home.truncate())));
+        if let Some(d) = game.sim.drive.as_mut() {
+            d.state.position = far;
+            d.state.velocity = glam::Vec3::ZERO;
+        }
+        run.say("split_away_m=".to_string() + &format!("{:.0}", far.truncate().distance(home.truncate())));
+        w.secs(game, run, away)?;
+        Watch::event(game, "back");
+        if let Some(d) = game.sim.drive.as_mut() {
+            d.state.position = home;
+            d.state.velocity = glam::Vec3::ZERO;
+        }
+        w.secs(game, run, settle + 4.0)?;
+    } else {
+        w.secs(game, run, away + settle + 4.0 + 6.0)?;
+    }
+    Watch::event(game, "leaves");
+    Ok(())
 }
 
 fn hub(g: &Game) -> Option<&ServerLobby> {
@@ -234,6 +429,9 @@ pub(crate) fn flow_server_world(game: &mut Game) -> Result<()> {
         run.say(format!("error={e:#}"));
     }
     run.say(format!("done={}", u8::from(result.is_ok())));
+    if let Some(p) = std::env::var_os("OB_SW_TRACE") {
+        crate::dev::traffic_tap::finish(std::path::Path::new(&p))?;
+    }
     if let Some(p) = std::env::var_os("OB_SW_REPORT") {
         std::fs::write(p, &run.out)?;
     }
@@ -267,6 +465,10 @@ fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
     let server = std::env::var("OB_SW_SERVER").context("OB_SW_SERVER (the test server's address)")?;
     let players: usize = var("OB_SW_PLAYERS", 4usize);
     let hold = Duration::from_secs(var("OB_SW_HOLD", 8u64));
+    let tw = traffic_mode();
+    if tw.is_some() {
+        crate::dev::traffic_tap::start();
+    }
     let lose = std::env::var("OB_SW_ROLE").is_ok_and(|v| v == "lose");
     let profile = std::env::var("OB_SW_PROFILE").unwrap_or_else(|_| "DRIVER".into());
     game.online_play.settings = ob_net::session::Settings::from_vars(|k| std::env::var(k).ok());
@@ -354,23 +556,37 @@ fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
         game.menu_key(Key::Accept)?;
         run.say("free_roam_from_hub=1".into());
     } else {
+        // The traffic scenario's games enter one after the other (`OB_TW_WAIT` seconds at the Online Main Menu: game 1
+        // first, so the owner, and game 4 late): the server numbers players by entry.
+        if tw.is_some() {
+            let until = Instant::now() + Duration::from_secs_f64(var("OB_TW_WAIT", 0.0f64));
+            wait(game, run, "the late game's turn", |_| Instant::now() >= until)?;
+        }
         game.act(Action::EnterWorld(career), MenuKind::OnlineMain)?;
     }
     run.say(format!("entering_dialog={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Dialog(..))))));
     wait(game, run, "free roam", |g| matches!(g.mode, Mode::Explore) || !dialog_text(g).is_empty() && g.online_play.world.is_none())?;
     anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: refused at the entry: {}", dialog_text(game));
     run.say("entered=1".into());
-    game.hold_next(KeyCode::ArrowUp, true);
+    if tw.is_none() {
+        game.hold_next(KeyCode::ArrowUp, true);
+    }
     wait(game, run, "the other players", |g| others(g).len() + 1 >= players)?;
     let at = game.sim.drive.as_ref().map(|d| d.state.position).context("the car")?;
     run.say(format!("others={}", others(game).join(",")));
     run.say(format!("world_players={}", game.online_play.net.as_ref().map_or(0, |n| n.player_count())));
     run.say(format!("instance={}", game.online_play.net.as_ref().and_then(|n| n.world).map_or(0, |w| w.instance)));
-    let until = Instant::now() + hold;
-    while Instant::now() < until {
-        anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out in the world");
-        frame(game, run)?;
-        anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: left free roam on its own");
+    if let Some(mode) = tw.as_deref() {
+        let idx: usize = var("OB_SW_INDEX", 1usize);
+        run.say(format!("traffic_mode={mode}"));
+        traffic_phase(game, run, mode, idx, players)?;
+    } else {
+        let until = Instant::now() + hold;
+        while Instant::now() < until {
+            anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out in the world");
+            frame(game, run)?;
+            anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: left free roam on its own");
+        }
     }
     let after = game.sim.drive.as_ref().map(|d| d.state.position).context("the car")?;
     run.say(format!("drove_m={:.1}", at.distance(after)));

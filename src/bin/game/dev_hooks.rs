@@ -6,7 +6,7 @@
 #[cfg(feature = "dev-harness")]
 pub(crate) use crate::dev::hooks::{
     audio_capture_frame, audio_tick_end, check_tick_dt, frame_trace, headless_size, instant_forward, parity_grid, rain_clock_override, record_state, replay_controls,
-    rng_pin, teleport, unknown_flag,
+    rng_pin, teleport, traffic_in, traffic_out, unknown_flag,
 };
 /// `--shot-list`'s table (called only under the feature: no stub).
 #[cfg(feature = "dev-harness")]
@@ -43,6 +43,12 @@ mod stubs {
 
     /// No NFSU2_PREVIEW_LOG / NFSU2_DEV_SHOP.
     pub(crate) fn teleport(_game: &mut Game) {}
+
+    /// No shared-traffic trace (`--flow server-world` with OB_SW_TRAFFIC): the cars a game sends.
+    pub(crate) fn traffic_out(_batches: &[(f64, Vec<ob_world::traffic::shared::SharedCarState>)]) {}
+
+    /// No shared-traffic trace: the cars a game receives.
+    pub(crate) fn traffic_in(_batches: &[(f64, Vec<ob_net_proto::SharedCar>)]) {}
 
     /// No intro replay holds the controls.
     pub(crate) fn replay_controls(_game: &Game) -> Option<Controls> {
