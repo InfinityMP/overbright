@@ -124,14 +124,19 @@ impl Game {
         self.servers_open(now)
     }
 
-    /// The connect went through: on to the Server Lobby (#769). Until the lobby is there, a message says who is ready
-    /// where, with the key's short fingerprint (what the player tells an operator).
+    /// The connect went through: the Online Main Menu (#769), the frame of the Server Lobby, named by the server's
+    /// address. A key that could not be read or made stops at its message (OK goes back to the Servers screen).
     pub(crate) fn online_server_entered(&mut self, e: Entered, now: f32) -> Mode {
-        let text = match &e.key {
-            Some(k) => tx::fill("server.ready", &[("profile", &e.profile), ("server", &e.server.addr.to_string()), ("key", k)]),
-            None => tx::get("server.key_unusable").to_string(),
-        };
-        Mode::Menu(Menu::OnlineServer(Box::new(OnlineServer::showing(e.server, ServerPage::Said(text), now))))
+        if e.key.is_none() {
+            let text = tx::get("server.key_unusable").to_string();
+            return Mode::Menu(Menu::OnlineServer(Box::new(OnlineServer::showing(e.server, ServerPage::Said(text), now))));
+        }
+        self.online_main_enter(crate::menus::online_main::OnlineMainState {
+            server: e.server.addr.to_string(),
+            players: None,
+            profile: e.profile,
+            connected: true,
+        })
     }
 
     fn online_server_mut(&mut self) -> Option<&mut OnlineServer> {

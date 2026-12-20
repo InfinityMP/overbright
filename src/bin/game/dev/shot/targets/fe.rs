@@ -21,6 +21,9 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("ealogin", ealogin),
     Target::name("ealogin_connect", ealogin_connect),
     Target::name("ealogin_lost", ealogin_lost),
+    Target::name("onlinemain", onlinemain),
+    Target::name("onlinemain_logoff", onlinemain_logoff),
+    Target::name("onlinemain_lost", onlinemain_lost),
     Target::name("ealogin_leave", ealogin_leave),
     Target::name("ealogin_cancel", ealogin_cancel),
     Target::name("lan", lan),
@@ -69,7 +72,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("online_server_key_changed", online_server),
     Target::name("online_server_profile", online_server),
     Target::name("online_server_load_ask", online_server),
-    Target::name("online_server_ready", online_server),
+    Target::name("online_server_key_unusable", online_server),
     Target::name("lan_lobby_refused", lan_lobby),
     Target::name("lan_lobby", lan_lobby),
     Target::name("lan_lobby_empty", lan_lobby),
@@ -293,7 +296,8 @@ pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 
 /// Connecting to a listed server from the Online tab (#768): the key question out (`online_server_connecting`), a
 /// changed key's question (`online_server_key_changed`), Choose profile (`online_server_profile`), its load question
-/// (`online_server_load_ask`) and the hand-over's message (`online_server_ready`). Made up: no socket opens and no file
+/// (`online_server_load_ask`) and the message for a key that could not be made (`online_server_key_unusable`); a connect that goes through lands on
+/// the Online Main Menu (`onlinemain`). Made up: no socket opens and no file
 /// is read or written.
 pub(super) fn online_server(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use crate::menus::online_server::{OnlineServer, ServerEntry, ServerPage};
@@ -310,13 +314,7 @@ pub(super) fn online_server(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         "online_server_key_changed" => (ServerPage::KeyChanged { pinned: [0x3F; 32], seen: [0xC4; 32] }, 1),
         "online_server_profile" => (ServerPage::Choose(list()), 0),
         "online_server_load_ask" => (ServerPage::LoadAsk("BOB".into(), list()), 1),
-        _ => (
-            ServerPage::Said(ob_menus::frontend::online_text::fill(
-                "server.ready",
-                &[("profile", "BOB"), ("server", "203.0.113.5:27040"), ("key", "3f2a-9c01-77de-4b10")],
-            )),
-            0,
-        ),
+        _ => (ServerPage::Said(ob_menus::frontend::online_text::get("server.key_unusable").into()), 0),
     };
     let mut s = OnlineServer::showing(server, page, lit_dialog_opened(at));
     s.selected = selected;
@@ -1188,4 +1186,23 @@ mod tests {
         let a = highlight_alpha(&game.lan_online_dialog(&l, 5000.0).quads(&game.game_data.assets, 5000.0));
         assert!(a < 0.05, "the trough's alpha {a}");
     }
+}
+
+/// The Online Main Menu (#769) for a server with a player count, its Logoff question, and the lost-connection notice.
+pub(super) fn onlinemain(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    let state = crate::menus::online_main::OnlineMainState { server: "Test Track".into(), players: Some(12), profile: "ANN".into(), connected: true };
+    Ok(game.online_main_enter(state))
+}
+
+pub(super) fn onlinemain_logoff(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.mode = onlinemain(game, cx)?;
+    let _ = game.menu_key(Key::Back);
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
+}
+
+pub(super) fn onlinemain_lost(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.mode = onlinemain(game, cx)?;
+    game.online_main_connection_lost();
+    game.menu_tick();
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }

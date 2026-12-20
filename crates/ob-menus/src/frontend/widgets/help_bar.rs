@@ -274,6 +274,9 @@ pub fn help_mask(package: &str) -> Option<u32> {
         | "UI_CustomNeonMain"
         | "UI_ProfileManager"
         | "UI_OLISPConnect"
+        // The Online Main Menu: Back, Continue, Quit Game (observed as LAN Main under Wine; the bar turns Quit Game into
+        // Logoff online, `online_main_help`).
+        | "UI_OLMAIN"
         | "UI_OLEALogin" => 0x405,
         "UI_Options"
         | "UI_Wheel_Options"

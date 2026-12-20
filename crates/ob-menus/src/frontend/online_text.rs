@@ -96,7 +96,6 @@ pub const KEYS: &[&str] = &[
     "server.back",
     "server.choose_profile",
     "server.no_profile",
-    "server.ready",
     "server.key_unusable",
     "server.ok",
     "lobby.server_failed",
@@ -123,6 +122,9 @@ pub const KEYS: &[&str] = &[
     "internet.bad_name",
     "internet.removed",
     "internet.refused",
+    "online_main.status",
+    "online_main.status_count",
+    "online_main.lost",
 ];
 
 #[cfg(test)]

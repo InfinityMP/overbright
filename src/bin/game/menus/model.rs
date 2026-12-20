@@ -303,6 +303,8 @@ pub(crate) enum MenuKind {
     Trials,
     TrialActions,
     TrialCars,
+    /// The Online Main Menu (UI_OLMAIN in game mode 8, #769): the frame of the Server Lobby with the items that work.
+    OnlineMain,
     Options,
     Rewards,
     Profile,
@@ -348,6 +350,7 @@ impl MenuKind {
             | MenuKind::Trials
             | MenuKind::TrialActions
             | MenuKind::TrialCars => "UI_QRModeSelect",
+            MenuKind::OnlineMain => "UI_OLMAIN",
             MenuKind::Options => "UI_OptionsMain",
             MenuKind::Rewards => "UI_CribRewardOptionsMain",
             MenuKind::Profile => "UI_ProfileManager",

@@ -52,6 +52,8 @@ impl Game {
             Menu::Icons(m, MenuKind::Dyno) if self.dyno.tuning_session && self.sim.paused_race.is_none() => {
                 (Some(0x4), m.opened)
             }
+            // The Online Main Menu: Quit Game turns into Logoff in game mode 8 with the network up (0x54E6F0).
+            Menu::Icons(m, MenuKind::OnlineMain) => (screens::help_mask("UI_OLMAIN").map(|m| (m & !1) | 2), m.opened),
             Menu::Icons(m, kind) => (screens::help_mask(kind.package()), m.opened),
             Menu::QuickRace(qr) => (screens::help_mask("UI_QRTrackSelect"), qr.opened),
             Menu::QrOptions(o) => (screens::help_mask("UI_QRModeOptions"), o.opened),
