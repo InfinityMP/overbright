@@ -59,22 +59,17 @@ impl Fog {
     /// black. Checked against an apitrace of the original's Quick Race car
     /// select: c8 = (250, 0.004, 0.6), D3DRS_FOGCOLOR 0xFF000000, FOGENABLE
     /// on. That holds only before the first game session: see
-    /// [`Fog::frontend`].
+    /// [`Fog::frontend_from`].
     pub const UNSAMPLED: Fog = Fog { value: [FOG_FAR, 1.0 / FOG_FAR, MAX_FOG], color: [0.0; 3] };
 
-    /// The fog of a front-end / garage view (**verified** in
-    /// memory under Wine, two sessions): 0x614310 stops writing 0x89E850
-    /// when the track's fog maps are unbound, and the struct survives the
-    /// unload, so the front end draws with the last in-game sample — the
-    /// zero struct ([`Fog::UNSAMPLED`]) only until the first game session
-    /// after start. The constants are built from it as from any sample
-    /// (0x5CAAE0; **likely**: the same path as the verified zero case).
-    pub fn frontend() -> Fog {
-        Fog::frontend_from(*LAST_SAMPLE.lock().unwrap_or_else(|e| e.into_inner()))
-    }
-
-    /// [`Fog::frontend`] with 0x89E850's row given (phase 4: the game's
-    /// kept [`FogState::last_sample`] instead of the process-wide static).
+    /// The fog of a front-end / garage view (**verified** in memory under
+    /// Wine, two sessions): 0x614310 stops writing 0x89E850 when the
+    /// track's fog maps are unbound, and the struct survives the unload, so
+    /// the front end draws with the last in-game sample ([`FogState::last_sample`],
+    /// kept per game) — the zero struct ([`Fog::UNSAMPLED`]) only until the
+    /// first game session after start. The constants are built from it as
+    /// from any sample (0x5CAAE0; **likely**: the same path as the verified
+    /// zero case).
     pub fn frontend_from(row: Option<[f32; 5]>) -> Fog {
         row.map_or(Fog::UNSAMPLED, Fog::from_row)
     }
@@ -85,10 +80,6 @@ impl Fog {
         Fog { value: [FOG_FAR, 1.0 / (FOG_FAR - start), (1.0 - strength).min(MAX_FOG)], color: fog_color(r, g, b) }
     }
 }
-
-/// 0x89E850: 0x614310's last output row (None: the zero struct of a fresh
-/// start). Process-wide like the original's; reset only by a new start.
-static LAST_SAMPLE: std::sync::Mutex<Option<[f32; 5]>> = std::sync::Mutex::new(None);
 
 /// Fog that follows the camera with the game's smoothing.
 #[derive(Clone)]
@@ -120,9 +111,8 @@ pub struct FogState {
     /// The fog the main view's world was drawn with this frame (None
     /// with the fog off), for effects drawn later (the volumetric smoke).
     pub drawn: Option<Fog>,
-    /// 0x89E850 as this state last wrote it (tick form: the static
-    /// [`LAST_SAMPLE`] as a field; the static is still written, and read by
-    /// [`Fog::frontend`], until the game keeps this one).
+    /// 0x89E850 as this state last wrote it (None: the zero struct of a
+    /// fresh start).
     last_sample: Option<[f32; 5]>,
 }
 
@@ -239,7 +229,6 @@ impl FogState {
             mixed = std::array::from_fn(|k| rain * raining[k] + (1.0 - rain) * mixed[k]);
             self.rain_color = [mixed[2] as i32 as f32, mixed[3] as i32 as f32, mixed[4] as i32 as f32];
         }
-        *LAST_SAMPLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(mixed);
         self.last_sample = Some(mixed);
         Some(FogSample { row: mixed, rain_color: self.rain_color })
     }

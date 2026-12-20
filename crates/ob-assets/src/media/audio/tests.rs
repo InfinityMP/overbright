@@ -146,3 +146,29 @@ fn damaged_and_cut_files_are_errors_never_panics() {
     }
     assert_eq!(crate::media::caught_panics_here(), before, "a decoder panicked on a damaged file");
 }
+
+/// FNV-1a over the bits of every sample (and the format), to pin a decoder's exact output.
+pub(crate) fn pcm_hash(p: &Pcm) -> u64 {
+    sample_hash(p.rate, p.channels, &p.samples)
+}
+
+pub(crate) fn sample_hash(rate: u32, channels: usize, samples: &[f32]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for w in [u64::from(rate), channels as u64].into_iter().chain(samples.iter().map(|s| u64::from(s.to_bits()))) {
+        h = (h ^ w).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Valid Opus streams decode to exactly the samples they did before the decoder's collapse mask was made explicit
+/// (the fixtures' PCM, hashed; the hashes were taken from the unchanged decoder).
+#[test]
+fn valid_opus_streams_decode_to_the_same_samples() {
+    let mut got = Vec::new();
+    for name in ["tone.opus"] {
+        let p = decode_bytes(fixture(name), &Limits::SOUND).unwrap();
+        eprintln!("PCMHASH {name} {:#018x} {}", pcm_hash(&p), p.samples.len());
+        got.push(pcm_hash(&p));
+    }
+    assert_eq!(got, [0x4d7d_fd1a_6e6b_9bba]);
+}

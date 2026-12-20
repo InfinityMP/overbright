@@ -165,9 +165,56 @@ fn a_file_that_does_not_open_says_why_and_a_cut_one_plays_what_it_has() {
     assert!(m.failure().is_some());
 }
 
+/// The soundtracks of the valid movies decode to exactly the samples they did before the Opus decoder's collapse mask was
+/// made explicit (hashes taken from the unchanged decoder). A movie's sound is hashed whole; the run is long enough
+/// that the soundtrack thread has delivered all of it.
+#[test]
+fn valid_movie_soundtracks_decode_to_the_same_samples() {
+    let mut got = Vec::new();
+    for name in ["bars.webm", "bars.mkv", "bars_flac.mkv"] {
+        let (r, ch, v) = sound(name, None, 60.0);
+        eprintln!("PCMHASH {name} {:#018x} {}", crate::media::audio::tests::sample_hash(r, ch, &v), v.len());
+        got.push(crate::media::audio::tests::sample_hash(r, ch, &v));
+    }
+    assert_eq!(got, [0x8000_e7aa_5719_3fc7, 0xd048_ba9f_60ee_658f, 0xe4b7_5627_6788_a607]);
+}
+
+/// Damaged Opus packets of a movie's soundtrack decode to samples or an error on this thread, and no decoder panic is
+/// caught (debug builds check overflow: the CELT collapse mask used to shift past its eighth bit there, and wrapped to
+/// a wrong bit in release).
+#[test]
+fn damaged_opus_soundtrack_packets_never_panic() {
+    let mut d = crate::media::container::open_bytes(fixture("bars.webm"), &Limits::MOVIE).unwrap();
+    let info = d.audio().cloned().expect("bars.webm has a soundtrack");
+    let mut packets = Vec::new();
+    while let Some(p) = d.next().unwrap() {
+        if p.track == crate::media::container::Track::Audio {
+            packets.push(p.data);
+        }
+    }
+    assert!(packets.len() > 10);
+    let desc = || crate::media::audio::TrackDesc { codec: &info.codec, private: &info.private, rate: info.rate, channels: info.channels, bits: info.bits };
+    let before = crate::media::caught_panics_here();
+    let mut next = rng(0xC011);
+    let (mut ok, mut err) = (0, 0);
+    for _ in 0..300 {
+        let mut dec = crate::media::audio::PacketDecoder::new(&desc(), &Limits::MOVIE).unwrap();
+        for p in &packets {
+            let mut bad = p.clone();
+            for _ in 0..1 + next() % 3 {
+                let at = (next() as usize) % bad.len();
+                bad[at] = next() as u8;
+            }
+            if dec.decode(&bad).is_ok() { ok += 1 } else { err += 1 }
+        }
+    }
+    eprintln!("damaged opus packets: {ok} decoded, {err} errors");
+    assert_eq!(crate::media::caught_panics_here(), before, "the Opus decoder panicked on a damaged packet");
+}
+
 #[test]
 fn damaged_movies_never_panic_or_hang() {
-    let before = CAUGHT_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+    let all_before = CAUGHT_PANICS.load(std::sync::atomic::Ordering::Relaxed);
     let mut next = rng(0xFACE);
     for name in ["bars.ivf", "bars.webm"] {
         let good = fixture(name);
@@ -190,10 +237,11 @@ fn damaged_movies_never_panic_or_hang() {
         }
     }
     // A decoder bug that a damaged file reaches is caught (`media::guarded`, and rav1d's own patch) and ends that file's
-    // sound or picture: the test is that every file above returned and nothing aborted. (In a debug build an
-    // overflowing shift in the Opus decoder panics where a release build wraps; both are caught.)
-    let caught = CAUGHT_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before;
-    eprintln!("damaged movies: {caught} decoder panics caught");
+    // sound or picture: the test is that every file above returned and nothing aborted. The movie's decoders run on its
+    // own threads, so the per-thread count cannot show a panic here; `damaged_opus_soundtrack_packets_never_panic` decodes
+    // damaged soundtrack packets on the test's thread and asserts there are none.
+    let caught = CAUGHT_PANICS.load(std::sync::atomic::Ordering::Relaxed) - all_before;
+    eprintln!("damaged movies: {caught} decoder panics caught (process-wide: other tests raise it too)");
 }
 
 #[test]
