@@ -324,6 +324,7 @@ impl Game {
             purge,
             prefetch,
             hold,
+            fog: self.visuals.fog_row,
         };
         self.garage_fe.last = Some(request.clone());
         Some(request)
@@ -921,6 +922,9 @@ pub(crate) struct GarageRequest {
     /// car (`GarageScene::incoming`) and keeps the shown car on the front
     /// disc until the game starts the turn.
     pub(crate) hold: bool,
+    /// 0x89E850 as this game's last drive left it (`Visuals::fog_row`;
+    /// None before any: the zero struct).
+    pub(crate) fog: Option<[f32; 5]>,
 }
 
 /// A menu's call on GarageMain's view: a part slot's (0x4C2100) or back
