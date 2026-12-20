@@ -90,8 +90,8 @@ shared world alike, and both live in memory only: nothing is written to disk.
 from the pause menu ([for players](playing/online.md#challenge-a-player-from-the-pause-menu)). They are **on** by default.
 
 - `--no-challenges` turns them off: the server's hello leaves the feature out and every challenge is refused, and the
-  players' pause menus show no **Challenge** item. It is a command-line option; the config file has no line for it, so
-  put it on the `ExecStart` line next to `--config`.
+  players' pause menus show no **Challenge** item. In the config file it is the line `no-challenges` (or
+  `no-challenges = on`), like `no-chat`.
 - The server decides everything: who may challenge whom, that both are free, the race (the track must be in your track
   data and run the mode), the 20 second wait for an answer, who raced and who won. A result is announced only when it
   saw both cars race (30 positions over at least 5 seconds, 100 m each; half the race's own time for a shorter race), and
@@ -339,8 +339,8 @@ another player's words; the lines are the server's own copy of what it relayed, 
   them in your privacy notice (the operator kit, [#735](https://github.com/j0braun/overbright/issues/735), and
   [what a server holds](server-privacy.md)).
 
-The game's Report button and its protocol message come in a later release (#761); until then the settings are read, the
-limits hold and nothing is ever written.
+Players see **Report Player** in a game room, in the Server Lobby and in the shared world, and only while the server
+offers the `REPORT` bit above. The game asks once, in words that say what goes out, before it sends anything.
 
 ## Updates, backups and firewall
 
