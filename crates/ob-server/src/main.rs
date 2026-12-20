@@ -78,7 +78,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]] [--traffic shared|ghost|local] [--hub]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N]] [--traffic shared|ghost|local] [--hub]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -120,7 +120,14 @@ fn usage() -> ! {
          --world-instances N  with --world: most instances; a full one sends new players to the next (default 4)\n  \
          --world-pose-cap N  with --world: most poses a second one player is sent, nearest players first (default 240, 0: no cap)\n  \
          --traffic MODE     free roam's traffic for nearby players: shared (default; the same cars for all), ghost\n                     (shared, but cars go through each other) or local (each player its own, as offline)\n  \
-         --hub              the Server Lobby: who is on the server, the lobby games pushed to it, and invites"
+         --hub              the Server Lobby: who is on the server, the lobby games pushed to it, and invites\n  \
+         --config FILE      read settings from FILE (name = value lines; the options without the dashes); the command line wins\n  \
+         --check-config     read the settings, say what would run, and stop\n  \
+         --chat-ban-file F  the ban list: one key fingerprint a line, # comments\n  \
+         --chat-burst N, --chat-window-secs N  chat lines a player may send per window (default 4 per 8 s)\n  \
+         --tries-per-address N, --lockout-minutes N  join code tries one address may have (default 3), lockout (default 10)\n  \
+         --connections-per-address N, --handshake-burst N, --handshakes-per-minute N  (defaults 8, 8, 12)\n  \
+         --game-code-misses N, --game-lockout-minutes N  with --game-rooms (defaults 5, 10)"
     );
     std::process::exit(2)
 }
@@ -190,6 +197,17 @@ fn main() {
         }
         return;
     }
+    // `--config FILE` settings come first, the command line after them (so the command line wins).
+    let mut args = match ob_server::config::expand(args.collect()) {
+        Ok(v) => v.into_iter().peekable(),
+        Err(e) => {
+            eprintln!("ob-server: {e}");
+            std::process::exit(2);
+        }
+    };
+    let mut check_config = false;
+    let mut limits = ob_net::Limits::default();
+    let mut connections_per_address: Option<usize> = None;
     let mut verified = false;
     let mut store: Option<std::path::PathBuf> = None;
     let mut max_run: Option<u32> = None;
@@ -301,14 +319,38 @@ fn main() {
             "--chat-ban" => {
                 let fp = val().to_ascii_lowercase();
                 // The fingerprint as the operator kit and the logs write it: four groups of four hex digits.
-                let ok = fp.len() == 19 && fp.split('-').count() == 4 && fp.split('-').all(|g| g.len() == 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
-                if !ok {
+                if !ob_server::config::fingerprint_ok(&fp) {
                     usage()
                 }
                 cfg.chat_bans.push(fp);
             }
+            "--chat-ban-file" => match ob_server::config::read_ban_file(std::path::Path::new(&val())) {
+                Ok(list) => cfg.chat_bans.extend(list),
+                Err(e) => {
+                    eprintln!("ob-server: {e}");
+                    std::process::exit(2);
+                }
+            },
+            "--chat-burst" => cfg.chat_burst = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--chat-window-secs" => cfg.chat_window_us = val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(1_000_000),
+            "--tries-per-address" => limits.failures_per_address = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--lockout-minutes" => {
+                limits.address_memory = std::time::Duration::from_secs(val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(60))
+            }
+            "--connections-per-address" => connections_per_address = Some(val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage())),
+            "--handshake-burst" => limits.handshake_burst = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--handshakes-per-minute" => limits.handshakes_per_minute = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--game-code-misses" => cfg.game_limits.misses_before_lockout = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--game-lockout-minutes" => {
+                cfg.game_limits.lockout_us = val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(60_000_000)
+            }
+            "--check-config" => check_config = true,
+            "--config" => usage(),
             _ => usage(),
         }
+    }
+    if check_config && (verified || rendezvous || relay) {
+        usage()
     }
     if verified {
         let Some(store) = store else { usage() };
@@ -346,7 +388,18 @@ fn main() {
     if let Some(warn) = cfg.fit_world_players(max_players_given) {
         eprintln!("ob-server: {warn}");
     }
+    if check_config {
+        for line in ob_server::config::report(&cfg, &limits, connections_per_address.unwrap_or(8)) {
+            println!("{line}");
+        }
+        println!("config: ok");
+        return;
+    }
     let mut server = Server::new(SocketAddr::new(bind, port));
+    server.limits = limits;
+    if let Some(n) = connections_per_address {
+        server.max_per_ip = n;
+    }
     server.config = cfg;
     server.accept_long_codes = long_codes;
     if let Some(p) = identity {

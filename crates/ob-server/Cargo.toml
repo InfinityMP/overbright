@@ -23,6 +23,10 @@ name = "verified"
 required-features = ["store"]
 
 [[test]]
+name = "config"
+required-features = ["store"]
+
+[[test]]
 name = "kit"
 required-features = ["store"]
 

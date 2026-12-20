@@ -22,7 +22,9 @@ Getting the game running, the settings, and what differs from the original. See 
 
 Time trials and a daily run for your own group: [running a verified-play server](running-a-server.md) (set-up on a
 VPS or in a container, settings, limits, logs, export and delete, bans, backups, updates) and
-[what a server holds and a privacy notice for your players](server-privacy.md).
+[what a server holds and a privacy notice for your players](server-privacy.md). Lobby games and a shared free roam:
+[running a lobby and world server](running-a-lobby-server.md) (the one config file, set-up on a VPS or in a container,
+rate limits, logs and privacy, the ban list, updates, backups, firewall).
 
 ## Modding
 

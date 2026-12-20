@@ -13,6 +13,7 @@
 //! capped and validated by `ob-net-proto` before it gets here, every client is rate limited, and a client that sends
 //! garbage or floods is removed.
 
+pub mod config;
 pub mod failover;
 mod activity;
 mod chat;
