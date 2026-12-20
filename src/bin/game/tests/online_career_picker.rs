@@ -207,3 +207,22 @@ fn drag_and_drift_events_are_listed_and_get_the_right_line() {
         assert!(seen > 0, "the game's career has a drag or a drift event the room can race");
     });
 }
+
+/// A challenge's race is a plain race (#779): while the pause menu's Challenge is picking its race the strip has no
+/// Career entry (choosing it would tell the room, not the one player), and the host's own pick keeps it.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_challenge_strip_has_no_career_entry() {
+    big(|| {
+        let mut game = game_with(1, |_| true);
+        assert!(!game.online_career_list().is_empty());
+        let has_career = |game: &Game| {
+            let Mode::Menu(Menu::Icons(m, _)) = game.icon_menu(MenuKind::QrMode) else { panic!("the mode strip") };
+            m.options.iter().any(|o| o.action == Action::OnlineCareer)
+        };
+        game.online_play.picking = true;
+        assert!(has_career(&game), "the host's own pick offers Career");
+        game.online_play.challenges.picking_for = Some(7);
+        assert!(!has_career(&game), "a challenge is a plain race: no Career entry");
+    });
+}

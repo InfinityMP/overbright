@@ -71,7 +71,8 @@ impl Game {
                     // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X, Drag).
                     options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
                     // The host's open career events (#787), after the modes; with none the strip is as it was.
-                    if !self.online_career_list().is_empty() {
+                    // Not while picking a challenge's race (#779): that is a plain race for one player.
+                    if self.online_play.challenges.picking_for.is_none() && !self.online_career_list().is_empty() {
                         options.push(screens::ONLINE_CAREER_OPTION);
                     }
                 } else {

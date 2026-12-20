@@ -155,9 +155,8 @@ them; when a change lands, its rows leave this table and its numbers move to the
 
 | Reserved | Number | For |
 |---|---|---|
-| `ClientMsg` | 38 | one server for the lobby and the boards (#991) |
-| `ServerMsg` | 36 | one server for the lobby and the boards (#991) |
-| feature bit | 512 | one server for the lobby and the boards (#991) |
+
+None at present: every reserved number has landed.
 
 ## Transport and framing
 

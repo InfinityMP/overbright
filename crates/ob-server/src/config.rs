@@ -65,7 +65,7 @@ pub const VALUE_KEYS: &[&str] = &[
 ];
 
 /// The switches (an option with no value).
-pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "game-rooms", "world", "hub", "weak-sandbox"];
+pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "no-challenges", "game-rooms", "world", "hub", "weak-sandbox"];
 
 /// True for a fingerprint as the logs and the operator kit write it: four groups of four hex digits (one rule for
 /// every list of keys, [`crate::trust::fingerprint_ok`]).
@@ -162,7 +162,7 @@ pub fn report(cfg: &ServerConfig, limits: &Limits, connections_per_address: usiz
     let g = &cfg.game_limits;
     let mut v = vec![
         format!("players: at most {} at once, {} in a room", cfg.max_players, cfg.room_capacity),
-        format!("server-info query: {}; typed chat: {}", on(cfg.server_query), on(cfg.chat)),
+        format!("server-info query: {}; typed chat: {}; player challenges: {}", on(cfg.server_query), on(cfg.chat), on(cfg.challenges)),
         format!("chat: {} lines per {} s per player; {} key(s) banned from chat", cfg.chat_burst, cfg.chat_window_us / 1_000_000, cfg.chat_bans.len()),
         format!("world chat: {} line(s) a second per instance", cfg.world_chat_per_sec),
         cfg.reports.describe(),
@@ -219,6 +219,13 @@ mod tests {
             a,
             ["--port", "27050", "--name", "My server", "--game-rooms", "--no-chat", "--chat-ban", "0123-4567-89ab-cdef", "--chat-ban", "0123-4567-89ab-cdee"]
         );
+    }
+
+    #[test]
+    fn no_challenges_is_a_config_switch() {
+        assert_eq!(args_from_config("no-challenges\n").unwrap(), ["--no-challenges"]);
+        assert_eq!(args_from_config("no-challenges = on\n").unwrap(), ["--no-challenges"]);
+        assert!(args_from_config("no-challenges = off\n").unwrap().is_empty());
     }
 
     #[test]

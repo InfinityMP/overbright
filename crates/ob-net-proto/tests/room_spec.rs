@@ -1590,7 +1590,6 @@ fn version_6_appends_after_version_5() {
 fn reserved_numbers_are_free() {
     let spec = spec();
     let at = spec.find("### Numbers reserved for version 6").expect("the spec has the table of reserved numbers");
-    let mut rows = 0;
     for l in spec[at..].lines().take_while(|l| !l.starts_with("## ")) {
         let cells: Vec<&str> = l.split('|').map(str::trim).collect();
         let (Some(kind), Some(n)) = (cells.get(1), cells.get(2).and_then(|c| c.parse::<u64>().ok())) else { continue };
@@ -1603,9 +1602,8 @@ fn reserved_numbers_are_free() {
             }
             _ => continue,
         }
-        rows += 1;
     }
-    assert!(rows >= 1, "the reserved table has rows");
+    // The table may be empty: then every reserved number has landed.
 }
 
 #[test]
