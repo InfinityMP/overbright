@@ -110,6 +110,7 @@ SCREENS = {
     "lan_lobby_empty": ("lan_lobby_empty", "fe"),
     "lan_lobby_list": ("lan_lobby_list", "fe"),
     "lan_lobby_join": ("lan_lobby_join", "fe"),
+    "lan_lobby_quick": ("lan_lobby_quick", "fe"),
     "lan_lobby_code": ("lan_lobby_code", "fe"),
     "servers_empty": ("servers_empty", "fe"),
     "servers_list": ("servers_list", "fe"),

@@ -10,6 +10,7 @@ lobby.empty.1 = No games on this network yet.
 lobby.empty.2 = Create Game to host one, or Join code to join a game by its code.
 lobby.racing = Racing
 lobby.pick_row = Pick a game in the list first.
+lobby.quick_wait = Quick match is not ready: still looking for games on this network.
 lobby.search_failed = The search did not run: {why}
 lobby.ping_unknown = -
 #

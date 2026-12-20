@@ -49,7 +49,7 @@ started the game with a room, as before #745). The session file is written only 
   by the game; join by a typed code; the code box's paste and keys follow the setting; the privacy notice (#746) holds the
   first Host Game / Join of a profile back, once per profile, with online off never due and nothing stored.
 - Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746), `lan_online_in_game` and `lan_lobby_refused` (#754);
-  the lobby (#747): `lan_lobby` (searching), `lan_lobby_empty`, `lan_lobby_list`, `lan_lobby_join`, `lan_lobby_code`;
+  the lobby (#747): `lan_lobby` (searching), `lan_lobby_empty`, `lan_lobby_list`, `lan_lobby_join`, `lan_lobby_code`, `lan_lobby_quick`;
   Create Game (#748): `lan_create_name`, `lan_create_name_keys`, `lan_create_mode`, `lan_create_track`, `lan_create_options`, `lan_create_options_server` (#764), `lan_lobby_connecting` (#764), `lan_room_code` (#764),
   `lan_create_refused`.
 - The Servers screen (#766, `src/bin/game/menus/servers.rs`, `screens::Servers`; it reuses the lobby's package PC_OL_Lobby: Type = version mark,

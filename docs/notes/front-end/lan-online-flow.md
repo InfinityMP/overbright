@@ -413,6 +413,16 @@ counters and the headers (`panel_quads` with a `PanelView`). Nothing in it is sp
   (`lan_create_open`, `lan_server_go`) over a `LanLobby` that carries the hub screen (`LanLobby::hub`) so Back and the
   room's end return to it. Free roam (#771) is not on the screen yet.
 
+- **#777, Quick match on the LAN tab** (inferred): Join Game with no game chosen is **Quick match**
+  (`LobbyAction::QuickMatch`; the label reads "Quick match" until the focus has been in the list, as in the Server Lobby).
+  `lan_quick_choice` maps the found games onto the Server Lobby's `quick_choice` (#776): free slot, not locked, not
+  started, the last choice's mode; fullest first, then the one found first (a found game has no age). A game of the lobby
+  server is joined by its number; a game on this network opens its join code box (the announcement carries no secret, so
+  the code cannot be skipped); with none that fits a game is made with Create Game's defaults (the player's name, the last
+  choice's mode and rows, else a Circuit; four players) and hosted on this network. While the search runs it says so.
+  The Game Room keeps the original's PC_OL_GameRoom (issue #6: its native look) with its own chat box (#757, word filter
+  #761); the LAN lobby has no chat, since a network announcement has no channel to other players.
+
 ## Server Lobby (#774): chat, invitations and friends
 
 All **inferred** (the original has no server lobby); the look is the lobby's (`PC_OL_Lobby`), the dialogs are the

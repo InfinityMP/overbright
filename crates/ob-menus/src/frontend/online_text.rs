@@ -116,6 +116,7 @@ pub const KEYS: &[&str] = &[
     "lobby.empty.2",
     "lobby.racing",
     "lobby.pick_row",
+    "lobby.quick_wait",
     "lobby.search_failed",
     "lobby.ping_unknown",
     "dialog.choose",
