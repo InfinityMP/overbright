@@ -180,3 +180,15 @@ fn the_car_built_from_a_look_is_the_car_built_locally() {
     let stock = load(&BTreeMap::new(), &Default::default());
     assert_ne!(remote.look_parts, stock.look_parts);
 }
+
+/// The overlay and online texts' font is one font in the game's own data, and the pick does not depend on map order.
+#[test]
+fn the_overlay_font_is_one_font_and_a_fixed_pick() {
+    let game = Game::new().unwrap();
+    let fonts = &game.game_data.assets.fonts;
+    let mut hits: Vec<u32> = fonts.iter().filter(|(_, f)| f.name.contains("tt21i")).map(|(k, _)| *k).collect();
+    hits.sort_unstable();
+    eprintln!("tt21i fonts: {:?}", hits.iter().map(|k| (k, &fonts[k].name)).collect::<Vec<_>>());
+    assert_eq!(hits.len(), 1, "the game's data has one tt21i font");
+    assert_eq!(game.game_data.assets.tt21i_font().unwrap().name, fonts[&hits[0]].name);
+}

@@ -145,7 +145,7 @@ impl Game {
         if !open() {
             return;
         }
-        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        let Some(font) = self.game_data.assets.tt21i_font() else { return };
         let renderer = self.render.world.as_ref();
         let textures = self.sim.drive.as_ref().map(|d| &d.world.textures);
         let world = |slot: usize| -> Option<ob_formats::formats::texture_data::Texture> {

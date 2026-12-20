@@ -1127,7 +1127,7 @@ impl Game {
         if size.0 == 0 || size.1 == 0 || !matches!(self.mode, Mode::Explore | Mode::Race(_)) {
             return;
         }
-        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        let Some(font) = self.game_data.assets.tt21i_font() else { return };
         self.online_waiting_quads(out);
         let mut lines: Vec<(String, [f32; 4])> = Vec::new();
         const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.9];

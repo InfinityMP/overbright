@@ -295,7 +295,7 @@ impl Game {
             return Vec::new();
         }
         let mut quads = self.hud_state.hud.layout(&self.game_data.assets, now);
-        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return quads };
+        let Some(font) = self.game_data.assets.tt21i_font() else { return quads };
         let white = [1.0; 4];
         if let Some((text, until)) = &self.hud_state.toast
             && now < *until
