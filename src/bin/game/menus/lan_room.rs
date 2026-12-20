@@ -87,12 +87,21 @@ impl Game {
     /// What the room shows now, from the room's state (a shot's fixed room when no session is up).
     pub(crate) fn lan_room_view(&self) -> RoomView {
         match self.online_play.net.as_ref() {
-            Some(n) => match n.room.as_ref() {
-                Some(room) => self.lan_room_view_of(room, n.me),
-                None => RoomView { host: n.is_host(), ..RoomView::default() },
-            },
+            Some(n) => {
+                let mut view = match n.room.as_ref() {
+                    Some(room) => self.lan_room_view_of(room, n.me),
+                    None => RoomView { host: n.is_host(), ..RoomView::default() },
+                };
+                // The code the server made for a game this player created on it (#764): shown to be read out.
+                view.join_code = n.code.clone().filter(|_| n.on_server);
+                view
+            }
             None => match self.online_play.room_shot.as_ref() {
-                Some((room, me)) => self.lan_room_view_of(room, Some(*me)),
+                Some((room, me)) => {
+                    let mut view = self.lan_room_view_of(room, Some(*me));
+                    view.join_code = self.online_play.room_shot_code.clone();
+                    view
+                }
                 None => RoomView::default(),
             },
         }
@@ -253,6 +262,7 @@ impl Game {
         let rows = ob_menus::frontend::screens::qr_options::LobbyRows {
             by_code: setup.access == ob_net_proto::Access::Code,
             max_players: setup.max_players,
+            ..Default::default()
         };
         let lobby = room.lobby.clone();
         self.online_play.create =

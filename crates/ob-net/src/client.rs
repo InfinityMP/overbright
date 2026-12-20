@@ -39,6 +39,13 @@ enum Joining {
 }
 
 impl Joining {
+    fn profile(&self) -> &Profile {
+        match self {
+            Joining::Room(j) => &j.profile,
+            Joining::World(w) => &w.profile,
+        }
+    }
+
     fn msg(&self, features: u32) -> ClientMsg {
         match self {
             Joining::Room(j) => {
@@ -80,6 +87,23 @@ pub struct ClientOptions {
     /// The key to chat under (its proof for this connection is sent after the join). `None`: a key made for this
     /// client alone, in memory, so mutes and bans by key last only as long as the client.
     pub chat_key: Option<Arc<crate::player_key::PlayerKey>>,
+    /// Game rooms on a server (version 5, #764): instead of joining a room by name, ask the server for its lobby games
+    /// as soon as it has said hello. `None` (the default): the room join of every other path.
+    pub games: Option<GameAsk>,
+}
+
+/// What a client of a server's game rooms asks first (version 5, #762/#764): sent in the place of the room join, once the
+/// server's hello is in, with the features this client takes. The player's own name, car and colour are
+/// [`JoinRequest::profile`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameAsk {
+    /// The server's open games from number `from` on ([`ClientMsg::ListGames`]); the connection stays outside any
+    /// room, so more can be asked with [`Client::send`].
+    List { from: u32 },
+    /// Make a lobby game with this setup and be its host ([`ClientMsg::CreateGame`]).
+    Create { setup: LobbySetup },
+    /// Join a lobby game by its number in the list or its join code ([`ClientMsg::JoinGame`]).
+    Join { target: GameTarget },
 }
 
 /// A room code joined through a meeting server.
@@ -93,7 +117,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, chat_key: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, chat_key: None, games: None }
     }
 }
 
@@ -590,7 +614,20 @@ async fn run(
                                             }
                                             sh.server_features.store(*offered, Ordering::Relaxed);
                                             sh.features.store(take & *offered, Ordering::Relaxed);
-                                            let j = join.msg(take);
+                                            let j = match &opts.games {
+                                                None => join.msg(take),
+                                                Some(GameAsk::List { from }) => ClientMsg::ListGames { from: *from },
+                                                Some(GameAsk::Create { setup }) => ClientMsg::CreateGame {
+                                                    profile: join.profile().clone(),
+                                                    setup: setup.clone(),
+                                                    features: take,
+                                                },
+                                                Some(GameAsk::Join { target }) => ClientMsg::JoinGame {
+                                                    target: *target,
+                                                    profile: join.profile().clone(),
+                                                    features: take,
+                                                },
+                                            };
                                             if let Err(e) = write_frame(&mut send, &j).await {
                                                 result = Err(e);
                                                 break 'main;

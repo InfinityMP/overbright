@@ -5359,6 +5359,27 @@ fn build_online(b: &mut Builder, m: &Model) {
         "Chat messages are visible to everyone in the room and to the server operator, and are not kept beyond the session \
          unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
     );
+    b.section_a("Internet games (optional)");
+    b.buttons(
+        Align::Left,
+        vec![Ctrl::Field {
+            id: "online_lobby",
+            text: o.lobby_server.clone(),
+            placeholder: "The join code of a server that offers internet games".into(),
+        }],
+    );
+    match o.lobby_server_problem() {
+        Some(why) => b.message(Mark::Warn, "Lobby server", &why),
+        None if o.lobby_server.trim().is_empty() => b.row_note(
+            "Empty: the game's LAN tab lists and creates games on this network only. Put in the join code a server's operator \
+             gave you (the project runs no server and the game ships no address) to also list that server's games, create \
+             games on it and join them by their code.",
+        ),
+        None => b.row_note(
+            "The LAN tab also lists this server's games and can create games on it. Nothing connects until you open the LAN \
+             tab; the server sees your name, car and address.",
+        ),
+    }
     b.section_a("Meeting server (optional)");
     b.buttons(
         Align::Left,
@@ -5860,6 +5881,10 @@ impl App<'_> {
                 self.model.online.name = n;
             }
             Event::Edit("online_addr", ed) => apply_edit(&mut self.model.online.address, &mut self.st.cursor, ed),
+            Event::Edit("online_lobby", ed) => {
+                apply_edit(&mut self.model.online.lobby_server, &mut self.st.cursor, ed);
+                self.model.online.lobby_server = self.model.online.lobby_server.chars().filter(|c| !c.is_whitespace()).take(80).collect();
+            }
             Event::Edit("online_rv", ed) => {
                 apply_edit(&mut self.model.online.rendezvous, &mut self.st.cursor, ed);
                 self.model.online.rendezvous = self.model.online.rendezvous.chars().filter(|c| !c.is_whitespace()).take(64).collect();

@@ -50,7 +50,7 @@ started the game with a room, as before #745). The session file is written only 
   first Host Game / Join of a profile back, once per profile, with online off never due and nothing stored.
 - Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746), `lan_online_in_game` and `lan_lobby_refused` (#754);
   the lobby (#747): `lan_lobby` (searching), `lan_lobby_empty`, `lan_lobby_list`, `lan_lobby_join`, `lan_lobby_code`;
-  Create Game (#748): `lan_create_name`, `lan_create_name_keys`, `lan_create_mode`, `lan_create_track`, `lan_create_options`,
+  Create Game (#748): `lan_create_name`, `lan_create_name_keys`, `lan_create_mode`, `lan_create_track`, `lan_create_options`, `lan_create_options_server` (#764), `lan_lobby_connecting` (#764), `lan_room_code` (#764),
   `lan_create_refused`.
 - The Servers screen (#766, `src/bin/game/menus/servers.rs`, `screens::Servers`; it reuses the lobby's package PC_OL_Lobby: Type = version mark,
   Racers = players, Course = address, Connection = answer time): shots `servers_empty`, `servers_list`, `servers_add`, `servers_add_keys`,
@@ -93,3 +93,36 @@ save sidecars (`NFS Underground 2 Mods`, never inside the profiles' folder); **B
 stores nothing. With no profile loaded the notice shows once per run. With online off the dialog is not reachable and
 nothing is stored. The launcher's Play (which starts the game with a room) does not show it; the Online page carries the
 short hint `ob_net::privacy::HINT` next to the switch instead. Shot: `lan_online_notice`.
+
+## Internet lobbies in the LAN tab (#764)
+
+The client side of the server's game rooms (#762). Code: `src/bin/game/online_internet.rs` (the route, the look-up of the
+list, the words of the server's refusals), `menus/lan_internet.rs` (the screens' flow), `Role::Server` in `online_net.rs`
+and `ob_net::ClientOptions::games` (`GameAsk`: the client sends `ListGames`, `CreateGame` or `JoinGame` in place of the
+room `Join` once the hello is in).
+
+- **Setting.** `Settings::lobby_server` (`OVERBRIGHT_ONLINE_LOBBY_SERVER`, the launcher's Online page): a join code naming
+  the server (its address and certificate, as `ob-server` prints). Empty: none. `Settings::lobby_server_code` says what
+  is wrong with it. A room code is not a server.
+- **One seam.** `Route::connect` is the only place the game connects to a lobby server, for the browse that lists games
+  (`Browse`) and for the connection a created or joined game lives on (`Net`, `Role::Server`). It is direct today;
+  `Route::relay` is where the relay of #763 plugs in, for both at once. A failing route is not replaced by another
+  silently.
+- **The list.** `lan_lobby_open` and Refresh start one `Browse` next to the network search; `lan_lobby_poll` merges the
+  rows (network first, then the server's, each with `LobbyRow::game`). A server that fails leaves `server_failed` shown as
+  the lobby's notice. Entries whose track this game lacks, or whose text the font does not draw, are not listed.
+- **Create / Join.** Create Game's "Play On" row (`LobbyRows::server_offered` / `on_server`, only with a server set up
+  and not when a host edits its room's game), a listed open game, and a typed ten-character code (`GameCode::parse`)
+  end in `lan_server_go`: the first-use notice when due, `online_session_start_server` (the one session, #745), the
+  status dialog (`LanPage::Server`), then the Game Room when the room state is in (`lan_server_tick`). A refusal, a
+  version mismatch or a connection that ended shows a dialog over the lobby (`start_failed_words`); a created game's says
+  no game was made on this network instead. The server's code comes with `GameCreated` and is shown in the room
+  (`RoomView::join_code`).
+- **No failover on a server game.** `Net::on_server` turns the host-handover takeover (#719) off: the server hands the
+  room to the next player itself.
+- **Tests.** `src/bin/game/tests/lan_internet.rs` (needs the game files; a real `ob-server` with game rooms on loopback):
+  no lobby server leaves the tab and Create Game's rows as #748's and opens nothing; a game created on the server, listed,
+  joined from the list and by code, left, the code's end, a typo caught before sending, a wrong code told, the countdown
+  the server's on both games; an unreachable server told with nothing made elsewhere. `ob-net` `session::tests` (the
+  setting), `ob-launcher` `the_lobby_server_is_kept_passed_on_and_checked`, `online_internet::tests` (the words).
+

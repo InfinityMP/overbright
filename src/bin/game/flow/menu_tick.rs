@@ -47,7 +47,7 @@ impl Game {
             Mode::Menu(Menu::QuickRace(qr)) => qr.widget.step(real, dt, track),
             _ => {}
         }
-        if self.online_play.lan_search.is_some() {
+        if self.online_play.lan_search.is_some() || self.online_play.browse.is_some() {
             self.lan_lobby_poll();
         }
         if matches!(self.mode, Mode::Menu(Menu::OnlineServer(_))) {
@@ -55,6 +55,9 @@ impl Game {
         }
         if self.online_play.servers_refresh.is_some() {
             self.servers_poll();
+        }
+        if matches!(&self.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Server) {
+            self.lan_server_tick();
         }
         if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             self.lan_room_tick();

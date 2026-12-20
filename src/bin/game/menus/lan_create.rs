@@ -152,7 +152,9 @@ impl Game {
 
     /// Race Mode Options for the mode's Quick Race record, with Create Game's own rows.
     pub(crate) fn lan_create_options(&self, mode: screens::QrMode, now: f32) -> Mode {
-        let rows = self.online_play.create.as_ref().map(|c| c.rows).unwrap_or_default();
+        let mut rows = self.online_play.create.as_ref().map(|c| c.rows).unwrap_or_default();
+        // "Play On" only with a lobby server set up (#764), and not when the host edits its room's game.
+        rows.server_offered = self.lan_server_offered() && self.online_play.create.as_ref().is_some_and(|c| c.room.is_none());
         Mode::Menu(Menu::QrOptions(ob_menus::frontend::quick_race::QrOptions::new_lobby(mode, rows, now)))
     }
 
@@ -226,6 +228,11 @@ impl Game {
             room.opened = now;
             room.focus_since = now;
             self.mode = Mode::Menu(Menu::LanRoom(room));
+            return;
+        }
+        // "Play On: Server" (#764): the game is made on the lobby server, not hosted here.
+        if rows.server_offered && rows.on_server {
+            self.lan_server_go(create.lobby, crate::online_internet::ServerAsk::Create(setup), now);
             return;
         }
         let mut o = LanOnline::new(now, LanPage::Choose);

@@ -61,7 +61,59 @@ impl Game {
     /// UI_Main's LAN with online play on: the lobby, its first search running.
     pub(crate) fn lan_lobby_open(&mut self, now: f32) -> Mode {
         self.lan_lobby_search();
-        Mode::Menu(Menu::LanLobby(Box::new(LanLobby::new(now))))
+        self.lan_server_browse();
+        let mut lobby = LanLobby::new(now);
+        // A lobby server whose join code is not one: said at once over the list.
+        lobby.notice = self.online_play.server_failed.as_deref().map(|w| tx::fill("lobby.server_failed", &[("why", w)]));
+        Mode::Menu(Menu::LanLobby(Box::new(lobby)))
+    }
+
+    /// With a lobby server set up (#764): one look at its open games, on a connection of its own, through the one route
+    /// to the server. Without one nothing starts and no socket opens.
+    fn lan_server_browse(&mut self) {
+        self.online_play.browse = None;
+        self.online_play.server_rows.clear();
+        self.online_play.server_failed = None;
+        let Some(settings) = self.online_play.settings.as_ref() else { return };
+        let name = settings.name.trim().to_string();
+        match settings.lobby_server_code() {
+            None => {}
+            Some(Err(why)) => self.online_play.server_failed = Some(why),
+            Some(Ok(code)) => match crate::online_internet::Browse::start(crate::online_internet::Route::to(code), &name) {
+                Ok(b) => self.online_play.browse = Some(b),
+                Err(why) => self.online_play.server_failed = Some(why),
+            },
+        }
+    }
+
+    /// A lobby server is set up and its join code is one (the LAN tab then offers its games).
+    pub(crate) fn lan_server_offered(&self) -> bool {
+        self.online_play.settings.as_ref().is_some_and(|s| matches!(s.lobby_server_code(), Some(Ok(_))))
+    }
+
+    /// The rows for the lobby server's open games: those whose track this game has and whose text the font draws.
+    fn lan_server_game_rows(&self, games: &[ob_net_proto::GameEntry], answer_ms: Option<u32>) -> Vec<LobbyRow> {
+        use ob_net_proto::Validate;
+        let career = &self.game_data.career;
+        games
+            .iter()
+            .filter(|g| g.setup.validate().is_ok() && g.setup.name.chars().all(ob_net_proto::remote_glyph))
+            .filter_map(|g| {
+                let track = u16::try_from(g.setup.race.track).ok().filter(|t| career.tracks.contains_key(t))?;
+                Some(LobbyRow {
+                    name: g.setup.name.clone(),
+                    mode: lobby_mode(g.setup.race.mode),
+                    racers: g.racers,
+                    max_players: g.setup.max_players,
+                    course: ob_menus::frontend::quick_race::track_name(&self.game_data.assets, career, track, false),
+                    ping_ms: answer_ms,
+                    locked: g.setup.access == Access::Code,
+                    racing: g.phase != ob_net_proto::GamePhase::Waiting,
+                    addr: None,
+                    game: Some(g.game),
+                })
+            })
+            .collect()
     }
 
     /// One lobby query on a thread of its own (a running one is dropped: its answers are not wanted any more).
@@ -79,6 +131,7 @@ impl Game {
     /// Refresh on the lobby shown now: a new search, the list marked searching.
     pub(crate) fn lan_lobby_refresh(&mut self) {
         self.lan_lobby_search();
+        self.lan_server_browse();
         if let Some(l) = self.lan_lobby_mut() {
             l.searching = true;
             l.notice = None;
@@ -111,29 +164,64 @@ impl Game {
                     locked: f.game.access == Access::Code,
                     racing: f.game.phase != ob_net::discovery::LanPhase::Waiting,
                     addr: Some(f.addr),
+                    game: None,
                 })
             })
             .collect()
     }
 
-    /// Once per front-end tick: a finished search fills the list.
+    /// Once per front-end tick: a finished search, and the lobby server's answer, fill the list (the games of this
+    /// network first, then the server's).
     pub(crate) fn lan_lobby_poll(&mut self) {
-        let Some(rx) = &self.online_play.lan_search else { return };
-        let result = match rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("the search stopped".into()),
-        };
-        self.online_play.lan_search = None;
-        let rows = result.as_ref().map(|f| self.lan_lobby_rows(f));
-        if let Some(l) = self.lan_lobby_mut() {
-            match rows {
-                Ok(rows) => l.found(rows),
-                Err(why) => {
-                    l.found(Vec::new());
-                    l.notice = Some(tx::fill("lobby.search_failed", &[("why", &why)]));
+        let mut changed = false;
+        let mut notice = None;
+        if let Some(rx) = &self.online_play.lan_search {
+            let result = match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err("the search stopped".into())),
+            };
+            if let Some(result) = result {
+                self.online_play.lan_search = None;
+                match result.as_ref().map(|f| self.lan_lobby_rows(f)) {
+                    Ok(rows) => self.online_play.lan_rows = rows,
+                    Err(why) => {
+                        self.online_play.lan_rows.clear();
+                        notice = Some(tx::fill("lobby.search_failed", &[("why", why.as_str())]));
+                    }
+                }
+                changed = true;
+            }
+        }
+        if let Some(b) = self.online_play.browse.as_mut() {
+            b.poll();
+            match b.state.clone() {
+                crate::online_internet::BrowseState::Listing => {}
+                crate::online_internet::BrowseState::Done => {
+                    let (games, ms) = (std::mem::take(&mut b.games), b.answer_ms);
+                    self.online_play.browse = None;
+                    self.online_play.server_rows = self.lan_server_game_rows(&games, ms);
+                    changed = true;
+                }
+                crate::online_internet::BrowseState::Failed(why) => {
+                    self.online_play.browse = None;
+                    self.online_play.server_rows.clear();
+                    self.online_play.server_failed = Some(why);
+                    changed = true;
                 }
             }
+        }
+        if !changed {
+            return;
+        }
+        let rows: Vec<LobbyRow> =
+            self.online_play.lan_rows.iter().chain(self.online_play.server_rows.iter()).cloned().collect();
+        let pending = self.online_play.lan_search.is_some() || self.online_play.browse.is_some();
+        let server = self.online_play.server_failed.as_deref().map(|w| tx::fill("lobby.server_failed", &[("why", w)]));
+        if let Some(l) = self.lan_lobby_mut() {
+            l.found(rows);
+            l.searching = pending;
+            l.notice = notice.or(server);
         }
     }
 
@@ -191,6 +279,11 @@ impl Game {
                 if let Some(l) = self.lan_lobby_mut() {
                     l.notice = Some(tx::get("lobby.pick_row").to_string());
                 }
+            }
+            // A game of the lobby server (#764): an open one is joined by its number; one with a lock takes its code.
+            LobbyAction::Join(Some(i)) if lobby.rows.get(i).is_some_and(|r| r.game.is_some() && !r.locked) => {
+                let number = lobby.rows[i].game.expect("checked");
+                self.lan_server_go(Box::new(lobby), crate::online_internet::ServerAsk::Listed(number), now);
             }
             LobbyAction::Join(Some(i)) => {
                 let target = lobby.rows.get(i).and_then(|r| r.addr.map(|a| (a, r.name.clone())));

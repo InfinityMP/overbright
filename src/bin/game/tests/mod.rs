@@ -22,6 +22,9 @@ mod online_save_safety;
 #[cfg(test)]
 mod online_front_end;
 mod lan_create;
+// #764: internet lobbies in the LAN tab, on a lobby server.
+#[cfg(test)]
+mod lan_internet;
 mod lan_lobby;
 mod servers;
 #[cfg(test)]
