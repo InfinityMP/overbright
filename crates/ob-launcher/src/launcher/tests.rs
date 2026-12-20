@@ -249,6 +249,26 @@ fn focus(a: &App) -> &'static str {
     a.ui.focused(&a.st).unwrap()
 }
 
+/// Play is disabled while the hardware check runs, so focus falls back to the
+/// first widget (the game check link). An input in that time must not pin the
+/// fallback: once Play is ready it is the default again, and Down from it
+/// reaches the rows, not whatever lies under the link.
+#[test]
+fn play_stays_the_default_after_an_input_during_the_check() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = app(&env, &fonts, Screen::Main, 1280, 720, 1.0);
+    a.model.probe = super::model::ProbeState::Pending;
+    a.rebuild(&fonts);
+    assert_eq!(focus(&a), "details", "Play is busy: the first widget");
+    key(&mut a, &fonts, Key::Left);
+    a.model.probe = super::model::ProbeState::Ready(FakeEnv::probe());
+    a.rebuild(&fonts);
+    assert_eq!(focus(&a), "play", "the check is done: Play is the default");
+    key(&mut a, &fonts, Key::Down);
+    assert_eq!(focus(&a), "row_graphics");
+}
+
 #[test]
 fn focus_order_and_arrow_moves() {
     let fonts = Fonts::new();
