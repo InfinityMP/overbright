@@ -351,6 +351,16 @@ answer have their own version, independent of the network protocol's; both sides
   live tests run a stall meter (a thread that notes each wake 250 ms or more late) and accept a bot in time with the
   clock as verified only when the server said it fell *behind* by no more than the longest stall in its stream plus
   1.5 s of link; a stream that falls behind with no stall to explain it still fails.
+- Stalls and the game's own tests (`trials_e2e`, `server_boards`): a game and a server in one process also lose their
+  connections when the machine does not run the process for longer than QUIC's idle time (6 s) or the client's read wait
+  (8 s): the list never comes ("timed out waiting for the list", the dialog says "Could not connect") and a witnessed
+  stream is "not witnessed: the link to the server broke". Those tests give both ends minutes instead
+  (`tests::PATIENCE`: `VpConfig::quic_idle`, the server's sign-in and idle times, and the trials client's
+  `Config::patience`, which sets its waits and `ob_net::verified::connect_idle`'s QUIC idle time); the player's own
+  client never has a patience. Reproduce with SIGSTOP of the test process for 8 s while its connections are open
+  (about 1 s after it starts); `a_patient_connection_lives_through_a_stall_of_its_process` has the control. Not
+  covered: a stall longer than `WITNESS_STALL` (10 s) during a witnessed stream, and the world server's closing wait
+  (`online_world` tests).
 
 The lobby protocol and the shared world room are versions of the room protocol (`PROTOCOL_VERSION`), not of this one;
 this protocol changes its version only when a message layout changes (2: witnessed runs).

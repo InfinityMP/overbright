@@ -48,7 +48,9 @@ impl Game {
     fn trials_online_entry(&mut self, entry: Entry) {
         let Some(home) = self.fe.online_main.as_ref() else { return };
         let Some(link) = home.link.as_ref() else { return };
-        let want = super::config::Config::for_link(link.addr, link.cert, &home.profile, link.key.clone());
+        let mut want = super::config::Config::for_link(link.addr, link.cert, &home.profile, link.key.clone());
+        // A client set up by a test keeps the waits it was given (the player's own never has any).
+        want.patience = self.trials.as_ref().and_then(|t| t.cfg.patience);
         let same = self.trials.as_ref().is_some_and(|t| {
             t.cfg == want || (!t.from_online && t.cfg.servers.first().is_some_and(|s| s.addr == link.addr))
         });

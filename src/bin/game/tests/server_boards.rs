@@ -28,7 +28,7 @@ fn server() -> ob_server::verified::VerifiedHandle {
     let data = Arc::new(
         ob_operator::OperatorData::load(ob_operator::OperatorCopy::open(&ob_core::game_root()).unwrap()).unwrap(),
     );
-    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, ..VpConfig::default() };
+    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, ..patient_server() };
     let mut s = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config = cfg;
     s.trials = Some(ob_server::verified::Trials {
@@ -70,7 +70,11 @@ fn pump_until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) 
         game.advance(1.0 / 60.0).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    panic!("timed out waiting for {what}");
+    let dialog = match &game.mode {
+        Mode::Menu(Menu::Dialog(d, _)) => Some(d.text.clone()),
+        _ => None,
+    };
+    panic!("timed out waiting for {what}; dialog: {dialog:?}");
 }
 
 fn tmp(tag: &str) -> std::path::PathBuf {
@@ -109,7 +113,7 @@ fn challenges_and_rankings_open_the_servers_trials_and_boards() {
     online_main(&mut game, Some(link.clone()));
     // The trials' client is made for this server by the action; the notice is its own test's.
     let want = Config::for_link(link.addr, link.cert, "ANN", link.key.clone());
-    let mut t = Trials::new(want);
+    let mut t = Trials::new(patient(want));
     t.from_online = true;
     t.notice = crate::trials::notice::Notice::Agreed;
     game.trials = Some(t);
@@ -151,7 +155,7 @@ fn a_server_board_is_the_rankings_screen_with_the_label() {
     game.profile = None;
     let link = ServerLink { addr: "203.0.113.5:27040".parse().unwrap(), cert: [0; 32], key: None };
     online_main(&mut game, Some(link.clone()));
-    let mut t = Trials::new(Config::for_link(link.addr, link.cert, "ANN", None));
+    let mut t = Trials::new(patient(Config::for_link(link.addr, link.cert, "ANN", None)));
     t.from_online = true;
     t.entry = Entry::Rankings;
     let row = |i: u32| BoardRow {
@@ -219,7 +223,7 @@ fn a_trial_started_here_ends_here() {
     game.profile = None;
     let link = ServerLink { addr: "203.0.113.5:27040".parse().unwrap(), cert: [0; 32], key: None };
     online_main(&mut game, Some(link.clone()));
-    let mut t = Trials::new(Config::for_link(link.addr, link.cert, "ANN", None));
+    let mut t = Trials::new(patient(Config::for_link(link.addr, link.cert, "ANN", None)));
     t.from_online = true;
     t.entry = Entry::Challenges;
     t.last = Some((
@@ -260,7 +264,7 @@ fn a_trial_quit_from_the_pause_menu_lands_on_the_online_main_menu() {
     let mut game = Game::new().unwrap();
     game.profile = None;
     online_main(&mut game, Some(link.clone()));
-    let mut t = Trials::new(Config::for_link(link.addr, link.cert, "ANN", link.key.clone()));
+    let mut t = Trials::new(patient(Config::for_link(link.addr, link.cert, "ANN", link.key.clone())));
     t.from_online = true;
     t.notice = crate::trials::notice::Notice::Agreed;
     t.seed = Some(0x5EED_0780);

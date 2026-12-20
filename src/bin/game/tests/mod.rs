@@ -10,6 +10,28 @@ pub(crate) mod trial_parity;
 mod server_boards;
 mod trials_e2e;
 
+/// How long a test with a game and a verified-play server in one process lets either end be silent. The waits of the
+/// connection are wall clock (QUIC's idle time, the client's read waits, the server's sign-in and idle times), and a
+/// machine that does not run the test process for a while (a loaded gate, a debugger) stops both ends at once, which a
+/// lost server cannot be told from. The tests give them minutes; a test of the lost server itself does not use this.
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// A verified-play server's limits for a test of the above kind.
+pub(crate) fn patient_server() -> ob_server::verified::VpConfig {
+    ob_server::verified::VpConfig {
+        sign_in_timeout: PATIENCE,
+        idle_timeout: PATIENCE,
+        quic_idle: PATIENCE,
+        ..ob_server::verified::VpConfig::default()
+    }
+}
+
+/// `config` with the game's waits given [`PATIENCE`].
+pub(crate) fn patient(mut config: crate::trials::config::Config) -> crate::trials::config::Config {
+    config.patience = Some(PATIENCE);
+    config
+}
+
 #[cfg(test)]
 mod online_drift;
 // #767: a busy player stays in its career race while the room races.

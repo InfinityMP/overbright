@@ -143,9 +143,15 @@ impl From<std::io::Error> for NetError {
 }
 
 pub(crate) fn transport_config() -> quinn::TransportConfig {
+    transport_config_idle(IDLE_TIMEOUT)
+}
+
+/// [`transport_config`] with the silence a connection lives through set to `idle` ([`IDLE_TIMEOUT`] everywhere but in
+/// tests that run a client and a server in one process on a machine that may not run it for a while).
+pub(crate) fn transport_config_idle(idle: Duration) -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
-    t.keep_alive_interval(Some(IDLE_TIMEOUT / 3));
-    t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).expect("idle timeout fits")));
+    t.keep_alive_interval(Some(idle / 3));
+    t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(idle).expect("idle timeout fits")));
     // The first stream proves a short code's secret, the second carries the control messages.
     t.max_concurrent_bidi_streams(2u8.into());
     t.max_concurrent_uni_streams(0u8.into());
@@ -213,6 +219,21 @@ pub fn listen_verified(
     let socket = server_socket(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
     endpoint_on(socket, identity, tls::Service::Verified)
+}
+
+/// [`listen_verified`] with the QUIC idle time of its connections set to `idle` (the connection's other end must allow
+/// it too: the shorter of the two counts).
+pub fn listen_verified_idle(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    idle: Duration,
+) -> Result<quinn::Endpoint, NetError> {
+    note_attempt();
+    let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+    let socket = server_socket(addr)?;
+    let socket = link::wrap_socket(socket, link, &*runtime)?;
+    endpoint_on_idle(socket, identity, tls::Service::Verified, idle)
 }
 
 /// A meeting server that is also a relay: relay messages on its port go to `service`, QUIC to the endpoint.
@@ -299,9 +320,18 @@ fn endpoint_on(
     identity: &ServerIdentity,
     service: tls::Service,
 ) -> Result<quinn::Endpoint, NetError> {
+    endpoint_on_idle(socket, identity, service, IDLE_TIMEOUT)
+}
+
+fn endpoint_on_idle(
+    socket: Arc<dyn quinn::AsyncUdpSocket>,
+    identity: &ServerIdentity,
+    service: tls::Service,
+    idle: Duration,
+) -> Result<quinn::Endpoint, NetError> {
     let crypto = tls::server_crypto(identity, service)?;
     let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    cfg.transport_config(Arc::new(transport_config()));
+    cfg.transport_config(Arc::new(transport_config_idle(idle)));
     cfg.migration(false);
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     Ok(quinn::Endpoint::new_with_abstract_socket(relay::endpoint_config(), Some(cfg), socket, runtime)?)

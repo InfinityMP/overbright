@@ -167,7 +167,10 @@ pub(crate) fn game_key_client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Resu
 /// player's key is chosen by the certificate the server showed ([`crate::player_key::KeyStore`]), and the sign-in's
 /// signature covers that certificate and this TLS session, so a server in the middle gains nothing it can use
 /// elsewhere ([`crate::verified`]).
-pub(crate) fn verified_client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Result<quinn::ClientConfig, NetError> {
+pub(crate) fn verified_client_config(
+    pin: Option<[u8; FINGERPRINT_LEN]>,
+    idle: std::time::Duration,
+) -> Result<quinn::ClientConfig, NetError> {
     let p = provider();
     let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
@@ -178,7 +181,7 @@ pub(crate) fn verified_client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Resu
     cfg.alpn_protocols = vec![ob_net_proto::verified::VERIFIED_ALPN.to_vec()];
     let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
     let mut c = quinn::ClientConfig::new(Arc::new(q));
-    c.transport_config(Arc::new(crate::transport_config()));
+    c.transport_config(Arc::new(crate::transport_config_idle(idle)));
     Ok(c)
 }
 
