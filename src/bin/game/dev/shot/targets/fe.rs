@@ -781,7 +781,9 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let setup = LobbySetup {
         name: "Bayview Night".into(),
         race: if cx.screen == "lan_room_host_drift" {
-            let t = game.game_data.career.tracks.values().find(|t| !t.hidden && t.runs_race_type(3)).map_or(track, |t| t.number);
+            // The lowest-numbered drift track: the tracks sit in a HashMap, whose order changes from run to run.
+            let drift = game.game_data.career.tracks.values().filter(|t| !t.hidden && t.runs_race_type(3));
+            let t = drift.map(|t| t.number).min().unwrap_or(track);
             RaceSetup { mode: RaceMode::Drift, track: u32::from(t), laps: 1, options: 0 }
         } else {
             RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 }
