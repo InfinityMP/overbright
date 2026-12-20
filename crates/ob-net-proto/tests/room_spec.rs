@@ -104,6 +104,19 @@ fn lobby_setup() -> LobbySetup {
 fn lobby_setup_hand(w: W) -> W {
     setup_hand(w.s("Jo's game")).byte(4).u(1)
 }
+fn look() -> CarLook {
+    CarLook {
+        car: 300,
+        parts: vec![LookPart { slot: 0x0C, hash: 0x1A2B_3C4D }, LookPart { slot: 0x3F, hash: 0x81 }],
+        perf: [0x5, 0, 0x8],
+    }
+}
+
+fn look_hand(w: W) -> W {
+    let w = w.u(300).u(2).byte(0x0C).u(0x1A2B_3C4D).byte(0x3F).u(0x81);
+    w.u(5).u(0).u(8)
+}
+
 fn pose() -> Pose {
     Pose {
         seq: 300,
@@ -498,6 +511,7 @@ fn v4_vectors() -> Vec<V> {
 fn vectors() -> Vec<V> {
     let mut v = v5_set();
     v.extend(career_vectors());
+    v.extend(look_vectors());
     v
 }
 
@@ -721,6 +735,19 @@ fn traffic_mode_index(m: &TrafficMode) -> usize {
         TrafficMode::Ghost => 1,
         TrafficMode::Local => 2,
     }
+}
+
+/// Version 6 (0.15): tuned cars (#791), after the career event's.
+fn look_vectors() -> Vec<V> {
+    vec![
+        up("up-set-look", ClientMsg::SetLook(look()), look_hand(W::default().u(33))),
+        up(
+            "up-set-look-stock",
+            ClientMsg::SetLook(CarLook { car: 7, parts: vec![], perf: [0; 3] }),
+            W::default().u(33).u(7).u(0).u(0).u(0).u(0),
+        ),
+        down("down-look", ServerMsg::Look { player: 300, look: look() }, look_hand(W::default().u(34).u(300))),
+    ]
 }
 
 /// Version 6 (0.15): a career event as the picked race (#787).
@@ -1027,9 +1054,10 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::Invite { .. } => 30,
         ClientMsg::AnswerInvite { .. } => 31,
         ClientMsg::PickCareerRace { .. } => 32,
+        ClientMsg::SetLook(_) => 33,
     }
 }
-const UP_VARIANTS: usize = 33;
+const UP_VARIANTS: usize = 34;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -1067,9 +1095,10 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::InviteEnded { .. } => 31,
         ServerMsg::InviteRefused(_) => 32,
         ServerMsg::HubRefused(_) => 33,
+        ServerMsg::Look { .. } => 34,
     }
 }
-const DOWN_VARIANTS: usize = 34;
+const DOWN_VARIANTS: usize = 35;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -1386,6 +1415,8 @@ fn the_spec_limits_table_equals_the_constants() {
         ("WORLD_BATCH", WORLD_BATCH as u64),
         ("MAX_WORLD_LIST", MAX_WORLD_LIST as u64),
         ("HUB_BATCH", HUB_BATCH as u64),
+        ("MAX_LOOK_PARTS", MAX_LOOK_PARTS as u64),
+        ("MAX_PERF_ID", u64::from(MAX_PERF_ID)),
     ];
     for (n, val) in rows {
         let want = format!("| `{n}` | {val} |");
@@ -1397,6 +1428,7 @@ fn the_spec_limits_table_equals_the_constants() {
         ("GAME_ROOMS", features::GAME_ROOMS),
         ("WORLD", features::WORLD),
         ("HUB", features::HUB),
+        ("CAR_LOOK", features::CAR_LOOK),
     ] {
         let want = format!("| `{n}` | {bit} |");
         assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");

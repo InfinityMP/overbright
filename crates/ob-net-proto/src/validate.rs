@@ -176,6 +176,28 @@ impl Validate for Profile {
     }
 }
 
+impl Validate for CarLook {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.parts.len() > MAX_LOOK_PARTS {
+            return Err("too many parts");
+        }
+        // Rising slots: each slot once, one way to write a look.
+        let mut last: Option<u8> = None;
+        for p in &self.parts {
+            if usize::from(p.slot) >= MAX_LOOK_PARTS || last.is_some_and(|l| p.slot <= l) {
+                return Err("part slot");
+            }
+            last = Some(p.slot);
+        }
+        // Performance numbers 0 to MAX_PERF_ID: bit n of the 96 bits.
+        let used = u128::from(self.perf[0]) | u128::from(self.perf[1]) << 32 | u128::from(self.perf[2]) << 64;
+        if used >> (u32::from(MAX_PERF_ID) + 1) != 0 {
+            return Err("performance part");
+        }
+        Ok(())
+    }
+}
+
 impl Validate for RaceSetup {
     fn validate(&self) -> Result<(), &'static str> {
         if !(1..=MAX_LAPS).contains(&self.laps) {
@@ -253,6 +275,7 @@ impl Validate for ClientMsg {
             }
             ClientMsg::StageSetup(setup) => setup.validate(),
             ClientMsg::SetProfile(p) => p.validate(),
+            ClientMsg::SetLook(l) => l.validate(),
             ClientMsg::Say { phrase } if *phrase > MAX_PHRASE => Err("phrase"),
             ClientMsg::PickRace(setup) => setup.validate(),
             ClientMsg::PickCareerRace { setup, event } => {
@@ -619,6 +642,7 @@ impl Validate for ServerMsg {
                 }
                 Ok(())
             }
+            ServerMsg::Look { look, .. } => look.validate(),
             _ => Ok(()),
         }
     }

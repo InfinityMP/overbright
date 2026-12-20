@@ -20,12 +20,12 @@ is `crates/ob-net/src/pake.rs`.
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 | 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
-| 6 | 0.15 | `overbright/1` | sha256:5b4d71e93eb5e5675d71a0c12e8f31871fc2600c52083c2e4fb523462d63a66d |
+| 6 | 0.15 | `overbright/1` | sha256:4d9e7e30ff4db80d82cb080c79a2513694b119cbd1ee7ea77dc8f32e1e090e87 |
 
 Version 5 is 0.14's (released): game rooms on a server (#762), the shared world room (#759), shared traffic (#864), the
 Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits.
 Version 6 is 0.15's: its blocks are appended after version 5's in the order they landed (a career event as the picked
-race, #787). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
+race, #787; tuned cars, #791). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
 `version_5_vectors_are_byte_identical` check their digests against their rows.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
@@ -62,8 +62,10 @@ and its bytes, in the test's order).
 | `WORLD` | 8 | version 5: the server runs a shared world (#759, below) |
 | `TRAFFIC` | 16 | version 5: shared traffic in free roam (#864, below) |
 | `HUB` | 32 | version 5: the Server Lobby: presence, the pushed list of lobby games and invites (#772, below) |
+| `CAR_LOOK` | 64 | version 6: each player says how its tuned car looks and the room is told (#791) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD` and `TRAFFIC`; each feature's change
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`
+and `CAR_LOOK`; each feature's change
 sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
 `ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
 game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
@@ -125,6 +127,9 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 
 - `ClientMsg::PickCareerRace { setup, event }` (32) and `RaceEvent::CareerEvent { event }` (5), appended; every version 4
   and 5 message keeps its bytes (`RaceSetup` has the same layout). Rules: "Career events" below.
+- Tuned cars (#791), after the career event's: `ClientMsg::SetLook(CarLook)` (33), `ServerMsg::Look { player, look }`
+  (34); the types `CarLook` and `LookPart`; the limits `MAX_LOOK_PARTS` and `MAX_PERF_ID`; the feature bit `CAR_LOOK`
+  (64). Rules: "Tuned cars" below.
 
 ## Transport and framing
 
@@ -189,6 +194,8 @@ constants.
 | `MAX_TRAFFIC_GROUP` | 32 | players one traffic group lists (version 5) |
 | `MAX_TRAFFIC_HELD` | 16 | cars of a group held by members (version 5) |
 | `HUB_BATCH` | 32 | players one Server Lobby presence update names, new or changed and left each (version 5) |
+| `MAX_LOOK_PARTS` | 170 | parts in one car look (the part slots, 0 to 0xA9; version 6) |
+| `MAX_PERF_ID` | 67 | the highest performance part number of a car look (0x43; version 6) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -398,6 +405,45 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
   characters); join and leave lines come from the room state's player list; the host's mute is `ChatMute`, a guest's
   mute is a local hide. The optional chat log is `ob_net::chat_log` (the launcher's "Keep chat log",
   `OVERBRIGHT_ONLINE_CHAT_LOG=on`): created at the first line, nothing at all when off.
+
+## Tuned cars (version 6, the `CAR_LOOK` feature bit, #791)
+
+How a player's tuned car looks, so the others draw it as built and not as a stock car. The server holds and relays
+numbers; it reads no game file. The server's part is `crates/ob-server/src/look.rs`, its tests
+`crates/ob-server/tests/look.rs`; the decoder's checks are in `validate.rs` (`CarLook`), fuzzed by
+`looks_are_capped_validated_and_fit_a_frame` in `tests/fuzz.rs`; the game's side is `src/bin/game/online_look.rs`.
+
+- **The look.** `CarLook { car, parts, perf }`: `car` the car number of the sender's profile the look is for; `parts` the
+  fitted parts that are not the stock ones, each `LookPart { slot, hash }` (the slot of the game's part table, 0 to
+  0xA9, and the part's hash in it: body kit, paint, vinyls and their colours, decals, rims, neon and the rest), in
+  rising slot order, each slot once, at most `MAX_LOOK_PARTS`; `perf` the fitted performance part numbers 0 to
+  `MAX_PERF_ID` as a bit set (number `n` is bit `n % 32` of word `n / 32`), of which the engine bay, the brakes and the
+  camber show on the car. Nothing else: no file, picture, model or name. The fullest look is 6 bytes a part and 13 bytes
+  more: well inside `MAX_CONTROL` (the fuzz test measures it).
+- **Both sides.** Used only when the server's hello and the player's join both have `CAR_LOOK`; a player without it
+  neither sends nor hears looks (a `SetLook` from it is ignored). The decoder refuses a look with a slot twice, out of
+  order or past the table, more than `MAX_LOOK_PARTS` parts, or a performance number past `MAX_PERF_ID`: a strike
+  for a sender, a failed message for a receiver, so the server and the game never see one.
+- **What the server does.** `SetLook(look)` from a player in a room: dropped when `look.car` is not the car of the
+  player's profile (the profile and the look go in order on one stream, so a game that changes cars sends the profile
+  first); a repeat of the held look makes nothing; else the server keeps it and tells every other player of the room
+  that has the feature `Look { player, look }`, never the sender. A joiner gets one `Look` for each other player that
+  has said one (after the room state). `SetProfile` with another car clears the player's held look. The server keeps
+  looks in memory only, with the player, and forgets them when it leaves.
+- **Rate.** Each player has an allowance of its own (`look_burst` 3 per `look_window_us` 10 s). Past it the server keeps
+  the newest look and sends it when the allowance has a message again (each tick), so a player flipping parts in a
+  shop costs the room at most three looks in a burst and one every 3.3 s; no error is sent, the sender did nothing
+  wrong. The game itself looks at its car a quarter second apart (15 ticks) and sends the newest look at most once a
+  second (60 ticks), and once after every join, so it is the same at any frame rate.
+- **What the receiving game does.** It keeps a look only for the car of that player's profile (a `Look` of another car
+  is not shown) and builds the car from its own game files, with the same `Car::load_tuned` that builds the local car:
+  each part the game's part table has for that car in that slot is fitted, anything else (an unknown number, a part of
+  another slot, a part of an add-on pack, a slot the table does not have) is the stock part, and the rest of the look
+  still applies. The sender leaves its own add-on parts out. A car whose look is loading is drawn as before until
+  the new one is ready. A player without a look is the stock car as before.
+- **Trust.** The look is the player's claim about its own car: a wrong one can only make that player's car look odd
+  on the others' screens. It cannot name a file, make a game load one, or reach past the part table, and a flood of
+  looks is held by the allowance and by the game's one-model-at-a-time loading.
 
 ## Game rooms (version 5, the `GAME_ROOMS` feature bit)
 
@@ -928,9 +974,18 @@ Version 5 (trust and moderation, #760), after the Server Lobby's vectors:
 | `kicked-no-key` | 2 | `0708` |
 | `error-bad-name` | 2 | `0613` |
 | `error-bad-car` | 2 | `0614` |
+
 Version 6 (a career event as the picked race), after version 5's vectors in the digest's order:
 
 | Vector | Bytes | Hex |
 |---|---|---|
 | `up-pick-career-race` | 11 | `2001b51f030182c883eb0d` |
 | `down-race-career-event` | 7 | `050582c883eb0d` |
+
+Version 6 (tuned cars, #791), after the career event's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-set-look` | 16 | `21ac02020ccdf8acd1013f8101050008` |
+| `up-set-look-stock` | 6 | `210700000000` |
+| `down-look` | 18 | `22ac02ac02020ccdf8acd1013f8101050008` |

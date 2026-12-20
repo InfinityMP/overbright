@@ -93,6 +93,8 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Invite { player: u32::MAX },
         ClientMsg::AnswerInvite { invite: u32::MAX, accept: true },
         ClientMsg::AnswerInvite { invite: 1, accept: false },
+        ClientMsg::SetLook(full_look()),
+        ClientMsg::SetLook(CarLook { car: 0, parts: vec![], perf: [0; 3] }),
     ]
 }
 
@@ -289,7 +291,17 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Kicked(KickReason::NoKey),
         ServerMsg::Error(ErrorCode::BadName),
         ServerMsg::Error(ErrorCode::BadCar),
+        ServerMsg::Look { player: u32::MAX, look: full_look() },
     ]
+}
+
+/// The fullest look: every part slot with the largest hash, every performance number.
+fn full_look() -> CarLook {
+    CarLook {
+        car: u16::MAX,
+        parts: (0..limits::MAX_LOOK_PARTS as u8).map(|slot| LookPart { slot, hash: u32::MAX }).collect(),
+        perf: [u32::MAX, u32::MAX, (1 << (limits::MAX_PERF_ID as u32 + 1 - 64)) - 1],
+    }
 }
 
 /// A shared car with the widest encoding: an identity near `u32::MAX`, the largest model number, every flag.
@@ -1253,5 +1265,89 @@ fn traffic_messages_are_capped_and_validated() {
     let b = encode_datagram(&DatagramUp::Traffic(widest_batch())).unwrap();
     for cut in 0..b.len() {
         assert!(decode_datagram::<DatagramUp>(&b[..cut]).is_err(), "cut at {cut}");
+    }
+}
+
+/// Tuned cars (version 6, #791): a look past a cap, with a slot twice, out of order or past the table, or with a
+/// performance number past the last is refused on both sides; the fullest look fits one control message; cut and
+/// lengthened frames never decode; random looks and random mutations of a good one never panic and never decode to a
+/// look that breaks a rule.
+#[test]
+fn looks_are_capped_validated_and_fit_a_frame() {
+    use limits::*;
+    let up = |l: CarLook| postcard::to_stdvec(&ClientMsg::SetLook(l)).unwrap();
+    let down = |l: CarLook| postcard::to_stdvec(&ServerMsg::Look { player: 3, look: l }).unwrap();
+    let ok = |l: &CarLook| {
+        let (a, b) = (decode_control::<ClientMsg>(&up(l.clone())).is_ok(), decode_control::<ServerMsg>(&down(l.clone())).is_ok());
+        assert_eq!(a, b, "both directions judge a look alike");
+        a
+    };
+    let full = full_look();
+    assert!(ok(&full));
+    assert!(up(full.clone()).len() <= MAX_CONTROL, "{} bytes", up(full.clone()).len());
+    assert!(down(full.clone()).len() <= MAX_CONTROL);
+    let part = |slot: u8| LookPart { slot, hash: 1 };
+    let look = |parts: Vec<LookPart>, perf: [u32; 3]| CarLook { car: 1, parts, perf };
+    assert!(ok(&look(vec![], [0; 3])));
+    assert!(!ok(&look(vec![part(5), part(5)], [0; 3])), "a slot twice");
+    assert!(!ok(&look(vec![part(6), part(5)], [0; 3])), "slots out of order");
+    assert!(!ok(&look(vec![part(MAX_LOOK_PARTS as u8)], [0; 3])), "a slot past the table");
+    assert!(!ok(&look(vec![part(255)], [0; 3])));
+    assert!(ok(&look(vec![part(MAX_LOOK_PARTS as u8 - 1)], [0; 3])));
+    // More parts than the table has slots (the slots could not all be rising and inside the table).
+    let many = look((0..=MAX_LOOK_PARTS as u8).map(part).collect(), [0; 3]);
+    assert!(!ok(&many));
+    let many: Vec<LookPart> = (0..300u32).map(|i| part(i as u8)).collect();
+    assert!(!ok(&look(many, [0; 3])));
+    // Performance numbers: 0 to MAX_PERF_ID.
+    let bit = |n: u32| {
+        let mut p = [0u32; 3];
+        p[(n / 32) as usize] |= 1 << (n % 32);
+        p
+    };
+    assert!(ok(&look(vec![], bit(MAX_PERF_ID as u32))));
+    assert!(!ok(&look(vec![], bit(MAX_PERF_ID as u32 + 1))));
+    assert!(!ok(&look(vec![], [0, 0, u32::MAX])));
+    // A lengthened or cut frame never decodes.
+    let b = up(full.clone());
+    for cut in (0..b.len()).step_by(5) {
+        assert!(decode_control::<ClientMsg>(&b[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = b.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
+    // A count larger than the bytes after it allocates nothing and is refused.
+    assert!(decode_control::<ClientMsg>(&[33, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]).is_err());
+    // Random looks, and single-byte mutations of the fullest: what decodes keeps every rule and re-encodes the same.
+    let mut r = Rng(0x100C_A5E);
+    let rules = |l: &CarLook| {
+        l.parts.len() <= MAX_LOOK_PARTS
+            && l.parts.windows(2).all(|w| w[0].slot < w[1].slot)
+            && l.parts.iter().all(|p| usize::from(p.slot) < MAX_LOOK_PARTS)
+            && l.perf[2] >> (MAX_PERF_ID as u32 + 1 - 64) == 0
+    };
+    for _ in 0..3000 {
+        let n = (r.next() % 40) as usize;
+        let mut slot = (r.next() % 8) as u8;
+        let parts: Vec<LookPart> = (0..n)
+            .map(|_| {
+                slot = slot.wrapping_add((r.next() % 6) as u8);
+                LookPart { slot, hash: r.next() as u32 }
+            })
+            .collect();
+        let l = CarLook { car: r.next() as u16, parts, perf: [r.next() as u32, r.next() as u32, (r.next() % 40) as u32] };
+        let judged = ok(&l);
+        assert_eq!(judged, rules(&l), "{l:?}");
+        if judged {
+            assert_eq!(decode_control::<ClientMsg>(&up(l.clone())).unwrap(), ClientMsg::SetLook(l));
+        }
+    }
+    for _ in 0..3000 {
+        let mut m = b.clone();
+        let at = (r.next() as usize) % m.len();
+        m[at] = r.next() as u8;
+        if let Ok(ClientMsg::SetLook(l)) = decode_control::<ClientMsg>(&m) {
+            assert!(rules(&l), "{l:?}");
+        }
     }
 }

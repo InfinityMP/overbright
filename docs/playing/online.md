@@ -57,6 +57,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 
 Your player name, your car and your IP address are visible to the host and to anyone in the same lobby. A server or rendezvous host also sees your address. The Overbright project runs no server.
 
+Others see your car as you built it: the body kit, paint, vinyls, decals, rims and the other fitted looks are sent as numbers of the game's own part list (never a file or a picture), and each player's game builds your car from its own files. A part another game does not have (one from a mod pack, say) shows as the stock part there, and your own add-on parts are not sent at all.
+
 What you say in a room's chat is visible to everyone in the room and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)).
 
 The game shows this once for each profile, before the first time you host or join from the LAN tab, and the launcher's Online page carries a short hint next to the switch. With **Online play** off (the default) the notice is never shown and nothing about it is stored; the game opens no connection.
@@ -860,6 +862,18 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
   `each_activity_is_tagged_hidden_in_shops_and_scenes_and_nobody_shows_in_the_own_race`,
   `a_jump_reaches_the_other_player_as_a_snap_never_a_glide` (loopback) and the #784 equivalence test, which also
   counts remote draws in the career race (zero) and in free roam. Shot: `online_tags` (in the resolution matrix).
+- Tuned cars (#791): `online_look.rs` turns the car the game builds for the player (`player_car`: the parts by slot and
+  the fitted performance parts) into a `CarLook` (`encode`; add-on parts and slots past the table are left out) and a
+  received look into a `Fit` (`fit_of`: parts the part table has for that car and slot, the stock part for the rest). `Net::set_look` sends
+  it (checked every 15 ticks, sent at most every 60) and `feed_look` hands the others' to `ob_presence`
+  (`Feed::Look`). `online_presence` builds each remote car with `Car::load_tuned` from the fit (`resolve_looks`,
+  `load_model`), keeps models by the car's name and a hash of the fit, and draws the previous model until the new one
+  has loaded (`settle`). Protocol: [the room protocol](../developing/room-protocol.md#tuned-cars-version-5-the-car_look-feature-bit-791).
+  Tests: `crates/ob-server/tests/look.rs`, `looks_are_capped_validated_and_fit_a_frame` (ob-net-proto fuzz),
+  the game's `a_look_reaches_the_other_players_feed_for_its_car_only` (loopback),
+  `an_unknown_or_add_on_part_falls_back_to_the_stock_part` and `the_car_built_from_a_look_is_the_car_built_locally`.
+  Shot and image check: `online_look` and `scripts/checks/online_look_shot.sh` (the same tuned car drawn from the wire,
+  from a local build and as a stock car; the first two must be the same picture).
 - Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
   `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
   `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,

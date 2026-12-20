@@ -16,7 +16,7 @@
 
 use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
-    Activity, Reach, ReachKind, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
+    Activity, CarLook, Reach, ReachKind, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
     RefuseReason, RoomState, ServerMsg, SharedCar, TrafficBatch, TrafficRole,
 };
 use ob_presence::{Feed, FeedSender, Lights, PoseSample};
@@ -522,6 +522,14 @@ pub(crate) struct Net {
     /// What this game last told the room it is doing ([`ClientMsg::SetActivity`], #767), and the tick it did; `None`
     /// until it says it on this connection (a join or a new host forgets it).
     activity_told: Option<(Activity, u32)>,
+    /// The look this game last told the room ([`ClientMsg::SetLook`], #791) and the tick it did; `None` until it says
+    /// it on this connection (a join or a new host forgets it).
+    look_told: Option<(CarLook, u32)>,
+    /// The tick the game last looked at its own car's look.
+    look_checked: Option<u32>,
+    /// The look every other player last said, by player, and the look the feed was last given for each.
+    looks: HashMap<u32, CarLook>,
+    looks_fed: HashMap<u32, Option<ob_presence::Look>>,
     out: Vec<NetEvent>,
     /// What the room's chat box has not taken yet (#757).
     chat_in: Vec<ChatIn>,
@@ -626,6 +634,10 @@ pub(crate) const KICKED_WORDS: &str = "The host has removed you from the game.";
 
 /// The fewest simulation ticks between two activity messages (#767): a quarter of a second of the 1/60 s step.
 pub(crate) const ACTIVITY_TICKS: u32 = 15;
+/// The tuned car's look is looked at this often (ticks, a quarter second) and sent at most this often (a second): a
+/// shop that flips parts quickly costs at most one message a second, the newest look (#791).
+pub(crate) const LOOK_CHECK_TICKS: u32 = 15;
+pub(crate) const LOOK_SEND_TICKS: u32 = 60;
 
 impl Net {
     /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
@@ -941,6 +953,10 @@ impl Net {
             epoch: 0,
             last_sent: None,
             activity_told: None,
+            look_told: None,
+            look_checked: None,
+            looks: HashMap::new(),
+            looks_fed: HashMap::new(),
             ticks: 0,
             out: Vec::new(),
             chat_in: Vec::new(),
@@ -1126,6 +1142,57 @@ impl Net {
     /// The status line: shown only while online.
     pub(crate) fn status_text(&self) -> String {
         format!("Online: {}", self.conn_status().summary())
+    }
+
+    /// Gives the feed player `id`'s look when it is for the car the feed was told (a look of another car is no look),
+    /// once for each change (#791).
+    fn feed_look(&mut self, id: u32) {
+        let car = self.told.get(&id).map(|t| t.1);
+        let look = self.looks.get(&id).filter(|l| Some(l.car) == car).map(crate::online_look::to_feed);
+        if self.told.contains_key(&id) && self.looks_fed.get(&id) != Some(&look) {
+            self.feed.send(Feed::Look { id, look: look.clone() });
+            self.looks_fed.insert(id, look);
+        }
+    }
+
+    /// Whether the game should look at its own car's look now (every [`LOOK_CHECK_TICKS`] ticks, so it is the same
+    /// at any frame rate), and whether the server takes looks at all.
+    pub(crate) fn look_check_due(&mut self) -> bool {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() || self.client.features() & ob_net_proto::features::CAR_LOOK == 0 {
+            return false;
+        }
+        let due = self.look_checked.is_none_or(|at| self.ticks.wrapping_sub(at) >= LOOK_CHECK_TICKS);
+        if due {
+            self.look_checked = Some(self.ticks);
+        }
+        due
+    }
+
+    /// This player's tuned car looks like this (#791): the room is told when it changed, the newest look at most every
+    /// [`LOOK_SEND_TICKS`] ticks, and once after every join. The look is for the car of the profile the room holds,
+    /// so the car goes first (`set_car`) when it changed.
+    pub(crate) fn set_look(&mut self, look: CarLook) {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() || self.client.features() & ob_net_proto::features::CAR_LOOK == 0 {
+            return;
+        }
+        if look.car != self.profile.car {
+            return;
+        }
+        let due = match &self.look_told {
+            None => true,
+            Some((told, _)) if *told == look => false,
+            Some((_, at)) => self.ticks.wrapping_sub(*at) >= LOOK_SEND_TICKS,
+        };
+        if due {
+            self.client.send(ClientMsg::SetLook(look.clone()));
+            self.look_told = Some((look, self.ticks));
+        }
+    }
+
+    /// The look this game last told the room (tests).
+    #[cfg(test)]
+    pub(crate) fn look_told(&self) -> Option<&CarLook> {
+        self.look_told.as_ref().map(|t| &t.0)
     }
 
     /// The car this player drives changed: the room is told (the others load its model).
@@ -1364,6 +1431,7 @@ impl Net {
                 self.out.push(NetEvent::CarriedOn { hosting: true });
                 let _ = f.me;
                 self.activity_told = None;
+                self.look_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
@@ -1372,6 +1440,7 @@ impl Net {
                 self.out.push(NetEvent::Notice(format!("The host left. {} is hosting now.", f.successor)));
                 self.out.push(NetEvent::CarriedOn { hosting: false });
                 self.activity_told = None;
+                self.look_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
@@ -1422,6 +1491,8 @@ impl Net {
         for (id, _) in self.told.drain() {
             self.feed.send(Feed::Gone { id });
         }
+        self.looks.clear();
+        self.looks_fed.clear();
         self.clocks.clear();
         self.seen.clear();
     }
@@ -1444,6 +1515,7 @@ impl Net {
                 }
                 // A new room (or a new host after a failover) knows nothing of what this player is doing.
                 self.activity_told = None;
+                self.look_told = None;
             }
             ServerMsg::Refused(r) => {
                 let why = match r {
@@ -1505,6 +1577,13 @@ impl Net {
                 }
             }
             ServerMsg::Room(rs) => self.on_room(rs),
+            ServerMsg::Look { player, look } => {
+                // A server tells a look only for players of the room: a list past a room's size is not a room's.
+                if Some(player) != self.me && (self.looks.contains_key(&player) || self.looks.len() < 4 * ob_net_proto::limits::MAX_ROOM_PLAYERS) {
+                    self.looks.insert(player, look);
+                    self.feed_look(player);
+                }
+            }
             ServerMsg::Said { .. } => {}
             ServerMsg::Race(ev) => self.on_race(ev),
             // The handover (#718) is kept by the connection (`ob_net::Client::successor`); the game uses it when the
@@ -1693,6 +1772,8 @@ impl Net {
         for id in gone {
             self.told.remove(&id);
             self.clocks.remove(&id);
+            self.looks.remove(&id);
+            self.looks_fed.remove(&id);
             self.feed.send(Feed::Gone { id });
         }
         for (id, (name, car)) in seen {
@@ -1705,6 +1786,9 @@ impl Net {
                 self.feed.send(Feed::Car { id, car: n.clone() });
             }
             self.told.insert(id, (name.to_string(), car));
+            // The feed's car took the look back: say it again for this car.
+            self.looks_fed.remove(&id);
+            self.feed_look(id);
         }
         self.phase = rs.race;
         // A game that loaded the race and was not told the go time (the countdown message was with the host that left)

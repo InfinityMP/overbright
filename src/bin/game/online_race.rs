@@ -338,9 +338,22 @@ impl Game {
         }
     }
 
-    fn local_car_index(&self) -> Option<u16> {
+    pub(crate) fn local_car_index(&self) -> Option<u16> {
         let name = self.sim.drive.as_ref().map(|d| d.car.car_type.name.clone()).or_else(|| self.quick.car.clone())?;
         self.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16)
+    }
+
+    /// How the local player's tuned car looks, for the room (#791): the car the game builds and draws for it
+    /// (`player_car`, the one `drive_in` loads), as numbers of the game's tables. None without a car.
+    pub(crate) fn local_look(&self, idx: Option<u16>) -> Option<ob_net_proto::CarLook> {
+        let car = idx?;
+        let (name, installed, perf) = self.player_car();
+        // The car in the drive is the one the room was told; while another is being loaded there is no look to give.
+        if self.game_data.car_types.get(usize::from(car))?.name != name {
+            return None;
+        }
+        let perf = self.with_uniques(&perf);
+        Some(crate::online_look::encode(car, &installed, &perf))
     }
 
     /// The local car for the pose, with the world it is in.
@@ -388,12 +401,18 @@ impl Game {
         let car = self.local_car();
         let idx = self.local_car_index();
         let doing = self.online_activity();
+        // The tuned car's look (#791), looked at a few times a second and only when the server takes it.
+        let look_due = self.online_play.net.as_mut().is_some_and(|net| net.look_check_due());
+        let look = if look_due { self.local_look(idx) } else { None };
         let events = {
             let net = self.online_play.net.as_mut().expect("checked");
             net.set_activity(doing);
             if let Some(i) = idx.filter(|i| Some(*i) != self.online_play.car) {
                 net.set_car(i);
                 self.online_play.car = Some(i);
+            }
+            if let Some(look) = look {
+                net.set_look(look);
             }
             let events = net.poll();
             net.tick(car.as_ref());

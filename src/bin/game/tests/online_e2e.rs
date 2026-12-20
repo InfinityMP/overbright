@@ -74,7 +74,7 @@ fn names() -> Vec<String> {
     vec!["350Z".into(), "COROLLA".into(), "240SX".into()]
 }
 
-fn start_server() -> (ob_server::ServerHandle, JoinCode) {
+pub(super) fn start_server() -> (ob_server::ServerHandle, JoinCode) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 600_000;
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
@@ -145,7 +145,7 @@ pub(super) fn hosting(name: &str) -> (Bot, JoinCode) {
 }
 
 /// Ticks every bot at 60 Hz until `done` or `secs` pass.
-fn run(bots: &mut [&mut Bot], secs: u64, mut done: impl FnMut(&mut [&mut Bot]) -> bool) -> bool {
+pub(super) fn run(bots: &mut [&mut Bot], secs: u64, mut done: impl FnMut(&mut [&mut Bot]) -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);
     let mut x = 0.0f32;
     while Instant::now() < end {

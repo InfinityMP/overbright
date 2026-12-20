@@ -85,6 +85,35 @@ impl Default for PoseSample {
     }
 }
 
+/// Most parts a [`Look`] keeps (the original's part slots are 0 to 0xA9; a feed's longer list is cut).
+pub const LOOK_PARTS_MAX: usize = 0xAA;
+
+/// How a remote player's car is fitted, as numbers of the game's own tables (a feed is not trusted: the game checks
+/// every number against its own data and falls back to the stock part for one it does not know).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// (part slot, part hash), rising slots, each slot once.
+    pub parts: Vec<(u8, u32)>,
+    /// The fitted performance part numbers as a bit set (number `n` is bit `n % 32` of word `n / 32`).
+    pub perf: [u32; 3],
+}
+
+impl Look {
+    /// The look with a feed's list brought to the rules: slots inside the table, rising, at most [`LOOK_PARTS_MAX`].
+    fn cleaned(mut self) -> Look {
+        let mut last: Option<u8> = None;
+        self.parts.retain(|&(slot, _)| {
+            let keep = usize::from(slot) < LOOK_PARTS_MAX && last.is_none_or(|l| slot > l);
+            if keep {
+                last = Some(slot);
+            }
+            keep
+        });
+        self.parts.truncate(LOOK_PARTS_MAX);
+        self
+    }
+}
+
 /// What a feed tells the game.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Feed {
@@ -92,6 +121,9 @@ pub enum Feed {
     Join { id: u32, name: String },
     /// The car the player drives: a car type's name as the game's data names it.
     Car { id: u32, car: String },
+    /// How the player's car is fitted (`None`: the stock car). It is for the car of the last [`Feed::Car`]: a new
+    /// `Car` takes it back, so a transport sends the look after the car.
+    Look { id: u32, look: Option<Look> },
     Pose { id: u32, sample: PoseSample },
     Gone { id: u32 },
 }
@@ -120,6 +152,8 @@ pub struct DrawnPlayer {
     pub name: String,
     /// The car type's name, once the feed said it.
     pub car: Option<String>,
+    /// How its car is fitted, when its feed said ([`Feed::Look`]).
+    pub look: Option<Look>,
     pub pose: PoseSample,
     /// The wheels' turn in radians, advanced with the speed between frames.
     pub wheel_roll: f32,
@@ -128,6 +162,7 @@ pub struct DrawnPlayer {
 struct Player {
     name: String,
     car: Option<String>,
+    look: Option<Look>,
     interp: Interpolator,
     drawn: Option<(PoseSample, f32)>,
 }
@@ -173,13 +208,19 @@ impl RemotePlayers {
                 if self.players.len() < PLAYERS_MAX || self.players.contains_key(&id) {
                     self.players
                         .entry(id)
-                        .or_insert_with(|| Player { name: String::new(), car: None, interp: Interpolator::new(), drawn: None })
+                        .or_insert_with(|| Player { name: String::new(), car: None, look: None, interp: Interpolator::new(), drawn: None })
                         .name = cut(&name);
                 }
             }
             Feed::Car { id, car } => {
                 if let Some(p) = self.players.get_mut(&id) {
                     p.car = Some(cut(&car));
+                    p.look = None;
+                }
+            }
+            Feed::Look { id, look } => {
+                if let Some(p) = self.players.get_mut(&id) {
+                    p.look = look.map(Look::cleaned);
                 }
             }
             Feed::Pose { id, sample } => {
@@ -225,7 +266,7 @@ impl RemotePlayers {
     pub fn drawn(&self) -> impl Iterator<Item = DrawnPlayer> + '_ {
         self.players.iter().filter_map(|(id, p)| {
             let (pose, roll) = p.drawn?;
-            Some(DrawnPlayer { id: *id, name: p.name.clone(), car: p.car.clone(), pose, wheel_roll: roll })
+            Some(DrawnPlayer { id: *id, name: p.name.clone(), car: p.car.clone(), look: p.look.clone(), pose, wheel_roll: roll })
         })
     }
 
@@ -262,6 +303,37 @@ mod tests {
             lights: Lights::new(true, true),
             ..Default::default()
         }
+    }
+
+    /// A look (#791) is kept for the car of the last `Car`: a new `Car` takes it back, a feed's list is brought to the
+    /// rules (slots inside the table, rising, each once, at most the table's size) and a look for a player that is
+    /// not there is dropped.
+    #[test]
+    fn a_look_belongs_to_the_car_and_a_feeds_list_is_cleaned() {
+        let mut r = RemotePlayers::default();
+        r.apply(0.0, Feed::Join { id: 1, name: "Ann".into() });
+        r.apply(0.0, Feed::Car { id: 1, car: "COROLLA".into() });
+        let messy = Look { parts: vec![(9, 1), (9, 2), (5, 3), (0xAA, 4), (255, 5), (12, 6)], perf: [1, 2, 3] };
+        r.apply(0.0, Feed::Look { id: 1, look: Some(messy) });
+        r.apply(0.0, Feed::Look { id: 7, look: Some(Look::default()) });
+        for i in 0..6 {
+            r.apply(1.0 + f64::from(i) * 0.05, Feed::Pose { id: 1, sample: sample(i) });
+        }
+        r.step(1.3);
+        let d = r.drawn().next().expect("drawn");
+        assert_eq!(d.look, Some(Look { parts: vec![(9, 1), (12, 6)], perf: [1, 2, 3] }), "rising slots inside the table only");
+        assert_eq!(r.len(), 1, "no player was made for a look");
+        let many = Look { parts: (0..=255u8).map(|s| (s, 1)).collect(), perf: [0; 3] };
+        r.apply(1.3, Feed::Look { id: 1, look: Some(many) });
+        r.step(1.31);
+        assert_eq!(r.drawn().next().unwrap().look.unwrap().parts.len(), LOOK_PARTS_MAX);
+        r.apply(1.3, Feed::Car { id: 1, car: "350Z".into() });
+        r.step(1.32);
+        assert_eq!(r.drawn().next().unwrap().look, None, "a new car takes the look back");
+        r.apply(1.3, Feed::Look { id: 1, look: Some(Look::default()) });
+        r.apply(1.3, Feed::Look { id: 1, look: None });
+        r.step(1.33);
+        assert_eq!(r.drawn().next().unwrap().look, None);
     }
 
     #[test]

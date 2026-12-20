@@ -16,6 +16,7 @@
 use crate::*;
 use ob_presence::{DrawnPlayer, Feed, FeedSender, RemotePlayers};
 use ob_render::render::display::{Place, UiFrame};
+use crate::online_look::{self, Fit};
 use ob_net_proto::Activity;
 use std::collections::BTreeMap;
 
@@ -24,6 +25,8 @@ const LABEL_RANGE_M: f32 = 150.0;
 /// Engine sounds: the most remote cars heard at once, and how near a car must be to be taken in (it is kept to 1.3 times).
 pub(crate) const AUDIBLE_MAX: usize = 5;
 const AUDIBLE_RANGE_M: f32 = 120.0;
+/// Car models kept loaded (past it the ones no remote car wants or shows are dropped).
+const MODELS_KEPT: usize = 24;
 /// The minimap shows the nearest this many remote cars (the HUD has eight AI racer dots, shared with free roam's racers).
 pub(crate) const MAP_DOTS_MAX: usize = 8;
 
@@ -62,6 +65,16 @@ pub(crate) struct RemoteCar {
     /// In a shop, the garage, a car lot or a scene: only the name and tag are shown, no car, light, sound or dot.
     pub(crate) hidden: bool,
     pub(crate) car: Option<String>,
+    /// How its car is fitted, as the feed said (#791): none draws the stock car.
+    pub(crate) look: Option<ob_presence::Look>,
+    /// The fit this game builds that look into (parts it knows; the stock part for the rest); set by
+    /// [`RemoteCars::resolve_looks`].
+    pub(crate) fit: Option<Arc<Fit>>,
+    /// The model this car wants (the car type's name, and with a look a hash of the fit): see [`Fit::key`].
+    pub(crate) want: Option<String>,
+    /// The model drawn now: the wanted one once it is loaded, until then the one drawn before (a car does not
+    /// vanish while its new look loads).
+    pub(crate) drawn_with: Option<String>,
     pub(crate) state: CarState,
     /// The sender's engine rpm and throttle as drawn, for its engine sound.
     pub(crate) rpm: f32,
@@ -75,9 +88,15 @@ pub(crate) struct RemoteCars {
     players: RemotePlayers,
     /// This frame's shown players by id (none during the local player's own career race).
     pub(crate) cars: BTreeMap<u32, RemoteCar>,
-    /// Car models by type name, loaded on a worker thread one at a time; a failed load stays `None`.
+    /// Car models by key (the type's name, or with a look the name and a hash of its fit, [`Fit::key`]), loaded on a
+    /// worker thread one at a time; a failed load stays `None`. Models no car wants any more are dropped past
+    /// [`MODELS_KEPT`].
     pub(crate) models: HashMap<String, Option<Arc<Car>>>,
     loading: Option<(String, std::thread::JoinHandle<Result<Car>>)>,
+    /// The model each player was last drawn with, kept while it stays loaded.
+    shown: HashMap<u32, String>,
+    /// The fit each player's look was last resolved to (the look it came from, its car), so a look is resolved once.
+    fits: HashMap<u32, (ob_presence::Look, String, Arc<Fit>)>,
     /// The clock the interpolators run on.
     began: Option<Instant>,
     /// The remote cars whose engines play (stable order: a car keeps its sound slot while it stays near).
@@ -104,6 +123,8 @@ impl RemoteCars {
         self.players.detach();
         self.cars.clear();
         self.audible.clear();
+        self.shown.clear();
+        self.fits.clear();
     }
 
     #[cfg(feature = "dev-harness")]
@@ -121,8 +142,9 @@ impl RemoteCars {
         self.began.get_or_insert_with(Instant::now).elapsed().as_secs_f64()
     }
 
-    /// One remote model loading at a time, on its own thread.
-    fn load_models(&mut self, root: &std::path::Path) {
+    /// One remote model loading at a time, on its own thread: a car without a look as the game loads a stock car
+    /// (`Car::load`), a car with one through the assembly the local car is built by (`Car::load_tuned`, #791).
+    fn load_models(&mut self, root: &std::path::Path, packages: &[ob_assets::performance::Package]) {
         if let Some((name, h)) = self.loading.take_if(|(_, h)| h.is_finished()) {
             let car = h.join().ok().and_then(|r| r.map_err(|e| log::warn!("presence: car {name}: {e:#}")).ok());
             self.models.insert(name, car.map(Arc::new));
@@ -130,29 +152,78 @@ impl RemoteCars {
         if self.loading.is_some() {
             return;
         }
-        let want = self.cars.values().filter(|p| !p.hidden).filter_map(|p| p.car.as_ref()).find(|m| !self.models.contains_key(*m));
-        if let Some(name) = want.cloned() {
-            let root = root.to_path_buf();
-            let n = name.clone();
-            match std::thread::Builder::new().name("remote car".into()).spawn(move || Car::load(&root, &n)) {
-                Ok(h) => self.loading = Some((name, h)),
+        let want = self
+            .cars
+            .values()
+            .filter(|p| !p.hidden)
+            .find(|p| p.want.as_ref().is_some_and(|k| !self.models.contains_key(k)))
+            .and_then(|p| Some((p.want.clone()?, p.car.clone()?, p.fit.clone())));
+        if let Some((key, car, fit)) = want {
+            let (root, packages) = (root.to_path_buf(), packages.to_vec());
+            match std::thread::Builder::new().name("remote car".into()).spawn(move || load_model(&root, &car, fit.as_deref(), &packages)) {
+                Ok(h) => self.loading = Some((key, h)),
                 Err(_) => {
-                    self.models.insert(name, None);
+                    self.models.insert(key, None);
                 }
             }
         }
     }
 
+    /// Resolves each remote player's look to the car this game builds (#791): its numbers checked against this game's
+    /// own part table (an unknown or add-on part is the stock part), once per look, and the model key it wants.
+    /// A player without a look wants the stock model of its car type.
+    pub(crate) fn resolve_looks(&mut self, db: &ob_formats::formats::part_data::PartDb) {
+        self.fits.retain(|id, _| self.cars.contains_key(id));
+        for (id, c) in self.cars.iter_mut() {
+            let (Some(car), Some(look)) = (c.car.as_ref(), c.look.as_ref()) else { continue };
+            let cached = self.fits.get(id).filter(|(l, n, _)| l == look && n == car).map(|f| f.2.clone());
+            let fit = cached.unwrap_or_else(|| {
+                let fit = Arc::new(online_look::fit_of(db, car, look));
+                self.fits.insert(*id, (look.clone(), car.clone(), fit.clone()));
+                fit
+            });
+            c.want = Some(fit.key(car));
+            c.fit = Some(fit);
+        }
+    }
+
+    /// Decides which loaded model each car is drawn with and drops the models nobody wants (called every frame, after
+    /// the loads).
+    pub(crate) fn settle(&mut self) {
+        let loaded = |m: &HashMap<String, Option<Arc<Car>>>, k: &str| m.get(k).is_some_and(Option::is_some);
+        self.shown.retain(|id, k| self.cars.contains_key(id) && loaded(&self.models, k));
+        for (id, c) in self.cars.iter_mut() {
+            if let Some(k) = c.want.as_ref().filter(|k| loaded(&self.models, k)) {
+                self.shown.insert(*id, k.clone());
+            }
+            c.drawn_with = self.shown.get(id).cloned();
+        }
+        if self.models.len() > MODELS_KEPT {
+            let loading = self.loading.as_ref().map(|l| l.0.clone());
+            let keep: std::collections::HashSet<&String> = self
+                .cars
+                .values()
+                .filter_map(|c| c.want.as_ref())
+                .chain(self.shown.values())
+                .chain(loading.as_ref())
+                .collect();
+            self.models.retain(|k, _| keep.contains(k));
+        }
+    }
+
     /// Loads every model the players name, on this thread (the dev shots, which draw one frame).
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn load_models_now(&mut self, root: &std::path::Path) {
-        let names: Vec<String> = self.cars.values().filter_map(|p| p.car.clone()).collect();
-        for n in names {
-            if !self.models.contains_key(&n) {
-                let car = Car::load(root, &n).map_err(|e| log::warn!("presence: car {n}: {e:#}")).ok();
-                self.models.insert(n, car.map(Arc::new));
+    pub(crate) fn load_models_now(&mut self, root: &std::path::Path, db: &ob_formats::formats::part_data::PartDb, packages: &[ob_assets::performance::Package]) {
+        self.resolve_looks(db);
+        let wanted: Vec<(String, String, Option<Arc<Fit>>)> =
+            self.cars.values().filter_map(|p| Some((p.want.clone()?, p.car.clone()?, p.fit.clone()))).collect();
+        for (key, car, fit) in wanted {
+            if !self.models.contains_key(&key) {
+                let m = load_model(root, &car, fit.as_deref(), packages).map_err(|e| log::warn!("presence: car {key}: {e:#}")).ok();
+                self.models.insert(key, m.map(Arc::new));
             }
         }
+        self.settle();
     }
 
     /// The feed's values in and each remote car's drawn state at `now`, wheels turned with the speed. Once per
@@ -165,6 +236,7 @@ impl RemoteCars {
             let c = remote_car(&d);
             self.cars.insert(d.id, c);
         }
+        self.settle();
         self.audible.retain(|id| self.cars.contains_key(id));
         self.choose_audible(listener);
     }
@@ -174,9 +246,7 @@ impl RemoteCars {
     fn choose_audible(&mut self, listener: Vec3) {
         let ok = |this: &Self, id: u32, range: f32| {
             let p = &this.cars[&id];
-            !p.hidden
-                && p.car.as_ref().is_some_and(|m| this.models.get(m).is_some_and(Option::is_some))
-                && p.state.position.distance(listener) <= range
+            !p.hidden && p.drawn_with.is_some() && p.state.position.distance(listener) <= range
         };
         let mut keep: Vec<u32> =
             self.audible.iter().copied().filter(|id| self.cars.contains_key(id) && ok(self, *id, AUDIBLE_RANGE_M * 1.3)).collect();
@@ -197,7 +267,7 @@ impl RemoteCars {
     /// The cars to draw: each shown remote player with a loaded model, not in a shop or scene.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (u32, &Arc<Car>, &RemoteCar)> + '_ {
         self.cars.iter().filter(|(_, p)| !p.hidden).filter_map(|(id, p)| {
-            let model = self.models.get(p.car.as_ref()?)?.as_ref()?;
+            let model = self.models.get(p.drawn_with.as_ref()?)?.as_ref()?;
             Some((*id, model, p))
         })
     }
@@ -215,7 +285,7 @@ impl RemoteCars {
             .iter()
             .filter_map(|id| {
                 let p = self.cars.get(id)?;
-                let car = self.models.get(p.car.as_ref()?)?.as_ref()?;
+                let car = self.models.get(p.drawn_with.as_ref()?)?.as_ref()?;
                 Some((car, &p.state, p.rpm, p.throttle))
             })
             .collect()
@@ -232,6 +302,15 @@ impl RemoteCars {
             .collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
         v.into_iter().take(MAP_DOTS_MAX).map(|(_, p, h, n)| (p, h, n)).collect()
+    }
+}
+
+/// One remote model: a stock car as the game loads one, or a tuned one built from the player's look (#791) by the
+/// assembly that builds the local car (`Car::load_tuned`, the same fitted-performance rule the local drive uses).
+fn load_model(root: &std::path::Path, car: &str, fit: Option<&Fit>, packages: &[ob_assets::performance::Package]) -> Result<Car> {
+    match fit {
+        None => Car::load(root, car),
+        Some(f) => Car::load_tuned(root, car, &f.installed, packages, &|id| f.perf.contains(&id), None),
     }
 }
 
@@ -254,6 +333,11 @@ fn remote_car(d: &DrawnPlayer) -> RemoteCar {
         tag,
         hidden,
         car: d.car.clone(),
+        look: d.look.clone(),
+        fit: None,
+        // A car with a look wants its tuned model, which [`RemoteCars::resolve_looks`] names.
+        want: d.car.clone().filter(|_| d.look.is_none()),
+        drawn_with: None,
         state: st,
         rpm: pose.rpm,
         throttle: pose.throttle.clamp(0.0, 1.0),
@@ -274,8 +358,10 @@ impl Game {
         self.online.bot_feed(now, listener);
         let own_race = self.online_doing() == crate::online_race::Doing::CareerRace;
         self.online.step_at(now, listener, own_race);
+        self.online.resolve_looks(&self.game_data.parts);
         let root = self.game_data.root.clone();
-        self.online.load_models(&root);
+        self.online.load_models(&root, &self.game_data.career.packages);
+        self.online.settle();
     }
 
     /// The name labels over the remote cars (canvas quads), for the frame's camera. The canvas is the centred 4:3
@@ -484,12 +570,15 @@ impl RemoteCars {
     /// The dev shot: bots driving along the player's heading beside and ahead of it (`origin`, unit `fwd` and
     /// `side`), bot `i` doing `doing[i]` (free roam where not given), fed `seconds` of a 20 Hz stream on a manual
     /// clock, then stepped once (no real time in it, so the picture repeats).
-    pub(crate) fn shot_feed(&mut self, cars: &[String], doing: &[Activity], origin: Vec3, fwd: Vec3, side: Vec3, seconds: f64) {
+    pub(crate) fn shot_feed(&mut self, cars: &[String], looks: &[Option<ob_presence::Look>], doing: &[Activity], origin: Vec3, fwd: Vec3, side: Vec3, seconds: f64) {
         let (tx, rx) = ob_presence::feed();
         self.players.attach(rx);
         for (i, car) in cars.iter().enumerate() {
             tx.send(Feed::Join { id: 1 + i as u32, name: ["Night Rider", "Apex", "Mia", "Kenji"][i % 4].to_owned() });
             tx.send(Feed::Car { id: 1 + i as u32, car: car.clone() });
+            if let Some(look) = looks.get(i).cloned().flatten() {
+                tx.send(Feed::Look { id: 1 + i as u32, look: Some(look) });
+            }
         }
         let mut t = 0.0;
         while t <= seconds {

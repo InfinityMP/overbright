@@ -97,7 +97,7 @@ pub(crate) use dev::shot::shot;
 #[cfg(feature = "dev-harness")]
 pub(crate) use dev::shot::hdr::{fake_hdr, hdr_shot};
 #[cfg(feature = "dev-harness")]
-pub(crate) use dev::shot::fit::{install_shot_fit, install_shot_hydraulics, install_shot_neon, install_shot_vinyl};
+pub(crate) use dev::shot::fit::{install_fit_list, install_shot_fit, install_shot_hydraulics, install_shot_neon, install_shot_vinyl};
 #[cfg(feature = "dev-harness")]
 pub(crate) use dev::selftest::*;
 #[cfg(feature = "dev-harness")]
@@ -224,6 +224,8 @@ mod effects_glue;
 mod update;
 #[path = "game/online_presence.rs"]
 mod online_presence;
+#[path = "game/online_look.rs"]
+mod online_look;
 #[path = "game/online_net.rs"]
 mod online_net;
 #[path = "game/online_lobby.rs"]

@@ -278,6 +278,9 @@ impl Hub {
             }
             // Sent by any game after a join; a world has no successor: nothing to keep.
             ClientMsg::Reach(_) => {}
+            // Tuned cars (#791) are a room's: a world passes no looks on, and a game's look sent there is dropped
+            // without an error (the others draw the stock car).
+            ClientMsg::SetLook(_) => {}
             ClientMsg::Hello { .. }
             | ClientMsg::Join { .. }
             | ClientMsg::JoinWorld { .. }
