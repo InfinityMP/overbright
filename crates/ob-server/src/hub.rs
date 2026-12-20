@@ -195,6 +195,11 @@ pub struct ServerConfig {
     /// Chat lines a player may send per `chat_window_us` (its own allowance, beside the lobby's).
     pub chat_burst: u32,
     pub chat_window_us: u64,
+    /// Tuned-car looks ([`ClientMsg::SetLook`], #791) a player may send per `look_window_us` (its own allowance): each
+    /// one is told to the whole room, so a player flipping parts in a shop cannot flood the others. Past it the
+    /// newest look waits for the allowance.
+    pub look_burst: u32,
+    pub look_window_us: u64,
     /// Keys the operator banned from chat, by fingerprint (`ob_net::player_key::fingerprint_of`).
     pub chat_bans: Vec<String>,
     /// Game rooms (version 5, #762, [`features::GAME_ROOMS`]): hosts create lobby games here with a join code this
@@ -399,6 +404,8 @@ impl Default for ServerConfig {
             chat: true,
             chat_burst: 4,
             chat_window_us: 8_000_000,
+            look_burst: 3,
+            look_window_us: 10_000_000,
             chat_bans: Vec::new(),
             game_rooms: false,
             game_limits: crate::games::GameLimits::default(),
@@ -548,6 +555,12 @@ pub(crate) struct Player {
     pub watch: crate::plausible::Watch,
     /// Resets it may still make in the shared world.
     pub resets: Bucket,
+    /// The tuned car it said it drives ([`ClientMsg::SetLook`], #791), for the car of its profile.
+    pub look: Option<CarLook>,
+    /// Looks it may still send.
+    pub look_allow: Bucket,
+    /// A newer look waits for the allowance before it goes out.
+    pub look_unsent: bool,
 }
 
 /// The handover a room has prepared (#718).
@@ -828,6 +841,8 @@ impl Hub {
         let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
         let lobby = Bucket::new(c.lobby_burst as f64, c.lobby_burst as f64 * 1e6 / c.lobby_window_us.max(1) as f64, now);
         let chat = Bucket::new(c.chat_burst as f64, c.chat_burst as f64 * 1e6 / c.chat_window_us.max(1) as f64, now);
+        let look_allow =
+            Bucket::new(c.look_burst as f64, c.look_burst as f64 * 1e6 / c.look_window_us.max(1) as f64, now);
         Player {
             id,
             conn: cid,
@@ -849,6 +864,9 @@ impl Hub {
             since_us: now,
             watch: crate::plausible::Watch::default(),
             resets: Bucket::new(f64::from(c.world_reset_burst), f64::from(c.world_reset_burst) / 60.0, now),
+            look: None,
+            look_allow,
+            look_unsent: false,
         }
     }
 
@@ -904,6 +922,7 @@ impl Hub {
         self.reservations.retain(|_, r| r.until_us > now);
         self.trust_tick(now);
         self.flush_activities(now);
+        self.flush_looks(now);
         self.release_countdowns(now);
         self.advance_races(now);
         self.carry_tick(now);
@@ -1229,6 +1248,7 @@ impl Hub {
         self.send(cid, ServerMsg::Joined { player: id, token });
         self.send_room(&room);
         self.chat_joined(&room, id);
+        self.look_joined(&room, id);
         self.handover_joined(&room, id, cid);
     }
 
@@ -1313,6 +1333,11 @@ impl Hub {
                     return self.send(cid, ServerMsg::Error(e));
                 }
                 if let Some(p) = self.players.get_mut(&pid) {
+                    // A look is for one car: another car has none until its game says (#791).
+                    if p.look.as_ref().is_some_and(|l| l.car != profile.car) {
+                        p.look = None;
+                        p.look_unsent = false;
+                    }
                     p.profile = profile;
                 }
                 self.send_room(&room);
@@ -1343,6 +1368,7 @@ impl Hub {
             ClientMsg::ChatKey(proof) => self.chat_key(cid, pid, &room, proof, now),
             ClientMsg::ChatMute { player, muted } => self.chat_mute(cid, pid, &room, player, muted, now),
             ClientMsg::SetActivity(a) => self.set_activity(cid, pid, &room, a, now),
+            ClientMsg::SetLook(look) => self.set_look(pid, &room, look, now),
             ClientMsg::Kick { player } => self.host_kick(cid, pid, &room, player, now),
         }
     }

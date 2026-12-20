@@ -49,7 +49,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// `EnterHub`, `Invite`, `AnswerInvite` up, `HubEntered`, `Presence`, `Lobbies`, `Invited`, `InviteSent`,
 /// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`; trust and moderation, #760: `RefuseReason::BadCar`,
 /// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). 6: 0.15 (a career event as the picked
-/// race, #787: `PickCareerRace` up, `RaceEvent::CareerEvent` down). Every version 4 and 5 message keeps its bytes.
+/// race, #787: `PickCareerRace` up, `RaceEvent::CareerEvent` down; tuned cars, #791, behind [`features::CAR_LOOK`]:
+/// `SetLook` up, `Look` down). Every version 4 and 5 message keeps its bytes.
 pub const PROTOCOL_VERSION: u16 = 6;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -73,10 +74,13 @@ pub mod features {
     /// The Server Lobby (version 5, #772): presence, the pushed list of lobby games and invites
     /// ([`crate::ClientMsg::EnterHub`], [`crate::ClientMsg::Invite`], [`crate::ClientMsg::AnswerInvite`]).
     pub const HUB: u32 = 1 << 5;
+    /// Tuned cars (version 6, #791): each player says how its car looks ([`crate::ClientMsg::SetLook`]) and the room
+    /// is told ([`crate::ServerMsg::Look`]), so the others draw it as built.
+    pub const CAR_LOOK: u32 = 1 << 6;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK;
 }
 
 /// Which side of a version refusal is older.
@@ -190,6 +194,10 @@ pub mod limits {
     /// Players one Server Lobby presence update names, new or changed and left each (version 5); a bigger list goes
     /// out in several updates.
     pub const HUB_BATCH: usize = 32;
+    /// Parts in one [`crate::CarLook`] (version 6): the original's part slots are 0 to 0xA9 (0xAA of them).
+    pub const MAX_LOOK_PARTS: usize = 0xAA;
+    /// The highest performance part number of a [`crate::CarLook`] (version 6): the original's are 0 to 0x43.
+    pub const MAX_PERF_ID: u8 = 0x43;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

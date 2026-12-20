@@ -46,6 +46,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("explore", explore),
     Target::name("race", explore),
     Target::name("online_roam", online_roam),
+    Target::name("online_look", online_look),
     Target::name("online_tags", online_tags),
     Target::name("online_world_note", online_world_note),
     Target::name("online_results", online_results),
@@ -1220,10 +1221,56 @@ pub(super) fn online_roam(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let own = d.car.car_type.name.clone();
     let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(2).collect();
     anyhow::ensure!(cars.len() == 2, "two other car types");
-    game.online.shot_feed(&cars, &[], origin, fwd, side, 2.0);
+    game.online.shot_feed(&cars, &[], &[], origin, fwd, side, 2.0);
     let root = game.game_data.root.clone();
-    game.online.load_models_now(&root);
+    game.online.load_models_now(&root, &game.game_data.parts, &game.game_data.career.packages);
     anyhow::ensure!(game.online.drawn().count() == 2, "both remote cars drawn");
+    Ok(mode)
+}
+
+/// `online_look` (#791): free roam with the player's tuned car (a spoiler, a hood, rims and a decal, a vinyl in a colour)
+/// and the same car as another player's game draws it from the look that came over the wire, side by side.
+/// `NFSU2_LOOK_AS` says how the other car is made: `wire` (default: the look encoded as the sender does, sent through
+/// the protocol's own encoder and decoder, checked against this game's part table, built and drawn by the remote
+/// car path), `direct` (the same fit built locally by `Car::load_tuned` and put in place of that model: the local
+/// build of the same look), `stock` (no look: the stock car, to show the check can tell). The other car drives
+/// beside the player's, a few metres ahead.
+pub(super) fn online_look(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    install_fit_list(game, "0xC,0x9,0x1D,0x79");
+    install_shot_vinyl(game);
+    // A paint that is not the car's stock one (the player's car is a blue 206 in this shot).
+    let car = game.profile.as_ref().map(|p| p.car.clone()).unwrap_or_default();
+    let paint = game.game_data.parts.parts_for(&car, 0x3F).into_iter().map(|p| p.hash).nth(7);
+    if let (Some(p), Some(h)) = (game.profile.as_mut(), paint) {
+        p.installed.insert(0x3F, h);
+    }
+    let mode = explore(game, cx)?;
+    let d = game.sim.drive.as_ref().context("the drive")?;
+    let (origin, fwd, side) = (d.state.position, d.state.orientation * Vec3::X, d.state.orientation * Vec3::Y);
+    let own = d.car.car_type.name.clone();
+    let how = std::env::var("NFSU2_LOOK_AS").unwrap_or_else(|_| "wire".into());
+    // What the sender makes of its car, over the protocol as a server would carry it.
+    let idx = game.local_car_index();
+    let sent = game.local_look(idx).context("the player's look")?;
+    anyhow::ensure!(!sent.parts.is_empty(), "the shot's car is tuned");
+    let bytes = ob_net_proto::codec::encode_control(&ob_net_proto::ServerMsg::Look { player: 2, look: sent })?;
+    let ob_net_proto::ServerMsg::Look { look, .. } = ob_net_proto::codec::decode_control(&bytes[2..])? else { anyhow::bail!("a look") };
+    let looks = [(how != "stock").then(|| crate::online_look::to_feed(&look))];
+    // The bot's lane runs 10 m/s and the interpolator draws it about 0.4 s behind the stream: starting 5 m back puts it
+    // a few metres ahead of the player's car and 3 m to the side, in the chase camera's view.
+    game.online.shot_feed(&[own.clone()], &looks, &[], origin - fwd * 5.0, fwd, side, 2.0);
+    let root = game.game_data.root.clone();
+    game.online.load_models_now(&root, &game.game_data.parts, &game.game_data.career.packages);
+    if how == "direct" {
+        // The same fit built locally, as `drive_in` builds the player's car, in place of the received one.
+        let (name, installed, perf) = game.player_car();
+        let perf = game.with_uniques(&perf);
+        let key = game.online.cars.values().find_map(|c| c.want.clone()).context("the other car's model")?;
+        let car = Car::load_tuned(&root, &name, &installed, &game.game_data.career.packages, &|id| perf.contains(&id), None)?;
+        game.online.models.insert(key, Some(Arc::new(car)));
+        game.online.settle();
+    }
+    anyhow::ensure!(game.online.drawn().count() == 1, "the other player's car drawn");
     Ok(mode)
 }
 
@@ -1239,9 +1286,9 @@ pub(super) fn online_tags(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(4).collect();
     anyhow::ensure!(cars.len() == 4, "four other car types");
     let doing = [Activity::CareerRace, Activity::Paused, Activity::Shop, Activity::Scene];
-    game.online.shot_feed(&cars, &doing, origin, fwd, side, 2.0);
+    game.online.shot_feed(&cars, &[], &doing, origin, fwd, side, 2.0);
     let root = game.game_data.root.clone();
-    game.online.load_models_now(&root);
+    game.online.load_models_now(&root, &game.game_data.parts, &game.game_data.career.packages);
     anyhow::ensure!(game.online.drawn().count() == 2, "the career racer's and the paused player's cars drawn, no other");
     anyhow::ensure!(game.online.labelled().count() == 4, "all four names");
     let tags: Vec<_> = game.online.cars.values().filter_map(|c| c.tag).collect();

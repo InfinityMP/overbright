@@ -81,6 +81,29 @@ pub struct Profile {
     pub color: u32,
 }
 
+/// One fitted part of a [`CarLook`]: the part slot of the game's own part table and the part's hash in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LookPart {
+    pub slot: u8,
+    pub hash: u32,
+}
+
+/// How a player's tuned car looks (version 6, [`features::CAR_LOOK`](crate::features::CAR_LOOK), #791): the car number
+/// of its profile and what is fitted on it, as numbers of the game's own tables. A receiver builds the car from its
+/// own game files with the game's own car assembly; a part it does not know falls back to the stock part. No file,
+/// picture or model is ever sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarLook {
+    /// The car number of the sender's [`Profile::car`] this look is for (a look of another car is not applied).
+    pub car: u16,
+    /// The fitted parts that are not the stock ones (body kit, paint, vinyls and their colours, decals, rims, ...),
+    /// by slot, in rising slot order, each slot once, at most [`limits::MAX_LOOK_PARTS`].
+    pub parts: Vec<LookPart>,
+    /// The fitted performance part numbers (0 to [`limits::MAX_PERF_ID`]) as a bit set: number `n` is bit `n % 32` of
+    /// word `n / 32`. The visible ones among them (engine bay, brakes, camber) show on the car.
+    pub perf: [u32; 3],
+}
+
 /// Proof that this client held a slot before, to take it back after a dropped connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resume {
@@ -275,6 +298,12 @@ pub enum ClientMsg {
     /// game's career table, never 0). The server relays it to the room as [`RaceEvent::CareerEvent`] right after the
     /// load; it does nothing else with it. Each game works out for itself whether the event is open in its own save.
     PickCareerRace { setup: RaceSetup, event: u32 },
+    /// The tuned car this player drives looks like this (version 6, [`features::CAR_LOOK`](crate::features::CAR_LOOK),
+    /// #791). Sent when the look changes (the newest at most about once a second) and once after every join; the look
+    /// is for the car of the sender's profile (a look of another car is dropped). The server keeps the newest, tells
+    /// the others ([`ServerMsg::Look`]) and a joiner gets every look in the room. Its own allowance: past it the newest
+    /// look waits and goes out when the allowance has a message again.
+    SetLook(CarLook),
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
@@ -800,6 +829,10 @@ pub enum ServerMsg {
     /// A join from the Server Lobby (a game, the world, an invite's) or the lobby's own entry was refused (version 5,
     /// hub): unlike [`ServerMsg::Refused`] the connection stays, in the lobby where it was.
     HubRefused(RefuseReason),
+    /// The tuned car another player of the room drives (version 6, [`features::CAR_LOOK`](crate::features::CAR_LOOK),
+    /// #791), to the room's players that take the feature, not to its sender: when it changes and to a joiner for each
+    /// player that has said one. `player` is the sender's number. A player without a look is drawn as the stock car.
+    Look { player: u32, look: CarLook },
 }
 
 /// How a room or world shares its traffic (version 5, #864), the operator's or host's setting.

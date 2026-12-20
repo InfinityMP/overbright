@@ -34,6 +34,9 @@ pub(crate) fn patient(mut config: crate::trials::config::Config) -> crate::trial
 
 #[cfg(test)]
 mod online_drift;
+// #791: a tuned car's look reaches the others, and what they do not know is the stock part.
+#[cfg(test)]
+mod online_look;
 // #767: a busy player stays in its career race while the room races.
 #[cfg(test)]
 mod online_busy;
