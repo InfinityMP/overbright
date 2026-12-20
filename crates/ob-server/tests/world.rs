@@ -123,7 +123,7 @@ fn the_world_has_no_host_and_outlives_its_first_player() {
     // A Kick in the world (no host) takes nobody out: the target hears nothing and both stay.
     assert!(t.take(3).iter().all(|m| !matches!(m, ServerMsg::Removed(_) | ServerMsg::Kicked(_))));
     assert_eq!(t.hub.world_counts(), [(1, 2)]);
-    // Typed chat in the world comes with #761.
+    // Typed chat in the world (#761) needs the CHAT feature in the join: this one took none.
     t.ctl(2, ClientMsg::Chat { text: "hi".into() });
     assert_eq!(t.take(2), [ServerMsg::ChatRefused(ChatRefusal::Off)]);
     // Quick chat reaches the instance.

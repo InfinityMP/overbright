@@ -64,7 +64,7 @@ Your player name, your car and your IP address are visible to the host and to an
 
 **Your tuned car.** In a room (a game you host, a game on the LAN tab or on a server's lobby) the others see your car as you built it: the body kit, paint, vinyls, decals, rims and the other fitted looks are sent as numbers of the game's own part list (never a file or a picture), and each player's game builds your car from its own files. A part another game does not have (one from a mod pack, say) shows as the stock part there, and your own add-on parts are not sent at all. A look is sent when your car changes, at most about once a second; the server keeps it in memory only, for as long as you are in the room. In a server's **shared world** no look is passed on: the others see your car as the stock car of its model.
 
-What you say in a room's chat is visible to everyone in the room and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)).
+What you say in a room's chat (or in a server's shared world or its Server Lobby) is visible to everyone there and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)), or the server's operator takes reports: then the server keeps each player's own last few lines for ten minutes, so that a Report can send them (see [What Report sends](#what-report-sends)).
 
 The game shows this once for each profile, before the first time you host or join from the LAN tab, and the launcher's Online page carries a short hint next to the switch. With **Online play** off (the default) the notice is never shown and nothing about it is stored; the game opens no connection.
 
@@ -414,6 +414,15 @@ no shared world, it is full, your name or car is not allowed there, or your key 
 the Online Main Menu and nothing is loaded. **Quit to Main Menu** from the pause menu takes you back to the Online
 Main Menu of the same server.
 
+**Chat in the shared world.** When the server offers chat, a note says "Press G to chat with the players here." The
+players' lines show under the online text at the top left and fade 15 seconds after the last one. **G** opens the
+typing line ("Say:"): every key is then a letter and your car's keys are let go (the car rolls on with no input),
+**Enter** sends, **Esc** closes the line (the text stays), **Backspace** erases, **Page Up / Page Down** scroll. A pad
+keeps driving all along; typing in the world needs the keyboard for now. If you bound G to a control in the game's
+Controls, G stays that control and the world has no chat key. The server limits each player to four lines in eight
+seconds and the whole world instance to a few lines a second; there is no host to mute anybody, but the operator's
+chat bans hold. The same cleaning and your own word filter apply as in a room's chat.
+
 If the connection to the server is lost while you drive, you keep driving from where you are, offline, and a note
 says the connection was lost. The other players' cars and the traffic cars another game was running go; your own
 traffic stays. Quit to Main Menu then goes to the main menu, as offline.
@@ -473,7 +482,33 @@ font can draw: no control characters, no `^`, 120 characters to a line, 24 to a 
   the session unless you switch on **Keep chat log** in the launcher's Online page (off by default): the game then
   writes each line, join and leave of the session into one text file on your computer
   (`chat-logs/chat-<time>.txt` beside your online identity file). With it off the game writes no file and makes no
-  folder. The server keeps no line: it relays it and forgets it.
+  folder. The server relays a line and forgets it, unless its operator takes reports (below).
+- **Filter chat words** (the launcher's Online page, off by default): the words of a list you edit are drawn as `***`
+  in every chat line you see, the chat log included. **Edit word list** opens the list (`chat-words.txt` beside your
+  online identity file): one word per line, `#` for notes; `word*` also hides longer words that start with it, and
+  `*word*` hides it anywhere inside a word. Case, accents, signs or spaces between the letters (`b.a.d`, `b a d`),
+  repeated letters and stand-ins like `4` for `a` or `$` for `s` are seen through. The list stays on your computer;
+  nothing is sent and nobody else sees it. It is read when a session's first line comes, so a change counts from the
+  next session.
+
+#### What Report sends
+
+Some servers let players report another player's chat to the server's operator. When you press **Report** on a
+player, the server (not your game) sends the operator:
+
+- that player's **key** (the anonymous key its game proved for the connection, and its short fingerprint), and
+- that player's **last few lines** (five unless the operator chose another number, at most 20), as the server relayed
+  them, with how many seconds before the report each was said, and the time of the report.
+
+Nothing else: not your name, your key or your address, not the player's name or address, not where you were, not
+anybody else's lines. The words come from the server's own copy, so a report cannot put words in anybody's mouth. A
+report goes only to the place the operator set for it (a file on the server, or a program on the operator's own
+machine or network) and only when somebody presses Report. A server whose operator set no such place keeps no chat
+line at all and sends nothing. Reports are limited (each player may report a key once, and only a few keys in ten
+minutes; the whole server writes at most 20 a minute), and you are not told whether a report went out.
+
+The Report button itself comes with a later step of #761 (its message is not in the online protocol yet); the server side,
+the limits and this page are there now.
 
 The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
 button or opens a row's options (Back closes them); the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and

@@ -389,7 +389,10 @@ is a different format on a different port; the two never answer each other.
 
 ## Chat (version 4, the `CHAT` feature bit)
 
-Typed chat in a room. Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
+Typed chat in a room, and in a shared world instance (#761: the same messages, unchanged; a world has no host, so
+`ChatMute` there is `Error(InWorld)`, and the instance has an allowance of its own, `world_chat_per_sec`, past which
+a line is `ChatRefused(TooFast)`). A server that keeps lines for operator reports (#761, `report.rs`) needs a client
+message for Report (a player number only); it is a 0.15 number, not given yet. Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
 code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size, mutes or bans.
 
 - **Both sides.** Chat is used only when the server's hello and the player's join both have `CHAT`. A player without it

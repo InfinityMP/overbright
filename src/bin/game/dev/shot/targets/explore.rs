@@ -50,6 +50,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("online_tags", online_tags),
     Target::name("online_world_note", online_world_note),
     Target::name("online_results", online_results),
+    Target::name("online_world_chat", online_world_chat),
+    Target::name("online_world_chat_typing", online_world_chat),
     Target::name("online_results_career", online_results),
     Target::name("online_challenge", online_challenge),
     Target::name("online_challenge_decline", online_challenge),
@@ -1329,6 +1331,32 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     if cx.screen == "online_results_career" {
         game.online_play.career_note = Some("Counted for your career: won - $1200 and 300 reputation".into());
     }
+    Ok(mode)
+}
+
+/// `online_world_chat` (#761): free roam in a shared world with its chat strip under the online text: three players'
+/// lines (one long enough to wrap, one with a word of the player's filter drawn as `*`) and a note.
+/// `online_world_chat_typing`: the same with the typing line open.
+pub(super) fn online_world_chat(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::ChatKind;
+    let mode = online_roam(game, cx)?;
+    game.mode = Mode::Explore;
+    game.online_play.chat.shot = true;
+    game.world_chat_shot_line(ChatKind::Say, "Night Rider", "anyone up for a sprint from the bridge?");
+    game.world_chat_shot_line(ChatKind::Mine, "Ann", "sure, meet at the gas station on Ocean Blvd");
+    game.world_chat_shot_line(
+        ChatKind::Say,
+        "Apex",
+        "on my way, the traffic near the stadium is heavy tonight so give me a minute or two, and **** that bus",
+    );
+    game.world_chat_shot_line(ChatKind::Note, "", "Slow down: wait a moment before the next line");
+    if cx.screen == "online_world_chat_typing" {
+        game.online_play.chat.chat.focused = true;
+        for ch in "be there in 2".chars() {
+            let _ = game.online_play.chat.chat.field.type_char(ch);
+        }
+    }
+    anyhow::ensure!(!game.world_chat_rows().is_empty(), "the strip is shown");
     Ok(mode)
 }
 

@@ -33,6 +33,10 @@ pub const VALUE_KEYS: &[&str] = &[
     "chat-ban-file",
     "chat-burst",
     "chat-window-secs",
+    "world-chat-rate",
+    "report-log",
+    "report-url",
+    "report-lines",
     "tries-per-address",
     "lockout-minutes",
     "connections-per-address",
@@ -160,6 +164,8 @@ pub fn report(cfg: &ServerConfig, limits: &Limits, connections_per_address: usiz
         format!("players: at most {} at once, {} in a room", cfg.max_players, cfg.room_capacity),
         format!("server-info query: {}; typed chat: {}", on(cfg.server_query), on(cfg.chat)),
         format!("chat: {} lines per {} s per player; {} key(s) banned from chat", cfg.chat_burst, cfg.chat_window_us / 1_000_000, cfg.chat_bans.len()),
+        format!("world chat: {} line(s) a second per instance", cfg.world_chat_per_sec),
+        cfg.reports.describe(),
         format!(
             "join code tries: {} per address ({} minute lockout), {} connections open per address, {} handshakes in a burst then {} a minute",
             limits.failures_per_address,
@@ -261,6 +267,7 @@ mod tests {
         let lines = report(&cfg, &Limits::default(), 8);
         assert!(lines.iter().any(|l| l.starts_with("shared world: on, 64 players")));
         assert!(lines.iter().any(|l| l == "game rooms: off"));
+        assert!(lines.iter().any(|l| l == "chat reports: off (no chat line is kept)"));
         assert!(lines.iter().any(|l| l.contains("3 per address (10 minute lockout)")));
         assert!(lines.iter().any(|l| l == "moderation: 0 key(s) banned on the command line; name filter: off; world key wait: 10 s"));
     }

@@ -1832,10 +1832,11 @@ impl Net {
             self.clocks.remove(&id);
         }
         for p in u.players {
+            self.names.insert(p.id, p.profile.name.clone());
+            // This game's own player: its name for its own chat lines (#761), never a car in the feed.
             if Some(p.id) == me {
                 continue;
             }
-            self.names.insert(p.id, p.profile.name.clone());
             let was = self.told.get(&p.id);
             if was.is_some_and(|w| w.0 == p.profile.name && w.1 == p.profile.car) {
                 continue;

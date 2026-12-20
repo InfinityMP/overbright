@@ -20,6 +20,7 @@ fn settings(on: bool) -> Settings {
         portmap: false,
         address: String::new(),
         chat_log: false,
+        chat_filter: false,
         lobby_server: String::new(),
         career_counts: on,
         identity: "i".into(),

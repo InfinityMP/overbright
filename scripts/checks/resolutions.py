@@ -54,6 +54,7 @@ KNOWN = {
     ("1080x1920", "stretched", "pause"): "flat",
     ("1080x1920", "stretched", "online_tags"): "flat",
     ("1080x1920", "stretched", "online_world_note"): "flat",
+    ("1080x1920", "stretched", "online_world_chat"): "flat",
     ("1080x1920", "stretched", "online_results_career"): "flat",
     ("1080x1920", "stretched", "online_challenge"): "flat",
     ("1080x1920", "stretched", "hdr_calibration_pause"): "flat",
@@ -180,6 +181,7 @@ SCREENS = {
     "freeroam_hud": ("explore", "game"),
     "online_tags": ("online_tags", "game"),
     "online_world_note": ("online_world_note", "game"),
+    "online_world_chat": ("online_world_chat_typing", "game"),
     "online_results_career": ("online_results_career", "game"),
     "online_challenge": ("online_challenge", "game"),
     "online_challenge_players": ("online_challenge_players", "fe"),
@@ -202,7 +204,7 @@ SCREEN_ENV = {
 }
 HDR_SCREENS = set(SCREEN_ENV)
 HDR_RE = re.compile(r"^hdr pattern: (none|px ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+))$", re.M)
-HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_results_career"}
+HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_world_chat", "online_results_career"}
 # Options the settings offer for the display: Aspect Ratio (Wide = the clone's default, Stretched = the
 # original's behaviour) and, for the HUD, HUD Layout Full Width (Enhancements).
 OPTIONS = {

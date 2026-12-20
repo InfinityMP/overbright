@@ -244,6 +244,8 @@ mod online_challenge;
 mod online_traffic;
 #[path = "game/online_world.rs"]
 mod online_world;
+#[path = "game/online_world_chat.rs"]
+mod online_world_chat;
 #[path = "game/trials/mod.rs"]
 mod trials;
 
