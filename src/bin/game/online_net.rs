@@ -17,7 +17,7 @@
 use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
     Activity, Reach, ReachKind, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
-    RefuseReason, RoomState, ServerMsg,
+    RefuseReason, RoomState, ServerMsg, SharedCar, TrafficBatch, TrafficRole,
 };
 use ob_presence::{Feed, FeedSender, Lights, PoseSample};
 use ob_server::{Server, ServerConfig, ServerHandle, TrackTable};
@@ -460,6 +460,33 @@ pub(crate) struct Net {
     /// Until then a "there is no race" from the server is no news (a game that said its race state again to a new host
     /// whose race had just ended).
     quiet_until: Option<Instant>,
+    /// Shared traffic (#864): what came in for the game's traffic since it last looked.
+    pub(crate) traffic_in: TrafficInbox,
+    /// This connection took shared traffic (`ClientOptions::traffic`): a game does, the tests' bots (no world) do not.
+    traffic: bool,
+}
+
+/// Shared traffic (#864) as the connection hands it to the game: the group role last told, cars handed to this game
+/// (a group it now owns, or a car given back), the other games' cars, and the other players' poses on the server's
+/// clock (the traffic's avoidance and placer treat them as human racers).
+#[derive(Default)]
+pub(crate) struct TrafficInbox {
+    pub(crate) role: Option<TrafficRole>,
+    /// The role is new since the game last set it.
+    pub(crate) role_new: bool,
+    pub(crate) handed: Vec<SharedCar>,
+    /// Each batch with its send time in server seconds.
+    pub(crate) batches: Vec<(f64, Vec<SharedCar>)>,
+    pub(crate) poses: Vec<(u32, f64, Pose)>,
+}
+
+/// The most traffic batches and poses kept for the game between two ticks (a stalled game drops the oldest).
+const TRAFFIC_IN_MAX: usize = 512;
+
+/// The server time a 32-bit microsecond stamp of now or the recent past names (the one nearest `now_us`), seconds.
+pub(crate) fn stamp_seconds(now_us: u64, stamp: u32) -> f64 {
+    let back = (now_us as u32).wrapping_sub(stamp) as i32;
+    (now_us as i64 - i64::from(back)) as f64 / 1e6
 }
 
 /// The host left (#719): the work of [`ob_server::failover`] runs on a thread of its own.
@@ -625,6 +652,7 @@ impl Net {
                     None,
                     None,
                     Some((*route, ask.game_ask())),
+                    true,
                 )?;
                 net.tracks = tracks_kept;
                 return Ok((net, rx));
@@ -633,7 +661,7 @@ impl Net {
                 let meet = ob_net::Meet { rendezvous: cfg.rendezvous.expect("checked"), code: *room, relay: cfg.relay };
                 // The code's address is not used: the meeting server names the host.
                 let unused = JoinCode::with_secret(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0), room.secret);
-                let (mut net, rx) = Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet), None)?;
+                let (mut net, rx) = Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet), None, true)?;
                 net.tracks = tracks_kept;
                 return Ok((net, rx));
             }
@@ -670,7 +698,22 @@ impl Net {
         server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
     ) -> Result<(Net, Receiver<Feed>), String> {
-        Self::connect_with(name, code, car, color, car_names, server, host_code, None, None)
+        Self::connect_with(name, code, car, color, car_names, server, host_code, None, None, true)
+    }
+
+    /// Tests: [`Net::connect`] for a bot that drives no world, so it takes no shared traffic (#864): grouped with a
+    /// game it would be the group's owner and run no cars.
+    #[cfg(test)]
+    pub(crate) fn connect_bot(
+        name: &str,
+        code: JoinCode,
+        car: u16,
+        color: u32,
+        car_names: Vec<String>,
+        server: Option<(ServerHandle, IpAddr)>,
+        host_code: Option<String>,
+    ) -> Result<(Net, Receiver<Feed>), String> {
+        Self::connect_with(name, code, car, color, car_names, server, host_code, None, None, false)
     }
 
     /// [`Net::connect`], through a meeting server when `meet` is given.
@@ -685,12 +728,13 @@ impl Net {
         host_code: Option<String>,
         meet: Option<ob_net::Meet>,
         on_server: Option<(crate::online_internet::Route, ob_net::GameAsk)>,
+        traffic: bool,
     ) -> Result<(Net, Receiver<Feed>), String> {
         let (tx, rx) = ob_presence::feed();
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
         // Typed chat (#756) is asked for; the room's chat box (#757) is on only when the server offers it too.
-        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), chat: true, ..ClientOptions::default() };
+        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), chat: true, traffic, ..ClientOptions::default() };
         // What the others are told about taking this game as their host if the host left (#719). The host's own game is
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
@@ -763,6 +807,8 @@ impl Net {
             finish_sent: std::cell::Cell::new(None),
             go_told: None,
             quiet_until: None,
+            traffic_in: TrafficInbox::default(),
+            traffic,
         };
         Ok((net, rx))
     }
@@ -848,6 +894,15 @@ impl Net {
     /// The poses that came in since the last call, in the order they arrived.
     pub(crate) fn take_seen(&mut self) -> Vec<PoseSeen> {
         std::mem::take(&mut self.seen)
+    }
+
+    /// Shared traffic (#864): cars this game runs for its group, a car it took, cars it gives back.
+    pub(crate) fn send_traffic(&self, batch: TrafficBatch) {
+        self.client.send_traffic(batch);
+    }
+
+    pub(crate) fn send_msg(&self, m: ClientMsg) {
+        self.client.send(m);
     }
 
     /// The server's clock now, microseconds.
@@ -1044,6 +1099,14 @@ impl Net {
                 }
                 ClientEvent::Msg(m) => self.on_msg(m),
                 ClientEvent::Pose { player, pose, .. } => self.on_pose(player, &pose),
+                ClientEvent::Traffic { batch, .. } => {
+                    let t = stamp_seconds(self.client.server_time_us(), batch.sent_us);
+                    let b = &mut self.traffic_in.batches;
+                    if b.len() >= TRAFFIC_IN_MAX {
+                        b.remove(0);
+                    }
+                    b.push((t, batch.cars));
+                }
                 ClientEvent::Closed(why) => {
                     if self.can_carry_on() {
                         self.begin_failover();
@@ -1103,6 +1166,7 @@ impl Net {
             server,
             link: None,
             deadline: ob_server::failover::DEADLINE,
+            traffic: self.traffic,
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new().name("ob-failover".into()).spawn(move || {
@@ -1298,6 +1362,12 @@ impl Net {
             ServerMsg::GameList { .. } => {}
             // The shared world (#759): the game enters it with #771; a room join never gets these.
             ServerMsg::World(_) | ServerMsg::Worlds { .. } => {}
+            // Shared traffic (#864): kept for the game's traffic (`Game::online_traffic_tick`).
+            ServerMsg::Traffic(r) => {
+                self.traffic_in.role = Some(r);
+                self.traffic_in.role_new = true;
+            }
+            ServerMsg::TrafficCars { cars, .. } => self.traffic_in.handed.extend(cars),
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1448,6 +1518,13 @@ impl Net {
             self.seen.push(PoseSeen { player, position: p.position, sent_us: p.sent_us });
         }
         let time_s = self.clocks.entry(player).or_default().seconds(p.sent_us);
+        if self.traffic_in.role.as_ref().is_some_and(|r| r.group != 0) {
+            let q = &mut self.traffic_in.poses;
+            if q.len() >= TRAFFIC_IN_MAX {
+                q.remove(0);
+            }
+            q.push((player, stamp_seconds(self.client.server_time_us(), p.sent_us), *p));
+        }
         self.feed.send(Feed::Pose {
             id: player,
             sample: PoseSample {

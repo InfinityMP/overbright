@@ -64,6 +64,20 @@ impl Crossings {
         Crossings { phase: vec![None; f.intersections.len()], slots: vec![vec![None; cars]; f.intersections.len()] }
     }
 
+    /// Room for `cars` cars (online shared traffic, #864: a pool that took cars over grows; never offline). When cars
+    /// were taken out of the list (`moved`), every car's slot is dropped too, as their places in the list changed; each
+    /// registers again at its next think.
+    pub fn fit(&mut self, cars: usize, moved: bool) {
+        for s in &mut self.slots {
+            if moved {
+                s.iter_mut().for_each(|x| *x = None);
+            }
+            if s.len() < cars {
+                s.resize(cars, None);
+            }
+        }
+    }
+
     /// 0x413800: a car's think first drops its slot everywhere (the per-road
     /// nearest car is then found again, 0x408FB0; the clone takes the
     /// nearest when asked).

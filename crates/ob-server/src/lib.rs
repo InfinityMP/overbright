@@ -33,6 +33,7 @@ pub mod rendezvous;
 #[cfg(feature = "store")]
 pub mod run_store;
 mod server;
+mod traffic;
 #[cfg(feature = "store")]
 pub mod trials;
 mod world;
@@ -42,6 +43,7 @@ pub mod witness;
 
 pub use games::GameLimits;
 pub use interest::InterestLimits;
+pub use traffic::TrafficLimits;
 pub use hub::{
     ALL_MODES, ConnId, Hub, MIN_MESSAGE_CAP, MIN_PLAYER_BYTES_PER_SEC, Out, ServerConfig, TrackRules, TrackTable, Traffic, mode_bit,
     native_race_type,

@@ -233,6 +233,12 @@ pub struct ServerConfig {
     pub world_instances: usize,
     /// Interest management in the shared world (#770): how often a player gets far players' poses and its cap.
     pub interest: crate::interest::InterestLimits,
+    /// How rooms and world instances share their traffic (#864, [`features::TRAFFIC`]): `Shared` by default, `Ghost`
+    /// (shared cars pass through the players that do not run them), or `Local` (every game its own traffic, as
+    /// offline). `ob-server --traffic shared|ghost|local`.
+    pub traffic: TrafficMode,
+    /// Shared traffic's distances, cadences and allowances.
+    pub traffic_limits: crate::traffic::TrafficLimits,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -342,6 +348,8 @@ impl Default for ServerConfig {
             world_capacity: 64,
             world_instances: 4,
             interest: crate::interest::InterestLimits::default(),
+            traffic: TrafficMode::Shared,
+            traffic_limits: crate::traffic::TrafficLimits::default(),
         }
     }
 }
@@ -553,6 +561,10 @@ pub struct Hub {
     pub(crate) next_player: u32,
     /// Game rooms (version 5, `games.rs`).
     pub(crate) games: crate::games::GameRooms,
+    /// Shared traffic (#864, `traffic.rs`).
+    pub(crate) traffic: crate::traffic::TrafficState,
+    /// The time of the event being handled, for the traffic state.
+    pub(crate) traffic_now: u64,
     out: Vec<Out>,
 }
 
@@ -583,6 +595,8 @@ impl Hub {
             closing: false,
             next_player: 1,
             games: crate::games::GameRooms::new(),
+            traffic: Default::default(),
+            traffic_now: 0,
             out: Vec::new(),
         }
     }
@@ -616,6 +630,10 @@ impl Hub {
 
     pub(crate) fn send(&mut self, to: ConnId, m: ServerMsg) {
         self.out.push(Out::Control(to, m));
+    }
+
+    pub(crate) fn push_out(&mut self, o: Out) {
+        self.out.push(o);
     }
 
     /// A new connection.
@@ -796,6 +814,7 @@ impl Hub {
         self.release_countdowns(now);
         self.advance_races(now);
         self.carry_tick(now);
+        self.traffic_tick(now);
     }
 
     /// Closes everything politely.
@@ -887,6 +906,8 @@ impl Hub {
                     return;
                 }
                 self.watch_pose(pid, &pose, now);
+                self.traffic_now = now;
+                self.traffic_pose(pid, &pose);
                 let Some(p) = self.players.get(&pid) else { return };
                 // Every pose is relayed, also one that overtook a newer one on a jittery link: the receiver orders
                 // by time and uses what is still useful (the rate cap above is what bounds the traffic).
@@ -906,6 +927,12 @@ impl Hub {
                     if let Some(o) = self.players.get(&other) {
                         self.out.push(Out::Datagram(o.conn, DatagramDown::Pose { player: pid, pose }));
                     }
+                }
+            }
+            DatagramUp::Traffic(batch) => {
+                let Stage::Joined(pid) = conn.stage else { return };
+                if self.players.get(&pid).is_some_and(|p| p.features & features::TRAFFIC != 0) {
+                    self.traffic_batch(pid, batch, now);
                 }
             }
         }
@@ -1142,6 +1169,9 @@ impl Hub {
                     c.stage = Stage::Greeted;
                 }
             }
+            // Shared traffic (#864), in a room or a world instance alike.
+            ClientMsg::TrafficTake { car, .. } => self.traffic_take(pid, car, now),
+            ClientMsg::TrafficGive { cars, .. } => self.traffic_give(pid, cars, now),
             m if self.rooms.get(&room).is_some_and(|r| r.world.is_some()) => self.world_msg(cid, pid, &room, m, now),
             ClientMsg::WorldList => self.world_list(cid),
             ClientMsg::SetProfile(profile) => {
@@ -1216,6 +1246,7 @@ impl Hub {
             );
         }
         let room = p.room;
+        self.traffic_gone(pid, now);
         self.player_left_race(&room, pid, now);
         let Some(r) = self.rooms.get_mut(&room) else { return };
         r.players.retain(|&x| x != pid);

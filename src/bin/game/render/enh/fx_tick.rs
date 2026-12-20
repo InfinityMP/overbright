@@ -70,7 +70,7 @@ impl Game {
             _ => None,
         };
         if let Some(t) = traffic {
-            drawn.extend(t.cars.iter().filter(|c| c.lane.is_some() && c.active).map(|c| (&c.id, &c.state)));
+            drawn.extend(t.cars.iter().filter(|c| c.placed() && c.active).map(|c| (&c.id, &c.state)));
         }
         let wet_span = ob_core::prof::acc::span("tick: wet car");
         let mut cars = Vec::new();

@@ -86,6 +86,8 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::JoinWorld { profile: profile("Ann"), resume: Some(Resume { player: 3, token: [7; 16] }), instance: Some(2), features: features::WORLD },
         ClientMsg::JoinWorld { profile: profile("Bo"), resume: None, instance: None, features: 0 },
         ClientMsg::WorldList,
+        ClientMsg::TrafficTake { epoch: u16::MAX, car: u32::MAX },
+        ClientMsg::TrafficGive { epoch: 1, cars: (0..limits::TRAFFIC_GIVE as u32).map(widest_car).collect() },
     ]
 }
 
@@ -226,7 +228,45 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Refused(RefuseReason::NoWorld),
         ServerMsg::Error(ErrorCode::InWorld),
         ServerMsg::Error(ErrorCode::NoWorld),
+        ServerMsg::Traffic(widest_role()),
+        ServerMsg::Traffic(TrafficRole::default()),
+        ServerMsg::TrafficCars { epoch: u16::MAX, cars: (0..limits::MAX_TRAFFIC_CARS as u32).map(widest_car).collect() },
     ]
+}
+
+/// A shared car with the widest encoding: an identity near `u32::MAX`, the largest model number, every flag.
+fn widest_car(i: u32) -> SharedCar {
+    SharedCar {
+        id: u32::MAX - i,
+        model: u16::MAX,
+        flags: car_flags::ALL,
+        position: [-99_999.0, 99_999.0, -1234.5],
+        orientation: [0.5, 0.5, 0.5, 0.5],
+        velocity: [-999.0, 999.0, 1.0],
+    }
+}
+
+/// The largest traffic batch: `TRAFFIC_BATCH` of the widest cars and the largest header numbers.
+fn widest_batch() -> TrafficBatch {
+    TrafficBatch {
+        group: u32::MAX,
+        epoch: u16::MAX,
+        sent_us: u32::MAX,
+        cars: (0..limits::TRAFFIC_BATCH as u32).map(widest_car).collect(),
+    }
+}
+
+/// The largest traffic role: a full group of the largest numbers, every held car.
+fn widest_role() -> TrafficRole {
+    let members: Vec<u32> = (0..limits::MAX_TRAFFIC_GROUP as u32).map(|i| u32::MAX - 63 + i).collect();
+    TrafficRole {
+        mode: TrafficMode::Ghost,
+        group: u32::MAX,
+        epoch: u16::MAX,
+        owner: members[0],
+        held: (0..limits::MAX_TRAFFIC_HELD).map(|i| TrafficHold { car: u32::MAX - i as u32, player: members[1 + i] }).collect(),
+        members,
+    }
 }
 
 fn game_entry() -> GameEntry {
@@ -968,6 +1008,80 @@ fn world_messages_are_capped_and_validated() {
     assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
     assert_eq!(decode_control::<ClientMsg>(&[26, 0]), Err(DecodeError::Trailing), "a byte after WorldList");
     // A variant past version 5's last is malformed (a later version's message at this build).
-    assert!(decode_control::<ClientMsg>(&[27]).is_err());
-    assert!(decode_control::<ServerMsg>(&[24]).is_err());
+    assert!(decode_control::<ClientMsg>(&[29]).is_err());
+    assert!(decode_control::<ServerMsg>(&[26]).is_err());
+}
+
+/// The largest traffic datagram, either way (bytes): the spec names it.
+const LONGEST_TRAFFIC_DATAGRAM: usize = 456;
+
+/// Shared traffic (version 5, #864): the largest batch fits a datagram, the largest role and car list a frame, and every
+/// out-of-range batch, car, role or give-back is refused by the decoder.
+#[test]
+fn traffic_messages_are_capped_and_validated() {
+    let up = encode_datagram(&DatagramUp::Traffic(widest_batch())).unwrap();
+    let down = encode_datagram(&DatagramDown::Traffic(widest_batch())).unwrap();
+    assert!(up.len() <= MAX_DATAGRAM && down.len() <= MAX_DATAGRAM, "{} / {} bytes", up.len(), down.len());
+    assert_eq!(up.len().max(down.len()), LONGEST_TRAFFIC_DATAGRAM, "the spec names the largest traffic datagram");
+    println!("largest traffic datagram: {} bytes", up.len().max(down.len()));
+    let role = postcard::to_stdvec(&ServerMsg::Traffic(widest_role())).unwrap();
+    let cars = postcard::to_stdvec(&ServerMsg::TrafficCars {
+        epoch: u16::MAX,
+        cars: (0..limits::MAX_TRAFFIC_CARS as u32).map(widest_car).collect(),
+    })
+    .unwrap();
+    assert!(role.len() + 2 <= MAX_CONTROL && cars.len() + 2 <= MAX_CONTROL, "{} / {} bytes", role.len(), cars.len());
+    println!("largest traffic role: {} bytes, car list: {} bytes", role.len(), cars.len());
+    // One more car than a batch takes does not decode.
+    let mut over = widest_batch();
+    over.cars.push(widest_car(100));
+    assert!(decode_datagram::<DatagramUp>(&postcard::to_stdvec(&DatagramUp::Traffic(over.clone())).unwrap()).is_err());
+    let car_ok = |c: SharedCar| {
+        let b = TrafficBatch { group: 1, epoch: 0, sent_us: 0, cars: vec![c] };
+        decode_datagram::<DatagramDown>(&postcard::to_stdvec(&DatagramDown::Traffic(b)).unwrap()).is_ok()
+    };
+    let good = widest_car(0);
+    assert!(car_ok(good));
+    for (why, bad) in [
+        ("position", SharedCar { position: [f32::NAN, 0.0, 0.0], ..good }),
+        ("far away", SharedCar { position: [limits::MAX_COORD * 2.0, 0.0, 0.0], ..good }),
+        ("velocity", SharedCar { velocity: [0.0, f32::INFINITY, 0.0], ..good }),
+        ("orientation", SharedCar { orientation: [0.0, 0.0, 0.0, 0.0], ..good }),
+        ("flags", SharedCar { flags: car_flags::ALL + 1, ..good }),
+    ] {
+        assert!(!car_ok(bad), "{why}");
+    }
+    let batch_ok = |b: TrafficBatch| decode_datagram::<DatagramUp>(&postcard::to_stdvec(&DatagramUp::Traffic(b)).unwrap()).is_ok();
+    assert!(!batch_ok(TrafficBatch { group: 0, epoch: 0, sent_us: 0, cars: vec![] }), "group 0");
+    assert!(!batch_ok(TrafficBatch { group: 1, epoch: 0, sent_us: 0, cars: vec![good, good] }), "a car twice");
+    let role_ok = |r: TrafficRole| decode_control::<ServerMsg>(&postcard::to_stdvec(&ServerMsg::Traffic(r)).unwrap()).is_ok();
+    let base = TrafficRole { mode: TrafficMode::Shared, group: 2, epoch: 1, owner: 5, members: vec![5, 9], held: vec![] };
+    assert!(role_ok(base.clone()));
+    for (why, bad) in [
+        ("owner outside", TrafficRole { owner: 6, ..base.clone() }),
+        ("members not ascending", TrafficRole { members: vec![9, 5], ..base.clone() }),
+        ("a member twice", TrafficRole { members: vec![5, 5], ..base.clone() }),
+        ("held by the owner", TrafficRole { held: vec![TrafficHold { car: 1, player: 5 }], ..base.clone() }),
+        ("held by a stranger", TrafficRole { held: vec![TrafficHold { car: 1, player: 7 }], ..base.clone() }),
+        (
+            "a car held twice",
+            TrafficRole { held: vec![TrafficHold { car: 1, player: 9 }, TrafficHold { car: 1, player: 9 }], ..base.clone() },
+        ),
+        ("local with a group", TrafficRole { mode: TrafficMode::Local, ..base.clone() }),
+        ("alone with an owner", TrafficRole { group: 0, members: vec![], ..base.clone() }),
+        ("too many members", TrafficRole { members: (0..=limits::MAX_TRAFFIC_GROUP as u32).collect(), owner: 0, ..base.clone() }),
+    ] {
+        assert!(!role_ok(bad), "{why}");
+    }
+    let give = |n: u32| ClientMsg::TrafficGive { epoch: 0, cars: (0..n).map(widest_car).collect() };
+    let gives = |m: ClientMsg| decode_control::<ClientMsg>(&postcard::to_stdvec(&m).unwrap()).is_ok();
+    assert!(gives(give(limits::TRAFFIC_GIVE as u32)));
+    assert!(!gives(give(limits::TRAFFIC_GIVE as u32 + 1)), "too many given back");
+    let many = ServerMsg::TrafficCars { epoch: 0, cars: (0..=limits::MAX_TRAFFIC_CARS as u32).map(widest_car).collect() };
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&many).unwrap()).is_err(), "too many cars handed over");
+    // Truncated anywhere: refused, never a panic.
+    let b = encode_datagram(&DatagramUp::Traffic(widest_batch())).unwrap();
+    for cut in 0..b.len() {
+        assert!(decode_datagram::<DatagramUp>(&b[..cut]).is_err(), "cut at {cut}");
+    }
 }

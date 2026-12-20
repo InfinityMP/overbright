@@ -270,7 +270,9 @@ impl Hub {
             | ClientMsg::Leave
             | ClientMsg::ListGames { .. }
             | ClientMsg::CreateGame { .. }
-            | ClientMsg::JoinGame { .. } => unreachable!("handled before"),
+            | ClientMsg::JoinGame { .. }
+            | ClientMsg::TrafficTake { .. }
+            | ClientMsg::TrafficGive { .. } => unreachable!("handled before"),
             ClientMsg::PickRace(_)
             | ClientMsg::RaceReady
             | ClientMsg::FinishReport(_)

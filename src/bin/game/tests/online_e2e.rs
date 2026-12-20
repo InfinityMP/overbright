@@ -108,7 +108,7 @@ pub(super) struct Bot {
 
 impl Bot {
     pub(super) fn join(name: &str, code: &JoinCode, car: u16) -> Bot {
-        let (net, rx) = Net::connect(name, *code, car, 0x112233, names(), None, None).unwrap();
+        let (net, rx) = Net::connect_bot(name, *code, car, 0x112233, names(), None, None).unwrap();
         let mut players = RemotePlayers::default();
         players.attach(rx);
         Bot { net, players, events: Vec::new(), t0: Instant::now() }
@@ -132,7 +132,7 @@ pub(super) fn hosting(name: &str) -> (Bot, JoinCode) {
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();
-    let (net, rx) = Net::connect(name, code, 0, 0, names(), Some((h, lo)), Some(text)).unwrap();
+    let (net, rx) = Net::connect_bot(name, code, 0, 0, names(), Some((h, lo)), Some(text)).unwrap();
     let mut players = RemotePlayers::default();
     players.attach(rx);
     let mut host = Bot { net, players, events: Vec::new(), t0: Instant::now() };

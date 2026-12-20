@@ -103,7 +103,7 @@ impl Session<'_> {
             });
             let mut others: Vec<(Vec3, Vec3)> =
                 self.traffic.as_ref().filter(|t| t.region == d.region).map_or(Vec::new(), |t| {
-                    t.cars.iter().filter(|c| c.lane.is_some()).map(|c| (c.state.position, c.state.velocity)).collect()
+                    t.cars.iter().filter(|c| c.placed()).map(|c| (c.state.position, c.state.velocity)).collect()
                 });
             if let Some(e) = self.encounters.as_ref() {
                 others.extend(e.cars.iter().filter(|c| c.active).map(|c| (c.state.position, c.state.velocity)));
