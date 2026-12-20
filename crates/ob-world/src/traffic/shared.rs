@@ -605,6 +605,23 @@ pub fn shared_post(world: &Region, t: &mut Traffic, me: Vec3, dt: f32) {
     t.shared = Some(s);
 }
 
+/// The connection is gone for good (#771: the shared world's server was lost): nothing another game or the server
+/// owns stays. The cars drawn from another game's feed go, and so do the cars a member took over from its owner (they
+/// belong to the owner's group); the game's own cars stay where they are, on their lanes, and the pool shrinks back to
+/// its size ([`trim_pool`]). The traffic is the game's own from here on, as offline.
+pub fn drop_shared(t: &mut Traffic) {
+    let Some(s) = t.shared.take() else { return };
+    let taken: BTreeSet<u32> = if s.owner { BTreeSet::new() } else { s.mine.clone() };
+    let before = t.cars.len();
+    t.cars.retain(|c| !c.remote && (c.shared_id == 0 || !taken.contains(&c.shared_id)));
+    // The ids were the group's: the cars left are plain cars of this game.
+    for c in t.cars.iter_mut() {
+        c.shared_id = 0;
+    }
+    t.crossings.fit(t.cars.len(), t.cars.len() != before);
+    trim_pool(t);
+}
+
 /// The pool back to its size once the game no longer needs more (after taking cars over): parked cars of its own past
 /// the size go. Nothing while shared cars may still come back (a group), and nothing offline (no cap).
 pub fn trim_pool(t: &mut Traffic) {

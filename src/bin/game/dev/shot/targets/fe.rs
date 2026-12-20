@@ -1189,8 +1189,17 @@ mod tests {
 }
 
 /// The Online Main Menu (#769) for a server with a player count, its Logoff question, and the lost-connection notice.
+/// The server has an address (a documentation one; showing the screen opens no connection), so the strip holds the
+/// shared world's Free Run (#771).
 pub(super) fn onlinemain(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
-    let state = crate::menus::online_main::OnlineMainState { server: "Test Track".into(), players: Some(12), profile: "ANN".into(), connected: true };
+    let link = crate::menus::online_main::ServerLink { addr: "203.0.113.5:27040".parse()?, cert: [0; 32], key: None };
+    let state = crate::menus::online_main::OnlineMainState {
+        server: "Test Track".into(),
+        players: Some(12),
+        profile: "ANN".into(),
+        connected: true,
+        link: Some(link),
+    };
     Ok(game.online_main_enter(state))
 }
 

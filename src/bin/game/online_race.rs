@@ -204,6 +204,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) chat: crate::menus::room_chat::GameChat,
     /// The host took this player out of the room (#750): the room says so over the lobby when the session is gone.
     pub(crate) kicked: bool,
+    /// A visit to a server's shared world (#771), from its entry until the player leaves or the server is lost.
+    pub(crate) world: Option<crate::online_world::WorldVisit>,
 }
 
 impl OnlinePlay {
@@ -587,11 +589,18 @@ impl Game {
             // A lobby race (held, running or waiting for the results) ends at the LAN Lobby with a dialog (#754): the
             // original's "connection has been lost", as the loading or the race itself.
             NetEvent::Closed(_) if self.online_play.from_lobby => self.online_lobby_lost(),
+            // The shared world (#771): a refused entry stops at its words, a lost server leaves the player offline.
+            NetEvent::Closed(t) if self.online_play.world.is_some() => {
+                self.online_world_closed(&t);
+            }
             NetEvent::Closed(t) => {
                 self.online_play.note(t);
                 self.online.detach();
             }
             // Kicked by the host (#750): the session is over as for a closed connection, and the room says why.
+            NetEvent::Kicked if self.online_play.world.is_some() => {
+                self.online_world_closed(crate::online_net::KICKED_WORDS);
+            }
             NetEvent::Kicked => {
                 self.online_play.kicked = true;
                 self.online_play.note(crate::online_net::KICKED_WORDS);

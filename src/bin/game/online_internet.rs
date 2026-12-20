@@ -47,6 +47,13 @@ impl Route {
         opts.relay = self.relay;
         Client::connect(&self.server, join, opts)
     }
+
+    /// [`Route::connect`] for the server's shared world (#771): enters a world instance once the server says hello
+    /// (`ob_net::Client::connect_world`). The same seam: a relay chosen for the route is used here too.
+    pub(crate) fn connect_world(&self, join: ob_net::WorldJoin, mut opts: ClientOptions) -> Result<Client, NetError> {
+        opts.relay = self.relay;
+        Client::connect_world(&self.server, join, opts)
+    }
 }
 
 /// What a created or joined game asks the server for.

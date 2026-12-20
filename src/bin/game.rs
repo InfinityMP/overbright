@@ -236,6 +236,8 @@ mod online_race;
 mod online_session;
 #[path = "game/online_traffic.rs"]
 mod online_traffic;
+#[path = "game/online_world.rs"]
+mod online_world;
 #[path = "game/trials/mod.rs"]
 mod trials;
 

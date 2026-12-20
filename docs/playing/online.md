@@ -201,6 +201,27 @@ With **Online play** off (the default) the game's Online tab is the original's: 
 
 With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: today **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server. The Server Lobby itself, with its players, lobbies and chat, comes in a following step of the online tab (#773).
 
+### The shared world
+
+The Online Main Menu also takes you into the server's **shared world**: a free roam with no host that the server
+keeps running, with the other players' cars and, when the server shares it, the same traffic.
+
+- **Free Run** (Quick Race's own item) drives the free roam without a career, in the car you last picked for Quick
+  Race (else your profile's car).
+- **Career** (the main menu's own item) is there when your profile's career is under way (past the opening
+  garage): your career's free roam, your car, your place and your events, as Resume Career has it. Your save stays
+  yours: the save points work as offline, and nothing the server sends (other players, the traffic, the world) is
+  ever written into it.
+
+"Entering the shared world on ..." shows while the server answers (Cancel goes back). If the server says no (it runs
+no shared world, it is full, your name or car is not allowed there, or your key is banned) its reason is shown over
+the Online Main Menu and nothing is loaded. **Quit to Main Menu** from the pause menu takes you back to the Online
+Main Menu of the same server.
+
+If the connection to the server is lost while you drive, you keep driving from where you are, offline, and a note
+says the connection was lost. The other players' cars and the traffic cars another game was running go; your own
+traffic stays. Quit to Main Menu then goes to the main menu, as offline.
+
 ## The Game Room
 
 The original game's own room screen, **Created Game Room**, for the game you host or joined:
