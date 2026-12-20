@@ -53,7 +53,7 @@ run and stops, without opening a port:
 
 ```
 players: at most 64 at once, 8 in a room
-server-info query: on; typed chat: on
+server-info query: on; typed chat: on; player challenges: on
 chat: 4 lines per 8 s per player; 0 key(s) banned from chat
 join code tries: 3 per address (10 minute lockout), 8 connections open per address, 8 handshakes in a burst then 12 a minute
 game rooms: on, 16 at most, 2 per address; 5 wrong game codes lock an address out for 10 minutes
@@ -71,6 +71,7 @@ config: ok
 | `hub` | off | The Server Lobby: players see who is on the server and what each is doing (in the lobby, in a game, racing, in the world), the lobby games pushed to them, and invites into lobby games. |
 | `max-players`, `room-capacity`, `countdown` | 64 plus the world's seats, 8, 14 | The players at once (rooms and world together), the players in a room (8 is the most), seconds from "everyone ready" to the green. Without `max-players` the world's seats (`world-capacity` times `world-instances`) are added to the 64; a value you give is kept, and the server warns at its start when it is below the world's seats. |
 | `no-chat`, `chat-burst`, `chat-window-secs` | off, 4, 8 | Typed chat off; lines one player may send per window. |
+| `no-challenges` | off | Offer no player challenges between players in the lobby or the world (a switch like `no-chat`: alone or `no-challenges = on`). `--check-config` shows `player challenges: on` or `off`. |
 | `chat-ban-file`, `chat-ban` | none | The chat ban list (below). |
 | `world-chat-rate` | 2 | Chat lines one shared world instance relays per second, all its players together (a burst of four seconds' worth). |
 | `report-log`, `report-url`, `report-lines` | none, none, 5 | Where a player's chat Report goes, and how many of the reported player's last lines it holds (1 to 20). Off unless one of the two is set ([Chat reports](#chat-reports)). |
