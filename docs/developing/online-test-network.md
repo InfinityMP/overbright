@@ -46,6 +46,7 @@ rules inside a container with two interfaces.
 | `nat-upnp` | the host behind a router with no forwarded port; the router container runs miniupnpd (UPnP and NAT-PMP, nftables build, rootless). The game with port mapping on asks, the join code takes the router's reported address, a client races it, the router holds the mapping while the host runs and none after it quits. Run once per protocol (`nat-upnp-upnp`, `nat-upnp-natpmp`; the game is forced to one protocol with `OVERBRIGHT_ONLINE_PORTMAP=upnp\|natpmp`). The test network has only private addresses, so the game is told (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK=1`, tests only) to accept one as the router's public one |
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
 | `world-16` | `ob-server` with its shared world (#759, `--world --world-capacity 16`) on the public network; 16 simulated players (`ob-rv-probe world`: real QUIC clients, no game) enter it, 8 behind each of two cone routers, and drive circles sending their pose at the server's rate for 20 s (`WORLD_SECS`). Every player is in instance 1, sees all 16 in its world updates and takes poses from the 15 others; the case reports the server's CPU and peak memory and each player's bandwidth (below) |
+| `server-world` | the Online tab on a server (#775): `ob-server --world --game-rooms` on the public network and four native games (`--flow server-world`, `src/bin/game/dev/flow/server_world.rs`, keyed as a player keys it) in containers: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile, so it enters with Career), game 3 behind another cone router (120 fps) and game 4 on the public network (200 fps). Each opens Online, types the test network's address into Add server, Refreshes (the row must read the server's name), Connects (the key question, Choose profile), enters the shared world (the entering dialog, then free roam), opens the Server Lobby (game 1 creates "Friday Sprint", game 2 joins it from the list, both chat, ready up and race; games 3 and 4 see it listed with its racers, the players "in a game" and "racing", and the lobby go), takes the lobby's Free roam into the world, sees the three others by name in instance 1 for 10 s while driving, takes Quit to Main Menu back to the Online Main Menu of the same server (the session over), and logs off to the main menu. Game 4 stays; once games 1 to 3 are done the server is stopped, and game 4 must show the note, keep driving offline (it moves), have no other cars left, and reach the main menu through Quit. The server's log counts four entries and an empty world. Nothing in the player's own folders changes |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
 | `lan-lobby` | two native games on this machine (no containers, loopback, ports of their own) through the LAN lobby's screens: Create Game, the list, Join code, car and Ready, chat, countdown, Kick Player, and two races: Start Race, an AI-driven race in both games (host 30 fps, guest 200 fps), Event Results, Continue to the LAN Lobby, Create Game and Join code again, race again; results lists, go times, held ticks and green agree (#747-#752, #754) |
 | `lan-lobby-three` | three native games through the same screens, two runs: host 30 and guests 120 and 200 fps, then host 200 and guests 60 and 30 fps, each guest in another car; every game's results list is the same and each green falls on the go time (#754) |
@@ -162,6 +163,26 @@ What the measure found and fixed:
   while; an operator can raise `net.core.rmem_max` for more room.
 - **A full queue.** A connection whose control messages back up past its queue is dropped as before; the server now
   logs it (`connection N dropped: it does not take its control messages`) instead of doing it silently.
+
+## The server-world case (#775)
+
+`online_two_hosts.sh OUT server-world` runs the walk of [the player's guide](../playing/online.md#the-online-tab-a-walk-through)
+on the test network with the real screens. Each game writes a report (`OB_SW_REPORT`, key=value lines) that the case reads:
+`servers_screen`, `listed` (the address typed), `row` (what Refresh showed), `profile_chosen`, `status` (the Online Main Menu's
+line), `career`, `entering_dialog`, `entered`, `others` (names in the feed), `world_players`, `instance`, `drove_m`,
+`back_on_online_main`, `session_ended`, `logoff_question`, `logoff`; game 4 reports `lost_note`, `lost_others`,
+`lost_still_driving`, `lost_moved_m` and `left_to_main` instead of the last four. `SW_HOLD` (seconds in the world, default 10) and
+`SW_TIMEOUT` (default 900) tune the run. Before the world every game opens the Server Lobby (`ob-server --hub`, `OB_SW_HUB=1`): report keys `hub_entered`, `hub_players` (all four names),
+game 1's `lobby_room`, `chat_ok` and `r1_*` (the race's keys, as `--flow lan-lobby`'s), game 2's `hub_row` and `lobby_joined`, games 3 and 4's
+`hub_saw_in_game`, `hub_saw_racing`, `hub_lobby_racers`, then `hub_all_back` and `free_roam_from_hub` (the lobby's Free roam button is how
+the world is entered). Every game also says a line in the Server Lobby's chat (with a control character and a `^` typed into it) and must show the three others' lines cleaned (`hub_chat_ok`); invitations and Join friend are checked by the in-process tests, not here.
+
+The Online tab's screens are in the resolution matrix at every size and aspect ratio ([resolutions](../notes/graphics/resolutions.md)):
+the Servers screen (empty, listed, the address box with its on-screen keys, its refusal, Remove), the key question, a changed
+key, Choose profile and its load question, the key that could not be made, the Online Main Menu, its Logoff question and
+the lost-server screen, the world's entering and refused dialogs and the free-roam note after a lost server
+(`online_world_note`). With online off, `online_off.sh` also traces `--flow server-world` with `OB_SW_OFF=1`: the Online tab is the
+original's EA login, no Servers screen opens, and the run makes no socket call.
 
 ## The wine image
 

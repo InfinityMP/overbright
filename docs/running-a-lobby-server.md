@@ -151,6 +151,39 @@ joining, or who got the code wrong, waits out the lockout. If you serve a place 
 limit is what keeps someone from guessing a code by trying many; the code renewal after 5 wrong tries in all stays on
 whatever you set.
 
+## The world room: what players see and what it costs you
+
+With `world` on, a player on the Online Main Menu can enter your **shared world**: a free roam with no host that your
+server keeps, with the other players' cars and names and, with `traffic = shared`, the same traffic. What a player does to
+get there is in [the player's walk-through](playing/online.md#the-online-tab-a-walk-through); this is the server's side of it.
+
+- **Instances.** A world player goes into the lowest-numbered instance that has room (`world-capacity` seats each, at
+  most `world-instances` instances); when every running one is full a new one starts, and when all are full the player is
+  told so with the server's own words and nothing is loaded. Players in one instance see each other; players in
+  different instances never do. An instance ends when its last player has gone (the log says `world W is empty`).
+- **What a refusal says.** The player's game shows the server's words over the Online Main Menu: no world on this server,
+  the instance seats full, the name or the car not allowed (`name-filter`, the car table), a banned key (`ban-file`), or a
+  build that is not the server's (`accept-build`). Check these with a second game before you announce the server.
+- **What it costs.** One world player sends a pose at the game's rate (about 30 a second) and receives the nearest players
+  at the full rate and the farther ones slower, never more than `world-pose-cap` poses a second. The measured CPU, memory and
+  bandwidth for 16 and for 256 players are in [the test network's measures](developing/online-test-network.md#the-shared-world-measure-759);
+  size `world-capacity` from them and from your own link, and start with fewer seats than you think you need.
+- **Traffic.** `shared` makes one game of each group run the traffic cars for the others, so a group's traffic costs the
+  server only the relay; `local` makes every game run its own and the cars players see differ. Pick `local` if your players are
+  mostly far apart or on slow links.
+- **A player who loses you** keeps driving offline from the same place, with a note; nothing of your server stays in their
+  save. Restarting the server therefore does not end anybody's free roam, it ends their shared one. A restart ends every
+  instance: do it when few are playing, and expect players to enter again by hand (their game does not reconnect by itself).
+- **Trust.** A world pose is checked on the server (speed, a jump, the car table; see [trust and moderation](developing/ob-server.md#trust-model-and-moderation-760));
+  a flagged one is not relayed, and a player flagged three times is taken out of the world and barred from it for ten
+  minutes. A key that does not prove itself within `world-key-wait` seconds is removed. A ban or a kick from `ban-file` reaches a
+  player already in the world within seconds.
+- **Checking your server.** From a machine that is not yours, add the address on the Servers screen, press Refresh (the row
+  shows your `name`, the player count and OK), Connect, and enter the world with Free Run; then Quit to Main Menu and Logoff. The
+  project's own check of that whole walk, with four games on a test network, is `server-world`
+  ([the cases](developing/online-test-network.md#the-server-world-case-775)); the smoke case of
+  [the test server guide](testing-an-online-test-server.md) is the quick check after a deploy.
+
 ## Logs and privacy
 
 The server writes its log to its standard error (the journal; `podman logs`). At the default level (`info`):

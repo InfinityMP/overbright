@@ -196,11 +196,64 @@ With a server set up:
   hands it to the next player when the host leaves; the game ends with its last player and its code stops working.
 - What the server and its other players see is what the note above says: your name, your car and your address.
 - On a server you picked on the Online tab, every place you go there (the Server Lobby, its lobbies, the shared world) shows the profile you chose for that server; the online name from the Online page is used only by the LAN tab's own searches and a lobby server set up in the launcher, which have no profile to go by.
+
+## The Online tab: a walk-through
+
+This is the whole way from the main menu to the shared world and back, with Online play on (Settings › Advanced › Online in
+the launcher, or the launcher's Online page; with it off none of this exists and the Online tab is the original's). Each
+step has its own section below.
+
+1. **Online** in the main menu shows "Initializing network ..." (the original's screen), then **Servers**, your own list.
+   The game ships no server: **Add server**, type the address (`IP:PORT`) and press Accept; **Refresh** asks each listed
+   server once (name, players, whether it speaks this version); **Connect** goes on ([The Servers screen](#the-servers-screen)).
+2. The game asks the server for its key. The first time it is pinned; another key than the pinned one stops at a question
+   with **Back** focused ([Connecting to a server](#connecting-to-a-server-from-the-online-tab-its-key-and-your-profile)).
+3. **Choose profile** (skipped with one profile, or when the profile you brought last time is there) brings your name, car and
+   colour. Your money and cars stay on your computer.
+4. The **Online Main Menu** names the server and its player count ([The Online tab and its main menu](#the-online-tab-and-its-main-menu)).
+   **Server Lobby** shows who is there and the lobby games (create one, join one, race it: [The Server Lobby](#the-server-lobby)).
+   **Free Run** (and **Career**, when your career is under way), or the lobby's **Free roam**, enters the server's **shared world**: "Entering the
+   shared world on ..." shows while the server answers, then you are in free roam with the other players' cars and their
+   names ([The shared world](#the-shared-world)). A refusal shows the server's own words over the Online Main Menu and loads nothing.
+5. **Quit to Main Menu** in the pause menu comes back to the Online Main Menu of the same server (the server lets you go at
+   once). **Back** there, or **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing
+   Online?" (No selected); Yes is the main menu and nothing of the session stays.
+6. If the server goes away while you are in the world, you keep driving where you are, offline, with a note, and nothing
+   of the server's stays in your save.
+
+Text boxes (the server address, names and chat lines) take the keyboard, a paste with Ctrl+V, and the on-screen keys for a
+pad; the same characters are accepted at every window size and the boxes keep their place on 4:3, 16:9, ultrawide and
+portrait windows (**choice**; held by the resolution matrix, [resolutions](../notes/graphics/resolutions.md)).
+
+**How it is checked.** The Online tab has one test-network case, `server-world`: a server and four games in containers on a
+test network walk the steps above (connect, profile, the Online Main Menu, the Server Lobby with a lobby created, joined,
+chatted in and raced by two games while the other two watch, the world with the other three players in view,
+Quit to Main Menu, Logoff), and a fourth game stays until the server is stopped and keeps driving offline with its note. Its
+screens are in the resolution matrix at every size, and with Online play off a traced run of the Online tab opens no socket
+([developing the checks](../developing/online-test-network.md#the-server-world-case-775)).
+
 ## The Online tab and its main menu
 
 With **Online play** off (the default) the game's Online tab is the original's: "Initializing network ...", the EA login screens and the message that the connection to the EA server was lost. Nothing else happens and no connection is made.
 
-With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: today **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server. The Server Lobby itself, with its players, lobbies and chat, comes in a following step of the online tab (#773).
+With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: the **Server Lobby**, the shared world's **Free Run** (and **Career**), and **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server.
+
+### The Server Lobby
+
+**Server Lobby** (the strip's first item) puts you in the server's lobby: who is on the server and what each is doing, and the
+lobby games others have made. It needs a server that runs the lobby (`hub`, [running a lobby server](../running-a-lobby-server.md));
+the page says so in the server's words when it does not.
+
+- **Lobbies** lists the open lobby games: name, mode, racers out of the most, your connection time, the course, and a lock for a
+  game that asks a code. **Players** lists the people on the server with where each is: in the lobby, in a game (with its
+  name), racing, or in the shared world (with its instance). The last button switches between the two lists.
+- **Create lobby** goes through Create Game's screens (the name, the mode, the track, the options) and ends in the Game Room on
+  the server; **Join**, or Accept on a row, joins the selected lobby (a locked one asks its code first); the Game Room is the
+  one of the LAN tab ([The Game Room](#the-game-room)): cars, Ready, chat, the host's Start Race, the race and its results.
+  Back from any of these, and the end of a race, lead back here. Players on the server see you as "in a game" and "racing"
+  meanwhile.
+- **Free roam** enters the shared world ([below](#the-shared-world)); you are then listed as in the world.
+- **Back** returns to the Online Main Menu. The connection lives only while the lobby's screens are up (**choice**).
 
 ### The shared world
 

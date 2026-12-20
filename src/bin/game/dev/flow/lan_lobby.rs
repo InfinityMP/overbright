@@ -46,21 +46,21 @@ use ob_world::ai::autopilot::Autopilot;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-struct Run {
-    began: Instant,
-    timeout: Duration,
-    out: String,
+pub(super) struct Run {
+    pub(super) began: Instant,
+    pub(super) timeout: Duration,
+    pub(super) out: String,
 }
 
 impl Run {
-    fn say(&mut self, line: String) {
+    pub(super) fn say(&mut self, line: String) {
         println!("lan-lobby: {line}");
         let _ = writeln!(self.out, "{line}");
     }
 }
 
 /// Steps the game in real time (the network threads run) until `done`; an error at the time-out.
-fn wait(game: &mut Game, run: &Run, what: &str, mut done: impl FnMut(&mut Game) -> bool) -> Result<()> {
+pub(super) fn wait(game: &mut Game, run: &Run, what: &str, mut done: impl FnMut(&mut Game) -> bool) -> Result<()> {
     while !done(game) {
         anyhow::ensure!(run.began.elapsed() < run.timeout, "lan-lobby: timed out waiting for {what}");
         game.step_for(1.0 / 60.0)?;
@@ -133,7 +133,7 @@ fn press_button(game: &mut Game, n: usize) -> Result<()> {
 }
 
 /// The first-use notice (#746), when it holds the action back: Continue.
-fn through_notice(game: &mut Game, run: &mut Run) -> Result<()> {
+pub(super) fn through_notice(game: &mut Game, run: &mut Run) -> Result<()> {
     if page(game) == Some(LanPage::Notice) {
         run.say("notice=1".into());
         game.menu_key(Key::Accept)?;
@@ -141,12 +141,12 @@ fn through_notice(game: &mut Game, run: &mut Run) -> Result<()> {
     Ok(())
 }
 
-fn in_room(game: &Game) -> bool {
+pub(super) fn in_room(game: &Game) -> bool {
     matches!(game.mode, Mode::Menu(Menu::LanRoom(_)))
 }
 
 /// The room's rows as the report writes them: name|car|ready|host, by slot.
-fn room_rows(game: &Game) -> String {
+pub(super) fn room_rows(game: &Game) -> String {
     let v = game.lan_room_view();
     v.slots
         .iter()
@@ -171,7 +171,7 @@ fn chat_shown(role: &str) -> String {
 }
 
 /// The chat exchange (#757): this game says its line through the keyboard path and waits for the other's.
-fn chat_exchange(game: &mut Game, run: &mut Run, me: &str, other: &str) -> Result<()> {
+pub(super) fn chat_exchange(game: &mut Game, run: &mut Run, me: &str, other: &str) -> Result<()> {
     use ob_menus::frontend::screens::ChatKind;
     anyhow::ensure!(in_room(game), "lan-lobby: not in the room for chat");
     wait(game, run, "chat to be on", |g| g.lan_room_chat_on())?;
@@ -212,7 +212,7 @@ fn g_mode_idle(game: &Game) -> bool {
     !game.lan_room_chat_focused()
 }
 
-fn players(game: &Game) -> usize {
+pub(super) fn players(game: &Game) -> usize {
     game.online_play.net.as_ref().map_or(0, |n| n.player_count())
 }
 
@@ -250,7 +250,7 @@ pub(crate) fn flow_lan_lobby(game: &mut Game) -> Result<()> {
 
 /// Create Game's screens (#748), keyed: the name box, Race Mode Select, Track Select (Quick Race's track for the mode),
 /// Race Mode Options (Access, Maximum Players), Continue.
-fn create_game(game: &mut Game, run: &mut Run) -> Result<()> {
+pub(super) fn create_game(game: &mut Game, run: &mut Run) -> Result<()> {
     let spec = std::env::var("OB_LOBBY_CREATE").unwrap_or_else(|_| "|circuit|4|open".into());
     let f: Vec<&str> = spec.split('|').collect();
     anyhow::ensure!(f.len() == 4, "lan-lobby: OB_LOBBY_CREATE is name|mode|players|access");
@@ -557,7 +557,7 @@ fn join_row(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<()>
     Ok(())
 }
 
-fn up_to_button(game: &mut Game) -> Result<()> {
+pub(super) fn up_to_button(game: &mut Game) -> Result<()> {
     for _ in 0..8 {
         game.menu_key(Key::Up)?;
     }
@@ -566,7 +566,7 @@ fn up_to_button(game: &mut Game) -> Result<()> {
 
 /// In the Game Room: the own row, Accept (the car select, stock cars), onto `OB_LOBBY_GUEST_CAR`, Accept (back in the
 /// room); then the button, Ready. Reports the room's rows once the host's room state shows both.
-fn room_car_and_ready(game: &mut Game, run: &mut Run) -> Result<()> {
+pub(super) fn room_car_and_ready(game: &mut Game, run: &mut Run) -> Result<()> {
     let name = std::env::var("OB_LOBBY_GUEST_CAR").unwrap_or_else(|_| "350Z".into());
     let mine = game.lan_room_view().slots.iter().position(|s| s.as_ref().is_some_and(|s| s.me)).context("no own row")?;
     up_to_button(game)?;
@@ -620,7 +620,7 @@ struct Seen {
 
 /// Plays the race the room loads, from the Game Room's Start to Event Results: frames paced like the window's frame loop
 /// at `fps`, the car driven by the AI racer controller from the green; the report's `r{round}_` keys.
-fn drive_race(game: &mut Game, run: &mut Run, round: usize, fps: u32) -> Result<()> {
+pub(super) fn drive_race(game: &mut Game, run: &mut Run, round: usize, fps: u32) -> Result<()> {
     let frame = Duration::from_secs_f64(1.0 / f64::from(fps));
     let mut last = Instant::now();
     let mut seen = Seen::default();

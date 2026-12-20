@@ -146,6 +146,23 @@ pub(crate) fn rendezvous_client_config() -> Result<quinn::ClientConfig, NetError
     Ok(c)
 }
 
+/// The client of the Online tab's key question (#775): a lobby and world server's own protocol (a game's server), any
+/// certificate or only `pin`; the handshake is all that is asked of the server (its certificate is what the player pins).
+pub(crate) fn game_key_client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Result<quinn::ClientConfig, NetError> {
+    let p = provider();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec()];
+    let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
+    let mut c = quinn::ClientConfig::new(Arc::new(q));
+    c.transport_config(Arc::new(crate::transport_config()));
+    Ok(c)
+}
+
 /// The client of a verified-play server: with `pin`, that certificate only; without, any certificate. Either way the
 /// player's key is chosen by the certificate the server showed ([`crate::player_key::KeyStore`]), and the sign-in's
 /// signature covers that certificate and this TLS session, so a server in the middle gains nothing it can use

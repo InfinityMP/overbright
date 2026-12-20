@@ -112,12 +112,18 @@ impl Game {
         Ok(())
     }
 
-    /// Continue: out of the room and to the LAN tab's lobby (observed: the LAN Lobby, never the game room).
-    pub(crate) fn lobby_results_continue(&mut self, _now: f32) -> Result<()> {
+    /// Continue: out of the room and to the LAN tab's lobby (observed: the LAN Lobby, never the game room). A race of a
+    /// lobby made on a server (the Online Main Menu's state holds the server, #775) ends at that server's Server Lobby
+    /// (**choice**: the LAN Lobby would show none of the server's lobbies).
+    pub(crate) fn lobby_results_continue(&mut self, now: f32) -> Result<()> {
         if self.online_session_is_mine() {
             self.online_session_leave();
         }
         self.online_play.results = None;
+        if self.fe.online_main.as_ref().is_some_and(|m| m.link.is_some()) {
+            self.mode = self.server_lobby_open(now);
+            return Ok(());
+        }
         self.act(Action::Lan, MenuKind::Main)
     }
 

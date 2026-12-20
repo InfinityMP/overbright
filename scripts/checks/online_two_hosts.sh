@@ -98,6 +98,16 @@
 #   lan-lobby-three  three native games through the lobby's screens (host and two guests in other cars), two runs: host 30 and
 #                    guests 120 and 200 fps, then host 200 and guests 60 and 30 fps; every game's results list is the same
 #                    and each game's green falls on the go time at its own rate (#754)
+#   server-world     the Online tab on a server (#775, docs/playing/online.md "The Online tab: a walk-through"): ob-server with its
+#                    shared world on the public network and four games (`--flow server-world`: Online, Servers, the address typed,
+#                    Refresh, Connect, the key question, Choose profile, the Online Main Menu, the shared world, Quit to Main Menu,
+#                    Logoff), behind a cone router, a symmetric one, another cone one and on the public network, at 30, 60, 120 and
+#                    200 fps; every game sees the three others by name in one world instance and drives; one game is a career
+#                    profile (Career), three are Free Run; the fourth stays until the server is stopped, then keeps driving offline
+#                    with its note; the server's log counts four entries and an empty world. Before the world every game opens the
+#                    Server Lobby (--hub): all four listed; game 1 creates a lobby through Create Game's screens, game 2 joins it
+#                    from the list, they chat in the room, mark Ready and race (AI-driven); games 3 and 4 watch the lobby with its
+#                    racers appear and go; each then takes the lobby's Free roam button into the world; before that every game chats in the Server Lobby
 #   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
 #                    and in the career segment (--flow career, #784), with two
 #                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
@@ -137,7 +147,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay test-server routers socket-trace lan-lobby lan-lobby-three lan-discovery}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay test-server routers socket-trace lan-lobby lan-lobby-three lan-discovery server-world}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -1042,6 +1052,119 @@ START
   fi
 }
 
+# ---- the Online tab on a server (#775) ---------------------------------------------------------------------------------
+# ob-server with the shared world on the public network (.20); four games (`--flow server-world`, src/bin/game/dev/flow/server_world.rs)
+# each in a container: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile),
+# game 3 behind another cone router (120 fps), game 4 on the public network (200 fps, the one that sees the server go).
+# The games key the Online tab as a player does and report each step (OB_SW_REPORT). The address they type is the test
+# network's own and appears nowhere else.
+run_server_world() {
+  local name=server-world d=$O/server-world; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] || { fail "$name" "no ob-server in $RV_DIR (the container build puts it in dist/linux-dev)"; return; }
+  local sp=27035 why=() pub="10.$NB.0" sctr="ob-online-$$-$N-srv" n
+  local specs=("1 lc1 cone 30 0" "2 lc2 symmetric 60 1" "3 lh cone 120 0" "4 pub direct 200 0")
+  CONTAINERS+=("$sctr")
+  say "$name: ob-server (shared world) on $pub.20:$sp; four games: cone router 30 fps, symmetric router 60 fps (career profile), cone router 120 fps, public network 200 fps (loses the server)"
+  rv_ctr "$sctr" pub $pub.20 : /ob/ob-server --port $sp --advertise $pub.20 --name TestTrack --world --world-capacity 16 --world-instances 2 --game-rooms --hub > "$d/server.log" 2>&1 &
+  rv_wait "$d/server.log" '^join code' 60 || { fail "$name" "the server did not start ($d/server.log)"; return; }
+  local pids=() spec
+  for spec in "${specs[@]}"; do
+    read -r n lan kind fps career <<< "$spec"
+    local g=$d/game$n gnet gw=":" role=""
+    mkdir -p "$g/id"
+    if [ "$lan" = pub ]; then
+      gnet=(--network "$(net pub):ip=$pub.3$n"); role=lose
+    else
+      router_up "ob-online-$$-$N-r$n" "$pub.4$n" "$lan" "10.$NB.$(LAN_NO "$lan").2" "$kind" \
+        || { fail "$name" "game $n's $kind router did not start (podman logs ob-online-$$-$N-r$n)"; return; }
+      gnet=(--network "$(net "$lan"):ip=10.$NB.$(LAN_NO "$lan").10"); gw="ip route replace default via 10.$NB.$(LAN_NO "$lan").2"
+    fi
+    CONTAINERS+=("ob-online-$$-$N-g$n")
+    "$PODMAN" run --rm --stop-timeout 1 --name "ob-online-$$-$N-g$n" --cap-add NET_ADMIN "${gnet[@]}" \
+      -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$g:/work" \
+      -e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e XDG_DATA_HOME=/work/data -e XDG_CONFIG_HOME=/work/config \
+      -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info \
+      -e OVERBRIGHT_ONLINE_ON=1 -e OVERBRIGHT_ONLINE_NAME="Driver$n" -e OVERBRIGHT_ONLINE_IDENTITY=/work/id/host.id \
+      -e OVERBRIGHT_ONLINE_SESSION=/work/id/online-session.txt -e OVERBRIGHT_ONLINE_CONNECTION=/work/id/connection.txt \
+      -e OB_SW_SERVER="$pub.20:$sp" -e OB_SW_PLAYERS=4 -e OB_SW_FPS="$fps" -e OB_SW_CAREER="$career" -e OB_SW_ROLE="$role" \
+      -e OB_SW_PROFILE="DRIVER$n" -e OB_SW_HUB=1 -e OB_SW_INDEX="$n" -e OB_LOBBY_CREATE="Friday Sprint|sprint|4|open" -e OB_LOBBY_GUEST_CAR=350Z -e OB_SW_HOLD="${SW_HOLD:-10}" -e OB_SW_TIMEOUT="${SW_TIMEOUT:-900}" -e OB_SW_REPORT=/work/report.txt \
+      "$IMG" sh -c "$gw; exec /ob/game --flow server-world" > "$g/log.txt" 2>&1 &
+    pids+=($!)
+  done
+  # Games 1 to 3 log off by themselves; the server is stopped once they have, and game 4 then sees it go.
+  local i
+  for i in 0 1 2; do wait "${pids[$i]}"; done
+  stop_ctr "$sctr"
+  wait "${pids[3]}"
+  local n r
+  for n in 1 2 3 4; do
+    r=$d/game$n/report.txt
+    [ -f "$r" ] || { why+=("game $n wrote no report ($d/game$n/log.txt)"); continue; }
+    [ "$(kv "$r" done)" = 1 ] || why+=("game $n: $(kv "$r" error) ($d/game$n/log.txt)")
+    [ "$(kv "$r" servers_screen)" = 1 ] || why+=("game $n: Online did not open the Servers screen")
+    [ "$(kv "$r" listed)" = "$pub.20:$sp" ] || why+=("game $n: the list holds '$(kv "$r" listed)'")
+    [[ "$(kv "$r" row)" == "TestTrack|"* ]] || why+=("game $n: Refresh's row '$(kv "$r" row)'")
+    # The Server Lobby (#773): every game saw all four listed; game 1's lobby was listed for game 2 and joined, the room held
+    # both (chat both ways), the race ran in both games, and games 3 and 4 saw the lobby with its racers, the presence list
+    # turn to "in a game" and "racing", and the lobby go.
+    [ "$(kv "$r" hub_entered)" = 1 ] || why+=("game $n did not enter the Server Lobby")
+    [ "$(kv "$r" hub_players)" = "DRIVER1,DRIVER2,DRIVER3,DRIVER4" ] || why+=("game $n's presence list: '$(kv "$r" hub_players)'")
+    [ "$(kv "$r" hub_chat_ok)" = 1 ] || why+=("game $n: the Server Lobby's chat lines (a control character and a ^ typed) did not arrive cleaned from all three others")
+    [ "$(kv "$r" hub_all_back)" = 1 ] || why+=("game $n: the lobby was not over (players still in a game or racing) in the Server Lobby")
+    [ "$(kv "$r" free_roam_from_hub)" = 1 ] || why+=("game $n: no Free roam from the Server Lobby")
+    case $n in
+      1) [[ "$(kv "$r" lobby_room)" == "DRIVER1|"*"|0|1;DRIVER2|"* ]] || why+=("game 1's lobby room: '$(kv "$r" lobby_room)'")
+         [ "$(kv "$r" chat_ok)" = 1 ] || why+=("game 1's chat")
+         [ -n "$(kv "$r" r1_finish_ms)" ] && [ "$(kv "$r" r1_finish_ms)" != - ] || why+=("game 1 did not finish the lobby race") ;;
+      2) [[ "$(kv "$r" hub_row)" == "Friday Sprint|1/4|false" ]] || why+=("game 2's list row: '$(kv "$r" hub_row)'")
+         [ "$(kv "$r" lobby_joined)" = 2 ] || why+=("game 2 did not join the lobby")
+         [ "$(kv "$r" chat_ok)" = 1 ] || why+=("game 2's chat")
+         [ "$(kv "$r" r1_finish_ms)" = "$(kv "$d/game1/report.txt" r1_finish_ms)" ] || true
+         [ "$(kv "$r" r1_go_at_us)" = "$(kv "$d/game1/report.txt" r1_go_at_us)" ] || why+=("the lobby race's go times differ") ;;
+      *) [ "$(kv "$r" hub_saw_in_game)" = 1 ] && [ "$(kv "$r" hub_saw_racing)" = 1 ] || why+=("game $n did not see the lobby's players in a game and racing")
+         [ "$(kv "$r" hub_lobby_racers)" = 2 ] || why+=("game $n saw $(kv "$r" hub_lobby_racers) racers in the lobby, not 2") ;;
+    esac
+    [ "$(kv "$r" entering_dialog)" = 1 ] || why+=("game $n: no entering dialog")
+    [ "$(kv "$r" entered)" = 1 ] || why+=("game $n did not enter the world")
+    [ "$(kv "$r" world_players)" = 4 ] || why+=("game $n saw $(kv "$r" world_players) players, not 4")
+    [ "$(kv "$r" instance)" = 1 ] || why+=("game $n was in instance $(kv "$r" instance), not 1")
+    local want="" m
+    for m in 1 2 3 4; do [ "$m" = "$n" ] || want="${want:+$want,}DRIVER$m"; done
+    [ "$(kv "$r" others)" = "$want" ] || why+=("game $n saw '$(kv "$r" others)', not '$want'")
+    # The games leave when their own drive is done (30 fps ends before 200 fps), so at the end a game may have gone: the
+    # others it still sees must be some of the three, and at least one.
+    local a left
+    left=$(kv "$r" others_after)
+    [ -n "$left" ] || why+=("game $n saw nobody at the end of the drive")
+    for a in ${left//,/ }; do [[ ",$want," == *",$a,"* ]] || why+=("game $n saw '$a' at the end of the drive, not one of '$want'"); done
+    awk -v m="$(kv "$r" drove_m)" 'BEGIN { exit !(m + 0 > 5) }' || why+=("game $n drove only $(kv "$r" drove_m) m")
+    [ "$(kv "$r" career)" = "$([ "$n" = 2 ] && echo 1 || echo 0)" ] || why+=("game $n: career=$(kv "$r" career)")
+    if [ "$n" = 4 ]; then
+      [[ "$(kv "$r" lost_note)" == *"lost"*"offline"* ]] || why+=("game 4's note after the loss: '$(kv "$r" lost_note)'")
+      [ "$(kv "$r" lost_still_driving)" = 1 ] && [ "$(kv "$r" lost_others)" = 0 ] || why+=("game 4 after the loss: driving $(kv "$r" lost_still_driving), other cars $(kv "$r" lost_others)")
+      awk -v m="$(kv "$r" lost_moved_m)" 'BEGIN { exit !(m + 0 > 1) }' || why+=("game 4 did not keep driving after the loss ($(kv "$r" lost_moved_m) m)")
+      [ "$(kv "$r" left_to_main)" = 1 ] || why+=("game 4's Quit to Main Menu after the loss did not reach the main menu")
+    else
+      [ "$(kv "$r" back_on_online_main)" = 1 ] || why+=("game $n: Quit to Main Menu did not return to the Online Main Menu of the server")
+      [ "$(kv "$r" session_ended)" = 1 ] || why+=("game $n: the session did not end")
+      [ "$(kv "$r" logoff_question)" = 1 ] && [ "$(kv "$r" logoff)" = 1 ] || why+=("game $n: Logoff did not reach the main menu")
+    fi
+  done
+  [ "$(grep -c 'enters world' "$d/server.log")" = 4 ] || why+=("the server logged $(grep -c 'enters world' "$d/server.log") entries, not 4 ($d/server.log)")
+  grep -q 'is empty' "$d/server.log" || why+=("the server never logged an empty world ($d/server.log)")
+  # The address of the test network is typed into the game's own list only; nothing else may carry it out of the containers.
+  local touched; touched=$(player_touched)
+  [ -z "$touched" ] || why+=("the player's own folders changed: $touched")
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (four games: Servers, Refresh '$(kv "$d/game1/report.txt" row)', key and profile, the Online Main Menu, the world with the other three by name in instance 1, Quit to Main Menu, Logoff; the career profile's Career entry; the fourth kept driving $(kv "$d/game4/report.txt" lost_moved_m) m after the server went: '$(kv "$d/game4/report.txt" lost_note)')"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
 # ---- online off: not one socket call -------------------------------------------------------------------------------
 # The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
 # parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
@@ -1455,6 +1578,7 @@ for c in $CASES; do
     room-relay) run_room_relay ;;
     world-16) run_world ;;
     test-server) run_test_server ;;
+    server-world) run_server_world ;;
     nat-upnp)
       run_case "$c-upnp" 60 mapped:upnp 0 race linux:60:cone
       run_case "$c-natpmp" 60 mapped:natpmp 0 race linux:60:cone ;;

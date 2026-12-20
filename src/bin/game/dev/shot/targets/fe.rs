@@ -24,6 +24,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("onlinemain", onlinemain),
     Target::name("onlinemain_logoff", onlinemain_logoff),
     Target::name("onlinemain_lost", onlinemain_lost),
+    Target::name("onlinemain_entering", onlinemain_world),
+    Target::name("onlinemain_refused", onlinemain_world),
     Target::name("ealogin_leave", ealogin_leave),
     Target::name("ealogin_cancel", ealogin_cancel),
     Target::name("lan", lan),
@@ -1373,6 +1375,25 @@ pub(super) fn onlinemain_logoff(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     game.mode = onlinemain(game, cx)?;
     let _ = game.menu_key(Key::Back);
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
+}
+
+/// The shared world's entry dialogs over the Online Main Menu (#771, #775): "Entering the shared world on ..." with its
+/// Cancel (`onlinemain_entering`) and the server's refusal in the words of a server with no world
+/// (`onlinemain_refused`), made up with no socket (the entry's own dialogs, drawn without a connection).
+pub(super) fn onlinemain_world(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::online_text as tx;
+    game.mode = onlinemain(game, cx)?;
+    let server = game.fe.online_main.as_ref().map(|s| s.server.clone()).unwrap_or_default();
+    let back = game.icon_menu(MenuKind::OnlineMain);
+    let (text, button) = if cx.screen == "onlinemain_entering" {
+        (tx::fill("world.entering", &[("server", &server)]), tx::get("world.cancel"))
+    } else {
+        (tx::fill("world.failed", &[("server", &server), ("why", "this server has no shared world")]), tx::get("world.ok"))
+    };
+    let package = screens::dialog_package(&game.game_data.assets, &text);
+    let mut d = Dialog::new(package, &text, &[button], lit_dialog_opened(shot_ms()));
+    d.under = Some(0);
+    Ok(Mode::Menu(Menu::Dialog(d, vec![back])))
 }
 
 pub(super) fn onlinemain_lost(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
