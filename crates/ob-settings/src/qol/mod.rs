@@ -81,6 +81,8 @@ mod tests {
     /// game in the same process: the tests run several) does not change how this thread's saves are written.
     #[test]
     fn the_save_options_a_thread_applied_are_its_own() {
+        // `apply` rewrites the whole process-wide store: serialise with the other tests that read it.
+        let _g = test_globals();
         for (durable, keep) in [(true, 3u8), (false, 0)] {
             let mut mine = Enhancements::default();
             mine.durable_saves = durable;
