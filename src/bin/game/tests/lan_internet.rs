@@ -62,7 +62,7 @@ fn lobby(game: &Game) -> &LanLobby {
 }
 
 fn game_focus(g: &Game) -> String {
-    format!("{:?}", lobby(g).focus)
+    format!("{:?}", lobby(g).panel.focus)
 }
 
 /// What a stuck screen shows, for a failing test's message.

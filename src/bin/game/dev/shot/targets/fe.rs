@@ -387,7 +387,7 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use ob_menus::frontend::text_entry::{TextField, TextRules};
     let at = shot_ms();
     let mut s = Servers::new(0.0, Vec::new());
-    s.focus_since = lit_dialog_opened(at);
+    s.panel.focus_since = lit_dialog_opened(at);
     if cx.screen != "servers_empty" && cx.screen != "servers_add" && cx.screen != "servers_add_keys" && cx.screen != "servers_add_refused" {
         let row = |a: &str, name: Option<&str>, players: Option<(u16, u16)>, ping: Option<u32>, mark: Mark| ServerRow {
             addr: a.into(),
@@ -403,8 +403,8 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             row("[2001:db8::10]:27040", None, None, None, Mark::NoAnswer("No answer".into())),
             row("192.0.2.44:27041", None, None, None, Mark::Unknown),
         ]);
-        s.focus = ServersFocus::List;
-        s.selected = 1;
+        s.panel.focus = ServersFocus::List;
+        s.panel.selected = 1;
     }
     let mode = Mode::Menu(Menu::Servers(Box::new(s.clone())));
     Ok(match cx.screen {
@@ -602,7 +602,7 @@ pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             use crate::menus::lan_online::{LanOnline, LanPage};
             let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Code);
             if cx.screen == "lan_lobby_join" {
-                let row = &lobby.rows[lobby.selected];
+                let row = &lobby.rows[lobby.panel.selected];
                 l.target = row.addr.map(|a| (a, row.name.clone()));
             }
             l.field.paste("K7Q2-9XMB-RT47");
@@ -849,7 +849,7 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
     use ob_net::discovery::{FoundGame, LanGame, LanPhase};
     use ob_net_proto::{Access, RaceMode};
     let mut l = screens::LanLobby::new(0.0);
-    l.focus_since = lit_dialog_opened(at);
+    l.panel.focus_since = lit_dialog_opened(at);
     if screen == "lan_lobby" {
         return l;
     }
@@ -882,8 +882,8 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
     };
     l.found(game.lan_lobby_rows(&found));
     if screen != "lan_lobby_empty" {
-        l.focus = screens::LobbyFocus::List;
-        l.selected = 2.min(l.rows.len().saturating_sub(1));
+        l.panel.focus = screens::LobbyFocus::List;
+        l.panel.selected = 2.min(l.rows.len().saturating_sub(1));
     }
     l
 }

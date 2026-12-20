@@ -162,6 +162,8 @@ pub struct PanelView<'a> {
     /// Column header words ([`PANEL_HEADERS`]); `None` keeps the package's (the game's language), `Some("")` blanks one.
     pub headers: [Option<String>; 4],
     pub rows: &'a [PanelRow],
+    /// Other static texts of the package to set (the "Games Running:" label of the Servers screen).
+    pub texts: Vec<(u32, String)>,
     /// What an empty list says in its first two rows.
     pub empty: [String; 2],
 }
@@ -189,6 +191,9 @@ pub fn panel_quads(assets: &Assets, panel: &ListPanel, view: &PanelView, opened:
                 state.hidden.insert(SORT_ARROWS[i]);
             }
         }
+    }
+    for (h, w) in &view.texts {
+        state.text.insert(*h, w.clone());
     }
     state.chained.extend([0xE0AF_7B8D, 0xE0AF_7B8E, 0xE0AF_7B8F, 0xE0AF_7B90]);
     if let PanelFocus::Button(i) = panel.focus {
