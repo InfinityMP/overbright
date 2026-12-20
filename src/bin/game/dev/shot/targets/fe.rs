@@ -39,6 +39,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lobby_results_client", lobby_results),
     Target::name("lobby_results_full", lobby_results),
     Target::name("lobby_results_eight", lobby_results),
+    Target::name("lobby_results_drift", lobby_results),
     Target::name("controls", controls),
     Target::name("controls_capture", controls_capture),
     Target::name("controls_pad", controls_pad),
@@ -118,8 +119,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_lobby_connecting", lan_lobby),
     Target::name("lan_room_code", lan_room),
     Target::name("lan_create_refused", lan_create),
+    Target::name("lan_create_track_drag", lan_create),
+    Target::name("lan_create_options_drag", lan_create),
     Target::name("lan_room_host", lan_room),
     Target::name("lan_room_host_ready", lan_room),
+    Target::name("lan_room_host_drift", lan_room),
     Target::name("lan_room_guest", lan_room),
     Target::name("lan_room_guest_ready", lan_room),
     Target::name("lan_room_full", lan_room),
@@ -272,6 +276,11 @@ pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         time_ms: ms,
         flagged: false,
     };
+    let score_line = |player: u32, name: &str, car: Option<u16>, place: u8, score: u32| ResultLine {
+        value: Some(RaceValue::Score(score)),
+        time_ms: None,
+        ..line(player, name, car, place, FinishStatus::Finished, None)
+    };
     let rx8 = car("RX8");
     let (lines, sat_out, me) = match cx.screen {
         // Every ending on the six rows: a disconnected racer, one with no finish, one out of time, one that sat out.
@@ -293,6 +302,16 @@ pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 .chain([line(0, "NAME", rx8, 7, FinishStatus::Finished, Some(69_990))])
                 .collect(),
             vec![SatOutLine { name: "Mia".into(), car: car("COROLLA"), activity: Activity::Shop }],
+            0,
+        ),
+        // A Drift (#753): the room's order is by score, highest first, shown in the Score column.
+        "lobby_results_drift" => (
+            vec![
+                score_line(1, "Night Rider", car("SKYLINE"), 1, 54_017),
+                score_line(0, "NAME", rx8, 2, 31_880),
+                score_line(2, "Apex", car("350Z"), 3, 12_405),
+            ],
+            Vec::new(),
             0,
         ),
         // The original's frames: two RX-8s in a drag race, both out with blown engines; the protocol carries no reason,
@@ -641,10 +660,22 @@ pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     if cx.screen == "lan_create_mode" {
         return Ok(game.icon_menu(MenuKind::QrMode));
     }
-    if cx.screen == "lan_create_track" {
-        let mut qr = game.quick_track_select(screens::QrMode::Sprint, 0.0).context("no sprint track")?;
+    if matches!(cx.screen, "lan_create_track" | "lan_create_track_drag") {
+        let mode = if cx.screen == "lan_create_track_drag" { screens::QrMode::Drag } else { screens::QrMode::Sprint };
+        let mut qr = game.quick_track_select(mode, 0.0).context("no track for the mode")?;
         qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
         return Ok(Mode::Menu(Menu::QuickRace(qr)));
+    }
+    if cx.screen == "lan_create_options_drag" {
+        // Race Mode Options of a Drag: no Laps row, Access and Maximum Players as for every lobby game.
+        let t = game.quick_track_select(screens::QrMode::Drag, 0.0).context("no drag track")?.tracks[0].number;
+        game.settings.qr[ob_menus::frontend::quick_race::race_type(screens::QrMode::Drag)].track = t;
+        let mut options = game.lan_create_options(screens::QrMode::Drag, 0.0);
+        if let Mode::Menu(Menu::QrOptions(o)) = &mut options {
+            o.opened = lit_dialog_opened(at);
+            o.moved = o.opened;
+        }
+        return Ok(options);
     }
     let mut qr = game.quick_track_select(screens::QrMode::Circuit, 0.0).context("no circuit track")?;
     qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
@@ -721,7 +752,12 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     };
     let setup = LobbySetup {
         name: "Bayview Night".into(),
-        race: RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 },
+        race: if cx.screen == "lan_room_host_drift" {
+            let t = game.game_data.career.tracks.values().find(|t| !t.hidden && t.runs_race_type(3)).map_or(track, |t| t.number);
+            RaceSetup { mode: RaceMode::Drift, track: u32::from(t), laps: 1, options: 0 }
+        } else {
+            RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 }
+        },
         max_players: if full { 8 } else { 4 },
         access: Access::Open,
     };

@@ -205,7 +205,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     assert_eq!(page(&game), Some(LanPage::Name));
     game.key_down(KeyCode::KeyA, Some("'s Sprint"), false);
     key(&mut game, Key::Accept);
-    // Race Mode Select: the original's LAN title, Circuit, Sprint, URL, Street X (Drag and Drift: #753).
+    // Race Mode Select: the original's LAN title and the six modes that race online, in the original's order (#753).
     let (title, actions) = strip(&game);
     let want = game.label(RACE_MODE_SELECT, "Race Mode Select");
     assert_eq!(title.as_deref(), Some(want.as_str()));
@@ -213,11 +213,29 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     let mut modes: Vec<_> =
         actions.iter().filter_map(|a| if let Action::QrMode(m) = a { Some(*m) } else { None }).collect();
     modes.sort_by_key(|m| *m as u8);
-    let mut lobby_modes =
-        vec![screens::QrMode::Circuit, screens::QrMode::Sprint, screens::QrMode::Url, screens::QrMode::StreetX];
+    let mut lobby_modes = vec![
+        screens::QrMode::Circuit,
+        screens::QrMode::Sprint,
+        screens::QrMode::Drag,
+        screens::QrMode::Drift,
+        screens::QrMode::Url,
+        screens::QrMode::StreetX,
+    ];
     lobby_modes.sort_by_key(|m| *m as u8);
     assert_eq!(modes, lobby_modes);
-    assert_eq!(actions.len(), 4, "no saved races or time trials in Create Game");
+    assert_eq!(actions.len(), 6, "no Free Run, saved races or time trials in Create Game");
+    assert_eq!(
+        actions.iter().filter_map(|a| if let Action::QrMode(m) = a { Some(*m) } else { None }).collect::<Vec<_>>(),
+        [
+            screens::QrMode::Circuit,
+            screens::QrMode::Sprint,
+            screens::QrMode::Drag,
+            screens::QrMode::Drift,
+            screens::QrMode::StreetX,
+            screens::QrMode::Url,
+        ],
+        "the original's strip order"
+    );
     // Back: the name box with the name typed.
     key(&mut game, Key::Back);
     until(&mut game, "the name box", |g| page(g) == Some(LanPage::Name));
@@ -270,7 +288,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// A lobby game is created with each mode a lobby races (Circuit, Sprint, URL, Street X): the room holds the mode,
+/// A lobby game is created with each mode a lobby races (Circuit, Sprint, URL, Street X, Drag and Drift): the room holds the mode,
 /// the track Quick Race chose for it and, for the lapped modes, the laps.
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
@@ -284,6 +302,8 @@ fn a_lobby_game_is_created_with_each_mode() {
         (screens::QrMode::Sprint, RaceMode::Sprint),
         (screens::QrMode::Url, RaceMode::Url),
         (screens::QrMode::StreetX, RaceMode::StreetX),
+        (screens::QrMode::Drag, RaceMode::Drag),
+        (screens::QrMode::Drift, RaceMode::Drift),
     ] {
         let players = 2 + want as u8 % 6;
         create(&mut game, Some(&format!("{want:?} game")), mode, false, players);
@@ -359,8 +379,13 @@ fn settings_the_game_cannot_run_are_refused_with_a_message() {
     assert!(game.online_play.net.is_none(), "nothing hosted");
     // The checks themselves: a mode a lobby does not race, too many players, too many laps.
     let rows = LobbyRows { by_code: false, max_players: 4, ..Default::default() };
-    assert!(game.lan_create_setup(screens::QrMode::Drag, rows).unwrap_err().contains("not raced in a lobby"));
-    assert!(game.lan_create_setup(screens::QrMode::Drift, rows).unwrap_err().contains("not raced in a lobby"));
+    assert!(game.lan_create_setup(screens::QrMode::FreeRun, rows).unwrap_err().contains("not raced in a lobby"));
+    // Drag and Drift are raced in a lobby too (#753), on a track that runs them (Track Select's pick).
+    for mode in [screens::QrMode::Drag, screens::QrMode::Drift] {
+        let t = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
+        game.settings.qr[ob_menus::frontend::quick_race::race_type(mode)].track = t;
+        assert!(game.lan_create_setup(mode, rows).is_ok(), "{mode:?}: {:?}", game.lan_create_setup(mode, rows));
+    }
     let nine = LobbyRows { by_code: false, max_players: 9, ..Default::default() };
     assert!(game.lan_create_setup(screens::QrMode::Circuit, nine).unwrap_err().contains("2 to 8 players"));
     game.settings.qr[ty].laps = 11;

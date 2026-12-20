@@ -156,8 +156,10 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   per profile), then UI_PC_LAN as the name box with its title "Game name" (the original's string 0xFD820BF3; the field
   0x5B9D88B9 starts with the online name, its cursor image 0x557FE993 hidden for a "_" caret), then the Quick Race mode
   strip, track list and options with the LAN titles the frames show: "Race Mode Select" (0x47B276EF), "Track Select"
-  (0x766A0EDF), "Race Mode Options" (0x245448DB). Changed, by the issue's spec: the strip offers Circuit, Sprint, URL and
-  Street X (Drag and Drift come with #753; the original also lists Underground Racing League and Outrun); the options are
+  (0x766A0EDF), "Race Mode Options" (0x245448DB). Changed, by the issue's spec: the strip offers Circuit, Sprint, Drag, Drift,
+  Street X and URL, in the original's order (#753; the original's strip also lists Outrun, which no online race here runs;
+  **inferred**: a Drag or Drift lobby game uses the same Track Select and options as Quick Race's Drag and Drift, with no
+  Laps row for Drag, as the original shows); the options are
   **Access** (Open / Join Code, one row for the original's three password rows: the code's secret is made by the game),
   Track Direction and Laps as Quick Race has them, and **Maximum Players** (2 to 8, 4 first, as frame 10); Collision
   Detection, Car Performance Restrictions and Race Breaker are left out (an online race has none of them). Continue

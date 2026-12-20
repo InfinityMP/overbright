@@ -201,6 +201,22 @@ For the lobby race end (#752): built ahead of #751, waiting for it at the places
   Continue at 30, 60, 120 and 200 fps; with online play on a host's Continue ends its room and lands on #747's lobby), `menus/lobby_results.rs` and `online_results.rs` unit tests. Shots
   `lobby_results_host`, `_client`, `_full`, `_eight` in the resolution matrix.
 
+## Drag and Drift in the lobby (#753)
+
+Nothing of the race flow changed: `lan_create::lobby_mode` now says "every mode that races online"
+(`online_race::race_mode(mode).is_some()`), so Create Game's Race Mode Select offers Circuit, Sprint, Drag, Drift,
+Street X and URL (the original's strip order, without Free Run; Outrun has no online race here). The track list and
+options are Quick Race's own for the mode (no Laps row for Drag, as the original shows); the room shows the mode's
+own label (`LobbyMode::label`, the original's strings) and "N/A" laps for the unlapped modes. A lobby race loads,
+starts and ends exactly as a Sprint does: `online_begin_race` for the mode, Drag with its staging and the common
+countdown, Drift reporting the game's own score (`online_race_finished`), and Event Results in the order the room
+sends: by time, or by score (highest first, with the Score column) for Drift. Tests: `tests/online_lobby_race.rs`
+(`the_lobby_drag_starts...`, `the_lobby_drift_starts...` at 30/60/120/200 fps, `a_lobby_drift_race_ends_on_event_results_in_score_order`,
+`a_lobby_drag_race_lists_a_blown_engine...`), `tests/lan_create.rs` (the strip, a lobby game for every mode).
+Traced: the original's strip lists Drag and Drift (lan-online-flow.md screen 5, observed). Inferred: their Track Select
+and options. Open: a Drag racer's reason ("Blown Engine" / "Totaled") reaches the results screen only if the protocol
+carries it (it does not today), so the host's own blown engine reads as no time.
+
 Native behaviour: not traced here. Which loader the original's own LAN start calls is part of #740.
 
 ## Estimates
