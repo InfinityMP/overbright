@@ -76,7 +76,7 @@ def judge(rc, log, tsv):
     """Whether a run counts: the test passed and wrote its whole table (ending in the `end` line). Exit status 0, or
     -9 (SIGKILL) after all of that: a run that has already printed its verdict and written its table can be killed
     from outside while the process is still exiting (seen once in some thousands of Wine runs, at load 60-90 with the
-    swap full; nothing in the gate or the project's tools sends it, and the kernel log shows no OOM kill). The kill
+    swap full; nothing in the gate or the lead's tools sends it, and the kernel log shows no OOM kill). The kill
     changes no result: the verdict and the table are all the comparison reads. A kill before the test finished (no
     verdict, no `end` line), any other exit status, and a failed test still fail."""
     done = "test result: ok. 1 passed" in log and tsv is not None and tsv.rstrip("\n").rsplit("\n", 1)[-1].startswith("end\t")

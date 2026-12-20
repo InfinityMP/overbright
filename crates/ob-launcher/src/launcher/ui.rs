@@ -653,12 +653,7 @@ fn move_focus(ui: &Ui, st: &mut UiState, to: Option<Id>) {
 pub fn handle(ui: &Ui, st: &mut UiState, input: &Input) -> Vec<Event> {
     let mut ev = Vec::new();
     let focus = ui.focused(st);
-    // Keep a fallback to the first widget (the default is busy, as Play is
-    // while the hardware check runs) out of the state: pinned by an input,
-    // it would stay when the default comes ready. Moves set the focus.
-    if st.focus.is_some() || focus == ui.default_focus {
-        st.focus = focus;
-    }
+    st.focus = focus;
     let fw = focus.and_then(|f| ui.get(f));
     let u = ui.metrics.map_or(1.0, |m| m.u);
     // A whole text selected by a double click: an edit replaces it.

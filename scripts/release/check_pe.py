@@ -22,7 +22,7 @@ ALLOWED = {
     "hid.dll", "cfgmgr32.dll", "propsys.dll", "dinput8.dll", "xinput1_4.dll", "dxgi.dll", "d3d12.dll",
     "d3dcompiler_47.dll", "opengl32.dll", "version.dll", "powrprof.dll", "secur32.dll", "crypt32.dll",
     "ksuser.dll", "avrt.dll", "mmdevapi.dll", "synchronization.dll", "dbghelp.dll", "winhttp.dll", "psapi.dll",
-    "uiautomationcore.dll", "iphlpapi.dll",
+    "uiautomationcore.dll",
 }
 ALLOWED_PREFIXES = ("api-ms-win-", "ext-ms-win-")
 SUBSYSTEMS = {2: "GUI", 3: "console"}
