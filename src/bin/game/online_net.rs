@@ -348,6 +348,15 @@ pub(crate) enum NetEvent {
     },
     /// The server turned a request down (words for the player).
     Notice(String),
+    /// The host is gone and the room is being carried on without it (#719, #720). `goodbye`: the host's own server said
+    /// it was stopping; otherwise it only went quiet or the link closed, which this game's own link failing looks like too.
+    HostLeft {
+        goodbye: bool,
+    },
+    /// The takeover worked (#719): this game is back in the room, as its new host (`hosting`) or at the successor's.
+    CarriedOn {
+        hosting: bool,
+    },
     Closed(String),
     /// The host took this player out of the room (#750): the connection is over, as for [`NetEvent::Closed`], and the
     /// game says so with the original's own words ("The host has removed you from the game.").
@@ -857,6 +866,13 @@ impl Net {
                 _ => Some(Reach::unreachable()),
             }
         };
+        // The developer harness's no-successor check (#790): this game offers itself to nobody, so a room of the host and
+        // this game alone has no successor (a dev-harness build only).
+        #[cfg(feature = "dev-harness")]
+        if std::env::var("OB_ONLINE_UNREACHABLE").is_ok_and(|v| v.trim() == "1") {
+            opts.reach = Some(Reach::unreachable());
+            standby = None;
+        }
         if meet.is_some() {
             // Direct, punch and relay each get their own time inside; a slow link that keeps progressing gets as long as
             // the server's join cap, a host that does not answer is given up on sooner (QUIC's idle timeout).
@@ -1237,7 +1253,7 @@ impl Net {
                 ClientEvent::Connected => {}
                 ClientEvent::Msg(ServerMsg::Kicked(KickReason::ServerClosing)) if self.can_carry_on() => {
                     // The host is stopping (it handed over first): carry on without it instead of closing.
-                    self.begin_failover();
+                    self.begin_failover(true);
                 }
                 ClientEvent::Msg(m) => self.on_msg(m),
                 ClientEvent::Pose { player, pose, .. } => self.on_pose(player, &pose),
@@ -1251,7 +1267,7 @@ impl Net {
                 }
                 ClientEvent::Closed(why) => {
                     if self.can_carry_on() {
-                        self.begin_failover();
+                        self.begin_failover(false);
                     } else if !matches!(self.link, Link::Closed(_)) {
                         self.link = Link::Closed(why.clone());
                         self.forget_all();
@@ -1281,11 +1297,12 @@ impl Net {
     /// pulled cable): the others carry on without it.
     fn watch_host(&mut self) {
         if matches!(self.link, Link::Online) && self.client.silent_for() >= HOST_SILENT && self.can_carry_on() {
-            self.begin_failover();
+            self.begin_failover(false);
         }
     }
 
-    fn begin_failover(&mut self) {
+    /// `goodbye`: the host's server said it was stopping (`KickReason::ServerClosing`), so it is surely the host that left.
+    fn begin_failover(&mut self, goodbye: bool) {
         let state = self.client.handover_state();
         let (Some(me), Some(info)) = (self.client.resume(), state.successor.clone()) else { return };
         let successor = self.name_of(info.player);
@@ -1321,6 +1338,7 @@ impl Net {
         self.client.close();
         self.link = Link::Connecting;
         self.out.push(NetEvent::Notice("The host left. Carrying on without them...".to_string()));
+        self.out.push(NetEvent::HostLeft { goodbye });
         self.failover = Some(Failover { rx, successor, me: me.player });
     }
 
@@ -1343,6 +1361,7 @@ impl Net {
                 self.server = Some((server, ip));
                 self.standby = None;
                 self.out.push(NetEvent::Notice(format!("The host left. You are hosting now. Code: {}", self.code.clone().unwrap_or_default())));
+                self.out.push(NetEvent::CarriedOn { hosting: true });
                 let _ = f.me;
                 self.activity_told = None;
                 self.say_race_again();
@@ -1351,6 +1370,7 @@ impl Net {
             Ok(Outcome::Joined { client, events }) => {
                 self.client = client;
                 self.out.push(NetEvent::Notice(format!("The host left. {} is hosting now.", f.successor)));
+                self.out.push(NetEvent::CarriedOn { hosting: false });
                 self.activity_told = None;
                 self.say_race_again();
                 self.on_client_events(events);

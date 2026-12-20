@@ -185,6 +185,9 @@ pub(crate) struct OnlinePlay {
     pub(crate) career_save_due: bool,
     /// The simulation tick the last counted result was applied on (`pacing.clocks.tick`).
     pub(crate) career_applied_at: Option<u64>,
+    /// The host left during the race on screen and the room was carried on (#790): what this game knows of it. Cleared
+    /// by the next race's load.
+    pub(crate) takeover: Option<Takeover>,
     /// Tests: room events handed in on a given simulation tick, as if the connection had brought them then.
     #[cfg(test)]
     pub(crate) test_events: Vec<(u64, NetEvent)>,
@@ -234,6 +237,28 @@ pub(crate) struct OnlinePlay {
     pub(crate) kicked: bool,
     /// A visit to a server's shared world (#771), from its entry until the player leaves or the server is lost.
     pub(crate) world: Option<crate::online_world::WorldVisit>,
+}
+
+/// What a game knows of a takeover of its room after the host left (#790): only a taken-over race whose results this game
+/// can tell came from the room, not from a room of its own, counts for the career.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Takeover {
+    /// The host's server said it was stopping: it is the host that left, not this game's own link.
+    pub(crate) goodbye: bool,
+    /// The takeover is done; this game hosts the room now.
+    pub(crate) hosting: bool,
+    /// The takeover is done and another player of the room is in it with this game (a game that joined the successor
+    /// has it: the successor's server is the room).
+    pub(crate) others_back: bool,
+}
+
+impl Takeover {
+    /// This game may have lost the room rather than the room its host: the host only went quiet, and this game, the
+    /// successor, hosts a room nobody else came back to (a player only slow to answer splits the room so, see
+    /// docs/playing/online.md, "When the host leaves"). The others' race went on at the old host.
+    pub(crate) fn alone(&self) -> bool {
+        !self.goodbye && !self.others_back
+    }
 }
 
 impl OnlinePlay {
@@ -393,6 +418,14 @@ impl Game {
         for e in events {
             self.online_event(e);
         }
+        // A new host's room: somebody else came back to it (#790).
+        if let Some(t) = self.online_play.takeover.as_mut()
+            && t.hosting
+            && !t.others_back
+            && self.online_play.net.as_ref().is_some_and(|n| n.player_count() >= 2)
+        {
+            t.others_back = true;
+        }
         self.lan_room_chat_take();
         // Create Game's lobby game goes to the room once the room names this game the host (#747).
         if let Some(setup) = self.online_play.lobby_setup.clone()
@@ -441,6 +474,25 @@ impl Game {
         self.online_play.stage = Stage::None;
         self.online_play.from_lobby = false;
         self.online_end_race();
+    }
+
+    /// The room is gone (the connection ended, nobody carried it on): a race from free roam that this game still holds or
+    /// runs is over and the player is back in free roam where the race was picked, as after a cancelled race; one the
+    /// player already finished or dropped out of waits for no results any more. Nothing is applied (#790). A lobby race
+    /// keeps what the lobby does.
+    fn online_race_gone(&mut self) {
+        self.online_play.takeover = None;
+        if self.online_play.from_lobby {
+            return;
+        }
+        match self.online_play.stage {
+            Stage::Ready { .. } | Stage::Armed { .. } | Stage::Running => {
+                self.online_play.stage = Stage::None;
+                self.online_after_race();
+            }
+            Stage::Finished { .. } | Stage::DidNotFinish => self.online_play.stage = Stage::None,
+            Stage::None => {}
+        }
     }
 
     /// The server's clock at the end of the tick being run: the clock when its frame was measured, less the real
@@ -634,8 +686,23 @@ impl Game {
                 }
             }
             NetEvent::Notice(t) => self.online_play.note(t),
+            // The host left and the room is carried on (#790): a race on screen goes on, and counts for the career as
+            // before when its results come from the room (`Game::online_career_apply`).
+            NetEvent::HostLeft { goodbye } => {
+                if self.online_play.setup.is_some() || self.online_play.stage != Stage::None {
+                    self.online_play.takeover = Some(Takeover { goodbye, ..Takeover::default() });
+                }
+            }
+            NetEvent::CarriedOn { hosting } => {
+                if let Some(t) = self.online_play.takeover.as_mut() {
+                    t.hosting = hosting;
+                    // At the successor's server the successor is there too; a new host waits for somebody to come back.
+                    t.others_back = !hosting || self.online_play.net.as_ref().is_some_and(|n| n.player_count() >= 2);
+                }
+            }
             // The connection ended and nobody carries the room on (a takeover keeps the feed): the session is over,
-            // the remote players' feed with it, so the player plays on offline (#786).
+            // the remote players' feed with it, so the player plays on offline (#786). The room's race is gone with it
+            // and counts for nothing (#790): the player is back in free roam.
             // A lobby race (held, running or waiting for the results) ends at the LAN Lobby with a dialog (#754): the
             // original's "connection has been lost", as the loading or the race itself.
             NetEvent::Closed(_) if self.online_play.from_lobby => self.online_lobby_lost(),
@@ -647,6 +714,7 @@ impl Game {
                 self.online_play.career_pick = None;
                 self.online_play.note(t);
                 self.online.detach();
+                self.online_race_gone();
             }
             // Kicked by the host (#750): the session is over as for a closed connection, and the room says why.
             NetEvent::Kicked if self.online_play.world.is_some() => {
@@ -657,6 +725,7 @@ impl Game {
                 self.online_play.kicked = true;
                 self.online_play.note(crate::online_net::KICKED_WORDS);
                 self.online.detach();
+                self.online_race_gone();
             }
         }
     }
@@ -887,6 +956,7 @@ impl Game {
         self.online_play.career_line = None;
         self.online_play.career_pick = None;
         self.online_play.career_note = None;
+        self.online_play.takeover = None;
         self.online_play.stage = Stage::Ready { lead };
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();

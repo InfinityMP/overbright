@@ -2,6 +2,11 @@
 //! (`Profile::race_entered`, `Profile::race_end`, `Profile::settle`: the functions the offline career race calls), so
 //! the career pays out exactly as after the offline event; then the native post-race save point.
 //!
+//! A race that goes on after the host left (#790, the takeover of #720) counts the same way: the successor's results are
+//! the room's results, one list for every game. Not when this game, the successor, carried the room on alone after the
+//! host only went quiet: that looks the same as this game's own link failing, and then the results are of a room of its
+//! own. Without a successor the room is gone and nothing is applied (`NetEvent::Closed`).
+//!
 //! **Traced** (the offline path this reuses): see `career::race_end`. **Inferred** (choices for online play only;
 //! offline is untouched): the race counts as one entered from its marker in the city (it pays; not the World Map's
 //! list, which does not), "Races Entered" counts only a race that is applied (a quit leaves the save as it was), the
@@ -26,6 +31,12 @@ impl Game {
             Stage::DidNotFinish => (None, true),
             _ => return false,
         };
+        // The host left during the race and this game carried the room on alone (#790): the results may be of a room of
+        // its own rather than the room's, so they count for nothing.
+        if self.online_play.takeover.take().is_some_and(|t| t.alone()) {
+            self.online_play.note("Not counted for your career: nobody else came back after the host left");
+            return false;
+        }
         // Still open (or replayable) in this save, with the setting on: the save may have changed since the load.
         if self.online_career_line(hash, setup) != Some(CareerLine::Counts) {
             return false;

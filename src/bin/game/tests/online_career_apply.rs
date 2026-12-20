@@ -290,3 +290,131 @@ fn the_result_is_applied_on_the_same_tick_at_30_60_120_and_200_fps() {
         assert_eq!(w[0].2, w[1].2, "{} and {} fps: the same save", w[0].0, w[1].0);
     }
 }
+
+// ---- #790: a counted race survives the host leaving ------------------------------------------------------------------
+
+/// What a counted result changes in a career (#788's field-by-field list): cash, reputation, stage, the events won, filed
+/// and tried, the races entered, the open events.
+fn progress(p: &career::Profile) -> String {
+    format!("{:?}", (p.cash, p.reputation, p.stage, &p.completed, &p.filed, &p.tried, p.races_entered, &p.open))
+}
+
+/// The old host's line in the successor's results: its car is not driven any more, so it left (#720).
+fn host_left_line(place: u8) -> ResultLine {
+    ResultLine { player: 50, name: "Host".into(), car: None, place, status: FinishStatus::Left, value: None, time_ms: None, flagged: false }
+}
+
+/// The host left mid-race and the room was carried on (at the successor's, or by this game as the new host after the
+/// host said goodbye): the successor's results count as the offline win, on the tick they came, with the same save at
+/// 30, 60, 120 and 200 fps.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_successors_results_count_as_the_offline_event_at_every_frame_rate() {
+    super::testkit::game();
+    let probe = Game::new().unwrap();
+    let event = event_of(&probe, OnlineKind::Sprint);
+    drop(probe);
+    let (off, rivals) = offline(event, 1);
+    let mut seen: Vec<(String, u64, Vec<u8>)> = Vec::new();
+    for (goodbye, hosting) in [(false, false), (true, false), (true, true)] {
+        for hz in [30u32, 60, 120, 200] {
+            let (mut game, _) = online_game(event);
+            let t = game.pacing.clocks.tick;
+            let mut l = lines(1, rivals);
+            l.push(host_left_line(rivals as u8 + 2));
+            let ev = &mut game.online_play.test_events;
+            ev.push((t + 10, NetEvent::HostLeft { goodbye }));
+            ev.push((t + 30, NetEvent::CarriedOn { hosting }));
+            ev.push((t + 45, NetEvent::Results { setup: RaceSetup::sprint(0), lines: l }));
+            for _ in 0..hz * 2 {
+                game.advance(1.0 / hz as f32).unwrap();
+            }
+            let what = format!("goodbye {goodbye} hosting {hosting} at {hz} fps");
+            assert!(game.online_play.test_events.is_empty(), "{what}: handed in");
+            assert_eq!(game.online_play.career_applied_at, Some(t + 45), "{what}: applied on the tick the results came");
+            let on = game.profile.as_ref().unwrap();
+            assert_eq!(aside(on, &off), payload(&off), "{what}: the offline win: {}", first_difference(&off, on));
+            assert!(game.online_play.career_note.as_deref().is_some_and(|n| n.starts_with("Counted for your career: won")), "{what}");
+            seen.push((what, t + 45, payload(on)));
+        }
+    }
+    for w in seen.windows(2) {
+        assert_eq!(w[0].2, w[1].2, "{} and {}: the same save", w[0].0, w[1].0);
+    }
+}
+
+/// This game, the successor, carried the room on after the host only went quiet, and nobody came back to it: its own
+/// link may be what failed, so the results of its room count for nothing. Once another player is back they count.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_successor_nobody_came_back_to_counts_nothing() {
+    super::testkit::game();
+    let probe = Game::new().unwrap();
+    let event = event_of(&probe, OnlineKind::Sprint);
+    drop(probe);
+    let (mut game, _) = online_game(event);
+    let before = payload(game.profile.as_ref().unwrap());
+    game.online_event(NetEvent::HostLeft { goodbye: false });
+    game.online_event(NetEvent::CarriedOn { hosting: true });
+    let mut l = lines(1, 0);
+    l.push(host_left_line(2));
+    game.online_event(NetEvent::Results { setup: RaceSetup::sprint(0), lines: l.clone() });
+    assert_eq!(payload(game.profile.as_ref().unwrap()), before, "the save is untouched");
+    assert!(game.online_play.career_note.is_none() && !game.online_play.career_save_due);
+    assert_eq!(game.online_play.notice(), Some("Not counted for your career: nobody else came back after the host left"));
+
+    // The same, with another player back in the new host's room: counted.
+    let (mut game, _) = online_game(event);
+    game.online_event(NetEvent::HostLeft { goodbye: false });
+    game.online_event(NetEvent::CarriedOn { hosting: true });
+    game.online_play.takeover.as_mut().unwrap().others_back = true;
+    game.online_event(NetEvent::Results { setup: RaceSetup::sprint(0), lines: l });
+    assert_ne!(payload(game.profile.as_ref().unwrap()), before, "counted once somebody is back");
+}
+
+/// No successor: the room is gone mid-race. The race is over for this game, the player is back in career free roam
+/// with the career loaded, the save is byte-identical, and results that might still come apply nothing.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn without_a_successor_the_save_is_unchanged_and_the_player_is_back_in_free_roam() {
+    super::testkit::game();
+    let probe = Game::new().unwrap();
+    let event = event_of(&probe, OnlineKind::Sprint);
+    drop(probe);
+    for hz in [30u32, 60, 120, 200] {
+        let mut game = Game::new().unwrap();
+        game.profile = Some(fixture(&mut game, event));
+        game.online_play.settings = Some(settings(true));
+        game.online_play.test_me = Some(ME);
+        game.explore(None).unwrap();
+        let e = game.game_data.career.events[event].clone();
+        let setup = game.online_career_setup(&OnlineRace::of_event(&e).unwrap()).expect("a setup");
+        game.online_event(NetEvent::Load { setup, racers: vec![ME, 2, 50] });
+        assert!(matches!(game.mode, Mode::Race(_)), "{hz} fps: the room's race loaded");
+        game.online_event(NetEvent::CareerEvent { event: e.unlock });
+        assert!(game.online_play.career_pick.is_some(), "{hz} fps: it counts for this save");
+        game.online_play.stage = Stage::Running;
+        let before_profile = game.profile.clone().unwrap();
+        let t = game.pacing.clocks.tick;
+        let ev = &mut game.online_play.test_events;
+        ev.push((t + 20, NetEvent::Notice("The host left. Carrying on without them...".into())));
+        ev.push((t + 20, NetEvent::HostLeft { goodbye: false }));
+        ev.push((t + 40, NetEvent::Closed("the host left and no other player could take the game over".into())));
+        for _ in 0..hz {
+            game.advance(1.0 / hz as f32).unwrap();
+        }
+        assert!(matches!(game.mode, Mode::Explore), "{hz} fps: back in free roam");
+        assert_eq!(game.online_play.stage, Stage::None, "{hz} fps: no race held");
+        assert!(game.online_play.setup.is_none() && game.online_play.career_pick.is_none(), "{hz} fps: the race is gone");
+        assert!(game.profile.is_some(), "{hz} fps: the career is still loaded");
+        // The career as a counted result would change it (free roam's own clocks, the hints' driving clock, the outrun
+        // timer and the car's place in the city, move on as offline while the player drives).
+        let now = game.profile.as_ref().unwrap();
+        assert_eq!(progress(now), progress(&before_profile), "{hz} fps: the career is untouched");
+        // Results that still arrive (a stale message) apply nothing.
+        let held = payload(game.profile.as_ref().unwrap());
+        game.online_event(NetEvent::Results { setup, lines: lines(1, 2) });
+        assert_eq!(payload(game.profile.as_ref().unwrap()), held, "{hz} fps: stale results apply nothing");
+        assert!(game.online_play.career_applied_at.is_none());
+    }
+}
