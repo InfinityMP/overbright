@@ -456,6 +456,72 @@ fn a_trial_day_runs_end_to_end_through_the_verify_worker() {
 
 // ---- witnessed runs (#732) ----------------------------------------------------------------------------------------
 
+/// Notes when the machine stops running this test (a loaded machine's scheduler, swapping, a debugger): a thread that
+/// wakes every 10 ms and records each wake that came late by [`StallMeter::NOTED`] or more. A live stream is judged
+/// against the server's clock; a stall of this process lets the "game" (the feeding thread), the client and the server
+/// all fall behind that clock at once, which the pacing rule cannot tell from a paused game, and rightly calls not
+/// witnessed. The tests judge a bot's witness with the stalls of its own stream in mind ([`StallMeter::explains`]).
+struct StallMeter {
+    stalls: Arc<std::sync::Mutex<Vec<(Instant, Duration)>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl StallMeter {
+    const NOTED: Duration = Duration::from_millis(250);
+    /// What a lossy link alone may add to a stream's lag range on top of a stall: its jitter, QUIC's retransmissions
+    /// after a lost burst and (Di200) a 1 s outage. The pacing rule's own slack is 3 s; a stream that was not witnessed
+    /// is put down to a stall only when the stall covers all but this much of the lag the server reported.
+    const LINK: f64 = 1.5;
+
+    fn start() -> Self {
+        let stalls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (s, st) = (stalls.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            let mut due = Instant::now();
+            while !st.load(Ordering::Relaxed) {
+                due += Duration::from_millis(10);
+                if let Some(wait) = due.checked_duration_since(Instant::now()) {
+                    std::thread::sleep(wait);
+                }
+                let now = Instant::now();
+                let late = now.saturating_duration_since(due);
+                if late >= Self::NOTED {
+                    s.lock().unwrap().push((now - late, late));
+                    due = now;
+                }
+            }
+        });
+        Self { stalls, stop, thread: Some(thread) }
+    }
+
+    /// The longest stall that overlapped `from..to`.
+    fn worst(&self, from: Instant, to: Instant) -> Duration {
+        let stalls = self.stalls.lock().unwrap();
+        stalls.iter().filter(|(at, d)| *at < to && *at + *d > from).map(|(_, d)| *d).max().unwrap_or_default()
+    }
+
+    /// Whether a stream driven in time with the clock over `from..to` and not witnessed (`why`) is explained by this
+    /// process stalling: the server says it fell behind (never ahead, never a broken stream), by no more than the
+    /// longest stall in the stream plus [`Self::LINK`]. A stream that falls behind with no stall to explain it (a real
+    /// lag in the client's sending or the server's stamping) is not.
+    fn explains(&self, why: &str, from: Instant, to: Instant) -> Option<Duration> {
+        let behind: f64 = why.split(" it was ").nth(1)?.split(" s behind the clock").next()?.parse().ok()?;
+        let worst = self.worst(from, to);
+        (worst >= Self::NOTED && behind <= worst.as_secs_f64() + Self::LINK).then_some(worst)
+    }
+}
+
+impl Drop for StallMeter {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 /// A bot driving live: the recorded drive's input lines handed to the stream frame by frame, each frame `1/fps` of wall
 /// clock after the one before times `pace` (1: real time; 2: the game slowed to half speed), on a connection over
 /// `link`. Returns the witness verdict (Ok, or why not) and the run's verdict.
@@ -467,7 +533,7 @@ fn drive_live(
     recorded: Recorded,
     fps: u32,
     pace: f64,
-) -> (Result<(), String>, RunState, Recorded) {
+) -> (Result<(), String>, RunState, Recorded, (Instant, Instant)) {
     let rt = rt();
     rt.block_on(async {
         // 20 s for each answer: the upload of a whole run after the finish takes a while on the lossiest link.
@@ -486,6 +552,7 @@ fn drive_live(
         // The game's side: each frame's input lines when the frame is done, at the frame's wall-clock time.
         let lines: Vec<String> = r.text.lines().filter(|l| l.starts_with("I ")).map(String::from).collect();
         let (frames, text) = (r.frames.clone(), r.text.clone());
+        let streamed_from = Instant::now();
         let game = std::thread::spawn(move || {
             let t0 = Instant::now();
             let mut next = lines.into_iter();
@@ -502,6 +569,7 @@ fn drive_live(
             let _ = tx.send(Feed::Finish(text.into_bytes()));
         });
         let Streamed::Finished { run, witness } = stream_witness(&mut c, &feed).await else { panic!("abandoned") };
+        let streamed = (streamed_from, Instant::now());
         game.join().unwrap();
         assert_eq!(run, r.text.as_bytes());
         // The game's fallback: a link that broke on the way gets the run through a new connection.
@@ -521,7 +589,7 @@ fn drive_live(
                 s
             }
         };
-        (witness, state, r)
+        (witness, state, r, streamed)
     })
 }
 
@@ -539,6 +607,7 @@ fn witnessed_runs_on_lossy_links_at_any_frame_rate() {
     let h = Arc::new(start(&root, &data, clock));
     let spec = h.shared().trials().unwrap().catalog.find(TRIAL).expect("the trial");
     let car = "240SX";
+    let meter = StallMeter::start();
     // The `linux-netem` case's link: 40 ms, 10 ms of jitter, 2 % loss.
     let netem = |seed| LinkProfile {
         latency_ms: 40.0,
@@ -568,16 +637,28 @@ fn witnessed_runs_on_lossy_links_at_any_frame_rate() {
                     let mut style = STYLES[i % STYLES.len()];
                     style.throttle *= 1.0 - 0.03 * (i / STYLES.len()) as f32;
                     let rec = record(&data, &spec, car, &[0; 32], fps, false, style);
-                    let (witness, state, r) = drive_live(&h, &key, name, link, rec, fps, pace);
+                    let (witness, state, r, streamed) = drive_live(&h, &key, name, link, rec, fps, pace);
                     println!("  {name}: {fps} fps, pace {pace}, live inputs: {witness:?}; verdict {state:?}");
-                    (name, want, witness, state, r.ms)
+                    (name, want, witness, state, r.ms, streamed)
                 })
                 .unwrap()
         })
         .collect();
-    let mut failed = Vec::new();
+    let (mut failed, mut witnessed) = (Vec::new(), 0);
     for t in threads {
-        let (name, want, witness, state, ms) = t.join().unwrap();
+        let (name, mut want, witness, state, ms, (from, to)) = t.join().unwrap();
+        // A bot in time with the clock whose stream fell behind only by what this process stalled: the server judged
+        // the stall as it judges a paused game (verified, not witnessed); anything else is the product's fault.
+        if let (true, Err(why)) = (want, &witness) {
+            if let Some(stall) = meter.explains(why, from, to) {
+                println!(
+                    "  {name}: this process stalled {:.1} s during the stream; not witnessed, as for a paused game",
+                    stall.as_secs_f32()
+                );
+                want = false;
+            }
+        }
+        witnessed += usize::from(want);
         let mark = if want { Mark::Witnessed } else { Mark::Verified };
         let ok_witness = witness.is_ok() == want;
         let ok_state = state == RunState::Verified { ms: ms.expect("finished"), mark };
@@ -596,7 +677,7 @@ fn witnessed_runs_on_lossy_links_at_any_frame_rate() {
         let board = c.board(TRIAL).await.unwrap();
         let marks: Vec<(String, Mark)> = board.iter().map(|r| (r.name.clone(), r.mark)).collect();
         println!("  board: {marks:?}");
-        assert_eq!(board.iter().filter(|r| r.mark == Mark::Witnessed).count(), 4, "{marks:?}");
+        assert_eq!(board.iter().filter(|r| r.mark == Mark::Witnessed).count(), witnessed, "{marks:?}");
         c.close().await;
     });
     Arc::try_unwrap(h).ok().expect("the bots are done").stop();
@@ -612,7 +693,7 @@ fn whole_session(
     link: LinkProfile,
     recorded: Recorded,
     fps: u32,
-) -> (Result<(), String>, RunState, Option<ob_net_proto::verified::BoardRow>, Recorded) {
+) -> (Result<(), String>, RunState, Option<ob_net_proto::verified::BoardRow>, Recorded, (Instant, Instant)) {
     let rt = rt();
     rt.block_on(async {
         let mut c = connect(h.local_addr(), Some(h.fingerprint()), Some(link), Duration::from_secs(20))
@@ -634,6 +715,7 @@ fn whole_session(
         let (tx, feed) = std::sync::mpsc::channel();
         let lines: Vec<String> = r.text.lines().filter(|l| l.starts_with("I ")).map(String::from).collect();
         let (frames, text) = (r.frames.clone(), r.text.clone());
+        let streamed_from = Instant::now();
         let game = std::thread::spawn(move || {
             let t0 = Instant::now();
             let mut next = lines.into_iter();
@@ -649,6 +731,7 @@ fn whole_session(
             let _ = tx.send(Feed::Finish(text.into_bytes()));
         });
         let Streamed::Finished { run, witness } = stream_witness(&mut c, &feed).await else { panic!("abandoned") };
+        let streamed = (streamed_from, Instant::now());
         game.join().unwrap();
         let receipt = c.submit_run(key, &run).await.expect("the run goes up on the same connection");
         let t = Instant::now();
@@ -663,7 +746,7 @@ fn whole_session(
         let board = c.board(TRIAL).await.expect("the board");
         let mine = board.into_iter().find(|b| b.run == receipt.hash);
         c.close().await;
-        (witness, state, mine, r)
+        (witness, state, mine, r, streamed)
     })
 }
 
@@ -681,6 +764,7 @@ fn a_whole_session_over_a_lossy_link() {
     let netem = |seed| LinkProfile { latency_ms: 40.0, jitter_ms: 10.0, loss: 0.02, ..LinkProfile::perfect(seed) };
     let h = Arc::new(start_over(&root, &data, clock, Some(netem(700))));
     let spec = h.shared().trials().unwrap().catalog.find(TRIAL).expect("the trial");
+    let meter = StallMeter::start();
     let threads: Vec<_> = [("Ann30", 30u32), ("Bob60", 60), ("Cy200", 200)]
         .into_iter()
         .enumerate()
@@ -691,19 +775,30 @@ fn a_whole_session_over_a_lossy_link() {
                 .spawn(move || {
                     let key = PlayerKey::generate().unwrap();
                     let rec = record(&data, &spec, "240SX", &[0; 32], fps, false, STYLES[i]);
-                    let (witness, state, row, r) = whole_session(&h, &key, name, netem(710 + i as u64), rec, fps);
+                    let (witness, state, row, r, streamed) =
+                        whole_session(&h, &key, name, netem(710 + i as u64), rec, fps);
                     println!("  {name}: {fps} fps, live inputs {witness:?}, verdict {state:?}, board row {row:?}");
-                    (name, witness, state, row, r.ms)
+                    (name, witness, state, row, r.ms, streamed)
                 })
                 .unwrap()
         })
         .collect();
-    let mut failed = Vec::new();
+    let (mut failed, mut witnessed) = (Vec::new(), 0);
     for t in threads {
-        let (name, witness, state, row, ms) = t.join().unwrap();
+        let (name, witness, state, row, ms, (from, to)) = t.join().unwrap();
         let ms = ms.expect("finished");
-        let ok_row = row.as_ref().is_some_and(|r| r.ms == ms && r.mark == Mark::Witnessed && r.name == name);
-        if witness.is_err() || state != (RunState::Verified { ms, mark: Mark::Witnessed }) || !ok_row {
+        // As in `witnessed_runs_on_lossy_links_at_any_frame_rate`: only a stall of this process excuses the mark.
+        let stalled = witness.as_ref().err().and_then(|why| meter.explains(why, from, to));
+        if let Some(stall) = stalled {
+            println!(
+                "  {name}: this process stalled {:.1} s during the stream; not witnessed, as for a paused game",
+                stall.as_secs_f32()
+            );
+        }
+        let mark = if stalled.is_some() { Mark::Verified } else { Mark::Witnessed };
+        witnessed += usize::from(mark == Mark::Witnessed);
+        let ok_row = row.as_ref().is_some_and(|r| r.ms == ms && r.mark == mark && r.name == name);
+        if (witness.is_err() && stalled.is_none()) || state != (RunState::Verified { ms, mark }) || !ok_row {
             failed.push(format!("{name}: {witness:?} {state:?} {row:?}"));
         }
     }
@@ -712,7 +807,7 @@ fn a_whole_session_over_a_lossy_link() {
     rt.block_on(async {
         let mut c = player(&h, &PlayerKey::generate().unwrap(), "Reader").await;
         let board = c.board(TRIAL).await.unwrap();
-        assert_eq!(board.iter().filter(|r| r.mark == Mark::Witnessed).count(), 3, "{board:?}");
+        assert_eq!(board.iter().filter(|r| r.mark == Mark::Witnessed).count(), witnessed, "{board:?}");
         c.close().await;
     });
     Arc::try_unwrap(h).ok().expect("the bots are done").stop();
