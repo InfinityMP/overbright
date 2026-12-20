@@ -1245,6 +1245,7 @@ fn trials_sample(game: &mut Game) {
         keys: std::env::temp_dir().join("ob-shot-keys"),
         name: "Ann".into(),
         key: None,
+        patience: None,
     });
     t.listing = Some(Listing {
         trials: vec![mk(4014, false, 2, true), mk(4701, false, 3, false), mk(4701, true, 3, false), mk(4705, false, 2, false)],

@@ -62,6 +62,10 @@ pub struct VpConfig {
     pub sign_in_timeout: Duration,
     /// Longest silence between two messages of a signed-in connection.
     pub idle_timeout: Duration,
+    /// The QUIC idle time of the connections (the endpoint's; a client's own must allow it too). Tests that run a
+    /// client and the server in one process raise it, so a machine that does not run the process for a few seconds
+    /// does not close every connection.
+    pub quic_idle: Duration,
     /// The store's caps.
     pub store: StoreLimits,
     /// Retention (#735): players not seen for this many days, and submissions older than it, are deleted with their
@@ -93,6 +97,7 @@ impl Default for VpConfig {
             max_uploads: 32,
             sign_in_timeout: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(60),
+            quic_idle: ob_net::IDLE_TIMEOUT,
             store: StoreLimits::default(),
             retain_days: DEFAULT_RETAIN_DAYS,
             witness: crate::witness::Rules::default(),
@@ -1087,10 +1092,10 @@ impl VerifiedServer {
             .build()?;
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-        let (bind, link, sh) = (self.bind, self.link, shared.clone());
+        let (bind, link, sh, quic_idle) = (self.bind, self.link, shared.clone(), self.config.quic_idle);
         let thread = std::thread::Builder::new().name("ob-verified".into()).spawn(move || {
             rt.block_on(async move {
-                match ob_net::listen_verified(bind, &identity, link) {
+                match ob_net::listen_verified_idle(bind, &identity, link, quic_idle) {
                     Ok(ep) => {
                         let _ = ready_tx.send(ep.local_addr().map_err(NetError::from));
                         serve(ep, sh, stop_rx).await;

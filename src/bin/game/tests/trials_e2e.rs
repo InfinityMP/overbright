@@ -36,7 +36,7 @@ fn server_with(witness: ob_server::witness::Rules) -> ob_server::verified::Verif
     let data = Arc::new(
         ob_operator::OperatorData::load(ob_operator::OperatorCopy::open(&ob_core::game_root()).unwrap()).unwrap(),
     );
-    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, witness, ..VpConfig::default() };
+    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, witness, ..patient_server() };
     let mut s = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config = cfg;
     s.trials = Some(ob_server::verified::Trials {
@@ -55,7 +55,7 @@ fn pump_until(game: &mut Game, what: &str, fps: u32, mut done: impl FnMut(&Game)
         game.advance(1.0 / fps as f32).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    panic!("timed out waiting for {what}");
+    panic!("timed out waiting for {what}; dialog: {:?}", dialog_text(game));
 }
 
 fn strip_actions(game: &Game) -> Vec<Action> {
@@ -111,6 +111,7 @@ fn play(fps: u32, witnessed: bool) {
         keys: keys.clone(),
         name: "Ann".into(),
         key: None,
+        patience: Some(PATIENCE),
     }));
     game.trials.as_mut().unwrap().seed = Some(0x5EED_0734);
     // The privacy notice has its own test (`notice_is_shown_once_before_anything_talks_to_a_server`).
@@ -246,6 +247,7 @@ fn restart_in_a_trial_asks_for_a_new_attempt_and_records_afresh() {
         keys: keys.clone(),
         name: "Ann".into(),
         key: None,
+        patience: Some(PATIENCE),
     }));
     game.trials.as_mut().unwrap().seed = Some(0x5EED_0735);
     // The privacy notice has its own test (`notice_is_shown_once_before_anything_talks_to_a_server`).
@@ -339,6 +341,7 @@ fn notice_once() {
             keys: keys.to_path_buf(),
             name: "Ann".into(),
             key: None,
+            patience: Some(PATIENCE),
         }));
         game.mode = game.icon_menu(MenuKind::QrMode);
         game

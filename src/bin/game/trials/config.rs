@@ -32,6 +32,11 @@ pub(crate) struct Config {
     pub(crate) name: String,
     /// The key of the server the Online tab is on (None: read from `keys`, as the launcher's verified play does).
     pub(crate) key: Option<KeyHandle>,
+    /// How long a test lets the server and the link be silent before it gives up: the waits of the client and the
+    /// connection's QUIC idle time. None (always, outside tests): the player's own, [`super::net::WAIT`] and
+    /// `ob_net::IDLE_TIMEOUT`. A test that runs the game and its server in one process sets it long, as a machine that
+    /// does not run the process for a while is not a lost server.
+    pub(crate) patience: Option<std::time::Duration>,
 }
 
 fn parse_hex32(t: &str) -> Option<[u8; 32]> {
@@ -59,6 +64,7 @@ impl Config {
             keys: ob_core::platform::dirs::config().join(ob_net::server_choice::KEYS_DIR),
             name: name.to_string(),
             key: key.map(KeyHandle),
+            patience: None,
         }
     }
 
@@ -82,7 +88,7 @@ impl Config {
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Player".into());
-        Some(Config { servers, keys, name, key: None })
+        Some(Config { servers, keys, name, key: None, patience: None })
     }
 }
 

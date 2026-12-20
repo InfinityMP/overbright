@@ -147,6 +147,18 @@ pub async fn connect(
     link: Option<LinkProfile>,
     wait: Duration,
 ) -> Result<VpConnection, VpError> {
+    connect_idle(addr, pin, link, wait, crate::IDLE_TIMEOUT).await
+}
+
+/// [`connect`] with the connection's QUIC idle time set to `idle` (tests that run both ends in one process on a machine
+/// that may not run it for a while; the server's own idle time must allow it too).
+pub async fn connect_idle(
+    addr: SocketAddr,
+    pin: Option<[u8; crate::FINGERPRINT_LEN]>,
+    link: Option<LinkProfile>,
+    wait: Duration,
+    idle: Duration,
+) -> Result<VpConnection, VpError> {
     crate::note_attempt();
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     let bind: SocketAddr = if addr.is_ipv6() { "[::]:0".parse().unwrap() } else { "0.0.0.0:0".parse().unwrap() };
@@ -155,7 +167,7 @@ pub async fn connect(
     let mut endpoint =
         quinn::Endpoint::new_with_abstract_socket(crate::relay::endpoint_config(), None, socket, runtime)
             .map_err(NetError::from)?;
-    endpoint.set_default_client_config(tls::verified_client_config(pin)?);
+    endpoint.set_default_client_config(tls::verified_client_config(pin, idle)?);
     let connecting = endpoint.connect(addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
     let conn = match tokio::time::timeout(wait, connecting).await {
         Ok(Ok(c)) => c,

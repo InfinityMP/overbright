@@ -9,12 +9,12 @@
 //! submitted as before (a new connection) and the verdict carries the reason it was not witnessed.
 use super::config::{Config, Server};
 use ob_net::player_key::KeyStore;
-use ob_net::verified::{Feed, Streamed, VpConnection, VpError, connect, stream_witness};
+use ob_net::verified::{Feed, Streamed, VpConnection, VpError, connect_idle, stream_witness};
 use ob_net_proto::verified::{BoardRow, CarClass, RunState, TrialInfo};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-const WAIT: Duration = Duration::from_secs(8);
+pub(super) const WAIT: Duration = Duration::from_secs(8);
 /// How long a submitted run is awaited for its verdict.
 const VERDICT_WAIT: Duration = Duration::from_secs(240);
 
@@ -120,7 +120,11 @@ async fn session(cfg: &Config) -> Result<(VpConnection, std::sync::Arc<ob_net::p
         p.copy_from_slice(&c[..ob_net::FINGERPRINT_LEN]);
         p
     });
-    let mut c = connect(s.addr, pin, None, WAIT).await.map_err(|e| words(e, s))?;
+    let (wait, idle) = match cfg.patience {
+        Some(p) => (p, p),
+        None => (WAIT, ob_net::IDLE_TIMEOUT),
+    };
+    let mut c = connect_idle(s.addr, pin, None, wait, idle).await.map_err(|e| words(e, s))?;
     let key = match &cfg.key {
         Some(k) => k.0.clone(),
         None => std::sync::Arc::new(
