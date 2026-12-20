@@ -49,6 +49,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("online_tags", online_tags),
     Target::name("online_world_note", online_world_note),
     Target::name("online_results", online_results),
+    Target::name("online_results_career", online_results),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
     Target::name("hood", explore),
@@ -1273,5 +1274,9 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         ],
         std::time::Instant::now(),
     ));
+    // #788: the line a race that counted for the career adds under the results.
+    if cx.screen == "online_results_career" {
+        game.online_play.career_note = Some("Counted for your career: won - $1200 and 300 reputation".into());
+    }
     Ok(mode)
 }

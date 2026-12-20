@@ -129,9 +129,9 @@ impl Game {
             && !quick
             && let Some(p) = self.profile.as_mut()
         {
-            p.races_entered += 1;
-            if let Some(e) = self.game_data.career.events.get(index) {
-                p.race_started(e);
+            match self.game_data.career.events.get(index) {
+                Some(e) => p.race_entered(e),
+                None => p.races_entered += 1,
             }
         }
         // (A world challenge's engage, 0x498FAC → 0x541130, clears the

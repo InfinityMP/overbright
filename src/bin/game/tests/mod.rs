@@ -41,6 +41,8 @@ mod lobby_results;
 #[cfg(test)]
 mod online_career;
 mod online_career_picker;
+// #788: a counted online race pays out as the offline career event.
+mod online_career_apply;
 mod online_save_safety;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]

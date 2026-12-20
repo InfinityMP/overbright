@@ -33,6 +33,7 @@ pub mod online;
 mod added_parts;
 mod persist;
 mod profile;
+mod race_end;
 mod records;
 mod rewards;
 mod rules;
@@ -52,6 +53,7 @@ pub use lists::*;
 pub use native_map::*;
 use persist::*;
 pub use profile::*;
+pub use race_end::*;
 pub use records::*;
 pub use rewards::*;
 // The tracks and their routes are the map data's (crates/ob-map), at their old paths.
