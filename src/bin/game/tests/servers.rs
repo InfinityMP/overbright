@@ -86,7 +86,7 @@ fn add_checks_stores_and_never_connects() {
     let before = ob_net::network_attempts_here();
     open_tab(&mut game);
     assert!(servers(&game).rows.is_empty());
-    assert_eq!(servers(&game).focus, ServersFocus::Button(0));
+    assert_eq!(servers(&game).panel.focus, ServersFocus::Button(0));
     // Add server → the address box; a name is refused with words, the box stays as it was.
     key(&mut game, Key::Accept);
     assert!(matches!(&game.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == LanPage::Address));
@@ -130,7 +130,7 @@ fn remove_asks_first() {
     let before = ob_net::network_attempts_here();
     open_tab(&mut game);
     assert_eq!(servers(&game).rows.len(), 2);
-    assert_eq!(servers(&game).focus, ServersFocus::Button(3), "a listed server: Connect is focused");
+    assert_eq!(servers(&game).panel.focus, ServersFocus::Button(3), "a listed server: Connect is focused");
     key(&mut game, Key::Left);
     key(&mut game, Key::Left);
     key(&mut game, Key::Accept);
@@ -256,9 +256,9 @@ fn every_control_answers_keyboard_pad_and_mouse() {
     reopen(&mut game);
     // Keyboard: arrows along the buttons and into the list, Enter on a row, Escape back.
     game.key(KeyCode::ArrowLeft, &mut || {}).unwrap();
-    assert_eq!(servers(&game).focus, ServersFocus::Button(2));
+    assert_eq!(servers(&game).panel.focus, ServersFocus::Button(2));
     game.key(KeyCode::ArrowDown, &mut || {}).unwrap();
-    assert_eq!((servers(&game).focus, servers(&game).selected), (ServersFocus::List, 0));
+    assert_eq!((servers(&game).panel.focus, servers(&game).panel.selected), (ServersFocus::List, 0));
     game.key(KeyCode::Enter, &mut || {}).unwrap();
     assert!(matches!(game.mode, Mode::Menu(Menu::OnlineServer(_))), "Enter on a row: the connect flow");
     game.key(KeyCode::Escape, &mut || {}).unwrap();
@@ -281,14 +281,14 @@ fn every_control_answers_keyboard_pad_and_mouse() {
     reopen(&mut game);
     for (i, &b) in LOBBY_BUTTONS.iter().enumerate() {
         mouse(&mut game, centre(b), false);
-        assert_eq!(servers(&game).focus, ServersFocus::Button(i), "the mouse over button {i}");
+        assert_eq!(servers(&game).panel.focus, ServersFocus::Button(i), "the mouse over button {i}");
     }
     mouse(&mut game, centre(LOBBY_BUTTONS[0]), true);
     assert!(matches!(&game.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == LanPage::Address), "a click on Add server");
     key(&mut game, Key::Back);
     reopen(&mut game);
     mouse(&mut game, centre(lobby_field("text", 1)), false);
-    assert_eq!((servers(&game).focus, servers(&game).selected), (ServersFocus::List, 1));
+    assert_eq!((servers(&game).panel.focus, servers(&game).panel.selected), (ServersFocus::List, 1));
     mouse(&mut game, centre(lobby_field("text", 1)), true);
     assert!(matches!(game.mode, Mode::Menu(Menu::OnlineServer(_))), "a click on the selected row");
     assert!(game.online_play.net.is_none());
@@ -308,7 +308,7 @@ fn connect_reaches_the_key_check_and_back_returns_to_the_list() {
     let mut game = game_with_online_on(&d, &format!("online on\nname Ann\nserver 10.0.0.2:1\nserver {a} {cert}\n"));
     std::fs::write(ob_net::server_choice::Remembered::path_in(&d), format!("last {a}\n")).unwrap();
     open_tab(&mut game);
-    assert_eq!(servers(&game).selected, 1, "the server connected to last is preselected");
+    assert_eq!(servers(&game).panel.selected, 1, "the server connected to last is preselected");
     key(&mut game, Key::Accept);
     let Mode::Menu(Menu::OnlineServer(s)) = &game.mode else { panic!("not the connect flow") };
     assert_eq!((s.server.addr, s.server.cert), (a, Some([0xab; 32])));

@@ -121,8 +121,8 @@ impl Game {
             l.step(c.m.wheel < 0.0, now);
             return Ok(());
         }
-        let was = (l.focus, l.selected);
-        if l.hover_row(r, now) && c.m.pressed && was == (LobbyFocus::List, l.selected) {
+        let was = (l.panel.focus, l.panel.selected);
+        if l.hover_row(r, now) && c.m.pressed && was == (LobbyFocus::List, l.panel.selected) {
             return self.mouse_key(Key::Accept);
         }
         Ok(())
@@ -151,8 +151,8 @@ impl Game {
             l.step(c.m.wheel < 0.0, now);
             return Ok(());
         }
-        let was = (l.focus, l.selected);
-        if l.hover_row(r, now) && c.m.pressed && was == (ServersFocus::List, l.selected) {
+        let was = (l.panel.focus, l.panel.selected);
+        if l.hover_row(r, now) && c.m.pressed && was == (ServersFocus::List, l.panel.selected) {
             return self.mouse_key(Key::Accept);
         }
         Ok(())

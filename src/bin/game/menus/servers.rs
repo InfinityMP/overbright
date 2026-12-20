@@ -159,7 +159,7 @@ impl Game {
             && let Some(mut s) = o.servers.take()
         {
             s.opened = now;
-            s.focus_since = now;
+            s.panel.focus_since = now;
             self.mode = Mode::Menu(Menu::Servers(s));
         }
     }

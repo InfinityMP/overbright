@@ -270,6 +270,7 @@ impl ServerLobby {
             [Some(tx::get("hub.col_status").to_string()), Some(String::new()), Some(tx::get("hub.col_where").to_string()), Some(String::new())]
         };
         let view = PanelView {
+            texts: Vec::new(),
             title: tx::get("hub.title"),
             counters,
             labels: [
