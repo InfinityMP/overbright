@@ -91,6 +91,9 @@ pub struct OnlinePrefs {
     pub portmap: bool,
     /// Keep a text file of the room's chat on this computer (#757). Off by default.
     pub chat_log: bool,
+    /// The lobby server for internet games in the game's LAN tab (#764): the join code its operator gives out (empty:
+    /// none, the default: the LAN tab is this network only, and the game holds no server address).
+    pub lobby_server: String,
     /// The meeting server (`IP:PORT`, empty: none, the default: the game holds no server address).
     pub rendezvous: String,
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
@@ -104,7 +107,7 @@ pub struct OnlinePrefs {
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, lobby_server: String::new(), rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
     }
 }
 
@@ -114,7 +117,7 @@ impl OnlinePrefs {
 
     pub fn text(&self) -> String {
         let mut out = format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\n",
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\nlobbyserver {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
@@ -125,6 +128,7 @@ impl OnlinePrefs {
             if self.relay { "on" } else { "off" },
             if self.verified { "on" } else { "off" },
             if self.chat_log { "on" } else { "off" },
+            one_line(&self.lobby_server),
         );
         for sv in &self.servers {
             out.push_str(&format!("server {}{}\n", one_line(&sv.addr).replace(' ', ""), sv.cert.map_or(String::new(), |c| format!(" {}", hex32(&c)))));
@@ -147,11 +151,17 @@ impl OnlinePrefs {
                 Some(("relay", v)) => p.relay = v.trim() != "off",
                 Some(("verified", v)) => p.verified = v.trim() == "on",
                 Some(("chatlog", v)) => p.chat_log = v.trim() == "on",
+                Some(("lobbyserver", v)) => p.lobby_server = v.trim().chars().filter(|c| !c.is_whitespace()).take(80).collect(),
                 _ => {}
             }
         }
         p.servers = super::servers::from_lines(t.lines().map(str::trim).filter_map(|l| l.split_once(' ')).map(|(k, v)| (k, v.trim())));
         p
+    }
+
+    /// What is wrong with the lobby server's join code, in words (`None`: fine or empty).
+    pub fn lobby_server_problem(&self) -> Option<String> {
+        self.settings(std::path::Path::new("")).lobby_server_code().and_then(Result::err)
     }
 
     /// A meeting server is set.
@@ -263,6 +273,7 @@ impl OnlinePrefs {
             relay: self.relay,
             portmap: self.portmap,
             chat_log: self.chat_log,
+            lobby_server: self.lobby_server.trim().to_string(),
             address: self.address.trim().to_string(),
             identity: identity.to_path_buf(),
             session: ob_net::session::SessionFile::beside(identity).path().to_path_buf(),
@@ -762,5 +773,20 @@ mod tests {
         assert_eq!(host_code(&p, &id).unwrap().0, c);
         assert_eq!(ob_net::network_attempts(), before, "the launcher opens no socket");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_lobby_server_is_kept_passed_on_and_checked() {
+        let none = OnlinePrefs::default();
+        assert!(none.lobby_server.is_empty() && none.lobby_server_problem().is_none(), "none by default");
+        assert!(!none.text().contains("lobbyserver x"));
+        let code = ob_net::JoinCode::new("203.0.113.7:27020".parse().unwrap(), [9; ob_net::FINGERPRINT_LEN]).to_text();
+        let p = OnlinePrefs { on: true, name: "Ann".into(), lobby_server: format!(" {code} "), ..Default::default() };
+        assert_eq!(OnlinePrefs::parse(&p.text()).lobby_server, code, "kept without its spaces");
+        assert!(p.lobby_server_problem().is_none());
+        let vars = p.settings(std::path::Path::new("id")).to_env(None);
+        assert!(vars.iter().any(|(k, v)| k == ob_net::session::env::LOBBY_SERVER && *v == code), "the game gets it");
+        let bad = OnlinePrefs { lobby_server: "not a code".into(), ..p };
+        assert!(bad.lobby_server_problem().is_some());
     }
 }

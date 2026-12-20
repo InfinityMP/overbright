@@ -87,6 +87,9 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_create_mode", lan_create),
     Target::name("lan_create_track", lan_create),
     Target::name("lan_create_options", lan_create),
+    Target::name("lan_create_options_server", lan_create),
+    Target::name("lan_lobby_connecting", lan_lobby),
+    Target::name("lan_room_code", lan_room),
     Target::name("lan_create_refused", lan_create),
     Target::name("lan_room_host", lan_room),
     Target::name("lan_room_host_ready", lan_room),
@@ -417,6 +420,13 @@ pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let at = shot_ms();
     let lobby = lan_lobby_shot(game, cx.screen, at);
     Ok(match cx.screen {
+        // The status dialog over the lobby while a server game is being made (#764).
+        "lan_lobby_connecting" => {
+            use crate::menus::lan_online::{LanOnline, LanPage};
+            let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Server);
+            l.lobby = Some(Box::new(lobby));
+            Mode::Menu(Menu::LanOnline(Box::new(l)))
+        }
         "lan_lobby_join" | "lan_lobby_code" => {
             use crate::menus::lan_online::{LanOnline, LanPage};
             let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Code);
@@ -469,10 +479,24 @@ pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
     game.quick.tracks = Some(qr);
     if let Some(c) = game.online_play.create.as_mut() {
-        c.rows = LobbyRows { by_code: true, max_players: 6 };
+        c.rows = LobbyRows { by_code: true, max_players: 6, ..Default::default() };
+    }
+    if cx.screen == "lan_create_options_server" {
+        // A lobby server is set up: Race Mode Options has the "Play On" row, set to Server (#764). No socket opens.
+        let code = ob_net::JoinCode::new("203.0.113.7:27020".parse()?, [7; ob_net::FINGERPRINT_LEN]).to_text();
+        use ob_net::session::env;
+        game.online_play.settings = ob_net::session::Settings::from_vars(|k| match k {
+            env::ON => Some("1".into()),
+            env::NAME => Some("Host".into()),
+            env::LOBBY_SERVER => Some(code.clone()),
+            _ => None,
+        });
+        if let Some(c) = game.online_play.create.as_mut() {
+            c.rows.on_server = true;
+        }
     }
     let mut options = game.lan_create_options(screens::QrMode::Circuit, 0.0);
-    if cx.screen == "lan_create_options" {
+    if matches!(cx.screen, "lan_create_options" | "lan_create_options_server") {
         // The selected row's highlight pulses as a dialog's button does: lit 400 ms after the focus came.
         if let Mode::Menu(Menu::QrOptions(o)) = &mut options {
             o.opened = lit_dialog_opened(at);
@@ -538,6 +562,10 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         game.online_play.lobby_countdown = Some(c);
     }
     game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
+    if cx.screen == "lan_room_code" {
+        // A game made on a lobby server shows the code the server made (#764).
+        game.online_play.room_shot_code = Some("7K2QM-X94DF".into());
+    }
     let mut r = GameRoom::new(lobby, 0.0);
     r.focus_since = lit_dialog_opened(at);
     r.focus = match cx.screen {

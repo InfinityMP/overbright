@@ -167,6 +167,35 @@ launcher's Online page shows it ("A game started from the game menu is hosting a
 without hosting or joining. Leave the game first to start another. The session is released when the game ends; a game that
 crashed is let go of after ten seconds.
 
+## Internet games in the LAN tab (a lobby server)
+
+Players on different networks can use the same lobby screens through a **lobby server** that somebody runs
+(`ob-server --game-rooms`, see [the server's page](../developing/ob-server.md)). The project runs none and the game
+ships no address: you put in the join code its operator gives you, in the launcher's **Online** page, under **Internet
+games (optional)**. Empty (the default), the LAN tab is this network only, exactly as above, and nothing is looked up.
+
+With a server set up:
+
+- Opening the LAN tab (or **Refresh**) also asks the server for its open games, on a connection of its own. They are
+  listed below the games on your network, with the same columns; the Connection column is how fast the server
+  answered. If the server cannot be reached or does not answer, the list says so ("The server's games could not be
+  listed: ...") and the games on your network stay; nothing else is tried in its place.
+- **Create Game** gets one more row in Race Mode Options, **Play On**: **This Network** (as before) or **Server**.
+  **Access** works as on the network: **Open** is listed on the server, **Join Code** is not listed (it shows a lock) and
+  the server makes the game's join code. **Continue** creates the game on the server and shows **Connecting to the
+  server ...** (**Cancel** gives up); the **Game Room** opens as for any game, and its host sees **Join code:
+  XXXXX-XXXXX** to read out. If the server cannot be reached or refuses, a message says why, says that no game was made
+  on this network instead, and the lobby is back.
+- **Join Game** on a server game joins it from the list; a locked one, and **Join code**, take the ten-character code
+  (dash and case do not matter; an O is read as 0, an I or L as 1). A typo is caught before anything is sent. A code the
+  server does not know, a full game, a game that needs its code, too many wrong codes from your address (it is locked out
+  for ten minutes) and a server that runs another online version (which side is older is said) each have their own
+  message.
+- A server game is the same game as one on your network: the Game Room, the car, Ready, Start, the countdown on the
+  game's own 1/60 s clock (the same at any frame rate), the race and the results, chat. The server keeps the room, and
+  hands it to the next player when the host leaves; the game ends with its last player and its code stops working.
+- What the server and its other players see is what the note above says: your name, your car and your address.
+
 ## The Game Room
 
 The original game's own room screen, **Created Game Room**, for the game you host or joined:

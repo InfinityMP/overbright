@@ -195,7 +195,7 @@ fn the_host_edits_the_game_from_the_room() {
         Mode::Menu(Menu::QrOptions(o)) => o,
         _ => panic!("the options"),
     };
-    o.lobby = Some(ob_menus::frontend::screens::qr_options::LobbyRows { by_code: true, max_players: 6 });
+    o.lobby = Some(ob_menus::frontend::screens::qr_options::LobbyRows { by_code: true, max_players: 6, ..Default::default() });
     game.lan_create_finish(screens::QrMode::Sprint, o);
     assert!(matches!(game.mode, Mode::Menu(Menu::LanRoom(_))), "back in the room, not {}", game.input_tag());
     assert!(play_until(&mut game, &mut bot, 10.0, |_, b| b

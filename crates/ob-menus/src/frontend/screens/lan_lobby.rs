@@ -93,6 +93,8 @@ pub struct LobbyRow {
     pub racing: bool,
     /// Where its host answered from (what Join Game connects to).
     pub addr: Option<std::net::SocketAddr>,
+    /// A game of the lobby server (#764): its number on the server (what Join Game asks for); no `addr`.
+    pub game: Option<u32>,
 }
 
 /// What the focus is on: one of the four buttons, or the list.
@@ -325,6 +327,7 @@ mod tests {
             locked: false,
             racing: false,
             addr: None,
+            game: None,
         }
     }
 

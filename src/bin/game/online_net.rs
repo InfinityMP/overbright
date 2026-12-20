@@ -78,6 +78,9 @@ pub(crate) enum Role {
     Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16, portmap: Option<PortMapAsk>, status_file: Option<PathBuf> },
     /// Join the server a join code names.
     Join(JoinTarget),
+    /// Games on a lobby server (#764): create one there or join one, through the one route to the server
+    /// (`online_internet::Route`).
+    Server { route: crate::online_internet::Route, ask: crate::online_internet::ServerAsk },
 }
 
 /// What an online run needs.
@@ -396,6 +399,13 @@ pub(crate) struct Net {
     found_local: bool,
     /// The join code of a hosted game, as text.
     pub(crate) code: Option<String>,
+    /// This game's room is a lobby game on a server (#764): the server keeps the room, its host hand-over and its
+    /// code; no server of this game's and no failover.
+    pub(crate) on_server: bool,
+    /// The number the server gave the game this one created (shown with its code).
+    pub(crate) game_number: Option<u32>,
+    /// The connection ended because the server turned the request down (not because it could not be reached).
+    pub(crate) refused: bool,
     /// Where the connection status is kept, what was written last and when.
     status_file: Option<PathBuf>,
     last_status: Option<(ob_net::ConnStatus, std::time::Instant)>,
@@ -604,11 +614,26 @@ impl Net {
                 let own = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
                 (Some((h, ip)), Some(text), own)
             }
+            Role::Server { route, ask } => {
+                let (mut net, rx) = Self::connect_with(
+                    &cfg.name,
+                    route.server,
+                    car,
+                    color,
+                    car_names,
+                    None,
+                    None,
+                    None,
+                    Some((*route, ask.game_ask())),
+                )?;
+                net.tracks = tracks_kept;
+                return Ok((net, rx));
+            }
             Role::Join(JoinTarget::Room(room)) if cfg.rendezvous.is_some() => {
                 let meet = ob_net::Meet { rendezvous: cfg.rendezvous.expect("checked"), code: *room, relay: cfg.relay };
                 // The code's address is not used: the meeting server names the host.
                 let unused = JoinCode::with_secret(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0), room.secret);
-                let (mut net, rx) = Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet))?;
+                let (mut net, rx) = Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet), None)?;
                 net.tracks = tracks_kept;
                 return Ok((net, rx));
             }
@@ -645,7 +670,7 @@ impl Net {
         server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
     ) -> Result<(Net, Receiver<Feed>), String> {
-        Self::connect_with(name, code, car, color, car_names, server, host_code, None)
+        Self::connect_with(name, code, car, color, car_names, server, host_code, None, None)
     }
 
     /// [`Net::connect`], through a meeting server when `meet` is given.
@@ -659,6 +684,7 @@ impl Net {
         server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
         meet: Option<ob_net::Meet>,
+        on_server: Option<(crate::online_internet::Route, ob_net::GameAsk)>,
     ) -> Result<(Net, Receiver<Feed>), String> {
         let (tx, rx) = ob_presence::feed();
         let profile = Profile { name: name.into(), car, color };
@@ -669,7 +695,7 @@ impl Net {
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
         let mut standby = None;
-        opts.reach = if server.is_some() {
+        opts.reach = if server.is_some() || on_server.is_some() {
             Some(Reach::unreachable())
         } else if meet.is_some() {
             None
@@ -687,8 +713,20 @@ impl Net {
             opts.connect_timeout = ob_net::CONNECT_TIMEOUT;
             opts.meet = meet;
         }
-        let client = Client::connect(&code, req, opts).map_err(|e| format!("online: {e}"))?;
+        let games_on_server = on_server.is_some();
+        let client = match on_server {
+            // A lobby server's games (#764): the one route to the server decides how the connection is made.
+            Some((route, ask)) => {
+                opts.games = Some(ask);
+                route.connect(req, opts)
+            }
+            None => Client::connect(&code, req, opts),
+        }
+        .map_err(|e| format!("online: {e}"))?;
         let net = Net {
+            on_server: games_on_server,
+            game_number: None,
+            refused: false,
             client,
             rendezvous: false,
             server,
@@ -1027,6 +1065,7 @@ impl Net {
     /// (#720): the successor was told it, and the racers drive their own cars meanwhile.
     fn can_carry_on(&self) -> bool {
         !self.leaving
+            && !self.on_server
             && self.server.is_none()
             && self.failover.is_none()
             && matches!(self.link, Link::Online)
@@ -1183,6 +1222,7 @@ impl Net {
                     RefuseReason::Other(s) => s,
                     RefuseReason::NoWorld => "that server runs no shared world".to_string(),
                 };
+                self.refused = true;
                 self.link = Link::Closed(why.clone());
                 self.out.push(NetEvent::Closed(why));
             }
@@ -1241,9 +1281,21 @@ impl Net {
             }
             ServerMsg::ChatRefused(why) => self.push_chat(ChatIn::Refused(why)),
             ServerMsg::ChatMuted { players } => self.push_chat(ChatIn::Muted(players)),
-            // Game rooms on a server (version 5, #762): the game asks for none yet (the LAN tab's server path is #764),
-            // so none comes.
-            ServerMsg::GameList { .. } | ServerMsg::GameCreated { .. } | ServerMsg::GameRefused(_) => {}
+            // A game this one created on the server: its number and the join code the server made (#764).
+            ServerMsg::GameCreated { game, code } => {
+                self.game_number = Some(game);
+                self.code = ob_net_proto::game_code::GameCode::new(code).map(|c| c.text());
+            }
+            // The server did not make or open the game (#764): the connection is of no use, and the words say why.
+            ServerMsg::GameRefused(why) => {
+                let why = crate::online_internet::refusal_words(why);
+                self.refused = true;
+                self.link = Link::Closed(why.clone());
+                self.client.close();
+                self.out.push(NetEvent::Closed(why));
+            }
+            // Only a browse (`online_internet::Browse`) asks for the list.
+            ServerMsg::GameList { .. } => {}
             // The shared world (#759): the game enters it with #771; a room join never gets these.
             ServerMsg::World(_) | ServerMsg::Worlds { .. } => {}
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}

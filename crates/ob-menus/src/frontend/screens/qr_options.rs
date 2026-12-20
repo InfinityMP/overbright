@@ -1,6 +1,9 @@
 use crate::frontend::fe_ids;
 use crate::frontend::career::CareerData;
-use crate::frontend::options::{Kind, LOBBY_ACCESS, LOBBY_BY_CODE, LOBBY_OPEN, Row, RowId, Value, draw_rows};
+use crate::frontend::options::{
+    Kind, LOBBY_ACCESS, LOBBY_BY_CODE, LOBBY_ON_SERVER, LOBBY_OPEN, LOBBY_THIS_NETWORK, LOBBY_WHERE, Row, RowId, Value,
+    draw_rows,
+};
 use crate::frontend::quick_race::race_setup::*;
 use crate::frontend::screens::QrMode;
 use ob_core::input::Key;
@@ -44,6 +47,11 @@ pub struct LobbyRows {
     pub by_code: bool,
     /// 2 to [`LOBBY_MAX_PLAYERS`].
     pub max_players: u8,
+    /// The player has a lobby server set up (#764): the "Play On" row is shown. Off (the default): the rows are the
+    /// ones of #748.
+    pub server_offered: bool,
+    /// "Play On" is the server (only counts with `server_offered`).
+    pub on_server: bool,
 }
 
 /// The most players a lobby game takes (the room's limit, ob-net-proto's `MAX_ROOM_PLAYERS`).
@@ -56,7 +64,7 @@ pub const RACE_MODE_OPTIONS: u32 = 0x2454_48DB;
 impl Default for LobbyRows {
     /// Open, four players (the original's Maximum Players default, frame 10).
     fn default() -> LobbyRows {
-        LobbyRows { by_code: false, max_players: 4 }
+        LobbyRows { by_code: false, max_players: 4, server_offered: false, on_server: false }
     }
 }
 
@@ -70,6 +78,13 @@ impl LobbyRows {
             LOBBY_ACCESS,
             Value::Label(if self.by_code { LOBBY_BY_CODE } else { LOBBY_OPEN }),
         )];
+        if self.server_offered {
+            v.push(cycle(
+                RowId::LobbyWhere,
+                LOBBY_WHERE,
+                Value::Label(if self.on_server { LOBBY_ON_SERVER } else { LOBBY_THIS_NETWORK }),
+            ));
+        }
         v.extend(race);
         v.push(cycle(RowId::LobbyMaxPlayers, MAXIMUM_PLAYERS, Value::Owned(self.max_players.to_string())));
         v
@@ -79,6 +94,7 @@ impl LobbyRows {
     pub fn change(&mut self, id: RowId, right: bool) -> bool {
         match id {
             RowId::LobbyAccess => self.by_code = !self.by_code,
+            RowId::LobbyWhere if self.server_offered => self.on_server = !self.on_server,
             RowId::LobbyMaxPlayers => {
                 let n = self.max_players.clamp(2, LOBBY_MAX_PLAYERS);
                 self.max_players = match (right, n) {

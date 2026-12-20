@@ -158,6 +158,8 @@ pub struct RoomView {
     /// The chat box (#757, `room_chat`): `Off` hides the package's "Chat Here" line (no chat in this room), `Idle`
     /// leaves it as the package draws it, `Typing` replaces it by the typing line the chat box draws.
     pub chat: super::room_chat::ChatMode,
+    /// The join code the server made for a game created on it (#764), shown on the package's spare text line.
+    pub join_code: Option<String>,
 }
 
 impl RoomView {
@@ -431,7 +433,13 @@ impl GameRoom {
         let mut state = ScreenState::default();
         footer(&mut state, package, "Select");
         state.text.insert(TITLE, label(0x0790_1F16, "Created Game Room"));
-        state.text.insert(NESTO, String::new());
+        state.text.insert(
+            NESTO,
+            view.join_code
+                .as_deref()
+                .map(|c| crate::frontend::online_text::fill("internet.code_line", &[("code", c)]))
+                .unwrap_or_default(),
+        );
         for h in [PRIVATE_GROUP, RETAIL_ONLY, CHALLENGE_LABEL, CHALLENGE_VALUE, LEVEL_LABEL, LEVEL_VALUE, STATUS_LABEL]
         {
             state.hidden.insert(h);

@@ -182,12 +182,22 @@ pub(crate) struct OnlinePlay {
     pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
+    /// The lobby server's games being looked up for the LAN lobby's list (#764); `None` without a lobby server and
+    /// once the list is in.
+    pub(crate) browse: Option<crate::online_internet::Browse>,
+    /// What the last network search and the last server look-up gave, as list rows (kept apart so each can come first).
+    pub(crate) lan_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
+    pub(crate) server_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
+    /// Why the lobby server's games are not in the list (shown over it).
+    pub(crate) server_failed: Option<String>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
     pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
     /// The Game Room the car select was opened from (#749): the select's pick or Back returns to it.
     pub(crate) room_car: Option<Box<screens::GameRoom>>,
     /// A fixed room and the player it is shown to, for a Game Room drawn with no session (the shots).
     pub(crate) room_shot: Option<(ob_net_proto::RoomState, u32)>,
+    /// The join code a shot's room shows (#764).
+    pub(crate) room_shot_code: Option<String>,
     /// Create Game's screens are up (#748): the name, the options' own rows, the lobby to return to.
     pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
     /// The Game Room's chat box and what goes with it (#757).

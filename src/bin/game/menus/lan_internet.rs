@@ -1,0 +1,105 @@
+//! Internet games in the LAN tab (#764): what the screens do once the player picks the lobby server's games.
+//!
+//! Create Game with "Play On: Server" (`lan_create_finish`), Join Game on a server game of the list, and a ten-character
+//! join code typed in the code box all end in [`Game::lan_server_go`]: the first-use notice when due, then the one
+//! session path (`online_session_start_server`, #745), then the status dialog "Connecting ..." over the lobby until the
+//! room's state is in. The Game Room that follows is #749's, the same as for a game on this network. A server that
+//! cannot be reached, or refuses, ends in a one-button dialog over the lobby with the words; nothing is made or joined
+//! anywhere else instead. See `online_internet` for the connection (the one route to the server).
+
+use crate::menus::lan_online::{LanOnline, LanPage};
+use crate::online_internet::{ServerAsk, start_failed_words};
+use crate::*;
+use ob_menus::frontend::online_text as tx;
+use ob_net_proto::game_code::{CODE_CHARS, GameCode};
+
+impl Game {
+    /// Starts a server game from the lobby: the first-use notice when it is due, else the session and the status dialog.
+    pub(crate) fn lan_server_go(&mut self, lobby: Box<screens::LanLobby>, ask: ServerAsk, now: f32) {
+        if self.lan_notice_due() {
+            let mut o = LanOnline::new(now, LanPage::Notice);
+            o.lobby = Some(lobby);
+            o.pending_server = Some(ask);
+            self.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
+            return;
+        }
+        // One session at a time (#745): a held one is shown instead.
+        if self.online_session_view().is_some() || self.online_play.net.is_some() {
+            let mut o = LanOnline::new(now, LanPage::InGame);
+            o.lobby = Some(lobby);
+            self.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
+            return;
+        }
+        let create = ask.hosts();
+        // A game made on the server stages its setup with the request itself (`CreateGame`): nothing waits for the room.
+        match self.online_session_start_server(ask) {
+            Ok(()) => {
+                let mut o = LanOnline::new(now, LanPage::Server);
+                o.lobby = Some(lobby);
+                o.server_create = create;
+                self.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
+            }
+            Err(e) => self.lan_server_failed(lobby, &e.to_string()),
+        }
+    }
+
+    /// The one-button dialog over the lobby with the reason a server game did not start.
+    fn lan_server_failed(&mut self, lobby: Box<screens::LanLobby>, why: &str) {
+        self.mode = self.lan_create_refused(why, Mode::Menu(Menu::LanLobby(lobby)));
+    }
+
+    /// Once per front-end tick while the status dialog is up: the room's state opens the Game Room; a connection that
+    /// ended says why over the lobby.
+    pub(crate) fn lan_server_tick(&mut self) {
+        let Mode::Menu(Menu::LanOnline(o)) = &self.mode else { return };
+        let (lobby, create) = (o.lobby.clone(), o.server_create);
+        let Some(lobby) = lobby else { return };
+        let Some(net) = self.online_play.net.as_ref() else {
+            self.mode = Mode::Menu(Menu::LanLobby(lobby));
+            return;
+        };
+        if let crate::online_net::Link::Closed(why) = &net.link {
+            let words = start_failed_words(create, net.refused, why);
+            self.online_session_leave();
+            self.lan_server_failed(lobby, &words);
+            return;
+        }
+        if net.me.is_some() && net.room.is_some() {
+            let now = self.now();
+            self.lan_room_open(lobby, now);
+        }
+    }
+
+    /// Cancel on the status dialog: the session is given up, the lobby is back.
+    pub(crate) fn lan_server_cancel(&mut self, now: f32) {
+        self.online_session_leave();
+        self.mode = self.lan_back(now);
+    }
+
+    /// Accept on the code box with a game's join code in it (ten characters, with or without the dash): joined on the
+    /// lobby server. True when the text was one (taken, or told why not); false: some other code, the box goes on.
+    pub(crate) fn lan_game_code_typed(&mut self, now: f32) -> bool {
+        let Mode::Menu(Menu::LanOnline(o)) = &self.mode else { return false };
+        let typed = o.field.text.clone();
+        let chars = typed.chars().filter(|c| *c != '-' && !c.is_whitespace()).count();
+        if chars != CODE_CHARS {
+            return false;
+        }
+        let lobby = o.lobby.clone();
+        let words = match GameCode::parse(&typed) {
+            Ok(code) if self.lan_server_offered() => {
+                if let Some(lobby) = lobby {
+                    self.lan_server_go(lobby, ServerAsk::Code(code), now);
+                    return true;
+                }
+                None
+            }
+            Ok(_) => Some(tx::get("internet.no_server").to_string()),
+            Err(e) => Some(format!("{e}.")),
+        };
+        if let (Some(w), Mode::Menu(Menu::LanOnline(o))) = (words, &mut self.mode) {
+            o.notice = Some(w);
+        }
+        true
+    }
+}

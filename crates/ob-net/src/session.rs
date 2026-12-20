@@ -42,6 +42,9 @@ pub mod env {
     pub const CHAT_LOG: &str = "OVERBRIGHT_ONLINE_CHAT_LOG";
     /// A file the game keeps its connection status in.
     pub const CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
+    /// The lobby server the LAN tab also lists internet games of and creates them on (#764): the join code a server's
+    /// operator gives out (its address and certificate), empty (the default): none, the LAN tab is this network only.
+    pub const LOBBY_SERVER: &str = "OVERBRIGHT_ONLINE_LOBBY_SERVER";
     /// `1`: the player switched Online on (the LAN tab offers Host and Join). Nothing opens until the player acts.
     pub const ON: &str = "OVERBRIGHT_ONLINE_ON";
     /// The server identity file a game started from the LAN tab hosts with (the same one the launcher uses).
@@ -114,6 +117,8 @@ pub struct Settings {
     pub address: String,
     /// Keep a text file of the room's chat on this machine (off by default, #757).
     pub chat_log: bool,
+    /// The lobby server for internet games in the LAN tab (#764): a join code (its address and certificate); empty: none.
+    pub lobby_server: String,
     pub identity: PathBuf,
     pub session: PathBuf,
     pub connection: PathBuf,
@@ -124,13 +129,37 @@ impl Settings {
         !self.rendezvous.trim().is_empty()
     }
 
-    /// Whether `room` can be started with these settings: what is wrong, in words for the player.
-    pub fn problem(&self, room: &Room) -> Option<String> {
+    /// What is wrong with the player's name, in words for the player.
+    pub fn name_problem(&self) -> Option<String> {
         if self.name.trim().is_empty() {
             return Some("Type your name.".into());
         }
         if !self.name.trim().chars().all(ob_net_proto::remote_glyph) {
             return Some("Your name cannot hold ^ or characters the game's font does not draw.".into());
+        }
+        None
+    }
+
+    /// The lobby server (#764) as a code to connect to: `None` when none is set, else the code or why it is not one.
+    /// A room code names no server, so it is no lobby server.
+    pub fn lobby_server_code(&self) -> Option<Result<crate::JoinCode, String>> {
+        let t = self.lobby_server.trim();
+        if t.is_empty() {
+            return None;
+        }
+        Some(match crate::JoinTarget::parse(t) {
+            Ok(crate::JoinTarget::Direct(c)) => Ok(c),
+            Ok(crate::JoinTarget::Room(_)) => {
+                Err("The lobby server is the join code its operator gives out (an address), not a room code.".into())
+            }
+            Err(e) => Err(format!("The lobby server's join code is not valid: {e}.")),
+        })
+    }
+
+    /// Whether `room` can be started with these settings: what is wrong, in words for the player.
+    pub fn problem(&self, room: &Room) -> Option<String> {
+        if let Some(why) = self.name_problem() {
+            return Some(why);
         }
         let r = self.rendezvous.trim();
         if !r.is_empty() && r.parse::<std::net::SocketAddr>().is_err() {
@@ -177,6 +206,9 @@ impl Settings {
         if self.chat_log {
             v.push((env::CHAT_LOG.into(), "on".into()));
         }
+        if !self.lobby_server.trim().is_empty() {
+            v.push((env::LOBBY_SERVER.into(), self.lobby_server.trim().to_string()));
+        }
         // A host's address and router mapping go with a host's start (or wait in the settings for the LAN tab's Host).
         let hosts = !matches!(room, Some(Room::Join(_)));
         if hosts && !self.address.trim().is_empty() {
@@ -208,6 +240,7 @@ impl Settings {
             portmap: !text(env::PORTMAP).is_empty() && !text(env::PORTMAP).eq_ignore_ascii_case("off") && text(env::PORTMAP) != "0",
             address: text(env::ADVERTISE),
             chat_log: text(env::CHAT_LOG).eq_ignore_ascii_case("on"),
+            lobby_server: text(env::LOBBY_SERVER),
             identity: path(env::IDENTITY),
             session: path(env::SESSION),
             connection: path(env::CONNECTION),
@@ -425,6 +458,7 @@ impl SessionFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{JoinCode, RoomCode};
 
     fn dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ob-session-{tag}-{}", std::process::id()));
@@ -441,6 +475,7 @@ mod tests {
             portmap: false,
             address: String::new(),
             chat_log: false,
+            lobby_server: String::new(),
             identity: d.join("online-host.id"),
             session: d.join(SessionFile::NAME),
             connection: d.join("online-connection.txt"),
@@ -465,7 +500,15 @@ mod tests {
         m.portmap = true;
         m.address = "192.168.1.9".into();
         m.chat_log = true;
+        m.lobby_server = JoinCode::new("203.0.113.7:27020".parse().unwrap(), [7; crate::FINGERPRINT_LEN]).to_text();
         assert_eq!(Settings::from_vars(get(m.to_env(None))), Some(m.clone()));
+        assert!(matches!(m.lobby_server_code(), Some(Ok(c)) if c.addr.port() == 27020), "a server's join code names it");
+        assert!(s.lobby_server_code().is_none(), "none set: no lobby server");
+        let mut room = s.clone();
+        room.lobby_server = RoomCode::generate().to_text();
+        assert!(matches!(room.lobby_server_code(), Some(Err(_))), "a room code names no server");
+        room.lobby_server = "nonsense".into();
+        assert!(matches!(room.lobby_server_code(), Some(Err(_))));
         assert!(m.problem(&Room::Host).is_none());
         let mut bad = m.clone();
         bad.rendezvous = "203.0.113.5".into();
