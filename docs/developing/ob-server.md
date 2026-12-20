@@ -51,6 +51,10 @@ messages it took and relayed (without QUIC's own bytes); when a connection goes,
 rate and what was dropped for the bandwidth or the size. The limits and how a game room is relayed:
 [room protocol, Game rooms](room-protocol.md#game-rooms-version-5-the-game_rooms-feature-bit).
 
+Every option below can also be written in a config file (`--config FILE`, checked with `--check-config`, plus the rate-limit
+settings, `--chat-ban-file` and the chat limits that only the file and these flags carry): see
+[Running a lobby and world server](../running-a-lobby-server.md).
+
 Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
 
 ## Network
