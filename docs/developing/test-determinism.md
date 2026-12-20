@@ -45,6 +45,16 @@ asset cache (keyed by build id and source stat/hash, written atomically),
 without `game.clock` runs its menus on the wall clock (`Game::now`), so
 menu timings under heavy load can differ; no failure seen from it.
 
+Read when a renderer is built, written by frames: g_TextureFiltering
+(`display::set_texture_filter`, custom 20) was put in force only by the
+window's start and each frame's, so the main menu's garage renderers, built
+in the tick before a game's first frame, took the level another game's last
+frame left (a game at a lower World Detail draws at level 1). That made
+`the_main_menus_scene_made_during_the_title_draws_the_same` fail rarely
+(every pixel of the first menu's frames). `Game::new` now puts its own level
+in force; regression test
+`another_games_texture_filtering_leaves_the_main_menus_picture_alone`.
+
 ## The fix
 
 * **Per-test sandbox** (`profiles::sandbox`, library, `#[doc(hidden)]`):

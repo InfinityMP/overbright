@@ -173,6 +173,18 @@ impl Game {
         // The debug knobs as the environment holds them now.
         reload_debug_env();
         let settings = options::Settings::load();
+        // g_TextureFiltering (custom 20) from this game's options, which the
+        // renderers read when they build their samplers
+        // (`display::texture_sampler`). The frame puts it in force again at
+        // its start, but the main menu's garage builds its platform and FE
+        // car renderers in the tick before the first frame: there they took
+        // the level another game in the same process (the tests) left with
+        // its last frame, and drew differently from the same scene built
+        // later (the flaky
+        // `the_main_menus_scene_made_during_the_title_draws_the_same`). One
+        // game per process: no renderer exists before the window, whose
+        // start puts the same level in force, so nothing drawn changes.
+        ob_render::render::display::set_texture_filter(settings.custom[20]);
         ob_assets::hd_ui_pack::initialize(settings.enh.hd_ui);
         let perf_overlay = ob_menus::overlay::Overlay::new(&settings.overlay);
         let early = early();

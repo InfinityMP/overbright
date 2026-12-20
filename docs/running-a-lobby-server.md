@@ -36,7 +36,6 @@ identity = /var/lib/ob-server/server.id
 name = My server
 game-rooms
 world
-hub
 max-players = 64
 chat-ban-file = /etc/ob-server/bans.txt
 ```
@@ -238,7 +237,7 @@ not read keeps the last list in force. `name-filter` names a file of words a pla
 
 **Updating.** The online protocol has a version, and a game and a server speak the same version or the join is refused
 with words that say which side is older and to update it, never a crash. Overbright 0.13 speaks version 4; 0.14 adds
-version 5 (game rooms, the shared world and the Server Lobby), which a 0.13 game cannot join: with `game-rooms`, `world` or `hub` on, update the
+version 5 (game rooms and the shared world), which a 0.13 game cannot join: with `game-rooms` or `world` on, update the
 server when the release your players use comes out, and tell them which version they need. To move:
 
 1. Read the release notes for new settings; put the new program beside the old (`ob-server.new`).
