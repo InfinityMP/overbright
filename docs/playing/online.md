@@ -113,9 +113,21 @@ what it is for their own career. The loading line under the status says which:
 - **Plain online race**: anything else (the setting is off, no career, the event is locked for you, or your own career
   has a different record of that event, for example a modded career with other laps or another track).
 
-**Online races count for my career** is on the launcher's Online page, **off by default**. This version only
-chooses and shows the line; an online race does not change your save yet. Without a career, or with the setting off, nothing about
-your career changes whatever the host picks. The host's pick is the host's word: it only decides which race everybody
+**Online races count for my career** is on the launcher's Online page, **off by default**. Without a career, or with
+the setting off, nothing about your career changes whatever the host picks.
+
+A race that counts pays out exactly as the same event raced offline: the game runs its own post-race path with your
+place among the human finishers. A finisher the server flagged (see [Fair play](#fair-play)) does not count, so a
+flagged finish ahead of you does not push you back; if your own result is flagged, nothing is applied. A win pays the
+event's purse (or your sponsor's) and the reputation of your winning margin, counts as the event won, and goes on to
+whatever the win opens (stage progress, sponsor goals, messages), as offline; second or last counts as the offline
+loss, and a car that blew its engine or was totaled is a loss too. Then, after a win, the game's own save point runs
+once you are back in free roam (your autosave, or the save question). A line under the results says what was
+counted, for example "Counted for your career: won - $1200 and 300 reputation". Your race's track records and race
+totals stay those of an online race, and the career's after-race scenes do not play.
+
+Nothing is applied when the race has no results for you: the host cancelled it or left, you quit it, or it ran out of
+time before you finished. An event you have already won pays nothing again, as offline. The host's pick is the host's word: it only decides which race everybody
 loads and what the line says.
 
 ## Join a game

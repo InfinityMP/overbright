@@ -7,16 +7,8 @@
 /// (career +0xD28 set on a win) and not at all for an event already won
 /// when the race began (0x532EB0: its visit entry +6 = 1 sets +0xD28 and
 /// clears +0xD26).
-pub(crate) struct RaceResult {
-    pub(crate) event: usize,
-    pub(crate) won: bool,
-    pub(crate) time: f32,
-    /// The bank and reputation (0x541430 pays them only with career +0xD26
-    /// set and +0xD27 clear: not for a race started from the World Map's
-    /// event list, 0x5325F0).
-    pub(crate) reward: (u32, u32),
-    pub(crate) pays: bool,
-}
+/// The one outcome both an offline career race and an online race that counts for the career keep (#788).
+pub(crate) type RaceResult = ob_menus::frontend::career::RaceOutcome;
 
 /// UI_PostRaceReward's values (0x4A4240): reputation (the event's purse,
 /// 0x532E60) and bank (the winning-margin bonus, 0x5330E0).

@@ -176,6 +176,21 @@ pub(crate) struct OnlinePlay {
     /// What the race on screen means for this player's career (#787): set when the room says it is a career event
     /// of the host's, `None` for every other race. Shown on the loading line.
     pub(crate) career_line: Option<career::online::CareerLine>,
+    /// The race on screen counts for this player's career (#788): the event's hash and the room's setup, kept from the
+    /// room's word until its results apply it (`Game::online_career_apply`). `None` for a plain race.
+    pub(crate) career_pick: Option<(u32, RaceSetup)>,
+    /// What the last counted race did to the career, for the results' HUD lines.
+    pub(crate) career_note: Option<String>,
+    /// A counted win with save prompts on: the native post-race save point runs once the player is back in free roam.
+    pub(crate) career_save_due: bool,
+    /// The simulation tick the last counted result was applied on (`pacing.clocks.tick`).
+    pub(crate) career_applied_at: Option<u64>,
+    /// Tests: room events handed in on a given simulation tick, as if the connection had brought them then.
+    #[cfg(test)]
+    pub(crate) test_events: Vec<(u64, NetEvent)>,
+    /// Tests without a connection: this game's player id in the room.
+    #[cfg(test)]
+    pub(crate) test_me: Option<u32>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
     /// The same players as the results screen lists them (#752's Event Results after a lobby race).
@@ -338,6 +353,9 @@ impl Game {
     /// Once per simulation tick (`Game::update`): the connection's events in, the local car out at the server's
     /// rate, the sprint flow stepped. Not per drawn frame, so it is the same at any frame rate.
     pub(crate) fn online_net_tick(&mut self) {
+        #[cfg(test)]
+        self.online_test_events();
+        self.online_career_save_point();
         if self.online_play.net.is_none() {
             return;
         }
@@ -555,6 +573,8 @@ impl Game {
             NetEvent::CareerEvent { event } => {
                 if let Some(setup) = self.online_play.setup {
                     self.online_play.career_line = self.online_career_line(event, setup);
+                    self.online_play.career_pick =
+                        (self.online_play.career_line == Some(career::online::CareerLine::Counts)).then_some((event, setup));
                 }
             }
             // Another player sits the picked race out (#767): "Mia is in a career race", every busy player of the
@@ -590,6 +610,8 @@ impl Game {
             }
             NetEvent::Results { lines, .. } => {
                 self.online_play.left_unsaid = false;
+                // A race that counts for the career: its result goes through the career's own post-race path (#788).
+                self.online_career_apply(&lines);
                 self.online_play.results = Some((lines, Instant::now()));
                 if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {
                     self.online_play.stage = Stage::None;
@@ -597,6 +619,8 @@ impl Game {
                 }
             }
             NetEvent::Aborted => {
+                // No results: nothing is applied to the career (#788).
+                self.online_play.career_pick = None;
                 self.online_play.note("The race was cancelled");
                 self.online_play.left_unsaid = false;
                 // A lobby racer waiting on its race for the results goes back to the lobby too.
@@ -620,6 +644,7 @@ impl Game {
                 self.online_world_closed(&t);
             }
             NetEvent::Closed(t) => {
+                self.online_play.career_pick = None;
                 self.online_play.note(t);
                 self.online.detach();
             }
@@ -628,6 +653,7 @@ impl Game {
                 self.online_world_closed(crate::online_net::KICKED_WORDS);
             }
             NetEvent::Kicked => {
+                self.online_play.career_pick = None;
                 self.online_play.kicked = true;
                 self.online_play.note(crate::online_net::KICKED_WORDS);
                 self.online.detach();
@@ -663,7 +689,7 @@ impl Game {
 
     /// The room's race setup for a career event's race: its mode, track, laps and (on a track that runs both ways) its
     /// direction. `None` where the room has no such mode.
-    fn online_career_setup(&self, r: &career::online::OnlineRace) -> Option<RaceSetup> {
+    pub(crate) fn online_career_setup(&self, r: &career::online::OnlineRace) -> Option<RaceSetup> {
         use career::online::OnlineKind;
         let mode = match r.kind {
             OnlineKind::Sprint => RaceMode::Sprint,
@@ -859,6 +885,8 @@ impl Game {
         self.online_play.reported_score = None;
         self.online_play.reported_time_ms = None;
         self.online_play.career_line = None;
+        self.online_play.career_pick = None;
+        self.online_play.career_note = None;
         self.online_play.stage = Stage::Ready { lead };
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();
@@ -1045,6 +1073,8 @@ impl Game {
                 let mark = if r.flagged { "  (flagged)" } else { "" };
                 lines.push((format!("{}. {}  {}{}", r.place, r.name, t, mark), WHITE));
             }
+            // What the race did to the career, when it counted (#788).
+            lines.extend(p.career_note.as_ref().map(|n| (n.clone(), LIME)));
         }
         if lines.is_empty() {
             return;

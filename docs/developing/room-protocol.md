@@ -313,7 +313,9 @@ the whole room `RaceEvent::CareerEvent { event }`. A plain pick and a lobby star
 - **Each game decides for itself.** A game looks the hash up in its own career data and compares the event's record with
   `setup` (mode, track, laps, direction). Same record and open in its own save (or won on a stage the World Map lists)
   and the player's setting "Online races count for my career" on: "Counts for your career". Anything else, a modded
-  career whose record differs included: "Plain online race". Nothing is applied by this slice (#788).
+  career whose record differs included: "Plain online race". A race that counts is applied by the game alone from the
+  room's `Results` (#788): its place among the finishers without the `flagged` ones goes through the career's own
+  post-race path; nothing new travels on the wire for it.
 
 ## The local network's questions (port 27021)
 

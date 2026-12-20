@@ -138,6 +138,59 @@ pub fn career_line(
     if open || replayable { CareerLine::Counts } else { CareerLine::Plain }
 }
 
+/// One line of the room's results as the career reads it (#788): whether it is this player's, whether the racer
+/// finished (a time), whether the server flagged it (#724's plausibility checks), its place in the room's results and
+/// its time in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HumanLine {
+    pub me: bool,
+    pub finished: bool,
+    pub flagged: bool,
+    pub place: u8,
+    pub time: Option<f32>,
+}
+
+/// What a counted race is for this player's career: the place among the counted human finishers (1 a win), the
+/// winning margin of the race (0x513FE0 on the counted finishers' times, as the offline race takes it from its first
+/// two) and the player's time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CountedResult {
+    pub place: usize,
+    pub won: bool,
+    pub margin: f32,
+    pub time: f32,
+}
+
+/// Works out the result a race that counts for the career applies, from the room's results, or `None` when nothing is
+/// applied.
+///
+/// The place is this player's among the human finishers that are not flagged (a flagged finisher ahead does not push
+/// the player back). Nothing is applied when this player has no line, its own line is flagged (a refused result changes
+/// nothing), or it neither finished nor dropped out of the race in its own game (`dropped`: a blown or totaled car,
+/// which offline is a loss); a timed-out, left or quit racer gets nothing, as an offline race quit has no outcome.
+/// `my_time` is the time this game measured (the offline race's clock), else the line's.
+pub fn counted_result(lines: &[HumanLine], my_time: Option<f32>, dropped: bool) -> Option<CountedResult> {
+    let mine = lines.iter().find(|l| l.me)?;
+    if mine.flagged {
+        return None;
+    }
+    let mut counted: Vec<&HumanLine> = lines.iter().filter(|l| l.finished && !l.flagged).collect();
+    counted.sort_by_key(|l| l.place);
+    let margin = counted
+        .first()
+        .and_then(|l| l.time)
+        .map_or(100.0, |first| super::time_margin(first, counted.get(1).and_then(|l| l.time)));
+    if mine.finished {
+        let place = counted.iter().position(|l| l.me)? + 1;
+        let time = my_time.or(mine.time).unwrap_or(0.0);
+        Some(CountedResult { place, won: place == 1, margin, time })
+    } else if dropped {
+        Some(CountedResult { place: counted.len() + 1, won: false, margin, time: my_time.or(mine.time).unwrap_or(0.0) })
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +278,45 @@ mod tests {
         p.stage = 1;
         p.open = open.iter().map(|&i| data.events[i].unlock).collect();
         p
+    }
+
+    fn line(me: bool, place: u8, time: Option<f32>, flagged: bool) -> HumanLine {
+        HumanLine { me, finished: time.is_some(), flagged, place, time }
+    }
+
+    #[test]
+    fn the_place_is_among_the_counted_human_finishers() {
+        // First of two: a win, the margin on the two times (1 - 60/62).
+        let r = counted_result(&[line(true, 1, Some(60.0), false), line(false, 2, Some(62.0), false)], Some(60.0), false).unwrap();
+        assert_eq!((r.place, r.won), (1, true));
+        assert!((r.margin - (1.0 - 60.0 / 62.0) * 100.0).abs() < 1e-4);
+        // Second and last.
+        let lines = [line(false, 1, Some(58.0), false), line(true, 2, Some(60.0), false), line(false, 3, Some(61.0), false)];
+        assert_eq!(counted_result(&lines, Some(60.0), false).unwrap().place, 2);
+        let lines = [line(false, 1, Some(58.0), false), line(true, 2, Some(60.0), false)];
+        let r = counted_result(&lines, Some(60.0), false).unwrap();
+        assert_eq!((r.place, r.won), (2, false));
+        // Alone at the line: a win by 100%.
+        let r = counted_result(&[line(true, 1, Some(60.0), false), line(false, 2, None, false)], Some(60.0), false).unwrap();
+        assert_eq!((r.won, r.margin), (true, 100.0));
+    }
+
+    #[test]
+    fn a_flagged_finisher_ahead_does_not_push_you_back() {
+        let lines = [line(false, 1, Some(40.0), true), line(true, 2, Some(60.0), false), line(false, 3, Some(61.0), false)];
+        let r = counted_result(&lines, Some(60.0), false).unwrap();
+        assert_eq!((r.place, r.won), (1, true));
+        assert!((r.margin - (1.0 - 60.0 / 61.0) * 100.0).abs() < 1e-4, "the margin on the counted finishers");
+    }
+
+    #[test]
+    fn a_refused_quit_or_timed_out_result_applies_nothing() {
+        assert_eq!(counted_result(&[line(true, 1, Some(60.0), true)], Some(60.0), false), None, "own line flagged");
+        assert_eq!(counted_result(&[line(false, 1, Some(60.0), false)], None, false), None, "no line of mine");
+        let lines = [line(false, 1, Some(60.0), false), line(true, 2, None, false)];
+        assert_eq!(counted_result(&lines, None, false), None, "quit, left or timed out");
+        let r = counted_result(&lines, None, true).unwrap();
+        assert_eq!((r.place, r.won), (2, false), "a blown or totaled car is a loss, as offline");
     }
 
     #[test]
