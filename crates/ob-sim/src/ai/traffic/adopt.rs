@@ -12,6 +12,38 @@ impl TrafficLane {
     /// lane its way. The walk's generator comes from `rng` without a draw, as a placement's does.
     pub fn adopt(f: &RouteFile, at: Vec2, heading: Vec2, rng: &GameRng) -> Option<(TrafficLane, f32)> {
         let (record, k) = road_node(f, at)?;
+        Self::adopt_on(f, record, k, at, heading, rng)
+    }
+
+    /// The lane a rolling car (one the MeloMvr moves: hit, or resting) belongs to at `at`: the car's way as
+    /// [`TrafficLane::adopt`], else the other way of that road, else the nearest road that has a traffic lane (a car
+    /// resting by a road without traffic, such as a shortcut). Only membership: it keeps the car one of the traffic's,
+    /// drawn and met, until it is placed anew. None only when no road has a traffic lane.
+    pub fn adopt_rolling(f: &RouteFile, at: Vec2, heading: Vec2, rng: &GameRng) -> Option<TrafficLane> {
+        if let Some((l, _)) = Self::adopt(f, at, heading, rng).or_else(|| Self::adopt(f, at, -heading, rng)) {
+            return Some(l);
+        }
+        let laned = |r: usize| {
+            (2..=5).any(|l| {
+                [false, true].into_iter().any(|backward| has_lane(f, Step { record: r, cp: 0, backward, lane: l }, l))
+            })
+        };
+        let mut best: Option<(f32, usize, usize)> = None;
+        for (ri, r) in f.records.iter().enumerate().filter(|(ri, _)| laned(*ri)) {
+            for k in 0..r.points.len().saturating_sub(1) {
+                let (a, b) = (r.points[k].position.truncate(), r.points[k + 1].position.truncate());
+                let t = ((at - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let d = at.distance(a + (b - a) * t);
+                if best.is_none_or(|x| d < x.0) {
+                    best = Some((d, ri, k));
+                }
+            }
+        }
+        let (_, record, k) = best?;
+        Self::adopt_on(f, record, k, at, heading, rng).or_else(|| Self::adopt_on(f, record, k, at, -heading, rng)).map(|l| l.0)
+    }
+
+    fn adopt_on(f: &RouteFile, record: usize, k: usize, at: Vec2, heading: Vec2, rng: &GameRng) -> Option<(TrafficLane, f32)> {
         let fwd = f.direction(record, k, false);
         let backward = fwd.dot(heading) < 0.0;
         // The control point behind the car along its way.

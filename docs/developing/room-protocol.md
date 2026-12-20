@@ -865,10 +865,24 @@ game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four game
   until it rests), and gives it back when it has rested (below 0.5 m/s for
   2 s) or is 150 m behind: `TrafficGive { epoch, cars }` with its state; the server hands it to the owner in
   `TrafficCars`, and the owner puts it back on a lane where it is. A second take of a held car changes nothing.
+- **One car, one runner.** A game runs each car at most once and lists it at most once in a send; the server refuses a
+  batch that names a car twice. A member's take is its own until the server answers: a role that lists the car under
+  it confirms it, one that lists it under another member hands it to that one (the game draws it from its sends again),
+  and one that lists it under nobody was sent before the server had the take, so the game keeps running it. A car the
+  game runs is never drawn from the network as well, and a car a member does not hold any more is drawn again. A taken
+  car keeps a lane (its way's, else the other way's, else the nearest road with traffic lanes) so it stays one of the
+  traffic's cars; with no lane anywhere it is not taken. A game that hands a car on (gives it back, or the owner whose
+  car a member took) draws it from the states it sent of it, at their wire times, until the next runner's come: the
+  samples every other game of the group has, so it is drawn the same in every game.
 - **The owner leaving, a merge.** When the owner leaves or its group splits or merges, the new owner gets
   `TrafficCars { epoch, cars }` with every car the server last saw of the group, and takes them over where it draws
-  them: on the nearest lane its way at its speed, or rolling when no lane fits. A game that becomes alone takes over
+  them: on the nearest lane its way at its speed, or rolling when it was hit or no lane runs its way (a rolling car
+  keeps a lane for its membership, as a taken one, so the new owner sends it on). A game that becomes alone takes over
   every car it drew. Nothing pops: the cars are already in its world.
+- **Joining.** A game that ran its own traffic (alone, or the owner of another group) and becomes a member hands the
+  owner its placed cars within the despawn distance (250 m) of the group's players, nearest first, at most
+  `TRAFFIC_GIVE`; its other cars are parked, as the original's placer drops a car no human is near (0x417BB0 →
+  0x5F0FC0, below). So a game put far from its traffic, or a late joiner, never hands over cars far from the group.
 - **A late joiner** near a group is told its role at the next look and gets the cars near it at the next send.
 - **Modes.** The server's `ServerConfig::traffic`: `Shared` (default), `Ghost` (the cars are shared but a player's car
   goes through them; nobody takes a car), `Local` (every player runs its own traffic, as offline; nobody is grouped).
