@@ -37,6 +37,36 @@ pub(crate) struct OnlineMainState {
     pub(crate) profile: String,
     /// The connection is up. The connection layer clears it; the next tick leaves the screen.
     pub(crate) connected: bool,
+    /// Where the server is and the key it proved (the pin of the key check, #768): the shared world's connection
+    /// (#771) goes there. `None` in the shots and tests that need no connection.
+    pub(crate) link: Option<ServerLink>,
+}
+
+/// A server entered from the Servers screen: its address, the certificate key accepted for it and the player's key
+/// for that server key (#768; `None`: it could not be read or made, the connection then proves a key of its own).
+#[derive(Clone, Debug)]
+pub(crate) struct ServerLink {
+    pub(crate) addr: std::net::SocketAddr,
+    pub(crate) cert: [u8; 32],
+    pub(crate) key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>,
+}
+
+impl PartialEq for ServerLink {
+    fn eq(&self, o: &Self) -> bool {
+        self.addr == o.addr && self.cert == o.cert && self.key.as_ref().map(|k| k.public()) == o.key.as_ref().map(|k| k.public())
+    }
+}
+
+impl Eq for ServerLink {}
+
+impl ServerLink {
+    /// The certificate pin a connection checks: the first bytes of the accepted key's SHA-256, as the key check's
+    /// (`ob_net::verified::probe`).
+    pub(crate) fn pin(&self) -> [u8; ob_net::FINGERPRINT_LEN] {
+        let mut p = [0u8; ob_net::FINGERPRINT_LEN];
+        p.copy_from_slice(&self.cert[..ob_net::FINGERPRINT_LEN]);
+        p
+    }
 }
 
 /// The items of the Server Lobby on the strip, before Options. HOOK for #773: empty until the hub exists, so the strip
@@ -93,6 +123,10 @@ impl Game {
     /// The strip: the Server Lobby's items, then Options (UI_OptionsMain, returning here).
     pub(crate) fn online_main_menu(&self) -> Vec<screens::IconOption> {
         let mut options = online_hub_options();
+        // The shared world's free roam (#771): the career's with a career under way, and Free Run's.
+        if self.fe.online_main.as_ref().is_some_and(|s| s.link.is_some()) {
+            options.extend(screens::shared_world_options(self.shared_world_career()));
+        }
         // UI_Main's own Options item (the last of the main menu's seven): the same icon and label.
         options.extend(screens::MAIN_MENU.iter().copied().filter(|o| o.action == Action::Options));
         options

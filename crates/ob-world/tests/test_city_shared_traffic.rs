@@ -13,7 +13,7 @@ use ob_core::frame_clock::TickClock;
 use ob_core::game_rng::GameRng;
 use ob_testcity::routes;
 use ob_world::traffic::Traffic;
-use ob_world::traffic::shared::{DRAW_DELAY_S, PeerSample, SharedCarState, SharedRole, cars_given, set_role};
+use ob_world::traffic::shared::{DRAW_DELAY_S, PeerSample, SharedCarState, SharedRole, cars_given, drop_shared, set_role};
 use ob_world::world_loop::LoopInput;
 use ob_world::{Roam, RoamEnv, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -333,6 +333,54 @@ fn a_new_owner_takes_the_cars_where_it_draws_them() {
         let moved = c.state.position.distance(*p);
         assert!(moved <= v.length() / 60.0 + 0.3, "car {id} jumped {moved} m at the handover");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// #771: the shared world's server is lost. Nothing another game or the server owns stays: the cars B drew from A's
+/// feed go, B's own cars stay where they are with no shared identity, there is no shared state, and B's player car does
+/// not move at the loss (the same bits before and after the drop). A owner that loses the server keeps its own cars.
+#[test]
+fn a_lost_server_leaves_only_the_games_own_traffic() {
+    let root = common::folder("shared-traffic-lost");
+    let names = names(&root);
+    let mut a = roam_world(&root, true, None);
+    let mut b = roam_world(&root, true, None);
+    role(&mut a, SharedRole::Owner { group: 1, epoch: 1, held: BTreeSet::new() }, 1, &names);
+    role(&mut b, SharedRole::Member { group: 1, epoch: 1, mine: BTreeSet::new() }, 2, &names);
+    let model = traffic(&mut a).cars[0].car.clone();
+    for (i, n) in names.iter().enumerate() {
+        if *n == model.car_type.name {
+            traffic(&mut b).shared.as_mut().unwrap().models.insert(i as u16, model.clone());
+        }
+    }
+    let (mut ca, mut cb) = (TickClock::default(), TickClock::default());
+    let stand = LoopInput::default();
+    for _ in 0..60 * 10 {
+        a.advance_frame(&mut ca, 1_000_000_000 / 60, &stand);
+        b.advance_frame(&mut cb, 1_000_000_000 / 60, &stand);
+        let out_a = std::mem::take(&mut traffic(&mut a).shared.as_mut().unwrap().out);
+        for (t, cars) in out_a.batches {
+            traffic(&mut b).shared.as_mut().unwrap().push_batch(t, &cars);
+        }
+        let _ = std::mem::take(&mut traffic(&mut b).shared.as_mut().unwrap().out);
+    }
+    assert!(traffic(&mut b).cars.iter().filter(|c| c.remote).count() >= 3, "B draws A's cars");
+    let own_a = traffic(&mut a).cars.iter().filter(|c| !c.remote && c.lane.is_some()).count();
+    let me = b.drive.state.position;
+    drop_shared(traffic(&mut b));
+    drop_shared(traffic(&mut a));
+    for (w, who) in [(&mut a, "A"), (&mut b, "B")] {
+        let t = traffic(w);
+        assert!(t.shared.is_none(), "{who}: no shared state");
+        assert!(t.cars.iter().all(|c| !c.remote && c.shared_id == 0), "{who}: only its own cars, as offline");
+    }
+    assert_eq!(traffic(&mut a).cars.iter().filter(|c| c.lane.is_some()).count(), own_a, "the owner keeps its cars");
+    assert_eq!(b.drive.state.position, me, "the player is where it was");
+    // And it drives on offline: the native step, no shared state coming back.
+    for _ in 0..60 {
+        b.advance_frame(&mut cb, 1_000_000_000 / 60, &stand);
+    }
+    assert!(traffic(&mut b).shared.is_none() && traffic(&mut b).cars.iter().all(|c| !c.remote));
     let _ = std::fs::remove_dir_all(&root);
 }
 

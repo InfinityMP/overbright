@@ -59,7 +59,7 @@ impl Game {
             crate::online_net::Role::Host { .. } => ob_net::session::Kind::Host,
             crate::online_net::Role::Join(_) => ob_net::session::Kind::Join,
             crate::online_net::Role::Server { ref ask, .. } if ask.hosts() => ob_net::session::Kind::Host,
-            crate::online_net::Role::Server { .. } => ob_net::session::Kind::Join,
+            crate::online_net::Role::Server { .. } | crate::online_net::Role::World { .. } => ob_net::session::Kind::Join,
         };
         let pid = std::process::id();
         if self.online_play.net.is_some() {

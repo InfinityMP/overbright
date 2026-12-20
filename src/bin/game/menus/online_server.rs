@@ -34,7 +34,7 @@ pub(crate) struct ServerEntry {
 }
 
 /// What a finished connect hands to the Server Lobby.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Entered {
     pub(crate) server: ServerEntry,
     /// The server key accepted for this connect (the pin now in force).
@@ -42,6 +42,8 @@ pub(crate) struct Entered {
     pub(crate) profile: String,
     /// The player's key for this server key: its short fingerprint (None: the key file could not be read or made).
     pub(crate) key: Option<String>,
+    /// The key itself, for the connections to this server (the shared world's, #771).
+    pub(crate) player_key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>,
 }
 
 pub(crate) enum ServerPage {
@@ -136,6 +138,7 @@ impl Game {
             players: None,
             profile: e.profile,
             connected: true,
+            link: Some(crate::menus::online_main::ServerLink { addr: e.server.addr, cert: e.cert, key: e.player_key }),
         })
     }
 
@@ -285,14 +288,15 @@ impl Game {
         self.online_server_save();
         let Some(s) = self.online_server_mut() else { return };
         let store = ob_net::player_key::KeyStore::new(s.dir.join(sc::KEYS_DIR));
-        let key = match store.key_for(&cert) {
-            Ok(k) => Some(k.fingerprint()),
+        let player_key = match store.key_for(&cert) {
+            Ok(k) => Some(std::sync::Arc::new(k)),
             Err(e) => {
                 log::warn!("online: the key file {} could not be used: {e}", store.path_for(&cert).display());
                 None
             }
         };
-        let entered = Entered { server: s.server.clone(), cert, profile: name, key };
+        let key = player_key.as_ref().map(|k| k.fingerprint());
+        let entered = Entered { server: s.server.clone(), cert, profile: name, key, player_key };
         self.mode = self.online_server_entered(entered, now);
     }
 

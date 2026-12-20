@@ -126,6 +126,13 @@ pub const KEYS: &[&str] = &[
     "online_main.status",
     "online_main.status_count",
     "online_main.lost",
+    "world.entering",
+    "world.cancel",
+    "world.ok",
+    "world.failed",
+    "world.no_server",
+    "world.lost",
+    "world.no_answer",
 ];
 
 #[cfg(test)]

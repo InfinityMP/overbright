@@ -211,6 +211,18 @@ pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, remov
     v
 }
 
+/// The Online Main Menu's ways into the server's shared world (#771), in the main menu's and Quick Race's own icons
+/// and words: "Career" (UI_Main's Career item) for the career's free roam when the loaded profile's career is under
+/// way, then "Free Run" (Quick Race's Free Run item) for free roam with no career.
+pub fn shared_world_options(career: bool) -> Vec<IconOption> {
+    let mut v = Vec::new();
+    if career {
+        v.push(opt(fe_ids::MAIN_ICON_CAREER, fe_ids::TXT_CAREER, Action::EnterWorld(true)));
+    }
+    v.push(opt(fe_ids::QR_MODE_FREE_RUN_ICON, fe_ids::QR_MODE_FREE_RUN_LABEL, Action::EnterWorld(false)));
+    v
+}
+
 /// The strip of removed players (the host's way to let one back in): one entry per name, titled with the name (as
 /// the saved-race strip titles its entries).
 pub fn removed_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {

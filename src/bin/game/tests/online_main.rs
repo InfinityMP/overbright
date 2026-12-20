@@ -27,7 +27,7 @@ fn open_online_tab(g: &mut Game) {
 }
 
 fn enter(g: &mut Game, server: &str, players: Option<u16>) {
-    g.mode = g.online_main_enter(OnlineMainState { server: server.into(), players, profile: "ANN".into(), connected: true });
+    g.mode = g.online_main_enter(OnlineMainState { server: server.into(), players, profile: "ANN".into(), connected: true, link: None });
 }
 
 /// Online off: the same screens as master (EA Login after the network screen), no shell state, no socket.
