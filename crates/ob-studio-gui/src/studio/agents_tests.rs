@@ -122,8 +122,10 @@ fn accept_makes_the_agents_edit_as_one_step_and_reject_does_not() {
     assert_eq!(s.agents.line(), Line::Suggestion(0));
     press(&mut s, egui::Key::Enter);
     // Wait for the page's own answer (the edit runs on a thread of its own and answers once the suggestion is
-    // marked), not for a file that is written before the mark.
-    assert!(s.agents.is_running(), "Enter started the edit");
+    // marked), not for a file that is written before the mark. The edit can already be answered by the time the
+    // frame that took Enter has drawn (the page polls at the start of that same frame), so "started" is the page
+    // having a note ("making the edit" or its answer), never "still running".
+    assert!(s.agents.note.is_some(), "Enter started the edit");
     let until = Instant::now() + Duration::from_secs(120);
     while s.agents.is_running() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
