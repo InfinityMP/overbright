@@ -510,6 +510,22 @@ mod tests {
         assert!(game_env(&j, Path::new("/x/id")).iter().all(|(k, _)| k != ENV_PORTMAP), "only a host asks the router");
     }
 
+    /// The launcher's defaults carry no server address (#783): the file a fresh install writes has an empty code, address,
+    /// lobby server, meeting server and server list; a tester's address is a line the tester added.
+    #[test]
+    fn the_defaults_carry_no_server_address_and_a_testers_entry_is_a_line_they_added() {
+        let d = OnlinePrefs::default();
+        let text = d.text();
+        for key in ["code", "address", "rendezvous", "lobbyserver"] {
+            assert!(text.lines().any(|l| l == key || l == format!("{key} ")), "the default {key} line is empty: {text}");
+        }
+        assert!(!text.lines().any(|l| l.starts_with("server ")), "no listed server by default: {text}");
+        assert!(d.servers.is_empty() && !d.on);
+        // A server the tester adds by hand is the one `server` line in the player's own file.
+        let mine = OnlinePrefs { servers: vec![VpServer { addr: "203.0.113.9:27040".into(), cert: None }], ..OnlinePrefs::default() };
+        assert_eq!(mine.text().lines().filter(|l| l.starts_with("server ")).collect::<Vec<_>>(), ["server 203.0.113.9:27040"]);
+    }
+
     #[test]
     fn verified_play_is_off_and_empty_by_default_and_the_game_is_told_only_what_is_listed() {
         let id = Path::new("/x/id");

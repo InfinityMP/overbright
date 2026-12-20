@@ -43,6 +43,8 @@ pub const VALUE_KEYS: &[&str] = &[
     "player-bandwidth",
     "max-message",
     "idle-timeout",
+    "accept-build",
+    "reset-notice-file",
 ];
 
 /// The switches (an option with no value).
@@ -148,6 +150,12 @@ pub fn report(cfg: &ServerConfig, limits: &Limits, connections_per_address: usiz
             limits.handshakes_per_minute
         ),
     ];
+    if !cfg.accept_builds.is_empty() {
+        v.push(format!("test server: takes only build {}; other builds are refused with those words", cfg.accept_builds.join(" or ")));
+    }
+    if let Some(f) = &cfg.reset_notice_file {
+        v.push(format!("test server: the reset notice is read from {} when the server stops", f.display()));
+    }
     v.push(if cfg.game_rooms {
         format!(
             "game rooms: on, {} at most, {} per address; {} wrong game codes lock an address out for {} minutes",

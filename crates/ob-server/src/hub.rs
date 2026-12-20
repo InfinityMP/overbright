@@ -244,6 +244,13 @@ pub struct ServerConfig {
     pub hub: bool,
     /// The Server Lobby's limits (pushes, invites).
     pub hub_limits: crate::presence::HubLimits,
+    /// Test server (#783): the builds (the hello's build string) this server takes. Empty: any build of its protocol
+    /// version. A build not named is refused at the hello with the builds wanted, in words.
+    pub accept_builds: Vec<String>,
+    /// Test server (#783): a text file read when the server stops; its first line is the notice every connected player's
+    /// game shows as the reason it was disconnected (a wipe's "reset" notice). Missing or empty: the usual "the server
+    /// stopped".
+    pub reset_notice_file: Option<std::path::PathBuf>,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -255,6 +262,31 @@ pub const MIN_MESSAGE_CAP: usize = 1024;
 pub const MIN_PLAYER_BYTES_PER_SEC: u32 = 4 * 1024;
 
 impl ServerConfig {
+    /// Test server (#783): `None` when `build` may play here, otherwise the words the refused game shows. They name the
+    /// builds wanted (and the refused game's own when it is plain text), within the refusal's 120 characters.
+    pub fn build_refusal(&self, build: &str) -> Option<String> {
+        if self.accept_builds.is_empty() || self.accept_builds.iter().any(|b| b == build) {
+            return None;
+        }
+        let wanted = self.accept_builds.join(" or ");
+        let mut candidates = vec![
+            format!("This test server takes only build {wanted} (this game is {build}): install that build."),
+            format!("This test server takes only build {wanted}: install that build."),
+            "This test server takes only the builds in the testers' note: install one.".to_string(),
+        ];
+        candidates.retain(|t| ServerMsg::Refused(RefuseReason::Other(t.clone())).validate().is_ok());
+        Some(candidates.swap_remove(0))
+    }
+
+    /// Test server (#783): the notice a wipe left for the players (the first line of the notice file), if it is text the
+    /// game may show; cut to the refusal text's length.
+    pub fn reset_notice(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.reset_notice_file.as_ref()?).ok()?;
+        let line: String = text.lines().next()?.trim().chars().take(ob_net_proto::limits::TEXT_CHARS).collect();
+        let t = line.trim().to_string();
+        (!t.is_empty() && ServerMsg::Kicked(KickReason::Other(t.clone())).validate().is_ok()).then_some(t)
+    }
+
     /// The features a server with this configuration offers: its hello and the server-info query's answer say them.
     pub fn offered_features(&self) -> u32 {
         let mut bits = features::THIS_BUILD;
@@ -360,6 +392,8 @@ impl Default for ServerConfig {
             traffic_limits: crate::traffic::TrafficLimits::default(),
             hub: false,
             hub_limits: crate::presence::HubLimits::default(),
+            accept_builds: Vec::new(),
+            reset_notice_file: None,
         }
     }
 }
@@ -839,8 +873,9 @@ impl Hub {
         // The room is going away with the server: the successor stays named, players need it to carry on (#719).
         self.closing = true;
         let all: Vec<ConnId> = self.conns.keys().copied().collect();
+        let why = self.cfg.reset_notice().map(KickReason::Other).unwrap_or(KickReason::ServerClosing);
         for cid in all {
-            self.kick(cid, KickReason::ServerClosing, now);
+            self.kick(cid, why.clone(), now);
         }
     }
 
@@ -981,9 +1016,14 @@ impl Hub {
             return;
         }
         match (stage, msg) {
-            (Stage::New, ClientMsg::Hello { version, .. }) => {
+            (Stage::New, ClientMsg::Hello { version, build }) => {
                 if version != PROTOCOL_VERSION {
                     self.refuse(cid, RefuseReason::VersionMismatch { server: PROTOCOL_VERSION }, now);
+                    return;
+                }
+                if let Some(why) = self.cfg.build_refusal(&build) {
+                    log::info!("conn {cid}: build {build:?} is not one of the builds under test");
+                    self.refuse(cid, RefuseReason::Other(why), now);
                     return;
                 }
                 if let Some(c) = self.conns.get_mut(&cid) {

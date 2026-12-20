@@ -48,6 +48,15 @@
 #                    8 behind each of two cone routers) in one instance, each driving and sending its pose at the
 #                    server's rate for 20 s; every player sees the 15 others and their poses; reports the server's CPU
 #                    and memory and each player's bandwidth (the measure in docs/developing/online-test-network.md)
+#   test-server      the test server's checklist (#783, docs/testing-an-online-test-server.md): ob-server started from a config
+#                    file that pins one build (accept-build) and names a reset notice file, on the public network: the smoke
+#                    case (ob-rv-probe smoke: connect, lobby, chat, race, challenge, leave; the challenge step is a printed SKIP
+#                    until #778 is in) passes with the pinned build; another build is refused with words naming the build
+#                    wanted and fails at connect; a connected game then sees the reset notice when deploy/server/
+#                    wipe-test-server.sh stops the server, the identity files are gone while the server is down, the new
+#                    join code is another one, the old code no longer connects, and the smoke case passes again on the new
+#                    server (a deploy's smoke); no address of the test network appears in anything the game ships (the
+#                    shipped-address check, scripts/checks/test_server_address.sh, is its own gate line)
 #   relay            the relay (ob-server --relay, #713): host and joiner both behind SYMMETRIC routers (no forwarded port,
 #                    no hole punching possible): a direct join fails, a joiner that did not look the room up gets no
 #                    channel, and after a lookup three players join through the relay and sync their clocks with the host
@@ -128,7 +137,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay routers socket-trace lan-lobby lan-lobby-three lan-discovery}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay test-server routers socket-trace lan-lobby lan-lobby-three lan-discovery}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -142,7 +151,7 @@ say() { echo "$*" | tee -a "$REP"; }
 # ---- the binaries ---------------------------------------------------------------------------------------------
 RACE_CASES=0
 RV_ONLY=1
-for c in $CASES; do case $c in routers | socket-trace | lan-lobby | lan-lobby-three) ;; rendezvous | relay | room-relay | world-16 | lan-discovery) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay | world-16 | lan-discovery) ;; *) RV_ONLY=0 ;; esac; done
+for c in $CASES; do case $c in routers | socket-trace | lan-lobby | lan-lobby-three) ;; rendezvous | relay | room-relay | world-16 | lan-discovery | test-server) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay | world-16 | lan-discovery | test-server) ;; *) RV_ONLY=0 ;; esac; done
 if [ $RV_ONLY = 1 ] && [ -z "${LINUX_DEV_GAME:-}" ]; then
   # Only the meeting server and its probe are needed: a build of those alone (no game).
   B=${ONLINE_BUILD:-$O/build}
@@ -946,6 +955,93 @@ run_world() {
   fi
 }
 
+# ---- the test server (#783): version pinning, the smoke case after a deploy, the wipe ---------------------------------
+# ob-server runs on the public network (.20) from a config file in $d/state (mounted at the same path inside, so the
+# wipe script sees what the server sees): one build pinned, a reset notice file, an identity. Probes run in containers on
+# the same network. The wipe script is the one operators run (deploy/server/wipe-test-server.sh), told to stop and start
+# this container; its start command first records whether the identity files were gone while the server was down.
+run_test_server() {
+  local name=test-server d=$O/test-server; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d/state"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] && [ -x "$RV_DIR/ob-rv-probe" ] || { fail "$name" "no ob-server / ob-rv-probe in $RV_DIR (the container build puts them in dist/linux-dev)"; return; }
+  local sp=27034 why=() pub="10.$NB.0" st="$d/state" want=0.14.0-test1 wrong=0.13.0 sctr="ob-online-$$-$N-srv"
+  local notice="Test server reset: your place there is gone. Join again with the new code."
+  CONTAINERS+=("$sctr" "ob-online-$$-$N-hold")
+  cat > "$st/ob-server.conf" <<CONF
+port = $sp
+advertise = $pub.20
+identity = $st/server.id
+name = Test server
+game-rooms
+world
+countdown = 3
+accept-build = $want
+reset-notice-file = $st/reset-notice.txt
+CONF
+  # The server's own start (a detached container) and stop, as the wipe script is told them.
+  cat > "$d/start.sh" <<START
+#!/bin/bash
+# the state must be gone while the server is down: this line is the proof
+if [ -e "$st/server.id" ] || [ -e "$st/server.id.secret" ]; then echo "STATE-LEFT" >> "$d/wipe-proof.txt"; else echo "STATE-GONE" >> "$d/wipe-proof.txt"; fi
+exec "$PODMAN" run -d --rm --stop-timeout 5 --name "$sctr" --cap-add NET_ADMIN --network "$(net pub):ip=$pub.20" -v "$RV_DIR:/ob:ro" -v "$st:$st:rw" "$IMG" \\
+  sh -c "exec /ob/ob-server --config $st/ob-server.conf >> $st/server.log 2>&1" > /dev/null
+START
+  chmod +x "$d/start.sh"
+  : > "$d/wipe-proof.txt"
+  bash "$d/start.sh" 2>> "$d/start.err"
+  say "$name: ob-server from a config file (one build pinned, a reset notice file) on $pub.20:$sp"
+  rv_wait "$st/server.log" '^join code: ' 60 || { fail "$name" "the server did not start ($st/server.log)"; return; }
+  sed -i '/^STATE-/d' "$d/wipe-proof.txt"
+  grep -q "test server: takes only build $want" "$st/server.log" || true
+  local jc1; jc1=$(sed -n 's/^join code: //p' "$st/server.log" | tail -1)
+  local sum=""
+  # 1. the smoke case with the pinned build
+  rv_ctr "ob-online-$$-$N-s1" pub $pub.30 : /ob/ob-rv-probe smoke "$jc1" "$want" > "$d/smoke1.log" 2>&1
+  grep -q '^SMOKE-OK' "$d/smoke1.log" || why+=("the smoke case failed on the pinned build ($d/smoke1.log)")
+  for step in connect lobby lobby-ready chat race leave; do
+    grep -q "^SMOKE $step ok" "$d/smoke1.log" || why+=("smoke step '$step' did not pass ($d/smoke1.log)")
+  done
+  grep -q '^SMOKE challenge SKIP .*#778' "$d/smoke1.log" || why+=("the challenge step is not a printed SKIP naming #778 ($d/smoke1.log)")
+  cat "$d/smoke1.log" | sed 's/^/test-server smoke: /' >> "$REP"
+  # 2. another build is refused with the build wanted in the words
+  rv_ctr "ob-online-$$-$N-s2" pub $pub.31 : /ob/ob-rv-probe smoke "$jc1" "$wrong" > "$d/smoke-wrong.log" 2>&1
+  grep -q '^SMOKE-FAIL' "$d/smoke-wrong.log" && grep -q "^SMOKE connect FAIL .*takes only build $want" "$d/smoke-wrong.log" \
+    || why+=("the other build was not refused with words naming $want ($d/smoke-wrong.log)")
+  sum="$sum; refused build $wrong: $(sed -n 's/^SMOKE connect FAIL //p' "$d/smoke-wrong.log" | head -1)"
+  # 3. a game stays connected, then the wipe runs
+  cp "$st/server.id.secret" "$d/secret-before" 2> /dev/null || why+=("the server kept no identity secret before the wipe")
+  rv_ctr "ob-online-$$-$N-hold" pub $pub.32 : /ob/ob-rv-probe hold "$jc1" "$want" 60 > "$d/hold.log" 2>&1 &
+  local hpid=$!
+  rv_wait "$d/hold.log" '^JOINED' 20 || why+=("the held game did not join ($d/hold.log)")
+  "$HERE/../../deploy/server/wipe-test-server.sh" --config "$st/ob-server.conf" --notice "$notice" \
+    --stop-cmd "$PODMAN stop -t 5 $sctr > /dev/null" --start-cmd "bash $d/start.sh" > "$d/wipe.log" 2>&1 \
+    || why+=("the wipe script failed ($d/wipe.log)")
+  wait "$hpid" 2> /dev/null
+  cat "$d/wipe.log" | sed 's/^/test-server wipe: /' >> "$REP"
+  grep -q "^KICKED $notice\$" "$d/hold.log" || why+=("the connected game was not shown the reset notice ($d/hold.log)")
+  grep -qx 'STATE-GONE' "$d/wipe-proof.txt" || why+=("the identity files were still there while the server was down ($d/wipe-proof.txt)")
+  local jc2; jc2=""
+  local i; for i in $(seq 100); do jc2=$(sed -n 's/^join code: //p' "$st/server.log" | tail -1); [ "$jc2" != "$jc1" ] && [ -n "$jc2" ] && break; sleep 0.2; done
+  [ -n "$jc2" ] && [ "$jc2" != "$jc1" ] || why+=("the new server has no new join code ($st/server.log)")
+  [ -e "$st/server.id.secret" ] && ! cmp -s "$st/server.id.secret" "$d/secret-before" || why+=("the server's secret is not new after the wipe")
+  [ ! -e "$st/reset-notice.txt" ] || why+=("the notice file was left behind")
+  [ -r "$st/ob-server.conf" ] || why+=("the wipe removed the config")
+  # 4. the old code is dead; the new server passes the smoke case (the check after a deploy)
+  rv_ctr "ob-online-$$-$N-s3" pub $pub.33 : /ob/ob-rv-probe smoke "$jc1" "$want" > "$d/smoke-old.log" 2>&1
+  grep -q '^SMOKE-FAIL' "$d/smoke-old.log" || why+=("the old join code still works after the wipe ($d/smoke-old.log)")
+  rv_ctr "ob-online-$$-$N-s4" pub $pub.34 : /ob/ob-rv-probe smoke "$jc2" "$want" > "$d/smoke2.log" 2>&1
+  grep -q '^SMOKE-OK' "$d/smoke2.log" || why+=("the smoke case failed on the server after the wipe ($d/smoke2.log)")
+  sed 's/^/test-server smoke after the wipe: /' "$d/smoke2.log" >> "$REP"
+  stop_ctr "$sctr"
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (smoke passed on the pinned build; another build refused with the build wanted; the wipe showed the connected game the notice, left no identity while the server was down, gave a new join code that the old one cannot use, and the smoke case passed again; challenge step: SKIP until #778${sum})"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")${sum}"
+  fi
+}
+
 # ---- online off: not one socket call -------------------------------------------------------------------------------
 # The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
 # parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
@@ -1358,6 +1454,7 @@ for c in $CASES; do
     relay) run_relay ;;
     room-relay) run_room_relay ;;
     world-16) run_world ;;
+    test-server) run_test_server ;;
     nat-upnp)
       run_case "$c-upnp" 60 mapped:upnp 0 race linux:60:cone
       run_case "$c-natpmp" 60 mapped:natpmp 0 race linux:60:cone ;;

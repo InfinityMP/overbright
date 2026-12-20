@@ -1,0 +1,3 @@
+# <file>	<text>	<reason>: a reviewed exception to shipped_addresses.py (documentation or test values only; never a real server)
+docs/modding/asset-format/meshes.md	3.6.2.5	glTF specification section number
+docs/modding/asset-format/meshes.md	3.7.2.1	glTF specification section number

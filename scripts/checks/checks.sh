@@ -289,6 +289,7 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
       lane side original_readers 60 "$HERE/original_readers.sh" "$REPO"
       lane side test_cache 60 "$HERE/test_cache.sh" "$REPO"
       lane side docs_later 60 "$HERE/docs_later.sh" "$REPO"
+      lane side shipped_addresses 60 "$HERE/shipped_addresses.sh" "$REPO"
       lane side studio_checks 240 "$HERE/studio_checks.sh" "$REPO"
     fi
     if [ -z "${CK_NO_FEATURES:-}" ]; then lane cargo release_features "$RF_LIMIT" "$HERE/release_features.sh"; fi
@@ -609,6 +610,10 @@ elif [ "$SET" != shots ]; then
   run docs_later 60 "$HERE/docs_later.sh" "$REPO"
   say "docs_later rc=$RC: $(grep -E '^DOCS LATER: ok' "$O/docs_later.log" | cut -c13-160)"
   [ $RC = 0 ] || { grep -vE '^DOCS LATER: ok' "$O/docs_later.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail docs_later; }
+  # Nothing that ships carries a server address (shipped_addresses.py, shipped-addresses-allow.txt, #783).
+  run shipped_addresses 60 "$HERE/shipped_addresses.sh" "$REPO"
+  say "shipped_addresses rc=$RC: $(grep -E '^SHIPPED ADDRESSES: ok' "$O/shipped_addresses.log" | cut -c20-160)"
+  [ $RC = 0 ] || { grep -vE '^SHIPPED ADDRESSES: ok' "$O/shipped_addresses.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail shipped_addresses; }
   # The Studio preview's checks (studio_checks.py, studio-checks.txt): dependency budget, lint, every registry command
   # documented and tested.
   run studio_checks 240 "$HERE/studio_checks.sh" "$REPO"
