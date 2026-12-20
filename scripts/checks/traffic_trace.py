@@ -9,8 +9,12 @@ online_two_hosts.sh and docs/developing/online-test-network.md, "The server-traf
   agree      every car a game received is, to the bit, the car some game sent at that same send time; two games never
              disagree about a car at one time; every member receives plenty
   drawn      the cars as drawn at the same grid time of the server's clock agree to the bit in every game that draws them
+  once       a game's send lists each car once (the server refuses a batch that names a car twice and removes the player)
   takeover   after the owner leaves one of the others becomes the owner within 3 s, and the cars it sends carry on from
-             where the old owner's were (identities kept, no jump)
+             where the old owner's were (identities kept, no jump); every car of the old owner's that the new owner had
+             received and that was within the despawn distance (250 m) of a game still there is sent on by the new owner
+  near       every car a game sends is within 600 m (the group's keep distance) of a player of its group (`pos` lines):
+             a game that joins hands over only the cars near the group, never the ones it placed far away
   late       the late game gets cars the owner had sent before it came, within 3 s of entering
   split      the game put far away is alone within 2 s and gets no cars while away; back, it is in the group again
              within 3 s; one owner in the group at the end; never two owners of one group at once
@@ -67,6 +71,13 @@ def main():
     def sec(t):
         return (((t - ref) + 2**31) % 2**32 - 2**31) / 1e6
 
+    # ---- once
+    twice = {n: sorted({k[1] for k, v in G[n][0].items() if len(v) > 1}) for n in G}
+    for n, ids in twice.items():
+        print(f"game{n}_cars_sent_twice_in_one_send={len(ids)}" + (f" {ids[:8]}" if ids else ""))
+        if ids:
+            fail(f"game {n} listed {len(ids)} cars twice in one send: {ids[:8]}")
+
     # ---- agree
     sent = {}
     for n, (S, R, D, E) in G.items():
@@ -111,6 +122,32 @@ def main():
 
     def first(n, pat, after=-1e9):
         return next(((t, x) for t, x in ev[n] if t >= after and re.search(pat, x)), None)
+
+    # Each game's player place over time (`pos` lines), and when it is in a group (a role of a group until another
+    # role, `role alone`, or its leaving).
+    pos = {n: [(t, float(x.split()[1]), float(x.split()[2])) for t, x in ev[n] if x.startswith("pos ")] for n in G}
+    in_group = {}
+    for n in G:
+        spans, cur = [], None
+        end = max([t for t, _ in ev[n]] + [0])
+        for t, x in ev[n]:
+            m = re.match(r"role group (\d+) epoch \d+ (owner|member)", x)
+            if m or x == "role alone" or x in ("owner leaves", "leaves"):
+                if cur is not None:
+                    spans.append((cur, t))
+                    cur = None
+                if m:
+                    cur = t
+        if cur is not None:
+            spans.append((cur, end))
+        in_group[n] = spans
+
+    def place(n, t):
+        p = [q for q in pos[n] if q[0] <= t]
+        return (p[-1][1], p[-1][2]) if p else None
+
+    def grouped(n, t):
+        return any(a <= t <= b for a, b in in_group[n])
 
     owner_spans = {}  # n -> [(from, to, group)]
     for n in G:
@@ -163,8 +200,13 @@ def main():
     # Report-only: what the new owner could draw of the old owner's cars (the ones it had received) and whether it
     # sends them on. A car that is not on a lane when adopted (resting after a hit) is not sent.
     had = {i for (t, i) in G[new][1] if tl - 1.5 <= sec(t) <= tl + 0.5} & set(old_last)
-    print(f"FINDING_takeover: of the old owner's {len(old_last)} cars the new owner had {len(had)} in its feed and sends on {len(carried)}"
-          + ("" if len(carried) >= len(had) else " (cars it had in view are not sent on by the new owner: they vanish for the others)"))
+    stay = [p for p in (place(n, tl) for n in G if n != 1) if p]
+    had_near = {i for i in had if any(((old_last[i][1] - x) ** 2 + (old_last[i][2] - y) ** 2) ** 0.5 <= 250.0 for x, y in stay)}
+    lost = sorted(had_near - set(carried))
+    print(f"takeover_cars: of the old owner's {len(old_last)} cars the new owner had {len(had)} in its feed "
+          f"({len(had_near)} within 250 m of a game still there) and sends on {len(carried)}" + (f"; not sent on: {lost}" if lost else ""))
+    if lost:
+        fail(f"the new owner does not send on {len(lost)} cars it had in view near the players (they vanish for the others): {lost}")
     if jmax > 15.0:
         fail(f"a car jumped {jmax:.1f} m when the owner changed")
 
@@ -217,6 +259,25 @@ def main():
         groups = {re.match(r"role group (\d+)", v).group(1) for v in last.values() if v.startswith("role group")}
         if len(owners) != 1 or len(groups) != 1:
             fail(f"after the merge: {len(owners)} owners and {len(groups)} groups among games 2 to 4")
+    # ---- near: every car sent is near a player of the group
+    far, worst = 0, 0.0
+    for n, (S, R, D, E) in G.items():
+        for (t, i), v in S.items():
+            ts = sec(t)
+            ps = [p for p in (place(m, ts) for m in G if grouped(m, ts)) if p]
+            if not ps:
+                continue
+            for x in v:
+                d = min(((x[1] - px) ** 2 + (x[2] - py) ** 2) ** 0.5 for px, py in ps)
+                worst = max(worst, d)
+                if d > 600.0:
+                    far += 1
+    print(f"cars_sent_beyond_600_m={far} farthest_sent_m={worst:.0f}")
+    if not any(pos.values()):
+        fail("the games wrote no pos lines")
+    if far:
+        fail(f"{far} cars were sent over 600 m from every player of the group (farthest {worst:.0f} m)")
+
     # never two owners of one group for over 0.5 s
     over = 0.0
     for a in G:

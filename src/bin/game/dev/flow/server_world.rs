@@ -135,6 +135,8 @@ struct Watch {
     grid: Option<i64>,
     /// The server second of the last `cars` line.
     cars_at: u64,
+    /// The server second of the last `pos` line, and the place it gave.
+    pos_at: Option<(u64, glam::Vec2)>,
 }
 
 impl Watch {
@@ -162,6 +164,15 @@ impl Watch {
             let remote = t.cars.iter().filter(|c| c.remote).count();
             let own: Vec<u32> = t.cars.iter().filter(|c| !c.remote && c.lane.is_some() && c.shared_id != 0).map(|c| c.shared_id).collect();
             crate::dev::traffic_tap::event(st, &format!("cars {} lane {lane} remote {remote} own_ids {own:?}", t.cars.len()));
+        }
+        // Where this game's player is: every second, and at once when it was put elsewhere (the check measures the cars
+        // sent from the group's players).
+        if let Some(d) = game.sim.drive.as_ref() {
+            let p = d.state.position.truncate();
+            if self.pos_at.is_none_or(|(at, q)| st / 1_000_000 > at || q.distance(p) > 50.0) {
+                self.pos_at = Some((st / 1_000_000, p));
+                crate::dev::traffic_tap::event(st, &format!("pos {:.1} {:.1}", p.x, p.y));
+            }
         }
         let (Some(s), Some(d)) = (shared, game.sim.drive.as_ref()) else { return };
         if s.owner {

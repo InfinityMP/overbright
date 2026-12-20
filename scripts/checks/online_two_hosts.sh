@@ -1273,8 +1273,8 @@ run_traffic_measure() {
     reap
     TW_WHY=""
     tw_games "$d/$m" steady "$m" 0 0 0 0 || { fail "$name" "$TW_WHY"; return; }
-    # `shared` is measured too, but while a game that takes a hit car is removed by the server for sending it twice (#864
-    # finding) its numbers may be missing; `local` and `ghost` must finish.
+    # `shared` is measured too; its numbers may be missing when a game did not finish (reported, not failed); `local` and
+    # `ghost` must finish.
     for n in 1 2 3 4; do
       [ "$(kv "$d/$m/game$n/report.txt" done)" = 1 ] || { [ "$m" = shared ] && say "$name: shared: game $n did not finish (see $d/$m/game$n/log.txt)" || why+=("$m: game $n did not finish ($d/$m/game$n/log.txt)"); }
     done

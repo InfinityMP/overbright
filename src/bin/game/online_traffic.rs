@@ -50,7 +50,8 @@ pub(crate) fn role_of(r: &TrafficRole, me: u32) -> SharedRole {
         SharedRole::Owner { group: r.group, epoch: r.epoch, held: r.held.iter().map(|h| h.car).collect() }
     } else {
         let mine: BTreeSet<u32> = r.held.iter().filter(|h| h.player == me).map(|h| h.car).collect();
-        SharedRole::Member { group: r.group, epoch: r.epoch, mine }
+        let others: BTreeSet<u32> = r.held.iter().filter(|h| h.player != me).map(|h| h.car).collect();
+        SharedRole::Member { group: r.group, epoch: r.epoch, mine, others }
     }
 }
 
@@ -63,6 +64,7 @@ pub(crate) fn exchange(
     world: &ob_assets::world::World,
     names: &[String],
     now_s: f64,
+    player: glam::Vec2,
 ) {
     if let Some(s) = traffic.shared.as_mut() {
         let out = std::mem::take(&mut s.out);
@@ -88,9 +90,10 @@ pub(crate) fn exchange(
         let want = role_of(r, me);
         let lost = !matches!(want, SharedRole::Alone) && traffic.shared.is_none();
         if role_new || lost {
-            shared::set_role(world, traffic, want, me, names, now_s);
+            shared::set_role(world, traffic, want, me, names, now_s, player);
             if let Some(s) = traffic.shared.as_mut() {
                 s.ghost = r.mode == TrafficMode::Ghost;
+                s.set_members(r.members.iter().copied());
             }
         }
     }
@@ -135,7 +138,7 @@ impl Game {
         let (Some(traffic), Some(drive)) = (self.sim.traffic.as_mut(), self.sim.drive.as_ref()) else { return };
         let names: Vec<String> = self.game_data.car_types.iter().map(|t| t.name.clone()).collect();
         let now_s = net.server_time_us() as f64 / 1e6;
-        exchange(net, me, traffic, &drive.world, &names, now_s);
+        exchange(net, me, traffic, &drive.world, &names, now_s, drive.state.position.truncate());
         let Some(s) = traffic.shared.as_mut() else { return };
         if let Some(m) = s.wanted.pop_first()
             && let Some(name) = names.get(usize::from(m))
@@ -186,8 +189,8 @@ mod tests {
             held: vec![TrafficHold { car: 77, player: 2 }],
         };
         assert_eq!(role_of(&r, 1), SharedRole::Owner { group: 4, epoch: 9, held: [77].into() });
-        assert_eq!(role_of(&r, 2), SharedRole::Member { group: 4, epoch: 9, mine: [77].into() });
-        assert_eq!(role_of(&r, 3), SharedRole::Member { group: 4, epoch: 9, mine: BTreeSet::new() });
+        assert_eq!(role_of(&r, 2), SharedRole::Member { group: 4, epoch: 9, mine: [77].into(), others: BTreeSet::new() });
+        assert_eq!(role_of(&r, 3), SharedRole::Member { group: 4, epoch: 9, mine: BTreeSet::new(), others: [77].into() });
         let local =
             TrafficRole { mode: TrafficMode::Local, group: 0, epoch: 1, owner: 0, members: vec![], held: vec![] };
         assert_eq!(role_of(&local, 1), SharedRole::Alone);
