@@ -27,6 +27,7 @@ fn server(world: bool) -> (ob_server::ServerHandle, ServerLink) {
 fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::ServerHandle, ServerLink) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.world = world;
+    s.config.hub = true;
     s.config.traffic = traffic;
     s.max_per_ip = 32;
     let h = s.start().expect("server starts");
@@ -61,6 +62,8 @@ fn game_on_server(tag: &str, link: &ServerLink) -> Game {
 struct Other {
     c: Client,
     me: Option<u32>,
+    /// The names of the world's players the server told this client of.
+    names: Vec<String>,
 }
 
 impl Other {
@@ -69,12 +72,14 @@ impl Other {
         let opts = ClientOptions { build: "test".into(), ..ClientOptions::default() };
         let join =
             WorldJoin { profile: NetProfile { name: "Bo".into(), car: 0, color: 1 }, resume: None, instance: None };
-        Other { c: Client::connect_world(&code, join, opts).expect("client starts"), me: None }
+        Other { c: Client::connect_world(&code, join, opts).expect("client starts"), me: None, names: Vec::new() }
     }
     fn pump(&mut self) {
         for e in self.c.poll_events() {
-            if let ClientEvent::Msg(ServerMsg::Joined { player, .. }) = e {
-                self.me = Some(player);
+            match e {
+                ClientEvent::Msg(ServerMsg::Joined { player, .. }) => self.me = Some(player),
+                ClientEvent::Msg(ServerMsg::World(u)) => self.names.extend(u.players.into_iter().map(|p| p.profile.name)),
+                _ => {}
             }
         }
         if self.me.is_some() {
@@ -466,4 +471,41 @@ fn the_servers_trust_checks_refuse_the_entry_with_their_words() {
         assert!(g.sim.drive.is_none() && g.online_play.net.is_none(), "{tag}: nothing loaded, offline");
         h.stop();
     }
+}
+
+/// One name on one server: the player's profile brought to the server (Choose profile) differs from the online name in
+/// the settings. The Server Lobby's presence list and the shared world's player list both show the profile name, and
+/// the online name is seen nowhere on that server.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_hub_and_the_shared_world_show_the_same_profile_name() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (h, link) = server(true);
+    let mut other = Other::enter(&link);
+    let mut g = game_on_server("one-name", &link);
+    assert_eq!(g.online_play.settings.as_ref().unwrap().name, "Ann");
+    g.fe.online_main.as_mut().unwrap().profile = "ROADRUNNER".into();
+    // The Server Lobby: its presence list holds the profile name.
+    g.act(Action::ServerLobby, MenuKind::OnlineMain).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    let hub_names = |g: &Game| match &g.mode {
+        Mode::Menu(Menu::ServerLobby(l)) => l.players.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    while Instant::now() < end && !hub_names(&g).iter().any(|n| n == "ROADRUNNER") {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    let hub = hub_names(&g);
+    assert!(hub.iter().any(|n| n == "ROADRUNNER") && !hub.iter().any(|n| n == "Ann"), "hub presence: {hub:?}");
+    // The shared world, entered from there: the other player's list of the world has the same name.
+    enter(&mut g, 60, &mut other);
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && !other.names.iter().any(|n| n == "ROADRUNNER") {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    assert!(other.names.iter().any(|n| n == "ROADRUNNER"), "world players: {:?}", other.names);
+    assert!(!other.names.iter().any(|n| n == "Ann"), "the online name must not show: {:?}", other.names);
+    h.stop();
 }
