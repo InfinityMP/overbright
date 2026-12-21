@@ -403,6 +403,16 @@ mod tests {
         ob_assets::tools::map::reload_active();
     }
 
+    /// The test mod "rec-run" written and enabled, and this thread's data hash pinned to that mod alone (as a real
+    /// run of it with `--map-file` has). The in-process game tests share one maps folder and its enabled set, so
+    /// without the pin a mod another test enables between two runs of one test changes the `data=` word of the
+    /// second run's header (the run file then differs from the first for nothing the test is about).
+    #[inline(never)]
+    fn rec_run_mod() {
+        sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash("rec-run")));
+    }
+
     fn simulate(seed: u64, seconds: f32) -> (String, &'static str) {
         simulate_with(seed, seconds, "sim-run", Vec::new(), Vec::new())
     }
@@ -680,7 +690,7 @@ mod tests {
     /// The window's recording (`--record`): a run of `seconds` at `fps` frames a second, with the recorder on
     /// (its file) or off; and the player's car at the end (position, velocity: exact bits).
     fn recorded(fps: f32, seconds: f32, record: bool) -> (String, [u32; 6]) {
-        sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
+        rec_run_mod();
         let mut game = Game::new().unwrap();
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: false, ai: false };
@@ -729,8 +739,9 @@ mod tests {
     /// The window's run of `seconds` at 60 fps, recorded (the drive channels and the hash of every tick) and/or
     /// sending its telemetry to a local port: the run file's text, the lines received, and the player's car at the
     /// end (exact bits).
+    #[inline(never)]
     fn telemetered(seconds: f32, record: bool, send: bool) -> (String, Vec<String>, [u32; 6]) {
-        sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
+        rec_run_mod();
         let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         rx.set_nonblocking(true).unwrap();
         let mut game = Game::new().unwrap();
@@ -822,12 +833,31 @@ mod tests {
         assert_eq!(only, lines, "the same lines with and without the file");
     }
 
+    /// What failed the gate of 2026-12-21: the run file's `data=` word is the hash of the maps folder's enabled mods,
+    /// which every in-process game test shares, so a mod another test enables between two runs of one test changed
+    /// the second file ("the run file is the same with telemetry on and off"). Here that other test is played on
+    /// purpose, between the two runs: the runs of the test mod are the same file all the same.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_mod_enabled_by_another_test_does_not_change_the_run_file() {
+        std::thread::Builder::new().stack_size(64 << 20).spawn(a_mod_enabled_body).unwrap().join().unwrap();
+    }
+
+    fn a_mod_enabled_body() {
+        let (first, _, _) = telemetered(1.0, true, false);
+        sprint_mod_with(&Game::new().unwrap(), "hash-other", Vec::new(), Vec::new());
+        let (second, _, _) = telemetered(1.0, true, false);
+        let data = |t: &str| t.lines().next().unwrap().split(" data=").nth(1).unwrap().split(' ').next().unwrap().to_string();
+        assert_eq!(data(&first), format!("{:016x}", own_data_hash("rec-run")), "the run file has the test mod's own data hash");
+        assert_eq!(first, second, "the same run file with another mod enabled in between");
+    }
+
     /// Telemetry on a file that does not ask for the drive channels still sends them, and leaves the file as it is
     /// without them.
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn telemetry_reads_the_drive_channels_without_putting_them_in_the_file() {
-        sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
+        rec_run_mod();
         let rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         rx.set_nonblocking(true).unwrap();
         let mut texts = Vec::new();
@@ -859,7 +889,7 @@ mod tests {
     /// `ghost` (a run file's text) or without: the written frames and hashes, the player's car at the end (exact
     /// bits), and, after each frame, where the ghost was: (its tick, its position, the race clock).
     fn raced(fps: f32, seconds: f32, ghost: Option<&str>) -> (Vec<String>, [u32; 6], Vec<(u64, Vec3, f32)>) {
-        sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
+        rec_run_mod();
         let mut game = Game::new().unwrap();
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: false, ai: false };
