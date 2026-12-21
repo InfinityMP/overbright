@@ -203,10 +203,20 @@ For a look at what each traffic car sees (0x6148F0's road entries, docs/formats/
 `TRAFH_ENT=1` (this game, a dev-harness build) writes each traffic row's note as the entries probe's
 line of the car's last think (`L<lane> k=<car>:s:off:across:along:closing:side:step:d:x:lateral …
 @<own walk point's place> pt=<record>:<cp>:<metres past it>`, the own entry `*`, players and racers
-as negative ids); `TRAFH_NAT_ENT=1` (the original) writes `L<lane> own=s:off:across tg=s:off:across:closing
+as negative ids); `TRAFH_NAT_ENT=1` (the original) writes `L<lane> own=s:off:across:along tg=s:off:across:closing
 pt=<record>:<cp>:<metres past it>` from the entries the car's last think left (planner at controller
 +0x54) — its own entry and the tracked car's, `off` off the planner's lane as 0x402ED0 reads it. The
 original's poll then reads about half as many samples a second; the statistics are per sample.
+`tools/parity/trafh_waitline.py A B …` compares where the head of each queue stands at the free-roam
+intersections (Obey traffic intersections, under 0.5 m/s): per approach of A's tables, the median place
+along the heading of B's less A's.
+
+In a Quick Race, `TRAFH_NAT_PREGREEN=1` (the original) logs the traffic before the green, from the
+menu keys on (the scene and the countdown pass during them), to `<table>.pregreen`: every poll the game
+clock, the race status and per car `pointer:mode:speed:brake:+0x210` (the driver's brake input car +0x30
+→ +0x214; +0x210 is not known to be the gas). The original's table ends with `# torn action reads N`:
+samples whose action pointer changed between the pointer and the type read (an action switch; the
+freed object's type is not logged, the action column says −1).
 `TRAFH_PLAN=1` (this game) writes each traffic row's note as `st=<steering, degrees> la=<the look-ahead
 point x,y> v*=<the plan's target speed> p=<the plan's first six points> w=<the walk: record:point/lane …>`,
 the driver's view after the car's frame. `TRAFH_NAT_PLAN=1` (the original) writes the same view from each

@@ -105,7 +105,9 @@ impl TrafficLane {
         let step = self.steps[k];
         let id = f.records[step.record].id as i16;
         let road = f.intersections[x].roads.iter().position(|&r| r == id);
-        let d = at - stop_back(f, x, road, step.backward) - STOP_LINE;
+        // The car's own entry's +0x0C: its half length (the entry of the car
+        // itself, heading difference 0: `Entry::along` with k = 1).
+        let d = line_distance(at, stop_back(f, x, road, step.backward), own.half.x);
         // 0x417890: the distance and the time to the line (max(d / v, 0);
         // 0 past it, 99999 standing).
         let time = if d <= 0.0 {

@@ -1295,6 +1295,17 @@ mod tests {
         assert_eq!(spacing(&zones, &table, 3, Vec2::splat(1e6), false, &mut rng), None);
     }
 
+    /// 0x412170 subtracts the car's own road entry's +0x0C (its half
+    /// length) as well as the 12 m: the front of a waiting car, not its
+    /// centre, stops 12 m before the crossing road's edge.
+    #[test]
+    fn wait_line_takes_the_cars_half_length() {
+        assert_eq!(line_distance(40.0, 6.0, 2.25), 40.0 - 6.0 - 12.0 - 2.25);
+        // A car standing with its front on the line: its centre is its half
+        // length further back, so the distance is 0 there.
+        assert_eq!(line_distance(STOP_LINE + 2.25 + 6.0, 6.0, 2.25), 0.0);
+    }
+
     #[test]
     fn crossings_take_turns() {
         let f = RouteFile {
