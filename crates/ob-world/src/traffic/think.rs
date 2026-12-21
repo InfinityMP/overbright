@@ -63,10 +63,25 @@ pub fn traffic_think(
     traffic_stream(world, t, player);
     // The road entries' objects (0x8A2CA4's nodes): the player, the
     // racers and the placed traffic, each with its collision box.
-    let others = traffic_others(t, player, player_half, racers);
+    // The race coordinates (car +0x8FC) 0x6148F0 compares: the player's
+    // and the racers' as the placer reads them, each traffic car's own.
+    let race_coords = road.map(|r| {
+        let me = drag.map(|p| p.coord).or_else(|| coords.map(|c| c.me)).unwrap_or_else(|| r.locate_once(player.position.truncate()));
+        let rs: Vec<f32> = racers
+            .iter()
+            .enumerate()
+            .map(|(k, o)| coords.and_then(|c| c.racers.get(k).copied()).unwrap_or_else(|| r.locate_once(o.position)))
+            .collect();
+        (r, me, rs)
+    });
+    let others = traffic_others(t, player, player_half, racers, race_coords.as_ref().map(|(r, me, rs)| (*r, *me, rs.as_slice())));
     let mut before = vec![(Vec3::ZERO, 0.0); t.cars.len()];
     let mut samples = vec![None; t.cars.len()];
     for (i, (c, before)) in t.cars.iter_mut().zip(&mut before).enumerate() {
+        let race = road.map(|r| c.race_input(r, t.table_key));
+        if let Some(l) = c.lane.as_mut() {
+            l.set_race(race);
+        }
         let lanes =
             TrafficLanes { routes: &t.routes, crossings: &mut t.crossings, clock: t.clock, tick, rng: &mut t.field.rng };
         traffic_car_frame(world, i, c, before, &mut samples[i], &think, &others, lanes, dt);
@@ -564,6 +579,8 @@ fn traffic_lane_think(
         traffic: Some(i),
         human: false,
         id: i,
+        accel: c.state.world_acceleration.truncate(),
+        coord: None,
     });
     c.plan = lane.think(routes, i, c.state.position, speed, &own, crossings, &rest, rng);
     // 0x428720 false (the car past the walk's last point, 0x429E6B
@@ -764,6 +781,7 @@ pub fn traffic_others(
     player: &CarState,
     player_half: Vec2,
     racers: &[ob_sim::ai::traffic::Other],
+    race: Option<(&ob_formats::formats::road_data::RoadRoute, f32, &[f32])>,
 ) -> Vec<ob_sim::ai::traffic::Other> {
     use ob_sim::ai::traffic::Other;
     let me = player.position;
@@ -776,8 +794,10 @@ pub fn traffic_others(
         traffic: None,
         human: true,
         id: usize::MAX,
+        accel: player.world_acceleration.truncate(),
+        coord: race.map(|r| r.1),
     }];
-    others.extend(racers.iter().enumerate().map(|(k, r)| Other { traffic: None, id: usize::MAX - 1 - k, ..*r }));
+    others.extend(racers.iter().enumerate().map(|(k, r)| Other { traffic: None, id: usize::MAX - 1 - k, coord: race.and_then(|x| x.2.get(k).copied()), ..*r }));
     // Only active cars (+0x550, 0x6148F0; see `TrafficCar::active`); a
     // car's own entry is taken from its own state when it is not listed.
     // A shared car another game runs (#864; never offline) is met as a placed one.
@@ -790,6 +810,8 @@ pub fn traffic_others(
         traffic: Some(j),
         human: false,
         id: j,
+        accel: c.state.world_acceleration.truncate(),
+        coord: race.map(|r| c.race_coord(r.0)),
     }));
     others
 }
@@ -919,7 +941,9 @@ pub fn traffic_coast(
         use ob_sim::ai::traffic::{Other, think_slot};
         t.updates += 1;
         let slot = think_slot(t.updates, t.cars.len());
-        let others = traffic_others(t, player, player_half, racers);
+        // Before the green no race coordinates are handed on: every
+        // object passes 0x6148F0's race-coordinate test (the cars stand).
+        let others = traffic_others(t, player, player_half, racers, None);
         for (i, c) in t.cars.iter_mut().enumerate() {
             if c.belt.belt.is_none() {
                 continue;

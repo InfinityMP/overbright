@@ -12,6 +12,8 @@ pub fn traffic_body(car: &Car, state: &CarState) -> ob_sim::ai::traffic::Other {
         traffic: None,
         human: false,
         id: 0,
+        accel: state.world_acceleration.truncate(),
+        coord: None,
     }
 }
 

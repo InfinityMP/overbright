@@ -207,6 +207,9 @@ as negative ids); `TRAFH_NAT_ENT=1` (the original) writes `L<lane> own=s:off:acr
 pt=<record>:<cp>:<metres past it>` from the entries the car's last think left (planner at controller
 +0x54) — its own entry and the tracked car's, `off` off the planner's lane as 0x402ED0 reads it. The
 original's poll then reads about half as many samples a second; the statistics are per sample.
+`TRAFH_LANE_FALLBACK=1` (this game, a dev-harness build) writes a line `TRAFH_LANE_FALLBACK <record id>
+<cp>:<backward> <lane> -> <lane>` to the run's log each time the lane check finds no lane it may change to and
+takes the lane at the car's place (0x428720's fallback, docs/formats/ai.md "Lane request").
 `tools/parity/trafh_waitline.py A B …` compares where the head of each queue stands at the free-roam
 intersections (Obey traffic intersections, under 0.5 m/s): per approach of A's tables, the median place
 along the heading of B's less A's.

@@ -81,6 +81,33 @@ pub struct TrafficLane {
     /// A drag race's traffic (0x89E7D8 / 0x890108): 0x422220 keeps points
     /// under 3 m apart there.
     pub(super) drag: bool,
+    /// In a race, the car's race coordinate and what reads it
+    /// ([`TrafficLane::set_race`]); None in free roam.
+    #[serde(default)]
+    pub(super) race: Option<RaceInput>,
+}
+
+/// A race's traffic car's race coordinate (car +0x8FC, its road locator's
+/// place, 0x5DA227) and what reads it: 0x6148F0 compares it with each
+/// object's (0x5D5CE0: the short way round a circuit, `length` / `loops`),
+/// and in a drag race 0x412500 hands it to the lane table 0x40B110 with the
+/// track's number and direction (track +0x8A, 0x89E7A4).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RaceInput {
+    pub coord: f32,
+    pub length: f32,
+    pub loops: bool,
+    pub track: u32,
+    pub backward: bool,
+}
+
+impl RaceInput {
+    /// 0x5D5CE0: `a` − `b` along the race road, the short way round a
+    /// circuit (as `RoadRoute::difference`).
+    pub fn difference(&self, a: f32, b: f32) -> f32 {
+        let (l, d) = (self.length, a - b);
+        if !self.loops { d } else if d < -l * 0.5 { d + l } else if d > l * 0.5 { d - l } else { d }
+    }
 }
 
 /// Whether a lane (0–9) exists where a control point lies: its record's
@@ -214,6 +241,11 @@ pub(super) const LANE_REACH_NONE: f32 = 99_999.0;
 /// be taken when it reaches this much (m) farther than the car's
 /// (0x40AF30 with 25.0, 0x41C80000).
 pub(super) const LANE_REACH_MORE: f32 = 25.0;
+
+/// 0x412500's reach test for each lane a drag race's change steps through
+/// (0x40AF30 with 0xBDCCCCCD): the next lane may end at most 0.1 m before
+/// the one it leaves.
+pub(super) const DRAG_LANE_SLACK: f32 = -0.1;
 
 /// The lanes a FuturePoint keeps an offset for (+0x04, +0x08..+0x14).
 pub(super) const WALK_LANES: [usize; 5] = [0, 2, 3, 4, 5];
@@ -546,13 +578,18 @@ impl TrafficLane {
         (reach, s)
     }
 
-    /// 0x412500 for a traffic car outside a drag race (verified; the car's
-    /// +0x24 is not 2, so the reach tests apply): lane `to` (2–5) exists
-    /// where the car is (0x40AE90 on its walk point) and either reaches the
-    /// walk's end (0x40AA90: the last point's s at most its reach) or
-    /// reaches at least 25 m (0x41C80000) farther than lane `from`
-    /// (0x40AF30). In a drag race 0x412500 also tests each lane between
-    /// (0x40AF30 with −0.1 and 0x40B110): **not ported**.
+    /// 0x412500 for a traffic car (verified, the decompile; the car's +0x24
+    /// is not 2, so the reach tests apply): lane `to` (2–5) exists where the
+    /// car is (0x40AE90 on its walk point) and either reaches the walk's end
+    /// (0x40AA90: the last point's s at most its reach) or reaches at least
+    /// 25 m (0x41C80000) farther than lane `from` (0x40AF30). In a drag race
+    /// (0x89E7D8 / 0x890108) from a lane the point has, each lane stepped
+    /// through on the way, the target included, must exist, not end more
+    /// than 0.1 m (0xBDCCCCCD) before the lane it leaves (0x40AF30) and pass
+    /// the lane table at the car's race coordinate (0x40B110 with car
+    /// +0x8FC, 0x4125E9; traffic's owner kind is 3, so no 80 m start,
+    /// 0x41263D). Outside the drag tracks 4211–4213 the table refuses
+    /// nothing ([`crate::ai::drag::table_allows`]).
     pub(super) fn lane_allowed(&self, f: &RouteFile, from: usize, to: usize) -> bool {
         let Some(&s0) = self.steps.front() else { return false };
         if !(2..=5).contains(&to) || !has_lane(f, s0, to) {
@@ -560,7 +597,28 @@ impl TrafficLane {
         }
         let (reach, last) = self.lane_reach(f);
         let r = |l: usize| if (2..=5).contains(&l) { reach[l - 2] } else { LANE_REACH_NONE };
-        last <= r(to) || r(to) - r(from) >= LANE_REACH_MORE
+        if !(last <= r(to) || r(to) - r(from) >= LANE_REACH_MORE) {
+            return false;
+        }
+        if !self.drag || !(2..=5).contains(&from) || !has_lane(f, s0, from) {
+            return true;
+        }
+        let mut at = from;
+        while at != to {
+            let next = if to > at { at + 1 } else { at - 1 };
+            let table = self.race.is_none_or(|t| crate::ai::drag::table_allows(t.track, t.backward, at, next, t.coord, false));
+            if !has_lane(f, s0, next) || r(next) - r(at) < DRAG_LANE_SLACK || !table {
+                return false;
+            }
+            at = next;
+        }
+        true
+    }
+
+    /// The car's race coordinate and the race road for the next think (see
+    /// [`RaceInput`]); None in free roam.
+    pub fn set_race(&mut self, race: Option<RaceInput>) {
+        self.race = race;
     }
 
     /// The walk's step from point `i` to the next ([`gap`]); the last

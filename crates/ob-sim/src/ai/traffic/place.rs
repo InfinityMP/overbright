@@ -762,6 +762,7 @@ impl TrafficLane {
                     lead: (0, 0.0),
                     xs: VecDeque::new(),
                     drag: false,
+                    race: None,
                 };
                 t.extend(f, ENTRY_REACH);
                 t.roomed = t.steps.len();
@@ -835,6 +836,7 @@ impl TrafficLane {
             lead: (0, 0.0),
             xs: VecDeque::new(),
             drag: true,
+            race: None,
         };
         t.extend(f, ENTRY_REACH);
         t.roomed = t.steps.len();
@@ -900,6 +902,7 @@ impl TrafficLane {
                 lead: (0, 0.0),
                 xs: VecDeque::new(),
                 drag: true,
+                race: None,
             };
             t.extend(f, ENTRY_REACH);
             t.roomed = t.steps.len();
@@ -998,6 +1001,7 @@ impl TrafficLane {
                 lead: (0, 0.0),
                 xs: VecDeque::new(),
                 drag: false,
+                race: None,
             };
             t.extend(f, ENTRY_REACH);
             t.roomed = t.steps.len();

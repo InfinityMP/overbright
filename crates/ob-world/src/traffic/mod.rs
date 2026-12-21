@@ -90,6 +90,20 @@ impl TrafficCar {
         self.coord.map_or_else(|| road.locate_once(self.state.position.truncate()), |c| c.along)
     }
 
+    /// What this car's next think reads of the race: its race coordinate
+    /// (car +0x8FC, its road locator's place, 0x5DA227; located on the road
+    /// until it has a locator), the road's length and the drag lane
+    /// table's key.
+    pub fn race_input(&self, road: &ob_formats::formats::road_data::RoadRoute, key: (u32, bool)) -> ob_sim::ai::traffic::RaceInput {
+        ob_sim::ai::traffic::RaceInput {
+            coord: self.race_coord(road),
+            length: road.length,
+            loops: road.loops,
+            track: key.0,
+            backward: key.1,
+        }
+    }
+
     /// The frame's relocation (0x604750 → 0x5DA340 on car +0x60): the
     /// locator moves on once the car is its threshold (|Δx| + |Δy|) from
     /// where it was last asked.
@@ -193,6 +207,9 @@ pub struct Traffic {
     /// whether the race set-up's fill (0x6065C0 → 0x42F7A0) has run.
     pub fill_step: f32,
     pub filled: bool,
+    /// The drag lane table's key (track +0x8A, direction 0x89E7A4), which
+    /// 0x412500 hands 0x40B110 with each car's race coordinate in a drag race.
+    pub table_key: (u32, bool),
     /// Paused by a scene (0x4099B0 from the scene start 0x43B930 /
     /// 0x43B9A0): every car inactive (car +0x550 = 0, so World_DrawCars
     /// skips it) and its think off (NIS +0x61, 0x430340) until race state
@@ -279,6 +296,7 @@ impl Traffic {
             updates: 0,
             fill_step,
             filled: false,
+            table_key: (u32::from(track.number), reversed),
             paused: false,
             shared: None,
             pool_cap: None,

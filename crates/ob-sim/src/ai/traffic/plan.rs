@@ -173,14 +173,16 @@ impl TrafficLane {
     /// for k = 1, 2, 3 both lanes k away are tried in that order, and the
     /// first in 2–5 that 0x412500 allows ([`TrafficLane::lane_allowed`]) is
     /// set by 0x4053B0 (the lane only: its offset and rate are kept). With
-    /// none allowed a traffic or human controller (kind 3 or 1) takes the
-    /// lane 0x40F4A0 finds at its place, else lane 2: **not ported** (the
-    /// Lane request's flag is not traced), the car keeps its lane. So a car
+    /// none allowed (the loop's found flag, 0x428AFE / 0x428BB0, still
+    /// clear) a traffic or human controller (kind 3 or 1, 0x428BDC) takes
+    /// the lane 0x40F4A0 finds at its place on the controller's road point
+    /// (+0x0C, its direction byte +0x10; the walk's first point here, as in
+    /// [`standing_lane`]), else lane 2 (0x428C0E–0x428C40, verified). So a car
     /// moves over before the walk enters a record without its lane (record
     /// 492's lane 4 into 672, which has only lane 3). The draw is on the
     /// lane's walk stream (the original's world generator, as the junction
     /// odds; docs/original/rng.md).
-    pub(super) fn lane_check(&mut self, f: &RouteFile) {
+    pub(super) fn lane_check(&mut self, f: &RouteFile, p: Vec2) {
         let Some(&s0) = self.steps.front() else { return };
         let l = s0.lane;
         if !(2..=5).contains(&l) {
@@ -201,6 +203,14 @@ impl TrafficLane {
                     return;
                 }
             }
+        }
+        let c = standing_lane(f, s0, p).unwrap_or(2);
+        #[cfg(feature = "dev-harness")]
+        if std::env::var_os("TRAFH_LANE_FALLBACK").is_some() {
+            eprintln!("TRAFH_LANE_FALLBACK {} {}:{} {l} -> {c}", f.records[s0.record].id, s0.cp, s0.backward);
+        }
+        for s in self.steps.iter_mut() {
+            s.lane = keep_lane(f, *s, c);
         }
     }
 
@@ -275,7 +285,7 @@ impl TrafficLane {
             return None;
         }
         if think {
-            self.lane_check(f);
+            self.lane_check(f, p);
         }
         // The path (0x41D530 → 0x415D50, **verified**): one point per walk
         // point past the car's — the control points' and the 8 m points
