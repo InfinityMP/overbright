@@ -1,24 +1,6 @@
 use crate::*;
 
 impl Game {
-    /// The game's audio for a debug line: the mode, the music context and
-    /// song, the volumes and what the mix holds.
-    #[cfg(feature = "dev-harness")]
-    pub(crate) fn audio_state(&self) -> String {
-        let st = &self.settings;
-        let mix =
-            self.audio.as_ref().map_or(String::new(), |a| format!("song {:?} | {}", a.streams.song(), a.mixer.state()));
-        format!(
-            "{} {:?} scene {} | master {} menu {} game {} | {mix}",
-            flow_mode(&self.mode),
-            self.music_context(),
-            self.sim.scene.is_some(),
-            st.master,
-            st.menu_music,
-            st.game_music
-        )
-    }
-
     /// Whether the game's pause holds Rachel's line and the NIS line
     /// (0x4810F0 → 0x46C8D0, released by 0x481210 → 0x46C930): the pause
     /// menus over a game (UI_Pause, its options, a question over them, any

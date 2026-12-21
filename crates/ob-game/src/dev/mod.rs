@@ -20,12 +20,13 @@ pub(crate) mod util;
 pub(crate) mod audio_capture;
 pub(crate) mod bench;
 pub(crate) mod checks;
+pub(crate) mod commands;
 pub(crate) mod headless;
 pub(crate) mod intro_replay;
 pub(crate) mod misc;
 pub(crate) mod teleport;
 pub(crate) mod traffic_tap;
 // The hooks the game's paths call (`crate::dev_hooks`).
-pub(crate) mod hooks;
+pub mod hooks;
 // The maintainer's private set (saves), read at run time.
 pub(crate) mod private;

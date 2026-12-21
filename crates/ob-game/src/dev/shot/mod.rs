@@ -30,7 +30,7 @@ pub(crate) fn shot(game: &mut Game, screen: &str, out: &str) -> Result<()> {
     // roam in the shower at world clock 162 s (the bench's rain scene).
     if screen == "photo" {
         let dir = ob_menus::frontend::profiles::data_home().join("photo-shot");
-        return photo::photo_check(game, &dir.to_string_lossy(), "explore", Some(out));
+        return super::photo_check::photo_check(game, &dir.to_string_lossy(), "explore", Some(out));
     }
     let screen = if screen == "explore_rain" {
         SHOT_RAIN_CLOCK.store(162f32.to_bits(), std::sync::atomic::Ordering::Relaxed);

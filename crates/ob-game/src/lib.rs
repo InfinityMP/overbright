@@ -76,9 +76,11 @@ pub const BUILD_ID: ob_core::cache::BuildId = ob_core::cache::BuildId::from_hex(
 #[cfg(feature = "mimalloc")]
 mod allocator;
 
+/// The developer harness (`dev-harness` only); the `game` program installs
+/// its hooks (`dev::hooks::table`) at start.
 #[cfg(feature = "dev-harness")]
 #[path = "dev/mod.rs"]
-mod dev;
+pub mod dev;
 #[path = "enh/mod.rs"]
 mod enh;
 #[cfg(feature = "dev-harness")]
@@ -87,7 +89,7 @@ pub(crate) use enh::{mark, photo};
 
 // The dev hooks' facade (stubs without `dev-harness`).
 #[path = "dev_hooks.rs"]
-mod dev_hooks;
+pub mod dev_hooks;
 #[cfg(feature = "dev-harness")]
 pub(crate) use dev::hooks::SHOT_RAIN_CLOCK;
 

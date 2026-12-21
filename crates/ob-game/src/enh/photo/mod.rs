@@ -13,8 +13,6 @@ use ob_sim::photo::{Look, Rig, Row};
 
 mod capture;
 mod ui;
-#[cfg(feature = "dev-harness")]
-pub(crate) use crate::dev::photo_check::photo_check;
 
 /// Photo mode's state (`Game::photo`).
 pub(crate) struct Photo {
