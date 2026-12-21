@@ -138,7 +138,7 @@ and the other players know your name, your car and its look, and what you are do
 
 ## Host a game
 
-1. Start the launcher and open **Settings → Advanced → Online (experimental)**.
+1. Start the launcher and open the **Online** tab at the top of the launcher.
 2. Switch **Online play** on.
 3. Type **Your name** (up to 24 characters).
 4. Set **Mode** to **Host a game**.
@@ -234,7 +234,7 @@ What else to know:
 
 ## Join a game
 
-1. Start the launcher and open **Settings → Advanced → Online (experimental)**.
+1. Start the launcher and open the **Online** tab at the top of the launcher.
 2. Switch **Online play** on and type **Your name**. Names must differ from the other players' names.
 3. Set **Mode** to **Join a game**.
 4. Paste the host's code into **Join code** (Ctrl+V, Shift+Insert or the **Paste** button; spaces and line
@@ -333,8 +333,8 @@ With a server set up:
 
 ## The Online tab: a walk-through
 
-This is the whole way from the main menu to the shared world and back, with Online play on (Settings › Advanced › Online in
-the launcher, or the launcher's Online page; with it off none of this exists and the Online tab is the original's). Each
+This is the whole way from the main menu to the shared world and back, with Online play on (the launcher's Online tab,
+or the game's LAN tab; with it off none of this exists and the game's Online tab is the original's). Each
 step has its own section below.
 
 1. **Online** in the main menu shows "Initializing network ..." (the original's screen), then **Servers**, your own list.
@@ -735,7 +735,7 @@ game's lobby. The game ships no server and no list. The list is the one the laun
 
 ## Verified play: servers and your key
 
-Settings › Advanced › Online (experimental) › **Verified play** is for a server that keeps your time-trial runs and
+The launcher's Online tab › **Servers & keys: Time Trials** (the **Verified play** switch) is for a server that keeps your time-trial runs and
 checks them. It is off by default. With it off (or Online play off) the launcher makes no key, reads no key file and
 opens no connection, and the game is told no server.
 

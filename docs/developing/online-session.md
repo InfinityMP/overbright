@@ -1,6 +1,6 @@
 # One online session, two entries (#745)
 
-A player starts online play from the launcher (Settings → Advanced → Online, then Play) or from the game's LAN tab
+A player starts online play from the launcher (the launcher's Online tab, then Play) or from the game's LAN tab
 (Host Game, Join Game). Both reach the same code and share one session, so a game is never in two lobbies.
 
 ## The pieces

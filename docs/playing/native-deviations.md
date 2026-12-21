@@ -213,7 +213,7 @@ Map mods and the map editor (docs/modding/map-editor.md): with no map mod listed
 are the original's; the editor is reachable only after a start with `--editor`. Mod packs (`mods/order.txt`, docs/modding/asset-format/layering.md) are the same: with no `order.txt`, or no pack switched on, nothing beyond that file is read and the game is the original's.
 
 Online play ([online.md](online.md), experimental): the original's PC online and LAN modes are not there. Overbright's
-own online play is switched on in the launcher (**Settings → Advanced → Online**, off by default). With it off the game
+own online play is switched on in the launcher (the **Online** tab, off by default). With it off the game
 opens no network connection, writes no online file and its pause menus are the original's; with it on, other players'
 cars appear in free roam (render-only: no collisions, never in the simulation), the free-roam pause menu of the host
 gains **Online Race** (a Sprint, Circuit, URL, Street X, Drag or Drift race, with the laps; a Drift race is scored by each game and the results list says "score not checked"), and an online race runs without AI rivals and traffic, each player on a grid slot of its own.

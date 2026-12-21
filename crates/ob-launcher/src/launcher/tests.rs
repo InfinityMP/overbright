@@ -2901,6 +2901,8 @@ fn dev_page() {
     key(&mut a, &fonts, Key::PageNext);
     assert_eq!(a.screen, Screen::Saves);
     key(&mut a, &fonts, Key::PageNext);
+    assert_eq!(a.screen, Screen::Online);
+    key(&mut a, &fonts, Key::PageNext);
     assert_eq!(a.screen, Screen::Dev);
     key(&mut a, &fonts, Key::PageNext);
     assert_eq!(a.screen, Screen::Main, "round to the first page");
@@ -4309,4 +4311,63 @@ fn the_verified_play_states_fit_every_size_and_every_button_can_be_reached() {
             }
         }
     }
+}
+
+/// Every top-bar tab opens its own page, by its page index (`go_page`), by its tab id and by LB / RB (#1083).
+#[test]
+fn each_top_bar_tab_opens_its_page() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let want = [Screen::Main, Screen::Settings, Screen::Mods, Screen::Saves, Screen::Online, Screen::Dev];
+    assert_eq!(super::screens::PAGES.len(), want.len());
+    for (i, (id, _)) in super::screens::PAGES.iter().enumerate() {
+        let mut a = app(&env, &fonts, Screen::Main, 1280, 720, 1.0);
+        a.go_page(i);
+        a.rebuild(&fonts);
+        assert_eq!(a.screen, want[i], "go_page({i})");
+        assert_eq!(a.screen.page(), Some(i));
+        let mut b = app(&env, &fonts, Screen::Main, 1280, 720, 1.0);
+        b.event(&Event::Activate(id));
+        b.rebuild(&fonts);
+        assert_eq!(b.screen, want[i], "the tab {id}");
+    }
+    // RB walks all six pages and comes back to the first.
+    let mut a = app(&env, &fonts, Screen::Main, 1280, 720, 1.0);
+    let mut seen = vec![a.screen];
+    for _ in 0..super::screens::PAGES.len() {
+        key(&mut a, &fonts, Key::PageNext);
+        seen.push(a.screen);
+    }
+    assert_eq!(seen[..6], want);
+    assert_eq!(seen[6], Screen::Main);
+    key(&mut a, &fonts, Key::PagePrev);
+    assert_eq!(a.screen, Screen::Dev);
+}
+
+/// The Online tab: the switch is the first focus stop, Settings › Advanced has no online row, Esc goes to Game, and with
+/// the switch off the page builds nothing that belongs to being on (#1083).
+#[test]
+fn the_online_tab_leads_with_its_switch_and_settings_keeps_no_online_row() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let ids = |a: &App| -> Vec<&'static str> { a.ui.widgets.iter().filter_map(|w| w.id).collect() };
+    let mut a = super::headless::state_app(&env, &fonts, "online-off", 1280, 720, 1.0).unwrap();
+    assert_eq!(a.screen, Screen::Online);
+    assert_eq!(focus(&a), "online_on", "the switch is the first stop");
+    let t = all_text(&a);
+    assert!(t.contains("WHILE IT IS OFF") && t.contains("Experimental"), "{t}");
+    assert!(!ids(&a).iter().any(|i| i.starts_with("vp_") || *i == "online_name"), "{:?}", ids(&a));
+    // Switching on keeps the focus on the switch and grows the page.
+    a.event(&Event::Toggle("online_on"));
+    a.rebuild(&fonts);
+    assert!(a.model.online.on);
+    assert_eq!(focus(&a), "online_on");
+    assert!(ids(&a).contains(&"online_name"));
+    // Esc: back to Game.
+    key(&mut a, &fonts, Key::Escape);
+    assert_eq!(a.screen, Screen::Main);
+    // Advanced keeps no online row and no pointer.
+    let adv = app(&env, &fonts, Screen::Advanced, 1280, 720, 1.0);
+    assert!(!ids(&adv).contains(&"online"));
+    assert!(!all_text(&adv).contains("Online (experimental)"));
 }
