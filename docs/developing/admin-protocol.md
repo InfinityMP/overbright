@@ -393,8 +393,49 @@ No row anywhere holds an address.
 
 `AuditRow::act` and the log's `act` word (`Act::word`): `start`, `stop`, `session-open`, `session-close`,
 `auth-failed`, `key-added`, `key-removed`, `kick`, `mute`, `unmute`, `ban`, `unban`, `undo`, `expire`, `case-note`,
-`case-close`, `state-repair`. The log's format, its hash chain and its anchors are the server's (part L2 of #1079) and
-are not part of the wire.
+`case-close`, `state-repair`. The log's format, its hash chain and its anchors are the server's (below) and are not
+part of the wire.
+
+## The audit log on disk
+
+The server's side, `crates/ob-server/src/admin/audit.rs`. Not part of the wire: the rows reach a client as `AuditRow`.
+
+- **Files.** `admin-audit = FILE` (default `admin-audit.jsonl` beside the state file) names the log; its lines go to one
+  file per UTC month beside it, `admin-audit-2026-12.jsonl`, `admin-audit-2027-01.jsonl`, … (a line's own time picks
+  the month; the log never goes back to an older month's file when the clock does). Files are made with mode 0600 and
+  opened for appending only; a missing folder is made with 0700. Lines are never rewritten. The operator guide suggests
+  `chattr +a` on the files.
+- **A line** is one JSON object, keys in this order, absent values left out:
+  `{"v":1,"seq":42,"time":"2026-12-20T14:03:11.000Z","actor":{"via":"key","key":"<64 hex>","note":"laptop"},
+  "act":"ban","target":{"key":"<64 hex>","fp":"0123-4567-89ab-cdef","name":"Racer"},"scope":"server",
+  "for_secs":604800,"category":"cheating","reason":"impossible lap on Docks sprint","note":"…","case":7,"undo_of":40,
+  "undo_until":"2026-12-20T14:13:11.000Z","affected":1,"prev":"<64 hex>"}`. `actor` is `{"via":"local","uid":1001,
+  "user":"…"}`, `{"via":"key",…}` or `{"via":"server"}`; a target without a key is `{"conn":12,"since_ms":…}` (plus
+  `fp`, `name` when known). Words are `Act::word`, `Scope::word`, `Category::word`. `undone_by` is not stored: a reader
+  fills it in from the later line whose `undo_of` names the action.
+- **The chain.** `seq` counts from 1 without gaps across all files. `prev` is the SHA-256 (64 lowercase hex digits) of
+  the previous line's bytes without the line break; the log's first line has 64 zeros. A month's first line therefore
+  carries the previous month's last hash, and the oldest files may be removed (`admin-audit-retain-months`, default
+  12, 0 keeps all) without breaking the newer ones.
+- **Write-ahead, the rule for every action.** The hub builds the whole line first (including `affected`, counted in the
+  same step), calls `Audit::append`, and changes its state only when that returns `Ok`: the line is then on disk
+  (`fdatasync`). On `Err` the action is refused `AuditFailing` and nothing changes; `Audit::failing` then reports
+  `HealthWarning::AuditWriteFailing` until a write succeeds again. A write that fails halfway (a full disk) is cut back
+  to the last whole line, so the next line still follows the chain.
+- **A torn last line** (power lost during a write; it was never acknowledged, so no action stands on it) is cut off when
+  the log opens, with a warning naming the file and the bytes dropped. If the file cannot be cut (append-only
+  attribute), the log does not open, the server starts and refuses every action until the owner removes the torn bytes.
+- **Anchors.** At every start, every 100th line and once a day (the hub's tick) the server writes
+  `admin audit head SEQ HASH` to its own log (the journal), which a moderator cannot write.
+- **The check** (`AuditVerify`, `ob-server admin audit verify [--from-journal]`) walks every file: each line must read,
+  carry the next `seq` and the hash of the line before (the first line on disk may follow a removed file; seq 1 must
+  carry the zeros), and match any anchor of its seq. An anchor past the newest line means lines were removed from the
+  end. `broken_at` is the first seq whose line is missing, out of place, unreadable or does not follow (an edited line
+  shows at the line after it, or at its own seq when an anchor names it); `checked_to` the last seq that holds. The
+  newest lines after the last anchor are protected by the chain only.
+- **For the hub** (L3): the `Audit` trait (`append`, `failing`, `next_seq`, `head`, `page`, `find`, `all`, `verify`,
+  `tick`), implemented by `AuditLog` (on disk: `AuditLog::open(base)`, `segments`, `prune`) and `MemoryAudit` (tests;
+  `fail = true` makes appends fail). `Anchor::parse_all` reads anchors from journal text.
 
 ## Signed bytes
 
