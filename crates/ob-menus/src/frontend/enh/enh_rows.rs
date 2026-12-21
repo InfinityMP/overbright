@@ -72,6 +72,7 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
         ),
         row(RowId::FreePurge, FREE_PURGE, Kind::Cycle, on_off(e.free_purge)),
         row(RowId::HoodShiftVolume, HOOD_SHIFT_VOLUME, Kind::Cycle, on_off(e.hood_shift_volume)),
+        row(RowId::KeepViewAfterDrift, KEEP_VIEW_AFTER_DRIFT, Kind::Cycle, on_off(e.keep_view_after_drift)),
         row(RowId::PhotoMode, PHOTO_MODE_ROW, Kind::Cycle, on_off(e.photo_mode)),
         row(RowId::SkipMovies, SKIP_MOVIES, Kind::Cycle, on_off(e.skips_movies())),
         row(RowId::SkipTitle, SKIP_TITLE, Kind::Cycle, on_off(e.skips_title())),
@@ -328,6 +329,9 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         }
         RowId::HoodShiftVolume => {
             "Gear shifts sound as loud in the hood view as in the bumper view. Off: the original's mix, where shifts play at about half volume in every view but the bumper one."
+        }
+        RowId::KeepViewAfterDrift => {
+            "After a drift race the camera goes back to the view you had before it. Off: the original, which always switches to the far view after a drift race."
         }
         RowId::PhotoMode => {
             "Adds Photo Mode to the pause menu: a free camera, focus, filters and high-resolution pictures."

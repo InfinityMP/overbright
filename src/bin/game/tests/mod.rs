@@ -249,6 +249,7 @@ mod photo_formats;
 mod outrun_road_gap;
 mod free_purge;
 mod hood_shift_volume;
+mod keep_view_after_drift;
 mod physics_ai;
 mod race_route;
 // A map mod's roads: opponents, traffic and the GPS on an added road.

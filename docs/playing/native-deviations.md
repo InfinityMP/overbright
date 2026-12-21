@@ -144,7 +144,7 @@ Where and when it rains stays the original's.
 | Overlay Scale | 100% | Overlay size |
 | Performance Log (CSV) | Off | Writes frame times to a CSV file |
 
-### 3.6 Gameplay & Accessibility (19)
+### 3.6 Gameplay & Accessibility (20)
 | Option | Default | What it changes |
 |---|---|---|
 | Field Of View | 0 | Degrees added to the player cameras (scene and replay cameras keep theirs) |
@@ -161,6 +161,7 @@ Where and when it rains stays the original's.
 | Traffic Density | Native | More (1.5x) or Dense (2x) free-roam traffic; races keep the original's pool |
 | Hood View Shift Volume | Off | Gear shifts play as loud in the hood view as in the bumper view. The original plays them at about half volume (−6.6 dB) in every view but the bumper one (`enh.hood_shift_volume`) |
 | Free Nitrous Purge | Off | A nitrous shot held with the gas released (the purge: smoke and sound as native) does not use up the tank, for your car only. Gas pressed under 5 mph still drains it, an empty tank still cannot start a purge, and SPRAY SHOW scores as before. Always off in online sessions (`enh.free_purge`) |
+| Keep View After Drift | Off | A fix of the original: after a drift race (free roam or the next race) the camera goes back to the view you had before it. The original puts a drift race on Super Far without keeping your view (0x4FF0CC, career 0x532569) and every later set-up turns Super Far into Far (0x4FF1BF free roam, 0x4FEFE0 / 0x4FF05F / 0x4FF146 / 0x53257E races), so you always come back in the far view. A view you pick during the drift race stays, as native. Other race types never change the view (`enh.keep_view_after_drift`) |
 | Replay Cameras | Native | Extra replay angles and slow-motion steps |
 | Photo Mode in Pause Menu | Off | Adds Photo Mode to the pause menu |
 | Skip Intro Movies | Off | On: the opening movies (EA, THX, the warning screen, the intro) are passed as missing movie files are (0x566250); the title screen still follows unless Skip Title Screen is on (docs/original/start-and-menus.md). Also in the launcher |

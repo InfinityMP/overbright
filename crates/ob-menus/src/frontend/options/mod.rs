@@ -250,6 +250,7 @@ mod tests {
             FREE_PURGE,
             HOOD_SHIFT_VOLUME,
             OUTRUN_ROAD_GAP,
+            KEEP_VIEW_AFTER_DRIFT,
             LOD_FADE,
             KEEP_LOADED,
             TEXTURE_FILTERING,
@@ -694,6 +695,7 @@ mod tests {
                 RowId::TrafficDensity,
                 RowId::FreePurge,
                 RowId::HoodShiftVolume,
+                RowId::KeepViewAfterDrift,
                 RowId::PhotoMode,
                 RowId::SkipMovies,
                 RowId::SkipTitle,
@@ -981,6 +983,103 @@ mod tests {
         assert_eq!(s.players[0].camera, 4);
         s.race_camera(false);
         assert_eq!(s.players[0].camera, 3);
+    }
+
+    /// Native (Keep View After Drift off, the default): the drift race's
+    /// Super Far is not given back as the view before it; Far follows every
+    /// drift race, whatever view the player had (seen under Wine: Hood 1 →
+    /// drift 4 → the next race's set-up 3).
+    #[test]
+    fn native_drift_race_leaves_far_not_the_view_before() {
+        for before in 0..=3 {
+            let mut s = Settings::default();
+            s.players[0].camera = before;
+            s.race_camera(true);
+            assert_eq!(s.players[0].camera, 4);
+            s.race_camera(false);
+            assert_eq!(s.players[0].camera, 3, "view {before}");
+        }
+    }
+
+    /// Keep View After Drift on: the set-up after the drift race (free roam
+    /// or any race) gives back the view before it; a view the player picks
+    /// during the drift race stays (native); a Super Far with no drift race
+    /// before it (a saved 4) still becomes Far; a race that is not a drift
+    /// race leaves the view alone.
+    #[test]
+    fn keep_view_after_drift_gives_the_view_back() {
+        let mut s = Settings::default();
+        s.enh.keep_view_after_drift = true;
+        s.players[0].camera = 1;
+        s.race_camera(false);
+        assert_eq!(s.players[0].camera, 1);
+        s.race_camera(true);
+        assert_eq!(s.players[0].camera, 4);
+        // A drift race again (Restart, the next round): still Super Far, the
+        // view before the first one kept.
+        s.race_camera(true);
+        assert_eq!(s.players[0].camera, 4);
+        s.race_camera(false);
+        assert_eq!(s.players[0].camera, 1);
+        s.race_camera(false);
+        assert_eq!(s.players[0].camera, 1);
+        // Changed during the drift race: that view stays.
+        s.players[0].camera = 0;
+        s.race_camera(true);
+        s.cycle_camera(0, true, true);
+        assert_eq!(s.players[0].camera, 0);
+        s.cycle_camera(0, true, true);
+        assert_eq!(s.players[0].camera, 1);
+        s.race_camera(false);
+        assert_eq!(s.players[0].camera, 1);
+        // A saved Super Far with no drift race before it: Far, as native.
+        let mut t = Settings::default();
+        t.enh.keep_view_after_drift = true;
+        t.players[0].camera = 4;
+        t.race_camera(false);
+        assert_eq!(t.players[0].camera, 3);
+    }
+
+    /// The switch alone changes nothing: off, a sequence of set-ups gives
+    /// the same views as the native rule (4 → 3) step by step.
+    #[test]
+    fn keep_view_after_drift_off_is_native() {
+        let native = |c: u8, drift: bool| match (drift, c) {
+            (true, _) => 4,
+            (false, 4) => 3,
+            (false, c) => c,
+        };
+        let mut s = Settings::default();
+        let mut c = s.players[0].camera;
+        for (i, drift) in [false, true, true, false, false, true, false].into_iter().enumerate() {
+            if i == 3 {
+                s.players[0].camera = 2;
+                c = 2;
+            }
+            s.race_camera(drift);
+            c = native(c, drift);
+            assert_eq!(s.players[0].camera, c, "step {i}");
+        }
+        assert_eq!(s.camera_before_drift, None);
+    }
+
+    /// Keep View After Drift: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by Restore
+    /// Native.
+    #[test]
+    fn keep_view_after_drift_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::KeepViewAfterDrift).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::KeepViewAfterDrift, &mut s, 0, true, false);
+        assert!(s.enh.keep_view_after_drift);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("keep view after drift"));
+        change(RowId::KeepViewAfterDrift, &mut s, 0, false, false);
+        assert!(!s.enh.keep_view_after_drift);
+        s.enh.keep_view_after_drift = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(KEEP_VIEW_AFTER_DRIFT), Some("Keep View After Drift"));
     }
 
     #[test]
