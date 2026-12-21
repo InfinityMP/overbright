@@ -48,6 +48,7 @@ impl Default for Settings {
             keys: DEFAULT_KEYS.map(|k| k.map(String::from)),
             key_labels: Default::default(),
             pad_blocks: Vec::new(),
+            camera_before_drift: None,
             players: [PlayerSettings::default(); 2],
             qr: std::array::from_fn(super::quick_race::QrRecord::new_profile),
             enh: ob_settings::qol::Enhancements::default(),
@@ -166,12 +167,24 @@ impl Settings {
     /// 0x4FF160 (0x526980 with its flag set) and 0x532575 — turns a 4 back
     /// into 3, Far. Under Wine a profile saved with 4 resumed to free roam
     /// with the far view (2026-11-05, docs/notes/parity/world-systems-parity.md).
+    ///
+    /// Keep View After Drift (`enh.keep_view_after_drift`, opt-in, a fix of
+    /// the original, issue #1077): the drift set-up keeps the view it
+    /// replaces, and the next other set-up gives it back instead of Far when
+    /// the view is still Super Far. Off = the rule above, unchanged.
     pub fn race_camera(&mut self, drift: bool) {
+        let keep = self.enh.keep_view_after_drift;
         let p = &mut self.players[0];
         if drift {
+            if keep && p.camera != 4 {
+                self.camera_before_drift = Some(p.camera);
+            }
             p.camera = 4;
-        } else if p.camera == 4 {
-            p.camera = 3;
+        } else {
+            let before = self.camera_before_drift.take();
+            if p.camera == 4 {
+                p.camera = before.filter(|_| keep).unwrap_or(3);
+            }
         }
     }
 
