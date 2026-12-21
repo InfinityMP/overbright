@@ -66,7 +66,18 @@ impl std::fmt::Debug for AdminLink {
 }
 
 /// Why [`AdminLink::connect`] failed, in words for a person.
-fn connect_words(e: &quinn::ConnectionError) -> String {
+fn connect_words(e: &quinn::ConnectionError, pin: &[u8], seen: &tls::SeenCert) -> String {
+    let not_pinned = || {
+        let shown = seen.lock().unwrap_or_else(|e| e.into_inner());
+        match shown.as_ref() {
+            Some(h) => format!(
+                "the server's certificate is not the pinned one: pinned {}, the server showed {}",
+                tls::grouped_hex(pin),
+                tls::grouped_hex(&h[..pin.len().min(h.len())])
+            ),
+            None => format!("the server's certificate is not the pinned one (pinned {})", tls::grouped_hex(pin)),
+        }
+    };
     const NO_APPLICATION_PROTOCOL: u8 = 120;
     match e {
         quinn::ConnectionError::ConnectionClosed(c)
@@ -77,12 +88,12 @@ fn connect_words(e: &quinn::ConnectionError) -> String {
                 .into()
         }
         quinn::ConnectionError::TransportError(t) if t.code.to_string().contains("certificate") => {
-            "the server's certificate is not the pinned one".into()
+            not_pinned()
         }
         e => {
             let w = e.to_string();
             if w.to_ascii_lowercase().contains("certificate") {
-                "the server's certificate is not the pinned one".into()
+                not_pinned()
             } else {
                 w
             }
@@ -94,7 +105,8 @@ impl AdminLink {
     /// Connects to the server at `addr` on the admin ALPN, accepting only a certificate whose SHA-256 starts with
     /// `pin` (the long code's 16 bytes, or all 32), and opens the session's stream. Blocks at most about `wait`.
     pub fn connect(addr: SocketAddr, pin: &[u8], wait: Duration) -> Result<AdminLink, NetError> {
-        let cfg = tls::admin_client_config(pin)?;
+        let (cfg, seen) = tls::admin_client_config(pin)?;
+        let pin_owned = pin.to_vec();
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let handle = rt.handle().clone();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
@@ -115,7 +127,7 @@ impl AdminLink {
             let connecting = endpoint.connect(addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
             let conn = match tokio::time::timeout(wait, connecting).await {
                 Ok(Ok(c)) => c,
-                Ok(Err(e)) => return Err(NetError::Connect(connect_words(&e))),
+                Ok(Err(e)) => return Err(NetError::Connect(connect_words(&e, &pin_owned, &seen))),
                 Err(_) => return Err(NetError::Connect("the server did not answer in time".into())),
             };
             let cert = crate::pake::peer_cert(&conn).ok_or_else(|| NetError::Tls("no certificate".into()))?;

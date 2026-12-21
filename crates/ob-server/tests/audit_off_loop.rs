@@ -176,9 +176,9 @@ fn a_slow_audit_log_holds_up_the_admin_not_the_players() {
     let line = lines.iter().find(|r| r.seq == done.action).expect("the mute's line");
     assert_eq!(line.act, ob_net_proto::admin::Act::Mute);
     assert_eq!(mutes.len(), 1, "the mute holds once written");
-    // Lines stay in order: session-open, then the mute.
+    // Lines stay in order: start, session-open, then the mute.
     let acts: Vec<_> = lines.iter().map(|r| r.act).collect();
-    assert_eq!(&acts[..2], &[ob_net_proto::admin::Act::SessionOpen, ob_net_proto::admin::Act::Mute], "{acts:?}");
+    assert_eq!(&acts[..3], &[ob_net_proto::admin::Act::Start, ob_net_proto::admin::Act::SessionOpen, ob_net_proto::admin::Act::Mute], "{acts:?}");
     assert!(lines.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     ann.poll();
     bob.poll();

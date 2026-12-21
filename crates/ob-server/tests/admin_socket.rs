@@ -331,3 +331,51 @@ fn an_unsafe_folder_keeps_the_socket_closed() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_folder_that_was_there_is_checked_and_never_changed() {
+    use ob_server::admin::socket::{Group, check_existing_folder, fit_problem, open};
+    use std::os::unix::fs::MetadataExt;
+    let dir = scratch("keep");
+    let gid = unsafe { libc::getegid() };
+    let group = Group { name: "mine".into(), gid };
+    let mode_of = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+    let mut c = cfg(&dir);
+    c.group = Some(group.clone());
+    // A folder of the operator's own (0700: the group cannot enter it) with admin-group: refused with what to set,
+    // and left exactly as it was.
+    let folder = c.path.parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let e = open(&c).err().expect("refused");
+    assert!(e.contains("was there before") && e.contains("chmod 750"), "{e}");
+    assert_eq!(mode_of(&folder), 0o700, "the folder's mode is not touched");
+    assert!(!c.path.exists());
+    // The start itself says the same, before anything runs.
+    assert!(check_existing_folder(&c).unwrap_err().contains("chmod 750"));
+    // Set as the words say: it opens, and the folder keeps what the operator gave it.
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o750)).unwrap();
+    assert!(check_existing_folder(&c).is_ok());
+    let s = open(&c).expect("fits");
+    assert_eq!(mode_of(&folder), 0o750);
+    assert_eq!(std::fs::metadata(&folder).unwrap().gid(), gid);
+    assert_eq!(mode_of(&c.path), 0o660, "the socket's own mode is as designed");
+    drop(s);
+    // Another group than the folder's: the words name the chgrp. (No other group can be made here: the check is pure.)
+    let why = fit_problem(&c, &folder, 0o750, gid + 1).expect("another group");
+    assert!(why.contains("chgrp mine") && why.contains("chmod") == false, "{why}");
+    // With a watch group the folder must let everybody in.
+    let mut w = c.clone();
+    w.watch_group = Some(Group { name: "watch".into(), gid });
+    assert!(fit_problem(&w, &folder, 0o750, gid).unwrap().contains("chmod 711"));
+    assert!(fit_problem(&w, &folder, 0o711, gid).is_none());
+    // No group: nothing is asked of an existing folder.
+    assert!(fit_problem(&cfg(&dir), &folder, 0o700, gid + 1).is_none());
+    // A folder the server makes itself gets the group and 0750.
+    let fresh = SocketConfig { path: dir.join("made").join("admin.sock"), ..c.clone() };
+    let s = open(&fresh).expect("made");
+    assert_eq!(mode_of(fresh.path.parent().unwrap()), 0o750);
+    assert_eq!(std::fs::metadata(fresh.path.parent().unwrap()).unwrap().gid(), gid);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}

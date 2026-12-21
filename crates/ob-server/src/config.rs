@@ -57,6 +57,7 @@ pub const VALUE_KEYS: &[&str] = &[
     // The admin's state and limits (#1079).
     "admin-state",
     "admin-audit",
+    "admin-audit-retain-months",
     "admin-undo-minutes",
     "admin-actions-per-minute",
     "admin-actions-per-hour",
@@ -190,6 +191,26 @@ pub fn admin_remote_line(remote: Option<&crate::admin::remote::RemoteConfig>) ->
             };
             format!("admin key way: on, {} key(s) in {}, {from}", r.keys.keys.len(), r.keys.path.display())
         }
+    }
+}
+
+/// The certificate pin an operator gives `ob-server admin --remote HOST:PORT --pin …` (#1079), in the grouped form
+/// `ob_admin::client::parse_pin` reads. `None`: the server's certificate is not known yet.
+pub fn admin_pin_line(fingerprint: Option<&[u8; ob_net::FINGERPRINT_LEN]>) -> String {
+    match fingerprint {
+        Some(fp) => format!(
+            "admin pin: {} (the certificate's fingerprint: operators on the key way give it to ob-server admin --pin)",
+            ob_net::grouped_hex(fp)
+        ),
+        None => "admin pin: not known yet (no identity file there: a new certificate is made at each start, and the start prints its pin; give identity = FILE to keep one)".to_string(),
+    }
+}
+
+/// The `--check-config` line of the audit retention (#1079).
+pub fn admin_retain_line(months: u32) -> String {
+    match months {
+        0 => "admin audit retention: keeps every month's file (admin-audit-retain-months = 0)".to_string(),
+        n => format!("admin audit retention: month files older than {n} month(s) are removed (admin-audit-retain-months = {n}; 0 keeps them all)"),
     }
 }
 

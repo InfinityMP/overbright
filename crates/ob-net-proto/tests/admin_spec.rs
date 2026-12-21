@@ -492,6 +492,7 @@ fn vectors() -> Vec<V> {
         refused("refused-no-such-case", AdminRefusal::NoSuchCase, W::default().u(16)),
         refused("refused-no-reports", AdminRefusal::NoReports, W::default().u(17)),
         refused("refused-audit-failing", AdminRefusal::AuditFailing, W::default().u(18)),
+        refused("refused-invalid-length", AdminRefusal::Invalid { field: BadField::Length }, W::default().u(19).u(0)),
         down("down-status", AdminDown::Status { id: 1, health: health() }, W::default().u(2).u(1).w(health_w())),
         down(
             "down-sessions",
@@ -751,9 +752,10 @@ fn refusal_index(r: &AdminRefusal) -> usize {
         AdminRefusal::NoSuchCase => 16,
         AdminRefusal::NoReports => 17,
         AdminRefusal::AuditFailing => 18,
+        AdminRefusal::Invalid { .. } => 19,
     }
 }
-const REFUSALS: usize = 19;
+const REFUSALS: usize = 20;
 
 fn event_index(e: &AdminEvent) -> usize {
     match e {
@@ -955,6 +957,7 @@ fn the_spec_lists_every_message_refusal_and_update() {
         "NoSuchCase",
         "NoReports",
         "AuditFailing",
+        "Invalid",
         // Live updates.
         "Joined",
         "Left",
@@ -1321,4 +1324,45 @@ fn words_round_trip_and_kick_text_is_room_protocol_text() {
         AdminRefusal::InFile { file: FileKind::BanFile, line: 12 }.words(),
         "This entry is in your ban file, line 12; remove it there."
     );
+}
+
+#[test]
+fn an_open_session_answers_a_value_out_of_range_instead_of_ending() {
+    let reason = Reason { category: Category::Abuse, text: "spam in chat".into() };
+    let target = Target::Key([7; 32]);
+    let frame = |m: &AdminUp| postcard::to_stdvec(m).unwrap();
+    let open = |m: &AdminUp| decode_up_open(&frame(m), MAX_FRAME).unwrap();
+    let refuse = |id, why| UpFrame::Refuse { id, why };
+    // 40 days is over what a mute may be: the limit named, as for a role's ceiling.
+    let long = AdminUp::Mute { id: 5, target: target.clone(), for_secs: 40 * 86_400, reason: reason.clone() };
+    assert_eq!(decode_up(&frame(&long), MAX_FRAME), Err(DecodeError::Invalid("mute length")));
+    assert_eq!(open(&long), refuse(Some(5), AdminRefusal::TooLong { max_secs: MAX_MUTE_SECS }));
+    let short = AdminUp::Mute { id: 6, target: target.clone(), for_secs: 5, reason: reason.clone() };
+    assert_eq!(open(&short), refuse(Some(6), AdminRefusal::Invalid { field: BadField::Length }));
+    let ban = AdminUp::Ban {
+        id: 7,
+        target: target.clone(),
+        scope: Scope::Server,
+        for_secs: Some(400 * 86_400),
+        reason: reason.clone(),
+    };
+    assert_eq!(open(&ban), refuse(Some(7), AdminRefusal::TooLong { max_secs: MAX_BAN_SECS }));
+    let no_reason = AdminUp::Kick { id: 8, target, reason: Reason { category: Category::Abuse, text: "x".into() } };
+    assert_eq!(open(&no_reason), refuse(Some(8), AdminRefusal::Invalid { field: BadField::Reason }));
+    assert_eq!(open(&AdminUp::Sessions { id: 9, from: 0, n: 0 }), refuse(Some(9), AdminRefusal::Invalid { field: BadField::Page }));
+    assert_eq!(
+        open(&AdminUp::Subscribe { id: 10, topics: 0x80 }),
+        refuse(Some(10), AdminRefusal::Invalid { field: BadField::Topics })
+    );
+    let note = AdminUp::CaseNote { id: 11, case: 1, text: String::new(), close: false };
+    assert_eq!(open(&note), refuse(Some(11), AdminRefusal::Invalid { field: BadField::Text }));
+    // A valid message passes; what is not a message at all is still an error (the session ends).
+    assert_eq!(open(&AdminUp::Status { id: 1 }), UpFrame::Msg(AdminUp::Status { id: 1 }));
+    assert_eq!(decode_up_open(&[0xff, 0xff], MAX_FRAME), Err(DecodeError::Malformed));
+    let mut trailing = frame(&AdminUp::Status { id: 1 });
+    trailing.push(0);
+    assert_eq!(decode_up_open(&trailing, MAX_FRAME), Err(DecodeError::Trailing));
+    for r in [AdminRefusal::Invalid { field: BadField::Length }, AdminRefusal::Invalid { field: BadField::Page }] {
+        assert!(!r.words().is_empty() && r.validate().is_ok());
+    }
 }

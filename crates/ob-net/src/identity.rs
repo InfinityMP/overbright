@@ -31,14 +31,24 @@ impl ServerIdentity {
     /// The identity kept in `path`, or a new one written there (readable by its owner only on Unix) when the file is not
     /// there. A server that keeps its identity keeps its join code.
     pub fn load_or_create(path: &std::path::Path) -> Result<Self, NetError> {
-        match std::fs::read(path) {
-            Ok(bytes) => Self::from_bytes(&bytes)
-                .ok_or_else(|| NetError::Tls(format!("{}: not an identity file", path.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        match Self::read(path)? {
+            Some(id) => Ok(id),
+            None => {
                 let id = Self::generate()?;
                 write_private(path, &id.to_bytes())?;
                 Ok(id)
             }
+        }
+    }
+
+    /// The identity kept in `path`, if the file is there; nothing is made (`ob-server --check-config`). `Ok(None)`: no
+    /// such file.
+    pub fn read(path: &std::path::Path) -> Result<Option<Self>, NetError> {
+        match std::fs::read(path) {
+            Ok(bytes) => Self::from_bytes(&bytes)
+                .map(Some)
+                .ok_or_else(|| NetError::Tls(format!("{}: not an identity file", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
