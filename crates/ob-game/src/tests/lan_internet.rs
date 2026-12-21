@@ -328,9 +328,13 @@ fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
     assert_eq!(lobby(&guest).rows.len(), 1, "{:?}", lobby(&guest).notice);
     key(&mut guest, Key::Right);
     key(&mut guest, Key::Right); // the focus on Refresh
+    // A fixed number of looks, not "as many as fit in 35 s": each look waits at least 7 s of the server's own real
+    // clock (its hello timeout cannot be simulated), so six looks always span 42 s however slow the machine is. Counting
+    // looks inside a wall-clock window made a loaded machine fit fewer than five.
+    const LOOKS: usize = 6;
     let start = Instant::now();
     let mut looks = 0;
-    while start.elapsed() < Duration::from_secs(35) {
+    while looks < LOOKS {
         settle(&mut guest, 7000);
         settle(&mut host, 0);
         key(&mut guest, Key::Accept); // Refresh
@@ -339,7 +343,7 @@ fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
         assert!(lobby(&guest).notice.is_none() && guest.online_play.browse.is_none(), "the look-up's connection is closed");
         looks += 1;
     }
-    assert!(looks >= 5);
+    assert!(start.elapsed() >= Duration::from_secs(35), "the browse outlived the server's hello timeout many times over");
     assert!(host.online_play.net.as_ref().is_some_and(|n| matches!(n.link, ob_online::net::Link::Online)), "the room lived on");
     host.online_session_leave();
     TEST_DISCOVERY.with(|c| c.set(None));
