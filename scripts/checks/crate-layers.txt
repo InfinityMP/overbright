@@ -267,6 +267,7 @@ package ob-render
 package ob-menus
 package ob-launcher
 package ob-online
+package ob-game
 package nfsu2
 package ob-studio
 package ob-studio-gui
@@ -301,6 +302,8 @@ forbid ob-server wgpu winit cpal egui
 forbid ob-presence wgpu winit cpal egui
 # The game's online client: no editor (its window, GPU and audio crates come only through ob-menus, for the online text table).
 forbid ob-online egui
+# The game program as a library (src/bin/game.rs is its `main`): no editor.
+forbid ob-game egui
 forbid nfsu2 egui
 forbid ob-studio egui nfsu2
 forbid ob-studio-gui nfsu2

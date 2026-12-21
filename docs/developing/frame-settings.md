@@ -23,7 +23,7 @@ state was stepped with (see "A tick's settings and a frame's").
   HDR only where supported, ...). Derived values are methods
   (`msaa_override`, `road_reflection_size`, `scene_size`, `output_size_or`,
   `rt_reflections`, `supported_msaa`).
-* **`sim::TickSettings`** (`src/bin/game/sim/tick_settings.rs`): what a tick
+* **`sim::TickSettings`** (`crates/ob-game/src/sim/tick_settings.rs`): what a tick
   reads after the world update: the switches, Particles, Sparks & Fire,
   Motion Blur's tier, the weather rows, Wet Road Interaction, LOD Fade and the
   pop-in fixes, the rows the Enhanced effects' tick steps with (Rain Detail,

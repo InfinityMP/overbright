@@ -5,7 +5,7 @@
 # container (a "cone" router keeps a game's port for every destination, a "symmetric" one picks a new port per
 # destination); a public network segment holds the host and the slot for the rendezvous / relay (a UDP echo today).
 # The Windows client runs under Wine in a container of its own (the wine image: the host image plus WineHQ and Xvfb),
-# behind a router like the Linux clients (#709). Every game is the developer harness's `--flow online` (src/bin/game/dev/flow/online.rs): the host waits for
+# behind a router like the Linux clients (#709). Every game is the developer harness's `--flow online` (crates/ob-game/src/dev/flow/online.rs): the host waits for
 # the others, picks a race (OB_ONLINE_MODE, default sprint), all are held for the server's go time, an AI driver takes
 # each car to the finish, and each writes a report when the results arrive.
 #
@@ -1066,7 +1066,7 @@ START
 }
 
 # ---- the Online tab on a server (#775) ---------------------------------------------------------------------------------
-# ob-server with the shared world on the public network (.20); four games (`--flow server-world`, src/bin/game/dev/flow/server_world.rs)
+# ob-server with the shared world on the public network (.20); four games (`--flow server-world`, crates/ob-game/src/dev/flow/server_world.rs)
 # each in a container: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile),
 # game 3 behind another cone router (120 fps), game 4 on the public network (200 fps, the one that sees the server go).
 # The games key the Online tab as a player does and report each step (OB_SW_REPORT). The address they type is the test
@@ -1181,7 +1181,7 @@ run_server_world() {
 # ---- challenges and boards on one server (#781, #991) ---------------------------------------------------------------------
 # ONE ob-server process answers the lobby, the shared world, the challenges and the rankings on one address (`--store` and
 # `--game-dir` beside `--world --hub`); four games as in server-world (`--flow server-world` with OB_SW_CHALLENGE=1,
-# src/bin/game/dev/flow/server_world.rs `boards_phase` and `challenge_phase`): game 1 behind a cone router at 30 fps,
+# crates/ob-game/src/dev/flow/server_world.rs `boards_phase` and `challenge_phase`): game 1 behind a cone router at 30 fps,
 # game 2 behind a symmetric one at 200 fps, game 3 behind another cone one at 60 fps, game 4 on the public network at 120.
 # (`--traffic local`: the games stand about for minutes, and shared traffic's removal of a game in a group, #864's open
 # finding, would end this case's world for a reason that is not its subject.) The server's store holds three seeded times for one trial (ob-rv-probe seed-board, before the server starts). Every game
@@ -1289,7 +1289,7 @@ run_server_challenge() {
 }
 
 # ---- shared traffic with four real games (#864) --------------------------------------------------------------------------
-# ob-server with the shared world and four games (`--flow server-world` with OB_SW_TRAFFIC, src/bin/game/dev/flow/server_world.rs
+# ob-server with the shared world and four games (`--flow server-world` with OB_SW_TRAFFIC, crates/ob-game/src/dev/flow/server_world.rs
 # `traffic_phase`), the same network as server-world: game 1 behind a cone router (30 fps), game 2 behind a symmetric one (60 fps),
 # game 3 behind another cone one (120 fps), game 4 on the public network (200 fps). The games enter the world one after the other
 # (game 1 first: the owner; game 4 late) and record the traffic cars they send and receive (dev::traffic_tap, trace.txt).

@@ -22,6 +22,8 @@ depends ob-map
 depends ob-menus
 # ob-online names no parser; it needs ob-formats for the parts table's plain type (part_data::PartDb) a car's look is read against
 depends ob-online
+# ob-game (the game program as a library) names no parser either; it needs ob-formats for the plain data types and the name hash
+depends ob-game
 depends ob-render
 depends ob-sim
 depends ob-world

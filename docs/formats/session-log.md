@@ -3465,7 +3465,7 @@ docs/native-fixes/N-FE-1.tsv; tests in `crates/ob-menus/src/frontend/native_fe_t
 ## Native front-end fixes, part 2 (2026-11-12; **verified** from SPEED2.EXE)
 
 What part 1 left plus the Wine answers. One row per fix in
-docs/native-fixes/N-FE-2.tsv; tests in `src/bin/game/tests/native_fe_part2.rs`,
+docs/native-fixes/N-FE-2.tsv; tests in `crates/ob-game/src/tests/native_fe_part2.rs`,
 `native_dialogs.rs`, `crates/ob-menus/src/frontend/native_fe_part2_tests.rs`, `hud/tests.rs`.
 
 * **Custom Gauges purchase** (UI_CustomHUDOverlay handler 0x563D10). The
@@ -3532,7 +3532,7 @@ docs/native-fixes/N-FE-2.tsv; tests in `src/bin/game/tests/native_fe_part2.rs`,
 ## Front end on the real-time clock (2026-11-12; **traced** from SPEED2.EXE)
 
 One row per item in docs/native-fixes/FE-3.tsv; tests in
-`src/bin/game/tests/fe_real_time_clock.rs`, `game_clock::tests::real_clock_timer_arithmetic`,
+`crates/ob-game/src/tests/fe_real_time_clock.rs`, `game_clock::tests::real_clock_timer_arithmetic`,
 `frontend::widgets::help_bar::real_time_clock_tests`, `audio::trax::caption::real_time_clock_tests`.
 
 * **Menu timers on the real-time clock 0x8651A8**: LAN's search, the

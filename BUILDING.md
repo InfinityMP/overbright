@@ -40,7 +40,7 @@ cargo build --release --features dev-harness --bins --examples
   `crates/ob-studio-gui`, a default workspace member: the commands above build it too, and `cargo build
   --release -p nfsu2` leaves it out (the game itself never links its UI library, egui).
 - The **developer harness** (`--shot`, `--selftest`, `--flow`, `--bench`, `--playthrough`, the parity and
-  audio-capture modes; `src/bin/game/dev/`) is the Cargo feature `dev-harness`, off by default. A build
+  audio-capture modes; `crates/ob-game/src/dev/`) is the Cargo feature `dev-harness`, off by default. A build
   without it is the shipping game and answers those flags with a usage error
   (`scripts/checks/release_check.sh` checks that). The tests and the checks build with the feature.
 - `--no-default-features` builds with the system allocator instead of mimalloc;

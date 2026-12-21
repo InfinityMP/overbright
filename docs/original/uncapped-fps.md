@@ -163,7 +163,7 @@ it never runs at all. So the clone's world no longer follows the display:
   shorter than one update between two updates is not seen by the held-key
   read (the same as the original (choice: the design decision of this page)'s once-a-frame polling at 60 fps).
 * **The harness on the tick cadence** (2026-11-12;
-  `src/bin/game/dev/ticks.rs`): `--shot`, `--selftest`, `--flow`,
+  `crates/ob-game/src/dev/ticks.rs`): `--shot`, `--selftest`, `--flow`,
   `--playthrough` and the game's tests step the world only by ticks, as the
   window does. `Game::advance_ticks(n)` takes n ticks (each at the rate the
   state picks, its dt the tick clock's next: `TickClock::begin`/`tick`);
@@ -503,7 +503,7 @@ scene step) themselves, and a shot's still runs `draw_garage` =
 `garage_scene_tick` + `render_garage` at its own request time. `rate::drawn`
 no longer runs the map or the garage's request (both on the tick).
 
-**Tests** (src/bin/game/tests/fe_ticks.rs): the garage scripted (a body
+**Tests** (crates/ob-game/src/tests/fe_ticks.rs): the garage scripted (a body
 shop list, the Hydraulics list with a level-2 part pumping) at 30 / 60 /
 120 / 200 Hz and jittered, drawn every frame: the same front-end state
 (hovers, garage request and FE state, the scene's car, hydraulics, poses
@@ -515,7 +515,7 @@ at every rate.
 ## Tick snapshots (2026-11-12)
 
 The draw is a function of two captured tick states and α
-(`src/bin/game/render/snapshot.rs`):
+(`crates/ob-game/src/render/snapshot.rs`):
 
 * **Capture** (`Game::capture_tick`, at the end of every tick in
   `advance_tick`; "use, then step": S_n holds what tick n's frame draws
@@ -612,7 +612,7 @@ The draw is a function of two captured tick states and α
 ## Draw clocks (2026-11-13)
 
 Every time value a shader or a draw-side animation reads is the tick
-snapshots' blended by α (`src/bin/game/render/clocks.rs`):
+snapshots' blended by α (`crates/ob-game/src/render/clocks.rs`):
 
 | clock (`DrawClocks`) | tick value (`TickClocks`, in `TickSnapshot::clocks`) | readers |
 |---|---|---|
@@ -739,7 +739,7 @@ Rate"). At 60 fps a frame is a tick, so:
 
 The Enhanced effects that simulate or accumulate step once per tick, from
 the tick's own state, in the tick hook `Game::enh_fx_tick`
-(src/bin/game/render/enh/fx_tick.rs, called at the end of `Game::update`,
+(crates/ob-game/src/render/enh/fx_tick.rs, called at the end of `Game::update`,
 so the window's ticks and the harness's spans step them alike); a drawn frame reads what the ticks left and applies
 the ticks' commits to its GPU caches in order. Before, each stepped in the
 draw (keyed on the drawn frame, its blended poses, its camera or its
@@ -816,7 +816,7 @@ reads what it read.
 
 Clone-only (opt-in enhancements; the Original preset reads none of it).
 Library half `crates/ob-render/src/render/enh/tick_views.rs`, game half
-`src/bin/game/render/enh/tick_views.rs`.
+`crates/ob-game/src/render/enh/tick_views.rs`.
 
 * **Tick views.** Each tick's end records (tick index `GameClock::tick`,
   the game clock's seconds, the world clock, the drive's camera) in a ring
@@ -958,7 +958,7 @@ The front end's garage (GarageMain's scene under the menus: the showroom,
 the crib, the shops, the car lots) steps on the tick
 (`garage_tick`) and is drawn by `render_garage` with its own camera. Its
 tick state now has a snapshot beside the world view's
-(`TickSnapshot::garage`, `src/bin/game/garage/snapshot.rs`):
+(`TickSnapshot::garage`, `crates/ob-game/src/garage/snapshot.rs`):
 
 * **Capture** (`Game::capture_garage`, in `capture_tick` and, before
   each tick, `refresh_snapshot`): `GarageSnapshot` = the view as drawn at
@@ -1041,7 +1041,7 @@ scene moves the car); `shop_and_dyno_scenes_drive_the_car_like_the_original`
 ## Native visuals on ticks (2026-11-13)
 
 The original's per-frame visuals step once per tick (`Game::visuals_tick`
-at the end of `Game::step`, `src/bin/game/render/visuals.rs`), at the
+at the end of `Game::step`, `crates/ob-game/src/render/visuals.rs`), at the
 camera the tick's frame draws with (photo mode's swapped in as the frame
 swaps it), on the ticks whose frame draws them: the world's scene
 (`world_under` without a garage request, or the tuning menus over the
@@ -1085,7 +1085,7 @@ from the listing).
 The light-streak buffer C (decay by (120, 90, 170)/255, the glow sprites,
 then the overbright pass's A × the level's add factor, 0x5CBB10 /
 0x5CCB9A) commits once per **tick**, not once per drawn frame
-(`src/bin/game/render/streak.rs`; the commit-only chain
+(`crates/ob-game/src/render/streak.rs`; the commit-only chain
 `PostFx::commit_tick` in `crates/ob-render/src/render/native/post/mod.rs`). The original runs
 the streak pass once per loop iteration, the scene loop's 1/30 s
 iterations included, so at 60 fps commit n is a function of tick n's frame

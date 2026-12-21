@@ -9,12 +9,12 @@
 #   outside test code (`*_tests.rs`, `tests.rs`, `tests/`, a `#[cfg(test)]` module: tests set the store up),
 #   on a line not in scripts/checks/layering-allow.txt (`<rule><TAB><file><TAB><trimmed text><TAB><reason>`,
 #   rule `enh`, `qol` or `state`; the hits left, each with why; a fixed one is taken off it).
-# The game binary's production modules (src/bin/game.rs and src/bin/game/** outside dev/, tests/ and the
+# The game's production modules (src/bin/game.rs and crates/ob-game/src/** outside dev/, tests/ and the
 # `tests.rs` test modules, whose `mod tests;` must sit under a `#[cfg(...test...)]`) must not
 #   3. name the developer harness (`dev::` paths, `mod dev;`) outside `#[cfg(feature = "dev-harness")]`
 #      (or `#[cfg(all(test, feature = "dev-harness"))]`) on the item itself (the shipping
 #      binary leaves the harness out; the game's paths call it through `dev_hooks`).
-# The simulation's session (src/bin/game/sim/session/**: `Session::step`, docs/developing/sim-session.md) must not
+# The simulation's session (crates/ob-game/src/sim/session/**: `Session::step`, docs/developing/sim-session.md) must not
 #   4. reach the game, the renderer, the audio, the window, the HUD or the front end (rule 4 below).
 # Render code (crates/ob-render/src/render/** and crates/ob-assets/src/render/** and crates/ob-sim/src/render/**, docs/developing/frame-settings.md) must not
 #   5. add a global settings read: a `qol::` path or `RenderOptions::in_force(` (the frame's settings come in
@@ -33,7 +33,7 @@ fail=0
 # it (`#[...]`, skipping `#[path ...]`) include the feature's cfg.
 game=()
 [ -f src/bin/game.rs ] && game+=(src/bin/game.rs)
-[ -d src/bin/game ] && while IFS= read -r f; do game+=("$f"); done < <(find src/bin/game -name '*.rs' -not -path 'src/bin/game/dev/*' -not -path 'src/bin/game/tests/*' -not -name tests.rs | sort)
+[ -d crates/ob-game/src ] && while IFS= read -r f; do game+=("$f"); done < <(find crates/ob-game/src -name '*.rs' -not -path 'crates/ob-game/src/dev/*' -not -path 'crates/ob-game/src/tests/*' -not -name tests.rs | sort)
 if [ ${#game[@]} -gt 0 ]; then
   hits=$(awk '
     FNR == 1 { gated = 0 }
@@ -56,7 +56,7 @@ if [ ${#game[@]} -gt 0 ]; then
     fail=1
   fi
 fi
-# Rule 4: the simulation's session (src/bin/game/sim/session/** and crates/ob-world/src/session/**) must not reach the game, the renderer,
+# Rule 4: the simulation's session (crates/ob-game/src/sim/session/** and crates/ob-world/src/session/**) must not reach the game, the renderer,
 # the audio, the window, the HUD or the front end. It names `Game`/`Mode`/`Menu` nowhere, does not glob-import the
 # crate root (`use crate::*` re-exports all of them), names no game-binary glue module (`crate::audio`,
 # `crate::render`, `crate::hud_glue`, `crate::menus`, `crate::shell`, `crate::input`, `crate::garage`, `crate::ui`,
@@ -65,7 +65,7 @@ fi
 # `Window`, `Hud`, `HudState`, `FeState`, no `wgpu::` / `winit::`, no `nfsu2::audio` and no
 # `nfsu2::frontend::{hud,screens}`, and of `nfsu2::render` only the camera value `nfsu2::render::Camera`.
 session=()
-for sd in src/bin/game/sim/session crates/ob-world/src/session; do [ -d "$sd" ] && while IFS= read -r f; do session+=("$f"); done < <(find "$sd" -name "*.rs" | sort); done
+for sd in crates/ob-game/src/sim/session crates/ob-world/src/session; do [ -d "$sd" ] && while IFS= read -r f; do session+=("$f"); done < <(find "$sd" -name "*.rs" | sort); done
 if [ ${#session[@]} -gt 0 ]; then
   hits=$( { grep -nE 'use[[:space:]]+crate::\*|(^|[^:A-Za-z0-9_])(Game|Mode|Menu|Audio|Mixer|RenderState|Platform|Window|Hud|HudState|FeState)\b|crate::(Game|Mode|Menu|Audio|Mixer|RenderState|Platform|Window|Hud|HudState|FeState|audio|render|hud_glue|menus|shell|input|garage|ui|dyno|shops|career_glue|flow|loads|dev|dev_hooks|effects_glue|update)\b|\b(wgpu|winit)::|nfsu2::(audio|frontend::(hud|screens))\b|(^|[^:A-Za-z0-9_])hud::' "${session[@]}" /dev/null
             grep -nP 'nfsu2::render::(?!Camera\b)' "${session[@]}" /dev/null; } | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | sort -u)

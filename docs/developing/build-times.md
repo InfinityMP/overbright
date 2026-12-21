@@ -23,7 +23,7 @@ baseline for splitting the code into several crates: later measurements are comp
   | frontend | `crates/ob-menus/src/frontend/cheats.rs` |
   | launcher | `crates/ob-launcher/src/launcher/font.rs` |
   | Studio and editor | `crates/ob-studio-gui/src/editor/camera.rs` |
-  | game binary | `src/bin/game/state.rs` |
+  | game binary | `crates/ob-game/src/state.rs` |
 
 - Target sets:
   - **loop:** the one binary you run after that edit (`--bin game`; `--bin overbright` for the launcher,

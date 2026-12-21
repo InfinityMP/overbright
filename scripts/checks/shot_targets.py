@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """List every `--shot` target of the game binary (docs/developing/checks.md).
 
-A tree with the shot table (src/bin/game/dev/shot/targets/, the
+A tree with the shot table (crates/ob-game/src/dev/shot/targets/, the
 binary answers `game --shot-list` with `name<TAB>group` lines) is asked:
 the script runs `<game> --shot-list` and prints the names. The binary is
 the second argument, else $SHOT_LIST_BIN, else $CARGO_TARGET_DIR/<profile>/game,
@@ -15,14 +15,14 @@ in `fn shot`, plus the Graphics group pages (`options_graphics_<group>`), the se
 page's group pages (`settings_<group>`) and the
 prefix / suffix variants named in VARIANTS (finished_career_*, *_dday, *_kit, crib_parts), under the
 names such a tree knows (shot-renames.txt applied backwards, shot_renames.py).
-`fn shot` is looked up in every .rs file of the game binary (src/bin/game.rs, then
-src/bin/game/** in path order), so the parse survives code moves.
+`fn shot` is looked up in every .rs file of the game (src/bin/game.rs, then
+src/bin/game/** and crates/ob-game/src/** in path order), so the parse survives code moves.
 Usage: shot_targets.py [repo [game-binary]]  -> one target per line, sorted, unique.
 """
 import os, re, subprocess, sys, pathlib
 
 # Fallback parser only (trees without `--shot-list`); the table's own lists are
-# VARIANTS / UNLISTED in src/bin/game/dev/shot/targets/mod.rs.
+# VARIANTS / UNLISTED in crates/ob-game/src/dev/shot/targets/mod.rs.
 # Variants that are not arms of their own but are used by the checks.
 VARIANTS = ["main_dday", "explore_kit", "crib_parts", "finished_career_shop_checks", "finished_career_specials_hydro3",
             "finished_career_specials_purge", "finished_career_dynorun"]
@@ -40,11 +40,13 @@ MIN_ARMS = 150
 
 
 def game_sources(repo):
-    """The game binary's .rs files: src/bin/game.rs first, then src/bin/game/** sorted by path."""
+    """The game's .rs files: src/bin/game.rs first, then src/bin/game/** (older trees) and crates/ob-game/src/**
+    (the game as a library, #1078), each sorted by path."""
     root = pathlib.Path(repo) / "src/bin"
     files = [root / "game.rs"] if (root / "game.rs").is_file() else []
-    if (root / "game").is_dir():
-        files += sorted(p for p in (root / "game").rglob("*.rs") if p.is_file())
+    for d in (root / "game", pathlib.Path(repo) / "crates/ob-game/src"):
+        if d.is_dir():
+            files += sorted(p for p in d.rglob("*.rs") if p.is_file())
     return [p.read_text().splitlines() for p in files]
 
 

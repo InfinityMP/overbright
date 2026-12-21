@@ -17,16 +17,16 @@ maps() {
   # parity lines, state hashes, traffic traces, the generated test set, the career bot's log).
   # MAPS_ROOTS (space-separated paths; selfcheck.sh's stub trees, which hold only a small package) replaces the list; the
   # default list is the real repository's, and there a missing root is a failure.
-  local miss=0 f roots=${MAPS_ROOTS:-"crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs src/bin/game/sim/mod.rs src/bin/game/update/mod.rs \
-      src/bin/game/dev/shot/mod.rs src/bin/game/dev/flow/mod.rs src/bin/game/dev/parity.rs src/bin/game/dev/state_hash.rs \
-      src/bin/game/dev/traffic_tap.rs src/bin/game/dev/testset.rs src/bin/game/dev/playthrough.rs"}
+  local miss=0 f roots=${MAPS_ROOTS:-"crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs crates/ob-game/src/sim/mod.rs crates/ob-game/src/update/mod.rs \
+      crates/ob-game/src/dev/shot/mod.rs crates/ob-game/src/dev/flow/mod.rs crates/ob-game/src/dev/parity.rs crates/ob-game/src/dev/state_hash.rs \
+      crates/ob-game/src/dev/traffic_tap.rs crates/ob-game/src/dev/testset.rs crates/ob-game/src/dev/playthrough.rs"}
   for f in $roots; do
     [ -f "$f" ] || { echo "DETERMINISM maps: $f is missing (an audited root; update scripts/checks/determinism.sh)"; miss=1; continue; }
     grep -q '^#!\[deny(clippy::disallowed_methods)\]' "$f" || { echo "DETERMINISM maps: $f lacks #![deny(clippy::disallowed_methods)]"; miss=1; }
   done
   [ $miss = 0 ] || return 1
   # The dev harness is a feature: without it the dev code is not compiled and the lint never sees it.
-  local pk=${MAPS_PACKAGES:--p ob-sim -p ob-assets -p nfsu2 --bins --lib --features nfsu2/dev-harness}
+  local pk=${MAPS_PACKAGES:--p ob-sim -p ob-assets -p ob-game -p nfsu2 --bins --lib --features nfsu2/dev-harness}
   # --no-deps: only the simulation's own packages are linted; -A clippy::all: only this one lint is a finding.
   # shellcheck disable=SC2086
   local out; out=$(cargo clippy -j "${CARGO_BUILD_JOBS:-6}" --no-deps $pk -- -A clippy::all 2>&1); local rc=$?

@@ -49,7 +49,7 @@ fn alone(test: &str) -> bool {
 /// The bytes the game holds (MB; the allocator's count, without what the
 /// allocator keeps for reuse).
 fn held_mb() -> i64 {
-    nfsu2::allocator::counting::live().expect("the allocation count (NFSU2_ALLOC_COUNT=1)") >> 20
+    crate::allocator::counting::live().expect("the allocation count (NFSU2_ALLOC_COUNT=1)") >> 20
 }
 
 /// The #678 reporter's Enhancements (their support file's options.txt).
@@ -192,7 +192,7 @@ fn gpu_mb(game: &Game) -> u64 {
 /// around the shown one built, the pipelines made) the process's heap and
 /// the GPU memory stay flat, at either rate. The #678 growth itself was the
 /// Windows build's allocator keeping each ended thread's memory
-/// (`nfsu2::allocator`, the thread end): Linux never had it, the Windows
+/// (`crate::allocator`, the thread end): Linux never had it, the Windows
 /// build under Wine shows it with `--bench shops` (the `steps` screen).
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]

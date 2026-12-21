@@ -1,4 +1,4 @@
-# State hash columns (src/bin/game/dev/state_hash.rs) and which gate counts them (docs/developing/checks.md "Rate gate").
+# State hash columns (crates/ob-game/src/dev/state_hash.rs) and which gate counts them (docs/developing/checks.md "Rate gate").
 #   column  rate    parity
 # rate:   the cross-rate gate (perf.sh rate; ratediff.py). fail = a difference against the reference rate fails the
 #         rate gate; report = shown in the table, never fails; skip = not compared. RATE=strict (the gate's default)

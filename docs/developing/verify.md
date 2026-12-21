@@ -12,7 +12,7 @@ test runs, Studio and the server's verify worker ([verify-worker.md](verify-work
 `ob-map` (the run format), `ob-sim` and `ob-world`, and has no window, GPU, audio or pad crate in its tree (`forbid`
 line). The game names it; nothing below it does. Building the world a run starts in needs the game's data and the
 mods in force, so the library asks a **world source** for it (below); the game has one
-(`src/bin/game/enh/verify.rs`, for test races), and a server builds its own from the operator's copy of the game (`ob_operator::OperatorSource`, docs/developing/operator-data.md, #729).
+(`crates/ob-game/src/enh/verify.rs`, for test races), and a server builds its own from the operator's copy of the game (`ob_operator::OperatorSource`, docs/developing/operator-data.md, #729).
 
 ## The API
 
@@ -159,7 +159,7 @@ worker runs it in a locked-down process of its own ([verify-worker.md](verify-wo
   make is refused at its tick; each limit refuses; 600 damaged files (cut anywhere, bits flipped, blocks deleted or
   doubled, garbage and huge lines) return, never panic, and those that are not runs are refused without a tick
   re-simulated, each under 500 ms.
-- `src/bin/game/enh/sim_stream.rs` (needs `NFSU2_ROOT`): a race the game recorded re-simulates on the world alone,
+- `crates/ob-game/src/enh/sim_stream.rs` (needs `NFSU2_ROOT`): a race the game recorded re-simulates on the world alone,
   with sound or without it ("Runs with sound").
 - `crates/ob-world/src/shared_rng_tests.rs` and `setup_tests.rs`: the shared generator reaches nothing a run
   compares ("Runs with sound").
@@ -175,4 +175,4 @@ worker runs it in a locked-down process of its own ([verify-worker.md](verify-wo
 - **Keyboard Steering.** The ramp changes what the car gets from the recorded controls; it is not one of the
   `settings=` words (#706), so a run driven with it re-simulates only on a source that sets the same ramp.
 - **The game's trials against the operator's source.** Proven (#734): a time trial the window game records at 30, 60, 120
-  and 200 fps verifies `Identical` on `ob_operator::OperatorSource` (`src/bin/game/tests/trial_parity.rs`).
+  and 200 fps verifies `Identical` on `ob_operator::OperatorSource` (`crates/ob-game/src/tests/trial_parity.rs`).

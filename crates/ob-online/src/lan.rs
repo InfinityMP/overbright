@@ -1,5 +1,5 @@
 //! The local network's discovery port (moved with the online client from the game's LAN lobby,
-//! src/bin/game/menus/lan_lobby.rs, which re-exports it).
+//! crates/ob-game/src/menus/lan_lobby.rs, which re-exports it).
 
 /// The lobby query's port, and the one a hosted game answers on (tests use one of their own).
 pub fn discovery_port() -> u16 {

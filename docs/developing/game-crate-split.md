@@ -82,13 +82,21 @@ shots, saves).
    `crates/ob-game` (`src/bin/game.rs`'s root becomes `lib.rs`; the `#[path]` modules keep their `crate::` paths,
    so the move is mechanical); `src/bin/game.rs` keeps `main`, the Windows subsystem attribute and nothing else.
    The game's own tests and the harness stay in `ob-game` (behind the same `cfg`s). This alone does not make an edit
-   faster, but it is the base for step 3 and lets Studio and other tools link the game's parts.
+   faster, but it is the base for step 3 and lets Studio and other tools link the game's parts. Done; see "Step 2" below.
 3. **The harness and the tests over `ob-game`.** `dev/` (30k lines) and `tests/` (37k) move to a crate over
    `ob-game` (`ob-game-dev`, `dev-harness` only; the tests as its test target). Today a test build compiles the
    whole program twice (the binary and its `cfg(test)` copy, 130k + 167k lines); after this step `ob-game` (about
    60k lines) is compiled once and shared by the binary, the harness and the tests, which is the gate's largest
    saving. It needs the items the harness and the tests use to be `pub` (mechanical, by the compiler's list, as
-   in step 1) and the harness's hooks in shipped code (`dev_hooks.rs`) to stay a facade with stubs.
+   in step 1) and the harness's hooks in shipped code (`dev_hooks.rs`) to stay a facade with stubs. The count after step 2: 7 `impl Game`
+   blocks in 6 harness files (they become functions or an extension trait in the new crate), 92 lines in 33 shipped
+   files that name `dev::` behind `cfg(feature = "dev-harness")` (they call the harness directly; with the harness
+   above `ob-game` they must go through hooks the program installs at start, so `dev_hooks.rs` turns from a
+   compile-time facade into a table of function pointers the `game` program fills when it is built with the
+   harness), the tests' reach into private fields and `pub(crate)` items (3,121 `pub(crate)` lines outside `dev/`
+   and `tests/`; the compiler's list decides which become `pub`), and the inline test modules of 67 shipped files,
+   which stay `ob-game`'s own unit tests (a small second compile). Each of these is its own sub-step: (a) the hook
+   table, gated on its own; (b) `dev/` out; (c) `tests/` out.
 4. **Game-free leaves**, each a small step that can go any time: `trials/net.rs` and `trials/config.rs` (the
    verified-play client's thread and its settings, with `ob-online`), `input/pairs.rs`, `shell/probe.rs`,
    `shell/oom.rs`, `career_glue/uniques.rs`, `sim/effects/` (the parts that do not name `Game`).
@@ -178,3 +186,44 @@ What moved, unchanged apart from paths and visibility:
   run in `cargo test -p ob-online`.
 - `ob-online` depends on `ob-menus` for one module (`frontend::online_text`, the online words); moving that table
   down would take `ob-menus` (and with it wgpu) out of the client's tree, a later step.
+
+## Step 2: `ob-game`
+
+What moved, unchanged apart from paths:
+
+- `src/bin/game.rs`'s root → `crates/ob-game/src/lib.rs`; every file under `src/bin/game/` → the same relative path
+  under `crates/ob-game/src/` (the `#[path]` attributes lost their `game/` prefix, so every `crate::` path is the
+  same). `src/bin/game.rs` is the doc comment, the Windows subsystem attribute and
+  `fn main() { ob_game::shell::startup::main() }`; `shell` and `shell::startup` are `pub` for it, and `main` there.
+- The game's allocator (`src/allocator.rs`, `nfsu2::allocator`) → `crates/ob-game/src/allocator.rs`
+  (`crate::allocator`): `ob-game` cannot depend on the package whose program depends on it. `--verify-cache` takes
+  `ob_game::BUILD_ID` (ob-game's own build script, as every library crate's) where it took `nfsu2::BUILD_ID`.
+- Features: the game package's `mimalloc` (default), `vr` and `dev-harness` turn on ob-game's; `ob-game` has
+  `mimalloc` on by default too, so `cargo test -p ob-game` runs with the game's allocator as the game's test
+  binary did. The tests' dev-dependencies (the test kit, `ob-server` with `store`, `ob-online`'s `test-hooks`)
+  moved to `ob-game`.
+- The game's tests are `cargo test -p ob-game --features dev-harness` (the test binary is `deps/ob_game-*`;
+  the traffic harness looks for it); the build commands (`--bin game`) are unchanged.
+- The checks: `crate-layers.txt` (package order, no egui), `original-readers.txt`, `test_cache.py` (exempt like the
+  game package), the root's imports on `reexports-allow.txt` (a program root was never read by that check), the
+  scoped test run's `ob-game/dev-harness`, the determinism clippy's package list, the paths in the scripts and
+  allow lists.
+
+Build times, same commands and edits as above (test: `cargo test --profile gate --features dev-harness --no-run
+-p ob-game --lib`), before on master b27fad1bb and after on the branch, median of 3 in seconds. The machine was
+busier than for step 1 (1-minute load 7-17, other gates running), so single runs spread widely:
+
+| file changed | loop before | loop after | test before | test after | check before | check after |
+|---|---:|---:|---:|---:|---:|---:|
+| `state.rs` (`Game`) | 17.2 | 14.4 | 16.7 | 15.0 | 2.9 | 4.7 |
+| `menus/save_flow.rs` (menus glue) | 13.5 | 18.2 | 26.8 | 24.4 | 11.2 | 3.5 |
+| `dev/headless.rs` (harness) | 16.6 | 17.0 | 16.3 | 21.5 | 6.4 | 5.5 |
+| `tests/traffic.rs` (tests) | 10.8 | 11.8 | 23.3 | 17.6 | 2.9 | 3.9 |
+
+Cold `loop`: 112.8 s before, 120.5 s after (load 9 and 9-16 at the start). The gate's test step: 759 s on this step's
+gate against 758 s on step 1's (the same machine and scope: all).
+
+As planned, the step changes no edit cost: the same 127,000 lines are compiled once for the program and once more
+for the tests; the differences in the table are the machine's load. Its value is the base for step 3, where the
+gate's saving lands (#1078): the test step's build of the game (the second, `cfg(test)` copy of all 127,000 lines) shrinks
+to the harness and the tests over a shared `ob-game`.

@@ -19,12 +19,12 @@ pub(crate) const NEEDS: &str = "needs the maintainer's private set (OB_PRIVATE)"
 pub(crate) const SKIP_STATUS: i32 = 3;
 
 /// `$OB_PRIVATE`, else (until the set moves out) the repository the
-/// harness was built from, as the test kit's `private_root`.
+/// harness was built from (two folders above crates/ob-game), as the test kit's `private_root`.
 fn root() -> PathBuf {
     std::env::var_os("OB_PRIVATE")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).map(PathBuf::from).unwrap_or_default())
 }
 
 /// Whether this harness was built with the private set (build.rs sets

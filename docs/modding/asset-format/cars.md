@@ -155,7 +155,7 @@ One file per car type: the 0x890-byte record of chunk 0x34600, field for field, 
 presets. **The engine consumes the record as bytes**: besides the handling parse, the upgrades
 (src/performance/apply.rs:7), the performance uniques (:185), the dyno tuning (src/tuning/settings.rs:132), the
 handling score (src/ai/route/mod.rs:480), the hydraulics and the shops read and rewrite record offsets directly
-(src/bin/game/car_build.rs:18, :43, :71; src/bin/game/state.rs:147). So the cooked form of a car type is the
+(crates/ob-game/src/car_build.rs:18, :43, :71; crates/ob-game/src/state.rs:147). So the cooked form of a car type is the
 record itself, made by this layout's encoder from the merged TOML (§7), and the layout below is normative for
 every byte.
 

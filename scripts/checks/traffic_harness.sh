@@ -4,7 +4,7 @@
 #   traffic_harness.sh <outdir> [game test binary]
 #
 # Runs the harness's headless sessions (tests::traffic_harness, ignored; the dev-harness test binary of the checks'
-# profile, built with `cargo test --profile gate --features dev-harness --bin game --no-run`) under the player-folder
+# profile, built with `cargo test --profile gate --features dev-harness -p ob-game --lib --no-run`) under the player-folder
 # mask: free roam standing and free roam with the scripted player, TRAFH_SEEDS (default 0-2) seeds of TRAFH_SECONDS
 # (default 120) each, then the statistics (tools/parity/trafh.py stats; the lane columns need the developer probe
 # traffic_walk_lanes, built when devprobes/ is here). About 30 s of wall time for the defaults.
@@ -22,15 +22,14 @@ ck_need_root
 OUT=${1:?usage: traffic_harness.sh <outdir> [game test binary]}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$REPO/target}
-# The test binary: the newest deps/game-* that holds the harness test (the plain game binary lives there too,
-# and must never be started by mistake).
+# The test binary: the newest deps/ob_game-* that holds the harness test (the test binary of the game library, crates/ob-game).
 BIN=${2:-}
 if [ -z "$BIN" ]; then
-  for f in $(ls -t "$CARGO_TARGET_DIR/$CK_PDIR"/deps/game-* 2>/dev/null | grep -v '\.d$'); do
+  for f in $(ls -t "$CARGO_TARGET_DIR/$CK_PDIR"/deps/ob_game-* 2>/dev/null | grep -v '\.d$'); do
     [ -x "$f" ] && grep -qa 'tests::traffic_harness' "$f" && { BIN=$f; break; }
   done
 fi
-[ -x "$BIN" ] || ck_die "no game test binary (cargo test --profile $CK_PROFILE --features dev-harness --bin game --no-run)"
+[ -x "$BIN" ] || ck_die "no game test binary (cargo test --profile $CK_PROFILE --features dev-harness -p ob-game --lib --no-run)"
 if [ -d "$REPO/devprobes/src/bin" ] && [ -z "${TRAFH_LANES:-}" ]; then
   (cd "$REPO" && cargo build --profile "$CK_PROFILE" -p devprobes --bin traffic_walk_lanes) > "$OUT/lanes-build.log" 2>&1 \
     && export TRAFH_LANES="$CARGO_TARGET_DIR/$CK_PDIR/traffic_walk_lanes"

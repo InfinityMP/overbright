@@ -279,7 +279,8 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
   cargo fetch --locked > "$O/fetch.log" 2>&1 || say "  tests: cargo fetch failed ($O/fetch.log)"
   export HOME_MASK_NET=private
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then TARGS=(--features dev-harness)
-  else TARGS=(); for c in $SCOPE_TEST; do TARGS+=(-p "$c"); done; case " $SCOPE_TEST " in *" nfsu2 "*) TARGS+=(--features nfsu2/dev-harness) ;; esac; fi
+  else TARGS=(); for c in $SCOPE_TEST; do TARGS+=(-p "$c"); done; case " $SCOPE_TEST " in *" nfsu2 "*) TARGS+=(--features nfsu2/dev-harness) ;; esac
+    case " $SCOPE_TEST " in *" ob-game "*) TARGS+=(--features ob-game/dev-harness) ;; esac; fi
   # The steps that do not need the tests' results run beside them (lanes, above): the cross-build gate at once (its own
   # build folder); the game's own runs and the lints that read only the source at once; the steps that build in this
   # build folder (snapshot, release_features, the clippy lint, the test-set generator) once cargo test is done with it.
@@ -382,7 +383,7 @@ if [ "$SET" != shots ]; then
   say "selftest rc=$RC ${STEP_S[selftest]} s: $(tail -1 "$O/selftest.log" | cut -c1-160)"
   [ $RC = 0 ] || fail selftest
   bad_log selftest
-  # Steps that need the maintainer's private set (src/bin/game/dev/private.rs) print "SKIP: <step>: needs
+  # Steps that need the maintainer's private set (crates/ob-game/src/dev/private.rs) print "SKIP: <step>: needs
   # ...": recorded as skipped, never passed.
   while IFS= read -r l; do say "  $l"; skip_private "selftest: ${l#SKIP: }"; done < <(grep -E '^SKIP: ' "$O/selftest.log")
   # The online-off check (online_off.sh, docs/developing/checks.md "Online off", #746): this game under the socket tracer on
@@ -452,7 +453,7 @@ t=$(date +%s)
   | xargs -P "$JOBS" -n 2 bash -c 'shot "$0" "$1"' &
 XPID=$!; echo "$XPID shots" >> "$O/pids.log"; wait $XPID
 STEP_S[shots]=$(( $(date +%s) - t ))
-# rc 3: the target needs the maintainer's private set and is not there (src/bin/game/dev/private.rs): skipped.
+# rc 3: the target needs the maintainer's private set and is not there (crates/ob-game/src/dev/private.rs): skipped.
 SHOT_SKIP=$(awk -F'\t' '$3 == 3 && $4 == 0 {print $1}' "$O/shots/shots.tsv" "$O/shots2/shots.tsv" | sort -u | tr '\n' ' ')
 for s in $SHOT_SKIP; do skip_private "shot $s (needs the maintainer's private set (OB_PRIVATE))"; done
 SHOT_BAD=$(awk -F'\t' '($3 != 0 && $3 != 3) || $4 != 0 {print $1 " rc=" $3 " panic/validation=" $4}' "$O/shots/shots.tsv" "$O/shots2/shots.tsv" | sort -u)
