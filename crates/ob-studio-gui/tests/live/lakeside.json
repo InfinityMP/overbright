@@ -475,6 +475,38 @@
   "audit": {
     "rows": [
       {
+        "seq": 43,
+        "time_ms": 1797775780000,
+        "actor": "Server",
+        "act": "SessionClose",
+        "target": null,
+        "scope": null,
+        "for_secs": null,
+        "reason": null,
+        "note": null,
+        "case": null,
+        "undo_of": null,
+        "undo_until_ms": null,
+        "affected": 0,
+        "undone_by": null
+      },
+      {
+        "seq": 42,
+        "time_ms": 1797775660000,
+        "actor": "Server",
+        "act": "SessionOpen",
+        "target": null,
+        "scope": null,
+        "for_secs": null,
+        "reason": null,
+        "note": null,
+        "case": null,
+        "undo_of": null,
+        "undo_until_ms": null,
+        "affected": 0,
+        "undone_by": null
+      },
+      {
         "seq": 41,
         "time_ms": 1797775371000,
         "actor": {
@@ -831,9 +863,9 @@
         "undone_by": null
       }
     ],
-    "head_seq": 41,
+    "head_seq": 43,
     "checked": {
-      "checked_to": 41,
+      "checked_to": 43,
       "broken_at": null,
       "when_ms": 1797775740000
     }

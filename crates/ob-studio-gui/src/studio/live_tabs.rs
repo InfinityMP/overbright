@@ -331,7 +331,7 @@ impl State {
                 line: Some(Line::Live(Id::Player(i))),
                 mark: if p.strikes > 0 { Mark::Warn } else { Mark::Info },
                 head: false,
-                cells: Self::cells(p, muted),
+                cells: Self::cells(p, muted, p.session.map(|x| self.session_label(&x, "")).unwrap_or_default()),
             });
             if self.at == Some(Id::Player(i)) || panel_at == Some(i) {
                 items.push(Item::Chips(Line::Live(Id::Player(i))));
@@ -360,13 +360,12 @@ impl State {
         ]
     }
 
-    fn cells(p: &PlayerRow, muted: bool) -> Vec<Cell> {
-        let t = words::t;
+    fn cells(p: &PlayerRow, muted: bool, session: String) -> Vec<Cell> {
         let c = |text: String, w: f32, drop: u8, flex: bool| Cell { text, w, drop, lamp: None, flex };
         vec![
             c(p.name.clone(), 140.0, 0, true),
             c(p.fp.clone().unwrap_or_else(|| words::live_no_key().to_string()), 170.0, 0, true),
-            c(p.session.map(|s| words::live_session_name(&s, "")).unwrap_or_default(), 112.0, 0, false),
+            c(session, 112.0, 0, false),
             c(words::live_activity(p.activity).to_string(), 100.0, 3, false),
             c(words::live_ping(p.rtt_ms), 62.0, 2, false),
             c(words::live_flags(p.flags, p.strikes), 62.0, 1, false),

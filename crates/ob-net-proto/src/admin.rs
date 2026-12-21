@@ -940,15 +940,15 @@ impl Category {
         }
     }
 
-    /// The sentence a reason field starts with (editable), so an action needs no typing.
+    /// The sentence a reason field starts with (editable), so an action needs no typing; it never repeats the category word, which is stored and shown beside it.
     pub fn default_reason(self) -> &'static str {
         match self {
-            Category::Cheating => "Cheating: an impossible result or a modified game",
-            Category::Abuse => "Abuse: insults or harassment of other players",
-            Category::Griefing => "Griefing: spoiling other players' races on purpose",
-            Category::Spam => "Spam: flooding the chat or the server",
-            Category::Name => "Name: an offensive or misleading name",
-            Category::Other => "Other: against this server's rules",
+            Category::Cheating => "an impossible result or a modified game",
+            Category::Abuse => "insults or harassment of other players",
+            Category::Griefing => "spoiling other players' races on purpose",
+            Category::Spam => "flooding the chat or the server",
+            Category::Name => "an offensive or misleading name",
+            Category::Other => "against this server's rules",
         }
     }
 }

@@ -7,7 +7,9 @@ use ob_net_proto::admin::*;
 use super::live::{self, Id, State, WayKind};
 use super::live_form::{self, Dialog};
 use super::live_servers::{How, Server};
-use super::lists::Item;
+use super::lists::{Item, Line};
+use super::words;
+use ob_admin::live::Link;
 use super::workspace::{Section, Workspace};
 
 /// The recorded fixture of the Live page's pictures and tests.
@@ -187,9 +189,16 @@ pub fn lakeside() -> Fixture {
             },
         }],
         audit: AuditPage {
-            rows: actions,
-            head_seq: 41,
-            checked: Some(AuditCheck { checked_to: 41, broken_at: None, when_ms: RECORDED - 60_000 }),
+            // The admin tool's own session rows are the newest: each connect adds two (the Overview does not show them).
+            rows: [
+                action(43, 20, Actor::Server, Act::SessionClose, None, None, None),
+                action(42, 140, Actor::Server, Act::SessionOpen, None, None, None),
+            ]
+            .into_iter()
+            .chain(actions)
+            .collect(),
+            head_seq: 43,
+            checked: Some(AuditCheck { checked_to: 43, broken_at: None, when_ms: RECORDED - 60_000 }),
         },
         reports: vec![report(1, 1_200, "Racer"), report(2, 700, "Racer")],
         cases: cases.iter().map(|(r, _, _)| r.clone()).collect(),
@@ -267,7 +276,9 @@ fn the_overview_reads_the_fixture() {
     assert!(t.contains("14:02 ban 7 days | Racer (") && t.contains("cheating: impossible lap on Docks sprint, 3 reports · by laptop"), "{t}");
     assert!(t.contains("by mod-anna") && t.contains("by the server"), "{t}");
     assert!(t.contains("no server is connected"), "a fixture says what it is: {t}");
-    // The newest five of six lines.
+    // The newest five operator actions; the admin tool's own session rows stay in the Audit tab, and the older "start"
+    // line is the sixth.
+    assert!(!t.contains("session-open") && !t.contains("session-close"), "{t}");
     assert!(!t.contains("start |") && !t.contains(" start"), "{t}");
     let lines = s.lines();
     assert_eq!(&lines[..2], &[Id::Header, Id::Tab]);
@@ -292,8 +303,8 @@ fn every_row_has_a_way_to_be_taken() {
     assert_eq!(s.chips(Id::Header), vec!["Servers"]);
     // Four tabs; the other three say they come next. The newest action is inside its undo window.
     assert_eq!(s.chips(Id::Tab), vec!["Overview", "Players", "Cases", "Audit"]);
-    assert_eq!(s.chip_labels(Id::Action(0)), vec!["Undo 2:50"]);
-    assert!(s.chip_labels(Id::Action(1)).is_empty());
+    assert_eq!(s.chip_labels(Id::Action(2)), vec!["Undo 2:50"]);
+    assert!(s.chip_labels(Id::Action(3)).is_empty());
     assert!(s.walk_tab(1) && s.tab == 1 && s.lines().starts_with(&[Id::Header, Id::Tab]));
     assert!(s.lines().contains(&Id::Player(5)), "the players are rows now");
     assert!(s.walk_tab(-1) && s.tab == 0);
@@ -474,4 +485,80 @@ fn the_keys_open_the_page_walk_its_rows_and_reach_the_add_dialog() {
     s.frame(raw_input(size, 1.0, 0, vec![ev(egui::Key::Escape, false)]));
     assert!(!s.live.live.servers_open && s.live.live.connected());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_overview_lists_operator_actions_only_and_keeps_five_rows() {
+    let mut s = State::new();
+    s.set_file(temp("operator-only"));
+    s.load_fixture(&fixture_path()).unwrap();
+    s.poll();
+    let snap = s.snap.as_ref().unwrap();
+    let shown_rows = s.overview_actions();
+    assert_eq!(shown_rows.len(), live::LAST_ACTIONS);
+    for i in &shown_rows {
+        assert!(
+            !matches!(snap.recent[*i].act, Act::SessionOpen | Act::SessionClose | Act::AuthFailed),
+            "the admin tool's own rows are not an operator's actions"
+        );
+    }
+    assert_eq!(shown_rows, vec![2, 3, 4, 5, 6], "the sessions rows 0 and 1 are skipped, not counted");
+    // Every connect adds two session rows: still five operator rows, and the Audit tab keeps them.
+    let mut more = s.snap.clone().unwrap();
+    for _ in 0..6 {
+        more.recent.insert(0, more.recent[0].clone());
+    }
+    s.snap = Some(more);
+    assert_eq!(s.overview_actions(), vec![8, 9, 10, 11, 12]);
+}
+
+#[test]
+fn the_tab_row_keeps_its_place_in_every_link_state() {
+    // The row under the header is always one status line (empty while connected), so the tabs never move.
+    let mut s = State::new();
+    s.set_file(temp("tabs-place"));
+    s.load_fixture(&fixture_path()).unwrap();
+    s.poll();
+    let gap = |s: &State| {
+        let it = s.items();
+        let bar = it.iter().position(|i| matches!(i, Item::Bar { .. })).unwrap();
+        let tab = it.iter().position(|i| matches!(i, Item::Chips(Line::Live(Id::Tab)))).unwrap();
+        (tab - bar, matches!(it[bar + 1], Item::Text { .. }))
+    };
+    let fixture = gap(&s);
+    for link in [Link::Connected, Link::Connecting, Link::Stopped { why: "x".into() }] {
+        let mut snap = s.snap.clone().unwrap();
+        snap.link = link;
+        s.snap = Some(snap);
+        assert_eq!(gap(&s), fixture);
+    }
+    assert_eq!(fixture, (2, true));
+}
+
+#[test]
+fn a_plain_room_reads_room_one_not_its_hash() {
+    let mut s = State::new();
+    s.set_file(temp("room-names"));
+    s.load_fixture(&fixture_path()).unwrap();
+    s.poll();
+    let mut snap = s.snap.clone().unwrap();
+    let mut row = snap.sessions[1].clone();
+    row.name = String::new();
+    row.id = SessionId::Room(2_915_453_368);
+    snap.sessions.push(row.clone());
+    row.id = SessionId::Room(77);
+    snap.sessions.push(row);
+    s.snap = Some(snap);
+    assert_eq!(s.session_label(&SessionId::Room(77), ""), "Room 1");
+    assert_eq!(s.session_label(&SessionId::Room(2_915_453_368), ""), "Room 2");
+    assert_eq!(s.session_label(&SessionId::Game(12), "Docks sprint"), "Game 12 \"Docks sprint\"");
+    let t = shown(&s.items());
+    assert!(t.contains("Room 1 | ") && !t.contains("2915453368"), "{t}");
+}
+
+#[test]
+fn an_idle_hub_tick_is_not_shown_as_zero() {
+    assert_eq!(words::live_tile_tick(3_100), "p99 3.1 ms");
+    assert_eq!(words::live_tile_tick(42), "p99 0.04 ms");
+    assert_eq!(words::live_tile_tick(3), "p99 < 0.01 ms");
 }
