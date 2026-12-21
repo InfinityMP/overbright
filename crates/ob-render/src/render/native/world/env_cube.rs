@@ -247,6 +247,7 @@ impl WorldRenderer {
                 lamps: [0.0; 4],
                 cluster: [0.0; 4],
                 cluster_near: [0.0; 4],
+                road: [[0.0; 4]; 4],
             };
             uniforms.push((i, uniform));
             plan.faces.push((

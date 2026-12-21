@@ -42,6 +42,92 @@ impl WorldRenderer {
     }
 }
 
+/// Where [`RoadProfile`] samples the road ahead, metres along the view from the player.
+pub const ROAD_PROFILE_AT: [f32; 12] = [0.0, 4.0, 8.0, 13.0, 19.0, 26.0, 34.0, 43.0, 53.0, 64.0, 76.0, 90.0];
+/// The steepest rise or fall between two samples a profile follows (as a grade); past it, it ends.
+const ROAD_PROFILE_GRADE: f32 = 0.3;
+/// A drop ahead smaller than this keeps the plane at the road under the player.
+const ROAD_PLANE_DROP: f32 = 0.25;
+
+/// Enhanced Reflections' plane (clone deviation, docs/notes/graphics/reflections.md "Hills"): the
+/// capture's mirror height and the road's heights along the view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadPlane {
+    /// The capture's mirror height: the road under the player, or the lowest road the profile reaches
+    /// ahead when that is lower. The capture clips what lies below it, so a road below it (down a hill,
+    /// over a crest) would see a window through the scenery standing on it.
+    pub height: f32,
+    /// The road's heights ahead: the receivers' smooth slope (`road_profile` in
+    /// world_reflect_enh.wgsl). None: each receiver's own triangle.
+    pub profile: Option<RoadProfile>,
+}
+
+/// The road's heights along the view's horizontal direction from the player, at [`ROAD_PROFILE_AT`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadProfile {
+    pub origin: glam::Vec2,
+    /// The direction's angle from +x (radians).
+    pub angle: f32,
+    pub heights: [f32; 12],
+    /// How many of `heights` the road reached (at least 2).
+    pub count: usize,
+}
+
+impl RoadPlane {
+    /// A level plane at `height` with no profile (the receivers' own triangles).
+    pub fn level(height: f32) -> RoadPlane {
+        RoadPlane { height, profile: None }
+    }
+
+    /// The plane for a player at `origin` over the road at `ground`, the view looking along `forward`.
+    /// `below(p)` is the road's height below `p` (`World::road_height_below`). Each sample is asked
+    /// from just above the highest the road can have risen to since the last one, so a bridge or a
+    /// roof over the road is not taken; a sample with no road, or one that rose or fell more than
+    /// [`ROAD_PROFILE_GRADE`] allows (another road below, the edge of a drop), ends the profile.
+    pub fn along(origin: Vec3, ground: f32, forward: Vec3, below: impl Fn(Vec3) -> Option<f32>) -> RoadPlane {
+        let flat = glam::Vec2::new(forward.x, forward.y);
+        if !ground.is_finite() || flat.length() < 0.2 {
+            return RoadPlane::level(ground);
+        }
+        let dir = flat.normalize();
+        let mut heights = [ground; 12];
+        let mut count = 1;
+        for i in 1..ROAD_PROFILE_AT.len() {
+            let step = ROAD_PROFILE_AT[i] - ROAD_PROFILE_AT[i - 1];
+            let prev = heights[i - 1];
+            let at = origin.truncate() + dir * ROAD_PROFILE_AT[i];
+            let top = prev + ROAD_PROFILE_GRADE * step + 0.5;
+            match below(at.extend(top)) {
+                Some(h) if h.is_finite() && h >= prev - ROAD_PROFILE_GRADE * step => {
+                    heights[i] = h;
+                    count = i + 1;
+                }
+                _ => break,
+            }
+        }
+        for i in count..heights.len() {
+            heights[i] = heights[count - 1];
+        }
+        let lowest = heights[..count].iter().copied().fold(ground, f32::min);
+        let height = if ground - lowest > ROAD_PLANE_DROP { lowest } else { ground };
+        let profile = (count >= 2).then_some(RoadProfile { origin: origin.truncate(), angle: dir.y.atan2(dir.x), heights, count });
+        RoadPlane { height, profile }
+    }
+}
+
+impl RoadProfile {
+    /// The main view's `Frame.road`: origin, angle, count; then the twelve heights.
+    pub(in crate::render) fn uniform(&self) -> [[f32; 4]; 4] {
+        let h = &self.heights;
+        [
+            [self.origin.x, self.origin.y, self.angle, self.count as f32],
+            [h[0], h[1], h[2], h[3]],
+            [h[4], h[5], h[6], h[7]],
+            [h[8], h[9], h[10], h[11]],
+        ]
+    }
+}
+
 // Refactor: from render/mod.rs
 /// Reflect the complete world about a horizontal receiving road plane.
 pub(in crate::render) fn road_plane_matrix(height: f32) -> Mat4 {

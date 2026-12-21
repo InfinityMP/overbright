@@ -27,6 +27,9 @@ pub(crate) struct FrameUniform {
     pub(crate) lamps: [f32; 4],
     pub(crate) cluster: [f32; 4],
     pub(crate) cluster_near: [f32; 4],
+    /// Enhanced Reflections' road profile ahead ([`RoadProfile::uniform`]), main view only;
+    /// zeros (no profile) elsewhere.
+    pub(crate) road: [[f32; 4]; 4],
 }
 
 /// Fog used before the track's fog map has been sampled: none.

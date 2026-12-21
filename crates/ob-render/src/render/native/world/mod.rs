@@ -54,9 +54,10 @@ pub struct FrameParams<'a> {
     /// Draw road reflections (view 4); `false` is
     /// `g_RoadReflectionEnable = 0`.
     pub road_reflections: bool,
-    /// Local receiving road height for enhanced planar capture. None keeps the
-    /// authored capture (frontend floors and callers without ground data).
-    pub road_reflection_plane: Option<f32>,
+    /// Enhanced planar capture's plane: its height and the road's profile ahead
+    /// ([`reflection::RoadPlane`]). None keeps the authored capture (frontend
+    /// floors and callers without ground data).
+    pub road_reflection_plane: Option<reflection::RoadPlane>,
     /// The dome's sky pair ([`ob_sim::sky::TimeOfDay::sky`]).
     pub sky: SkyFrame,
     /// The race runs backward (0x89E7A4): picks which direction-only
