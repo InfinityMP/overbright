@@ -2933,7 +2933,7 @@ dependencies = [
 
 [[package]]
 name = "ob-infinity"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "base64",
  "libc",
@@ -3088,7 +3088,7 @@ version = "0.15.0"
 
 [[package]]
 name = "ob-records"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "axum",
  "env_logger",
