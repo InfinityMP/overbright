@@ -1,0 +1,82 @@
+[package]
+name = "ob-game"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's game program as a library: everything of the `game` program but its `main` (src/bin/game.rs) and the developer harness (crates/ob-game-dev)."
+license.workspace = true
+publish = false
+
+# The game program, moved out of src/bin/game unchanged (docs/developing/game-crate-split.md, step 2). The `game`
+# program of the root package is its `main` and the Windows subsystem attribute. The developer harness and the game's
+# tests (dev/, tests/) are the crate ob-game-dev over this one (step 3), and so are the shipped files' own unit tests
+# (step 4): this crate has no test build, so a test build compiles it once.
+[lib]
+test = false
+
+[dependencies]
+ob-core = { path = "../ob-core" }
+ob-formats = { path = "../ob-formats" }
+ob-map = { path = "../ob-map" }
+ob-settings = { path = "../ob-settings" }
+ob-assets = { path = "../ob-assets", features = ["av1"] }
+ob-sim = { path = "../ob-sim" }
+ob-world = { path = "../ob-world" }
+ob-verify = { path = "../ob-verify" }
+ob-operator = { path = "../ob-operator" }
+ob-pad = { path = "../ob-pad" }
+ob-audio = { path = "../ob-audio" }
+ob-render = { path = "../ob-render" }
+ob-menus = { path = "../ob-menus" }
+ob-launcher = { path = "../ob-launcher" }
+ob-look = { path = "../ob-look" }
+ob-presence = { path = "../ob-presence" }
+ob-net-proto = { path = "../ob-net-proto" }
+ob-net = { path = "../ob-net" }
+ob-online = { path = "../ob-online" }
+# The Infinity network's client (crates/ob-infinity: the Infinity Launcher's account, friends, the lobby list).
+ob-infinity = { path = "../ob-infinity" }
+# The verified-play client's own thread (trials/net.rs); the runtime ob-net already builds on.
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+ob-server = { path = "../ob-server", default-features = false }
+ob-asset-format = { path = "../ob-asset-format" }
+anyhow.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+semver.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+pollster.workspace = true
+image.workspace = true
+log.workspace = true
+env_logger.workspace = true
+cpal = "0.18"
+rayon.workspace = true
+xxhash-rust.workspace = true
+# CPU profiling scopes (no-ops unless the game package's `profile-*` feature is on).
+profiling.workspace = true
+# The game's allocator (allocator.rs): mimalloc by default, the lean or the system allocator on small machines.
+mimalloc = { version = "0.1", optional = true, default-features = false }
+toml.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The allocator's memory probe (/proc/meminfo, sysctl) before main.
+libc.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+
+[features]
+# The game package's `mimalloc` (on by default there) turns this on; on by default here too, so the game's tests
+# (`cargo test -p ob-game-dev`) run with the game's allocator as the game's test binary did.
+default = ["mimalloc"]
+mimalloc = ["dep:mimalloc"]
+# VR through OpenXR (the game package's `vr`).
+vr = ["ob-render/vr", "ob-launcher/vr"]
+# The developer harness's hooks (dev_hooks.rs; the harness itself is the crate ob-game-dev over this one, which turns
+# this on; the game package's `dev-harness`; the game's tests need it too).
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness", "ob-online/dev-harness"]
+# The test paths the game's unit tests in ob-game-dev use (test_isolation.rs, the tests' clipboard, ports, room events,
+# the FE sounds' record): ob-game-dev's dev-dependency turns it on; they run only in a test binary that says so at its
+# start (`dev_hooks::unit_tests`). Never in a shipped build.
+test-hooks = ["dev-harness", "ob-online/test-hooks"]

@@ -41,7 +41,7 @@ pub enum Screen {
     Recover,
     /// Settings › Advanced › Storage: portable mode and every folder.
     Storage,
-    /// Settings › Advanced › Online (experimental): your name, host a game, join with a code.
+    /// The Online page (top bar, between Saves and Dev): your name, host a game, join with a code.
     Online,
     /// The developer tools: the game with the editor
     /// tools, the support file and the logs.
@@ -105,21 +105,21 @@ impl Screen {
     }
 
     /// The page in the top bar this screen belongs to (Game, Settings,
-    /// Mods, Saves, Dev), if any.
+    /// Mods, Saves, Online, Dev), if any.
     pub fn page(self) -> Option<usize> {
         match self {
             Screen::Main | Screen::Prepare => Some(0),
             Screen::Settings
             | Screen::Advanced
             | Screen::Storage
-            | Screen::Online
             | Screen::About
             | Screen::Licence
             | Screen::Notices
             | Screen::GameData => Some(1),
             Screen::Mods => Some(2),
             Screen::Saves => Some(3),
-            Screen::Dev => Some(4),
+            Screen::Online => Some(4),
+            Screen::Dev => Some(5),
             _ => None,
         }
     }
@@ -531,11 +531,12 @@ pub fn portable_note(m: &Model) -> &'static str {
 }
 
 /// The pages in the top bar.
-pub const PAGES: [(&str, &str); 5] = [
+pub const PAGES: [(&str, &str); 6] = [
     ("page:game", "Game"),
     ("page:settings", "Settings"),
     ("page:mods", "Mods"),
     ("page:saves", "Saves"),
+    ("page:online", "Online"),
     ("page:dev", "Dev"),
 ];
 
@@ -556,8 +557,13 @@ pub fn legends_for(m: &Model, screen: Screen) -> Vec<super::legends::Action> {
             v.push(action(Btn::Y, "Back to defaults"));
             v.push(action(Btn::Back, words::BACK));
         }
-        Screen::Advanced | Screen::Online => {
+        Screen::Advanced => {
             v.push(action(Btn::Change, "Change"));
+            v.push(action(Btn::Back, words::BACK));
+        }
+        Screen::Online => {
+            v.push(action(Btn::Change, "Change"));
+            v.push(action(Btn::Pages, "Pages"));
             v.push(action(Btn::Back, words::BACK));
         }
         Screen::Dev => {
@@ -1498,12 +1504,6 @@ pub fn describe_setting(m: &Model, id: &str, input: super::platform_deck::InputK
                 come_back(input)
             ),
         ),
-        "online" => (
-            "Online (experimental)".into(),
-            "Play with friends over the internet or a local network: host a game or join one with a code. Off by \
-             default; while it is off nothing is sent or received."
-                .into(),
-        ),
         "advanced" => (
             "Advanced settings".into(),
             "Text size, motion, launcher sounds, shaders, the support file, Storage (where files are kept), saves \
@@ -1605,7 +1605,6 @@ fn build_advanced(b: &mut Builder, m: &Model) {
         b.sum_row("game_data", "Game data", &m.game_data.row_words());
     }
     b.sum_row("import", "Import saves", "from the original game");
-    b.sum_row("online", "Online (experimental)", if m.online.on { "On" } else { "Off" });
     b.sum_row("storage", "Storage", if m.portable.on { "Portable: beside the program" } else { "Where Overbright keeps its files" });
     b.sum_row("about", "About Overbright", "");
     message(b, m);
@@ -3926,7 +3925,8 @@ impl<'e> App<'e> {
             (_, Event::Activate("page:settings")) => self.go_page(1),
             (_, Event::Activate("page:mods")) => self.go_page(2),
             (_, Event::Activate("page:saves")) => self.go_page(3),
-            (_, Event::Activate("page:dev")) => self.go_page(4),
+            (_, Event::Activate("page:online")) => self.go_page(4),
+            (_, Event::Activate("page:dev")) => self.go_page(5),
             (Screen::Dev, Event::Activate("editor_play")) => {
                 self.model.play_args = vec!["--editor".into()];
                 self.motion.play_pressed();
@@ -4147,10 +4147,8 @@ impl<'e> App<'e> {
                     }
                 }
             }
-            (Screen::Advanced, Event::Activate("online")) => self.open_online(),
             (Screen::Online, Event::Back) => {
-                self.go(Screen::Advanced);
-                self.st.focus = Some("online");
+                self.go(Screen::Main);
             }
             (Screen::Online, e) => self.online_event(e),
             (Screen::Settings, Event::Activate("advanced")) => self.go(Screen::Advanced),
@@ -4378,13 +4376,14 @@ impl<'e> App<'e> {
         self.screen == Screen::Main && shaders(&self.model) == Shaders::JustReady
     }
 
-    /// The page `i` of the top bar (Game, Settings, Mods).
+    /// The page `i` of the top bar (Game, Settings, Mods, Saves, Online, Dev).
     pub fn go_page(&mut self, i: usize) {
         match i {
             0 => self.go(Screen::Main),
             1 => self.go(Screen::Settings),
             3 => self.open_saves(),
-            4 => self.go(Screen::Dev),
+            4 => self.open_online(),
+            5 => self.go(Screen::Dev),
             _ => {
                 self.model.mods.list = self.env.mods();
                 self.model.mods.confirm = None;
@@ -5332,12 +5331,13 @@ impl<'e> App<'e> {
 }
 
 
-/// Settings › Advanced › Online (experimental): switch it on, your name, host a game (its room code with Copy) or join
+/// The Online page: switch it on, your name, host a game (its room code with Copy) or join
 /// one, the meeting server, and how the game is connected.
 fn build_online(b: &mut Builder, m: &Model) {
     use super::online::Mode;
     let o = &m.online;
-    b.page_title("Online", Some("Advanced"));
+    b.page_title("Online", None);
+    b.section_a("Status");
     b.toggle("online_on", "Online play", o.on);
     b.row_note(ob_net::privacy::HINT);
     b.message(
@@ -5347,9 +5347,32 @@ fn build_online(b: &mut Builder, m: &Model) {
          with it off the game never touches the network.",
     );
     if !o.on {
+        b.section_a("While it is off");
+        b.row_note(
+            "Off is the default: the game opens no connection, writes no online files and plays exactly as the original; \
+             its LAN and Online menus stay as they were. Switching on opens no connection by itself. A server is asked \
+             only when you ask: Test or Refresh a server on this page, or press Play with Online on (it hosts or joins as \
+             Mode says); in the game, when you open its LAN menu with a lobby server set, Connect or Refresh in its \
+             Online menu, or open Time Trials on a verified-play server (after its notice).",
+        );
         return;
     }
-    b.section_a("Your name");
+    // The one session: when a game holds it, Play does not start a second (`online::start_env`), whichever entry started it.
+    if let Some(i) = &m.online_session {
+        b.section_a("Session");
+        b.status(Mark::Info, &format!("{} Play starts the game without hosting or joining.", i.describe()));
+    }
+    if let Some(c) = m.online_conn.as_ref().filter(|c| c.shown()) {
+        b.section_a("Connection");
+        use ob_net::Phase;
+        let mark = match c.phase {
+            Phase::Connected => Mark::Ok,
+            Phase::Failed => Mark::Error,
+            _ => Mark::Info,
+        };
+        b.status(mark, &c.summary());
+    }
+    b.section_a("You");
     b.buttons(
         Align::Left,
         vec![Ctrl::Field { id: "online_name", text: o.name.clone(), placeholder: "Your name".into() }],
@@ -5373,41 +5396,7 @@ fn build_online(b: &mut Builder, m: &Model) {
         "Off by default. With it on, a career event the host picks that is open in your own career is marked \
          \"Counts for your career\" while it loads; any other race is a plain online race. An online race does not change your save yet.",
     );
-    b.section_a("Internet games (optional)");
-    b.buttons(
-        Align::Left,
-        vec![Ctrl::Field {
-            id: "online_lobby",
-            text: o.lobby_server.clone(),
-            placeholder: "The join code of a server that offers internet games".into(),
-        }],
-    );
-    match o.lobby_server_problem() {
-        Some(why) => b.message(Mark::Warn, "Lobby server", &why),
-        None if o.lobby_server.trim().is_empty() => b.row_note(
-            "Empty: the game's LAN tab lists and creates games on this network only. Put in the join code a server's operator \
-             gave you (the project runs no server and the game ships no address) to also list that server's games, create \
-             games on it and join them by their code.",
-        ),
-        None => b.row_note(
-            "The LAN tab also lists this server's games and can create games on it. Nothing connects until you open the LAN \
-             tab; the server sees your name, car and address.",
-        ),
-    }
-    b.section_a("Meeting server (optional)");
-    b.buttons(
-        Align::Left,
-        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5:27030".into() }],
-    );
-    if o.uses_rendezvous() {
-        b.toggle("online_relay", "Relay as a last resort", o.relay);
-        b.row_note(
-            "A meeting server helps two games behind routers find each other, without a forwarded port. The relay carries \
-             the game only when a direct and a punched connection both fail; it cannot read it.",
-        );
-    } else {
-        b.row_note("Empty: no meeting server. Put the address of one you or your group run to join without a forwarded port.");
-    }
+    b.section_a("Play");
     b.value_row(
         "online_mode",
         "Mode",
@@ -5491,22 +5480,46 @@ fn build_online(b: &mut Builder, m: &Model) {
         let p = if o.plays_trials() { format!("{p} Time trials work without it.") } else { p };
         b.status(Mark::Info, &p);
     }
-    // The one session: when a game holds it, Play does not start a second (`online::start_env`), whichever entry started it.
-    if let Some(i) = &m.online_session {
-        b.section_a("Session");
-        b.status(Mark::Info, &format!("{} Play starts the game without hosting or joining.", i.describe()));
+    b.section_a("Where games are found: lobby server (optional)");
+    b.buttons(
+        Align::Left,
+        vec![Ctrl::Field {
+            id: "online_lobby",
+            text: o.lobby_server.clone(),
+            placeholder: "The join code of a server that offers internet games".into(),
+        }],
+    );
+    match o.lobby_server_problem() {
+        Some(why) => b.message(Mark::Warn, "Lobby server", &why),
+        None if o.lobby_server.trim().is_empty() => b.row_note(
+            "Empty: the game's LAN tab lists and creates games on this network only. Put in the join code a server's operator \
+             gave you (the project runs no server and the game ships no address) to also list that server's games, create \
+             games on it and join them by their code.",
+        ),
+        None => b.row_note(
+            "The LAN tab also lists this server's games and can create games on it. Nothing connects until you open the LAN \
+             tab; the server sees your name, car and address.",
+        ),
     }
-    if let Some(c) = m.online_conn.as_ref().filter(|c| c.shown()) {
-        b.section_a("Connection");
-        use ob_net::Phase;
-        let mark = match c.phase {
-            Phase::Connected => Mark::Ok,
-            Phase::Failed => Mark::Error,
-            _ => Mark::Info,
-        };
-        b.status(mark, &c.summary());
+    b.section_a("Where games are found: meeting server (optional)");
+    b.buttons(
+        Align::Left,
+        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5:27030".into() }],
+    );
+    if o.uses_rendezvous() {
+        b.toggle("online_relay", "Relay as a last resort", o.relay);
+        b.row_note(
+            "A meeting server helps two games behind routers find each other, without a forwarded port. The relay carries \
+             the game only when a direct and a punched connection both fail; it cannot read it.",
+        );
+    } else {
+        b.row_note("Empty: no meeting server. Put the address of one you or your group run to join without a forwarded port.");
     }
     build_verified(b, m);
+    b.section_a("Privacy: what is sent");
+    b.row_note("Other players see your name, your car and your IP address. A server operator also sees your address and chat. Verified play servers keep your name, your key's public half and your runs. Details: the online guide's \"What others can see\".");
+    b.section_a("Services");
+    b.row_note("Third-party online services would be listed here. None is installed.");
 }
 
 /// The ids of the per-server buttons (the list holds at most [`super::online::MAX_SERVERS`]).
@@ -5524,7 +5537,8 @@ fn build_verified(b: &mut Builder, m: &Model) {
     use super::model::VpKey;
     use super::online::{MAX_SERVERS, server_fingerprint};
     let o = &m.online;
-    b.section_a("Verified play (time trials a server keeps and checks)");
+    b.section_a("Servers & keys: Time Trials");
+    b.row_note("These servers keep and check your time-trial runs.");
     b.toggle("vp_on", "Verified play", o.verified);
     if !o.verified {
         b.row_note(

@@ -2651,7 +2651,7 @@ dependencies = [
 
 [[package]]
 name = "nfsu2"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -2664,24 +2664,24 @@ dependencies = [
  "log",
  "lzma-rs",
  "memmap2",
- "mimalloc",
  "miniz_oxide 0.8.9",
  "ob-asset-format",
  "ob-assets",
  "ob-audio",
  "ob-core",
  "ob-formats",
- "ob-infinity",
+ "ob-game",
+ "ob-game-dev",
  "ob-launcher",
  "ob-look",
  "ob-map",
  "ob-menus",
  "ob-net",
  "ob-net-proto",
+ "ob-online",
  "ob-operator",
  "ob-pad",
  "ob-presence",
- "ob-records",
  "ob-render",
  "ob-server",
  "ob-settings",
@@ -2697,7 +2697,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tokio",
  "toml",
  "wgpu",
  "winit",
@@ -2819,8 +2818,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-admin"
+version = "0.16.0"
+dependencies = [
+ "libc",
+ "ob-net",
+ "ob-net-proto",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ob-asset-format"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -2843,7 +2854,7 @@ dependencies = [
 
 [[package]]
 name = "ob-assets"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -2879,7 +2890,7 @@ dependencies = [
 
 [[package]]
 name = "ob-audio"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "cpal",
  "glam",
@@ -2896,7 +2907,7 @@ dependencies = [
 
 [[package]]
 name = "ob-core"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2915,7 +2926,7 @@ dependencies = [
 
 [[package]]
 name = "ob-formats"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -2932,8 +2943,104 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-game"
+version = "0.16.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "cpal",
+ "env_logger",
+ "glam",
+ "image",
+ "libc",
+ "log",
+ "mimalloc",
+ "ob-asset-format",
+ "ob-assets",
+ "ob-audio",
+ "ob-core",
+ "ob-formats",
+ "ob-infinity",
+ "ob-launcher",
+ "ob-look",
+ "ob-map",
+ "ob-menus",
+ "ob-net",
+ "ob-net-proto",
+ "ob-online",
+ "ob-operator",
+ "ob-pad",
+ "ob-presence",
+ "ob-render",
+ "ob-server",
+ "ob-settings",
+ "ob-sim",
+ "ob-verify",
+ "ob-world",
+ "pollster 0.4.0",
+ "profiling",
+ "rayon",
+ "semver",
+ "serde_json",
+ "tokio",
+ "toml",
+ "wgpu",
+ "winit",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "ob-game-dev"
+version = "0.16.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "cpal",
+ "env_logger",
+ "glam",
+ "image",
+ "libc",
+ "log",
+ "ob-asset-format",
+ "ob-assets",
+ "ob-audio",
+ "ob-core",
+ "ob-formats",
+ "ob-game",
+ "ob-infinity",
+ "ob-launcher",
+ "ob-look",
+ "ob-map",
+ "ob-menus",
+ "ob-net",
+ "ob-net-proto",
+ "ob-online",
+ "ob-operator",
+ "ob-pad",
+ "ob-presence",
+ "ob-records",
+ "ob-render",
+ "ob-server",
+ "ob-settings",
+ "ob-sim",
+ "ob-testkit",
+ "ob-verify",
+ "ob-world",
+ "pollster 0.4.0",
+ "profiling",
+ "rayon",
+ "semver",
+ "serde_json",
+ "tokio",
+ "toml",
+ "wgpu",
+ "winit",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "ob-infinity"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "base64",
  "libc",
@@ -2947,7 +3054,7 @@ dependencies = [
 
 [[package]]
 name = "ob-launcher"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "ab_glyph",
  "cpal",
@@ -2985,11 +3092,11 @@ dependencies = [
 
 [[package]]
 name = "ob-look"
-version = "0.15.0"
+version = "0.16.0"
 
 [[package]]
 name = "ob-map"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -3005,7 +3112,7 @@ dependencies = [
 
 [[package]]
 name = "ob-menus"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3029,7 +3136,7 @@ dependencies = [
 
 [[package]]
 name = "ob-net"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "libc",
  "log",
@@ -3047,7 +3154,7 @@ dependencies = [
 
 [[package]]
 name = "ob-net-proto"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "postcard",
  "serde",
@@ -3055,8 +3162,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-online"
+version = "0.16.0"
+dependencies = [
+ "log",
+ "ob-assets",
+ "ob-core",
+ "ob-formats",
+ "ob-menus",
+ "ob-net",
+ "ob-net-proto",
+ "ob-presence",
+ "ob-server",
+]
+
+[[package]]
 name = "ob-operator"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -3070,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "ob-pad"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "gilrs",
  "libc",
@@ -3084,11 +3206,11 @@ dependencies = [
 
 [[package]]
 name = "ob-presence"
-version = "0.15.0"
+version = "0.16.0"
 
 [[package]]
 name = "ob-records"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "axum",
  "env_logger",
@@ -3104,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "ob-render"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "ash",
@@ -3131,13 +3253,14 @@ dependencies = [
 
 [[package]]
 name = "ob-server"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "env_logger",
  "getrandom 0.3.4",
  "glam",
  "libc",
  "log",
+ "ob-admin",
  "ob-core",
  "ob-map",
  "ob-net",
@@ -3148,13 +3271,15 @@ dependencies = [
  "ob-verify-worker",
  "ob-world",
  "rusqlite",
+ "serde",
+ "serde_json",
  "sha2",
  "tokio",
 ]
 
 [[package]]
 name = "ob-settings"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "env_logger",
  "glam",
@@ -3166,7 +3291,7 @@ dependencies = [
 
 [[package]]
 name = "ob-sim"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3190,7 +3315,7 @@ dependencies = [
 
 [[package]]
 name = "ob-studio"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -3216,7 +3341,7 @@ dependencies = [
 
 [[package]]
 name = "ob-studio-gui"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3229,6 +3354,7 @@ dependencies = [
  "glam",
  "image",
  "log",
+ "ob-admin",
  "ob-asset-format",
  "ob-assets",
  "ob-core",
@@ -3236,7 +3362,10 @@ dependencies = [
  "ob-look",
  "ob-map",
  "ob-menus",
+ "ob-net",
+ "ob-net-proto",
  "ob-render",
+ "ob-server",
  "ob-sim",
  "ob-studio",
  "ob-testkit",
@@ -3250,7 +3379,7 @@ dependencies = [
 
 [[package]]
 name = "ob-testcity"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "glam",
  "ob-formats",
@@ -3258,11 +3387,11 @@ dependencies = [
 
 [[package]]
 name = "ob-testkit"
-version = "0.15.0"
+version = "0.16.0"
 
 [[package]]
 name = "ob-verify"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "glam",
  "ob-assets",
@@ -3277,7 +3406,7 @@ dependencies = [
 
 [[package]]
 name = "ob-verify-worker"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "glam",
  "landlock",
@@ -3296,7 +3425,7 @@ dependencies = [
 
 [[package]]
 name = "ob-world"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "glam",

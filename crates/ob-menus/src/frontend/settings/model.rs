@@ -142,6 +142,12 @@ pub struct Settings {
     /// records' blocks of the devices that were attached when it was last
     /// written (0x5B9430).
     pub pad_blocks: Vec<[u8; ob_sim::pad::BLOCK_LEN]>,
+    /// Keep View After Drift (`enh.keep_view_after_drift`, opt-in): player
+    /// 1's view before the drift race whose set-up put Super Far on, given
+    /// back by the next set-up ([`Settings::race_camera`]). Not saved (a run
+    /// state, like the original's 0x83AA74 value it stands in for); always
+    /// None with the option off.
+    pub camera_before_drift: Option<u8>,
 }
 
 impl Settings {

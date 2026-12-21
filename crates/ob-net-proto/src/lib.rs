@@ -19,7 +19,11 @@
 //!   bumps [`PROTOCOL_VERSION`] (the golden bytes in `tests/vectors.rs` catch an accidental change).
 //!
 //! No game types and no simulation: positions are plain metres, the game maps them.
+//!
+//! Two more protocols live here with versions of their own: verified play ([`verified`], `overbright-vp/1`) and the
+//! operators' admin protocol ([`admin`], `overbright-admin/1`, docs/developing/admin-protocol.md).
 
+pub mod admin;
 pub mod codec;
 pub mod game_code;
 mod msg;

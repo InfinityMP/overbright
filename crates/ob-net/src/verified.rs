@@ -151,14 +151,17 @@ fn no_common_protocol(e: &quinn::ConnectionError) -> bool {
 }
 
 /// Connects to the verified-play server at `addr` (with `pin`, only the certificate with that fingerprint is
-/// accepted), says hello and reads its challenge. Call it inside a tokio runtime.
+/// accepted), says hello and reads its challenge. Call it inside a tokio runtime. The connection's QUIC idle time is
+/// [`crate::IDLE_TIMEOUT`], or a test process's own ([`crate::set_test_idle`]): QUIC takes the shorter of the two ends'
+/// idle times, so a test that gives its server patience must give its clients the same or a stall of its process still
+/// ends their connections.
 pub async fn connect(
     addr: SocketAddr,
     pin: Option<[u8; crate::FINGERPRINT_LEN]>,
     link: Option<LinkProfile>,
     wait: Duration,
 ) -> Result<VpConnection, VpError> {
-    connect_idle(addr, pin, link, wait, crate::IDLE_TIMEOUT).await
+    connect_idle(addr, pin, link, wait, crate::idle_now()).await
 }
 
 /// [`connect`] with the connection's QUIC idle time set to `idle` (tests that run both ends in one process on a machine
@@ -239,7 +242,11 @@ impl VpConnection {
     /// Sends one message.
     pub async fn send(&mut self, m: &VpUp) -> Result<(), VpError> {
         let f = encode_control(m).map_err(|_| VpError::Protocol("message too long"))?;
-        self.send.write_all(&f).await.map_err(|e| NetError::Connect(e.to_string()))?;
+        self.send.write_all(&f).await.map_err(|e| match e {
+            // The reason the connection ended (timed out, closed by the server and its code, reset), not only that it did.
+            quinn::WriteError::ConnectionLost(why) => NetError::Connect(format!("connection lost: {why}")),
+            e => NetError::Connect(e.to_string()),
+        })?;
         Ok(())
     }
 
@@ -429,6 +436,24 @@ pub const WITNESS_EVERY: Duration = Duration::from_millis(100);
 /// The longest one send may take before the stream is given up (the inputs would no longer be in time anyway).
 pub const WITNESS_STALL: Duration = Duration::from_secs(10);
 
+/// Tests only: the stall time [`witness_stall`] answers, in milliseconds (0: [`WITNESS_STALL`]).
+static TEST_WITNESS_STALL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tests only: give every witness stream of this process a longer stall time than [`WITNESS_STALL`] (`None`: back to it).
+/// A test with the stream's both ends in one process stops both when the machine does not run the process for over 10 s
+/// (a loaded gate), and the stream would give the link up as stalled. The game and the server never call it.
+pub fn set_test_witness_stall(stall: Option<Duration>) {
+    TEST_WITNESS_STALL_MS.store(stall.map_or(0, |d| d.as_millis() as u64), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The stall time a witness stream gives a send or the end of the stream: [`WITNESS_STALL`] unless a test asked for more.
+pub fn witness_stall() -> Duration {
+    match TEST_WITNESS_STALL_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => WITNESS_STALL,
+        ms => Duration::from_millis(ms),
+    }
+}
+
 /// Streams the attempt's inputs live (#732) on `c` (signed in, [`VpConnection::witness`] answered): the lines `feed`
 /// brings are sent every [`WITNESS_EVERY`], until the run finishes; then the stream is ended and the server's verdict
 /// read. The caller (the game) never waits on it: the feed is a channel. A link that fails or stalls ends the live
@@ -475,7 +500,7 @@ pub async fn stream_witness(c: &mut VpConnection, feed: &std::sync::mpsc::Receiv
         if let Some(run) = finish {
             let witness = match broken {
                 Some(why) => Err(why),
-                None => match tokio::time::timeout(WITNESS_STALL, c.end_witness()).await {
+                None => match tokio::time::timeout(witness_stall(), c.end_witness()).await {
                     Ok(Ok((true, _))) => Ok(()),
                     Ok(Ok((false, why))) => Err(why),
                     Ok(Err(e)) => Err(link_words(&e)),
@@ -499,7 +524,7 @@ async fn send_lines(c: &mut VpConnection, pending: &mut String) -> Result<(), St
             }
         }
         let part: String = pending.drain(..cut).collect();
-        match tokio::time::timeout(WITNESS_STALL, c.send_inputs(part)).await {
+        match tokio::time::timeout(witness_stall(), c.send_inputs(part)).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(link_words(&e)),
             Err(_) => return Err("the link to the server stalled".into()),
@@ -640,4 +665,21 @@ pub fn probe(
             Err(e) => Err(e),
         }
     })
+}
+
+#[cfg(test)]
+mod witness_stall_tests {
+    use super::*;
+
+    /// The product's stall time is untouched: 10 s, and the test override only changes what `witness_stall` answers.
+    #[test]
+    fn the_witness_stall_default_is_ten_seconds_and_the_override_is_for_tests() {
+        assert_eq!(WITNESS_STALL, Duration::from_secs(10));
+        assert_eq!(witness_stall(), WITNESS_STALL);
+        set_test_witness_stall(Some(Duration::from_secs(600)));
+        assert_eq!(witness_stall(), Duration::from_secs(600));
+        set_test_witness_stall(None);
+        assert_eq!(witness_stall(), WITNESS_STALL);
+        assert_eq!(WITNESS_STALL, Duration::from_secs(10));
+    }
 }

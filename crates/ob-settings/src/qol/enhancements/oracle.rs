@@ -282,6 +282,9 @@ impl Old for Enhancements {
         if self.outrun_road_gap {
             v.push("outrun road gap".into());
         }
+        if self.keep_view_after_drift {
+            v.push("keep view after drift".into());
+        }
         v
     }
 
@@ -513,6 +516,9 @@ impl Old for Enhancements {
         if self.outrun_road_gap != d.outrun_road_gap {
             out.push_str(&format!("enh.outrun_road_gap {}\n", u8::from(self.outrun_road_gap)));
         }
+        if self.keep_view_after_drift != d.keep_view_after_drift {
+            out.push_str(&format!("enh.keep_view_after_drift {}\n", u8::from(self.keep_view_after_drift)));
+        }
     }
 
     /// An options.txt line's key and value; false when the key is not one
@@ -538,6 +544,7 @@ impl Old for Enhancements {
             "enh.free_purge" => self.free_purge = value != "0",
             "enh.hood_shift_volume" => self.hood_shift_volume = value != "0",
             "enh.outrun_road_gap" => self.outrun_road_gap = value != "0",
+            "enh.keep_view_after_drift" => self.keep_view_after_drift = value != "0",
             "enh.boot_loading_min_ms" => {
                 self.boot_loading_min_ms = value
                     .parse::<u32>()
@@ -811,6 +818,7 @@ pub(super) fn old_preset_base(e: &mut Enhancements) {
         free_purge: qol.free_purge,
         hood_shift_volume: qol.hood_shift_volume,
         outrun_road_gap: qol.outrun_road_gap,
+        keep_view_after_drift: qol.keep_view_after_drift,
         lists_open_installed: qol.lists_open_installed,
         fix_models: qol.fix_models,
         pad: qol.pad,

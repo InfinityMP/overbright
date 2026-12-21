@@ -29,7 +29,7 @@ where they disagree this one holds.
    "This computer has no Vulkan graphics driver" with Check again.
 
 **Pages and screens** (`screens::Screen`, `--render <name>`): the top bar carries Overbright's mark and the
-pages Game · Settings · Mods · Saves · Dev (LB / RB, Q / E, Ctrl+Tab, or a click; the rail's dot marks the page); the content
+pages Game · Settings · Mods · Saves · Online · Dev (LB / RB, Q / E, Ctrl+Tab, or a click; the rail's dot marks the page); the content
 sits on one smoked slab; the footer has the version and the button legends of the last input (`legends`).
 - `main`: the game's name, its state ("Ready · version 1.2 · English", "Checking…"), the folder, Play (focused),
   and three rows that open their pages: Graphics, Screen, Mods. When Play cannot work its fix takes Play's place
@@ -312,7 +312,7 @@ only after a change.
 
 ## Part two (2026-11-12)
 
-**`game --probe`** (`src/bin/game/shell/probe.rs`; the format in
+**`game --probe`** (`crates/ob-game/src/shell/probe.rs`; the format in
 `crates/ob-menus/src/launch/probe.rs`, one definition for both sides; the launcher runs it from
 `crates/ob-launcher/src/launcher/probe.rs`). Handled before the
 command-line check and the game-folder search: no game files, no window, no
@@ -320,7 +320,7 @@ device, no log file. `key=value` lines, unknown keys ignored, exit 0 (or 1
 with `error=` and `ok=0` without an adapter):
 ```
 probe=1
-version=Overbright 0.15.0 (commit unknown, linux-x86_64)
+version=Overbright 0.16.0 (commit unknown, linux-x86_64)
 adapter.name=…            adapter.backend=Vulkan   adapter.type=DiscreteGpu
 adapter.pci=1002:1234     adapter.driver=…         adapter.vram=<bytes, 0 unknown>
 gpu.class=high            (qol::classify_gpu: the presets' tiers)
@@ -1099,7 +1099,7 @@ programs keep settings, saves, caches, logs, crash reports, screenshots and mods
 
 ## Online (experimental)
 
-Settings › Advanced › **Online (experimental)**: switch Online play on, type your name, then host a game (the page
+The top-bar page **Online** (between Saves and Dev; screen name `online`, no row in Settings): its switch **Online play** is the first stop and the page's top; off, the page shows only the switch, the Experimental card and "While it is off" (no key file is read, no socket opened); on, the sections are Status (switch, Session and Connection lines), You, Play (Mode, host or join, and the lobby and meeting servers), Servers & keys: Time Trials (verified play), Privacy: what is sent and a Services note (none installed). Esc goes back to Game. Switch Online play on, type your name, then host a game (the page
 shows the join code and the room code with **Copy**) or join one (paste the host's code). Optional rows: **Open the
 port on my router automatically**, the **Meeting server** your group runs (empty by default, `IP:PORT`) and **Relay as a
 last resort**; a **Connection** line says how the game is connected (local network, direct, punched through the routers or

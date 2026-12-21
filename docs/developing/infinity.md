@@ -8,14 +8,14 @@ upstream's changes into it, or runs its server.
 | Part | What it holds |
 |---|---|
 | `crates/ob-infinity` | The services' client, without the game: the account store the Launcher writes, tokens, Identity Provider, Beholder, the queue of records. `service.rs` runs it on its own threads; the game reads a `Snapshot`. |
-| `src/bin/game/infinity/` | The game's side: `config.rs` (environment), `start.rs` (making and joining lobbies, who is let in), `flow.rs` (menus), `room.rs` (the lobby's Game Room: upstream's `menus::lan_room`, led back to our menu), `join.rs` (a lobby chosen in the Launcher), `records.rs` (what is told of a race). |
+| `crates/ob-game/src/infinity/` | The game's side: `config.rs` (environment), `start.rs` (making and joining lobbies, who is let in), `flow.rs` (menus), `room.rs` (the lobby's Game Room: upstream's `menus::lan_room`, led back to our menu), `join.rs` (a lobby chosen in the Launcher), `records.rs` (what is told of a race). |
 | `crates/ob-menus/.../screens/server_list.rs` | The list, in the original's LAN screen. |
 | `crates/ob-records` | The server: records, and optionally the meeting server and relay. |
 | `ob-server`, `Gate` | The host's question "may this player in?", asked with the hello's build string. |
 
 The rest of the game is touched by one-line hooks that do nothing when Infinity is off. Keep it so: upstream's
 changes are merged into this fork, and each hook is a place where that can conflict. Find them with
-`git grep -n infinity -- src crates ':!src/bin/game/infinity' ':!crates/ob-infinity' ':!crates/ob-records'`.
+`git grep -n infinity -- src crates ':!crates/ob-game/src/infinity' ':!crates/ob-infinity' ':!crates/ob-records'`.
 
 The protocol's version is upstream's. The hello's build string may be longer than upstream allows
 (`limits::BUILD_CHARS`), since it carries the player's token behind the version.
@@ -137,9 +137,9 @@ Do not copy `records.db` by hand while the server runs: the newest writes are in
 ## Tests
 
 - `cargo test --release -p ob-infinity -p ob-records`: no game files needed.
-- `src/bin/game/tests/infinity_e2e.rs`: two whole games, a meeting server, a records server and stand-ins for
+- `crates/ob-game-dev/src/tests/infinity_e2e.rs`: two whole games, a meeting server, a records server and stand-ins for
   Infinity's services in one process. It needs `NFSU2_ROOT`:
-  `cargo test --release -p nfsu2 -p ob-server --bin game --features dev-harness infinity`.
+  `cargo test --release -p ob-game-dev --features dev-harness infinity`.
 - Pictures of the menus, of made-up players: `game --shot infinity_home out.png`, and `infinity_lobbies`,
   `infinity_lobbies_long`, `infinity_friends`, `infinity_invitations`, `infinity_record`.
 

@@ -12,7 +12,7 @@ check reads what ships and fails on:
   4. a file that looks like a default server list (a tracked servers.txt / servers.json / online.txt with an address in it).
 What ships: docs/ (the public docs and the release notes, without the evidence, notes, refactor and superpowers
 folders), README*, deploy/, and the non-test code of the client crates (crates/ob-net, ob-launcher, ob-menus, ob-settings
-and src/bin/game, up to each file's `#[cfg(test)]` section; the test code of a file is not shipped). Server programs and
+and crates/ob-game/src, up to each file's `#[cfg(test)]` section; the test code of a file is not shipped). Server programs and
 tests are out of scope: a test may use any address of the private ranges and the documentation ones.
 The allow list (scripts/checks/shipped-addresses-allow.txt) is `<file><TAB><text><TAB><reason>`, one per line.
 `--selftest` plants an address in a temporary tree and shows the check fails on it and passes without it.
@@ -26,7 +26,7 @@ FILE_EXT = {"rs", "md", "txt", "json", "sh", "py", "toml", "wgsl", "c", "h", "lo
             "html", "js", "css", "png", "wav", "bin", "exe", "dll", "lock", "dis", "cpp", "hpp", "ini", "xml", "bat", "ps1", "dart"}
 HOST_OK = {"localhost", "example.org", "example.com", "example.net"}
 SCAN_DOCS_SKIP = ("docs/evidence/", "docs/notes/", "docs/refactor/", "docs/superpowers/", "docs/benchmarks/", "docs/screenshots/", "docs/formats/")
-CODE_DIRS = ("crates/ob-net/src/", "crates/ob-launcher/src/", "crates/ob-menus/src/", "crates/ob-settings/src/", "src/bin/game/")
+CODE_DIRS = ("crates/ob-net/src/", "crates/ob-launcher/src/", "crates/ob-menus/src/", "crates/ob-settings/src/", "crates/ob-game/src/")
 TEXT_EXT = (".md", ".txt", ".conf", ".service", ".sh", ".toml", ".json", ".yml", ".yaml", ".html", ".sample", ".rs")
 
 

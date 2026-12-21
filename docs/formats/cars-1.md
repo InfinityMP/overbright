@@ -1808,7 +1808,14 @@ drivetrain at +0x4C and the tuning block at +0x54.
   0 FWD), clutch coupling +0x2D4 (kN·m per rad/s), forward gear count
   +0x2D8, clutch rate +0x2DC, ratios from +0x2E0 (reverse, neutral, 1st…;
   reverse is negative). +0x2C0 (0.8 on every car) places the shift out of
-  neutral between idle and redline (0x5AC7E0). +0x2C4 (500) is unused
+  neutral between idle and redline (0x5AC7E0); the mover constructors then
+  scale that up-shift (drivetrain +0x88) by the drive layout's row +0x10
+  (0x7FC2B8 + 0x144 · layout: front 1.0, all 1.2, rear 1.1; layout by the
+  rear split, front under 0.2, rear over 0.8, 0x5B6034..0x5B606A): 0x5AF9E0
+  at 0x5AFAA4..0x5AFABD, its re-fit 0x5AFB70 at 0x5AFB91..0x5AFBA0, the
+  light mover 0x5B0040 (**verified**; **observed** under Wine in the Quick
+  Race drag: COROLLA / MIATA 6336, 240SX 5896, the front-drive rivals
+  unscaled). +0x2C4 (500) is unused
   (verified): the drivetrain keeps the block at +0x18 (tuning +0x1B0,
   0x5B6088), and nothing reads its +4 — the drivetrain's only +0x18 → +4
   reads (0x594680, 0x5A11F0) go through the engine (+0x20), whose +0x18

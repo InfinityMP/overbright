@@ -84,7 +84,6 @@ fn replaced_effect_ambience_and_speech_play_the_same_at_every_game_frame_rate() 
     let root = PathBuf::from(crate::testkit::game_root());
     let abk = |p: &str| Bank::parse(ob_core::game_fs::read(&root, p).unwrap()).unwrap();
     // The originals, read with no pack mounted.
-    ob_assets::mod_packs::set_test_mod(None);
     let fe_path = "SOUND/FE/FE_MB.abk";
     let amb_path = "SOUND/IG_GLOBAL/WIND_00_MB.abk";
     let (fe, amb) = (abk(fe_path), abk(amb_path));
@@ -103,7 +102,7 @@ fn replaced_effect_ambience_and_speech_play_the_same_at_every_game_frame_rate() 
     put(&dir, &format!("audio/sounds/IG_GLOBAL/WIND_00_MB/{amb_slot}.wav"), &wav(44100, 2, 0.5, 2000.0));
     put(&dir, &format!("audio/speech/UG2_Speech/{:#x}_0.wav", entry.id), &wav(32000, 1, 0.4, 3000.0));
     put(&dir, &format!("audio/sounds/FE/FE_MB/{}.wav", fe.samples.len() + 5), &wav(22050, 1, 0.1, 500.0)); // a slot the bank lacks
-    ob_assets::mod_packs::set_test_mod(Some(("pack-sounds-test".into(), dir.clone())));
+    let pack = crate::ThreadPack::new("pack-sounds-test", dir.clone());
     let (mut fe2, mut amb2) = (abk(fe_path), abk(amb_path));
     super::super::banks::cache::apply_pack_sounds(&mut fe2, fe_path);
     super::super::banks::cache::apply_pack_sounds(&mut amb2, amb_path);
@@ -143,7 +142,7 @@ fn replaced_effect_ambience_and_speech_play_the_same_at_every_game_frame_rate() 
         assert_eq!(heard, *looped, "looping: the original slot's rule");
     }
     // No pack: the original's samples exactly.
-    ob_assets::mod_packs::set_test_mod(None);
+    drop(pack);
     let (mut fe3, mut amb3) = (abk(fe_path), abk(amb_path));
     super::super::banks::cache::apply_pack_sounds(&mut fe3, fe_path);
     super::super::banks::cache::apply_pack_sounds(&mut amb3, amb_path);

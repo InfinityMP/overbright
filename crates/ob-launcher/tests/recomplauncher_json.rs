@@ -39,7 +39,7 @@ fn language_setting_matches_the_languages_the_game_supports() {
     names.sort();
     assert_eq!(names, want);
     // The game's flag is spelled as the file spells it.
-    let cli = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/bin/game/shell/cli.rs")).unwrap();
+    let cli = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/ob-game/src/shell/cli.rs")).unwrap();
     assert!(cli.contains("LANGUAGE_FLAG: &str = \"--language\""));
 }
 

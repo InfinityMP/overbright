@@ -13,13 +13,13 @@ Vec2::from_angle, ...) must come from libm too: the workspace's glam has its `li
 Banned (method or path form, f32 and f64): sin cos sin_cos tan asin acos atan atan2 hypot exp exp2 exp_m1 ln ln_1p
 log2 log10 cbrt powf powi mul_add sinh cosh tanh asinh acosh atanh; `f32::log` / `f64::log` in path form (a method
 `.log(` is too often a logger's).
-Scope: crates/ob-sim, ob-core (except detmath.rs), ob-net-proto, ob-net, ob-server, ob-world src/ and src/bin/game/sim/.
+Scope: crates/ob-sim, ob-core (except detmath.rs), ob-net-proto, ob-net, ob-server, ob-world src/ and crates/ob-game/src/sim/.
 Skipped: comment lines, test files (tests.rs, *_tests.rs, tests/), and `#[cfg(test)]` items.
 """
 import os, re, shutil, sys, tempfile
 
 DIRS = ["crates/ob-sim/src", "crates/ob-core/src", "crates/ob-net-proto/src", "crates/ob-net/src",
-        "crates/ob-server/src", "crates/ob-world/src", "crates/ob-assets/src/handling", "src/bin/game/sim"]
+        "crates/ob-server/src", "crates/ob-world/src", "crates/ob-assets/src/handling", "crates/ob-game/src/sim"]
 NAMES = ("sin|cos|sin_cos|tan|asin|acos|atan|atan2|hypot|exp|exp2|exp_m1|ln|ln_1p|log2|log10|cbrt|powf|powi|mul_add"
          "|sinh|cosh|tanh|asinh|acosh|atanh")
 PAT = re.compile(r"(?:\.(?:%s)\s*\(|(?<!detmath::)\bf(?:32|64)::(?:%s|log)\b)" % (NAMES, NAMES))

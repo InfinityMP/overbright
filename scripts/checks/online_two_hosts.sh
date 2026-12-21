@@ -5,7 +5,7 @@
 # container (a "cone" router keeps a game's port for every destination, a "symmetric" one picks a new port per
 # destination); a public network segment holds the host and the slot for the rendezvous / relay (a UDP echo today).
 # The Windows client runs under Wine in a container of its own (the wine image: the host image plus WineHQ and Xvfb),
-# behind a router like the Linux clients (#709). Every game is the developer harness's `--flow online` (src/bin/game/dev/flow/online.rs): the host waits for
+# behind a router like the Linux clients (#709). Every game is the developer harness's `--flow online` (crates/ob-game-dev/src/dev/flow/online.rs): the host waits for
 # the others, picks a race (OB_ONLINE_MODE, default sprint), all are held for the server's go time, an AI driver takes
 # each car to the finish, and each writes a report when the results arrive.
 #
@@ -57,7 +57,9 @@
 #   test-server      the test server's checklist (#783, docs/testing-an-online-test-server.md): ob-server started from a config
 #                    file that pins one build (accept-build) and names a reset notice file, on the public network: the smoke
 #                    case (ob-rv-probe smoke: connect, lobby, chat, race, challenge, leave; the challenge step is a printed SKIP
-#                    until #778 is in) passes with the pinned build; another build is refused with words naming the build
+#                    until #778 is in) passes with the pinned build; one admin kick follows (#1079): a game joins, `ob-server admin kick`
+#                    through the server's local socket with a reason, the game is shown the operator's words (naming the category),
+#                    the audit log has the kick and its reason, `audit verify` says the chain is checked; another build is refused with words naming the build
 #                    wanted and fails at connect; a connected game then sees the reset notice when deploy/server/
 #                    wipe-test-server.sh stops the server, the identity files are gone while the server is down, the new
 #                    join code is another one, the old code no longer connects, and the smoke case passes again on the new
@@ -1002,6 +1004,7 @@ world
 countdown = 3
 accept-build = $want
 reset-notice-file = $st/reset-notice.txt
+admin-socket = $st/admin/admin.sock
 CONF
   # The server's own start (a detached container) and stop, as the wipe script is told them.
   cat > "$d/start.sh" <<START
@@ -1033,6 +1036,28 @@ START
   grep -q '^SMOKE-FAIL' "$d/smoke-wrong.log" && grep -q "^SMOKE connect FAIL .*takes only build $want" "$d/smoke-wrong.log" \
     || why+=("the other build was not refused with words naming $want ($d/smoke-wrong.log)")
   sum="$sum; refused build $wrong: $(sed -n 's/^SMOKE connect FAIL //p' "$d/smoke-wrong.log" | head -1)"
+  # 2b. one admin kick (#1079, docs/running-a-lobby-server.md "Admin access"): a player joins, the operator kicks it with a
+  # reason through `ob-server admin` on the server's local socket (run inside the server's container, as its own user),
+  # the player sees the kick's words, the audit log has the line and the chain verifies
+  local adm=("$PODMAN" exec "$sctr" /ob/ob-server admin --socket "$st/admin/admin.sock")
+  rv_ctr "ob-online-$$-$N-kick" pub $pub.35 : /ob/ob-rv-probe hold "$jc1" "$want" 40 > "$d/kick.log" 2>&1 &
+  local kpid=$!
+  rv_wait "$d/kick.log" '^JOINED' 20 || why+=("the game to kick did not join ($d/kick.log)")
+  "${adm[@]}" players --find Holder > "$d/admin-players.txt" 2>&1 || why+=("ob-server admin players failed ($d/admin-players.txt)")
+  local kconn; kconn=$(grep -o 'conn:[0-9]*' "$d/admin-players.txt" | head -1)
+  [ -n "$kconn" ] || why+=("the admin's player list does not show the joined game ($d/admin-players.txt)")
+  "${adm[@]}" kick "${kconn:-conn:0}" --why cheating --reason "smoke check: kick through the admin socket" > "$d/admin-kick.txt" 2>&1 \
+    || why+=("the admin kick was refused ($d/admin-kick.txt)")
+  rv_wait "$d/kick.log" '^\(KICKED\|CLOSED\)' 10 || why+=("the kicked game saw nothing ($d/kick.log)")
+  grep -q "^KICKED .*cheating" "$d/kick.log" || why+=("the kicked game was not shown the operator's words naming the category ($d/kick.log)")
+  wait "$kpid" 2> /dev/null
+  sed 's/^/test-server admin: /' "$d/admin-kick.txt" >> "$REP"
+  "${adm[@]}" audit --last 10 > "$d/admin-audit.txt" 2>&1
+  grep -q 'kick' "$d/admin-audit.txt" && grep -q 'smoke check: kick through the admin socket' "$d/admin-audit.txt" \
+    || why+=("the audit log has no line for the kick, with its reason ($d/admin-audit.txt)")
+  "${adm[@]}" audit verify > "$d/admin-verify.txt" 2>&1
+  grep -q '^chain checked to #' "$d/admin-verify.txt" || why+=("the audit chain does not verify ($d/admin-verify.txt)")
+  sum="$sum; admin kick: $(head -1 "$d/admin-verify.txt")"
   # 3. a game stays connected, then the wipe runs
   cp "$st/server.id.secret" "$d/secret-before" 2> /dev/null || why+=("the server kept no identity secret before the wipe")
   rv_ctr "ob-online-$$-$N-hold" pub $pub.32 : /ob/ob-rv-probe hold "$jc1" "$want" 60 > "$d/hold.log" 2>&1 &
@@ -1066,7 +1091,7 @@ START
 }
 
 # ---- the Online tab on a server (#775) ---------------------------------------------------------------------------------
-# ob-server with the shared world on the public network (.20); four games (`--flow server-world`, src/bin/game/dev/flow/server_world.rs)
+# ob-server with the shared world on the public network (.20); four games (`--flow server-world`, crates/ob-game-dev/src/dev/flow/server_world.rs)
 # each in a container: game 1 behind a cone router (30 fps), game 2 behind a symmetric router (60 fps, a career profile),
 # game 3 behind another cone router (120 fps), game 4 on the public network (200 fps, the one that sees the server go).
 # The games key the Online tab as a player does and report each step (OB_SW_REPORT). The address they type is the test
@@ -1181,7 +1206,7 @@ run_server_world() {
 # ---- challenges and boards on one server (#781, #991) ---------------------------------------------------------------------
 # ONE ob-server process answers the lobby, the shared world, the challenges and the rankings on one address (`--store` and
 # `--game-dir` beside `--world --hub`); four games as in server-world (`--flow server-world` with OB_SW_CHALLENGE=1,
-# src/bin/game/dev/flow/server_world.rs `boards_phase` and `challenge_phase`): game 1 behind a cone router at 30 fps,
+# crates/ob-game-dev/src/dev/flow/server_world.rs `boards_phase` and `challenge_phase`): game 1 behind a cone router at 30 fps,
 # game 2 behind a symmetric one at 200 fps, game 3 behind another cone one at 60 fps, game 4 on the public network at 120.
 # (`--traffic local`: the games stand about for minutes, and shared traffic's removal of a game in a group, #864's open
 # finding, would end this case's world for a reason that is not its subject.) The server's store holds three seeded times for one trial (ob-rv-probe seed-board, before the server starts). Every game
@@ -1289,7 +1314,7 @@ run_server_challenge() {
 }
 
 # ---- shared traffic with four real games (#864) --------------------------------------------------------------------------
-# ob-server with the shared world and four games (`--flow server-world` with OB_SW_TRAFFIC, src/bin/game/dev/flow/server_world.rs
+# ob-server with the shared world and four games (`--flow server-world` with OB_SW_TRAFFIC, crates/ob-game-dev/src/dev/flow/server_world.rs
 # `traffic_phase`), the same network as server-world: game 1 behind a cone router (30 fps), game 2 behind a symmetric one (60 fps),
 # game 3 behind another cone one (120 fps), game 4 on the public network (200 fps). The games enter the world one after the other
 # (game 1 first: the owner; game 4 late) and record the traffic cars they send and receive (dev::traffic_tap, trace.txt).

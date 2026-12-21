@@ -7,6 +7,8 @@
 //! * [`inside`]: the keys and the pad inside an area, Find's entries, the places behind ←.
 //! * [`nav`]: the areas, the key table, the pad's buttons, Esc / B and the legend row's rule.
 //! * [`access`]: the window's UI size, high contrast and reduced motion; [`settings`]: the Settings page.
+//! * [`live`]: the Live page (watch a server you run); [`live_servers`]: the servers it knows; [`live_form`]: its Add a
+//!   server dialog.
 //! * [`agents`]: the Agents page (connect an agent, what it did, its suggestions, Stop).
 //! * [`automation`]: the Automation page (tools, templates, forms, check rules, script lines).
 //! * [`address`]: `ob://` addresses of items and screens, back and forward.
@@ -52,6 +54,11 @@ pub mod keymap;
 pub mod keys_page;
 pub mod jobs;
 pub mod lists;
+pub mod live;
+pub mod live_form;
+pub mod live_panel;
+pub mod live_tabs;
+pub mod live_servers;
 pub mod saves;
 pub mod layout;
 pub mod looks;
@@ -89,6 +96,12 @@ mod lists_tests;
 mod cars_tests;
 #[cfg(test)]
 mod career_tests;
+#[cfg(test)]
+mod live_tests;
+#[cfg(test)]
+mod live_tabs_tests;
+#[cfg(test)]
+mod live_e2e_tests;
 #[cfg(test)]
 mod saves_tests;
 #[cfg(test)]

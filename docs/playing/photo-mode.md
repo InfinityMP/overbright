@@ -91,7 +91,7 @@ The rest of this page is for developers.
 ### Code
 
 `src/photo.rs` (rig, limits, sweep, rows, focus band, capture size), `crates/ob-render/src/render/enh/post/photo_grade.rs`
-(the grade pass), `src/bin/game/enh/photo/` (the layer: open, close, keys, tick, draw swap, help bar,
+(the grade pass), `crates/ob-game/src/enh/photo/` (the layer: open, close, keys, tick, draw swap, help bar,
 capture, and the `--photo` check). Hooks in `src/bin/game.rs` (`Game::photo`, `act`, `key`, `update_world`,
 `pad_frame`, `draw` → `draw_frame`, the post chain's target, `blur_and_dof`),
 `crates/ob-render/src/render/enh/post/blur_dof.rs` (`set_photo_dof`, `dof_wanted`, `photo_band`), `src/qol/`

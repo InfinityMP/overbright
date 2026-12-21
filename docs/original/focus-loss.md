@@ -60,6 +60,6 @@ The row **In the background** (`enh.background`):
 - The row took over Power Saving's former Background step. An older `enh.power_saving N` line is read as
   Draw less plus Power Saving N − 1 (see [saves-options](../formats/saves-options.md)).
 
-Code: `Game::background_pause` (src/bin/game/shell/frame_loop.rs), `about_to_wait` (shell/window.rs),
+Code: `Game::background_pause` (crates/ob-game/src/shell/frame_loop.rs), `about_to_wait` (shell/window.rs),
 `extras::background`, `Mix::hold`. Tests: `focus_loss_pauses_and_resumes` (the game),
 `a_held_mix_is_silent_and_stands_still`, `extras::tests` (the caps, the migration, the forced Keep running).

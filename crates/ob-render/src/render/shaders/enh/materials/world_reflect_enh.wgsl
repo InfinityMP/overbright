@@ -37,6 +37,49 @@ fn filtered_road_reflection(screen: vec2<f32>, centre: vec3<f32>, mask: f32, ndo
 override PLANAR_RECEIVERS: bool = false;
 const PLANAR_REACH: f32 = 160.0;
 const PLANAR_STEPS: i32 = 16;
+// `ROAD_PROFILE_AT` (reflection.rs): where the CPU sampled the road's heights ahead.
+const ROAD_AT = array<f32, 12>(0.0, 4.0, 8.0, 13.0, 19.0, 26.0, 34.0, 43.0, 53.0, 64.0, 76.0, 90.0);
+fn road_at_height(i: i32) -> f32 {
+    return frame.road[1 + i / 4][i % 4];
+}
+// The road's slope where a receiver lies (`Frame.road`, the heights the CPU sampled along the view):
+// a hill's road is drawn in flat triangles, and each one's own tilt jumps by a degree or more at its
+// edges, which a reflected ray turns into a tear across the road. The profile's slope runs smoothly
+// instead: the slope of each stretch between two samples, taken at its middle and linear between
+// the middles. xyz the upward normal, w how much it applies: 1 on the profiled road (within 1 m of
+// its height there), none from 2 m off it (another road, a bridge) or with no profile.
+fn road_profile(world: vec3<f32>) -> vec4<f32> {
+    let count = i32(frame.road[0].w);
+    if count < 2 {
+        return vec4<f32>(0.0, 0.0, 1.0, 0.0);
+    }
+    let dir = vec2<f32>(cos(frame.road[0].z), sin(frame.road[0].z));
+    let s = dot(world.xy - frame.road[0].xy, dir);
+    let last = count - 1;
+    // The stretch holding s (the first one before the profile, the last one past it).
+    var i = 0;
+    for (var k = 1; k < last; k = k + 1) {
+        if s >= ROAD_AT[k] {
+            i = k;
+        }
+    }
+    let grade = (road_at_height(i + 1) - road_at_height(i)) / (ROAD_AT[i + 1] - ROAD_AT[i]);
+    let height = road_at_height(i) + grade * (s - ROAD_AT[i]);
+    // The slope between the middles of this stretch and its neighbour on s's side.
+    let mid = 0.5 * (ROAD_AT[i] + ROAD_AT[i + 1]);
+    var g = grade;
+    if s < mid && i > 0 {
+        let gp = (road_at_height(i) - road_at_height(i - 1)) / (ROAD_AT[i] - ROAD_AT[i - 1]);
+        let mp = 0.5 * (ROAD_AT[i - 1] + ROAD_AT[i]);
+        g = mix(gp, grade, (s - mp) / (mid - mp));
+    } else if s > mid && i + 1 < last {
+        let gn = (road_at_height(i + 2) - road_at_height(i + 1)) / (ROAD_AT[i + 2] - ROAD_AT[i + 1]);
+        let mn = 0.5 * (ROAD_AT[i + 1] + ROAD_AT[i + 2]);
+        g = mix(grade, gn, (s - mid) / (mn - mid));
+    }
+    let weight = 1.0 - smoothstep(1.0, 2.0, abs(world.z - height));
+    return vec4<f32>(normalize(vec3<f32>(-g * dir, 1.0)), weight);
+}
 fn planar_screen(world: vec3<f32>, n_in: vec3<f32>, screen: vec2<f32>) -> vec2<f32> {
     if frame.clip.x < 1.5 {
         return screen;
@@ -46,6 +89,11 @@ fn planar_screen(world: vec3<f32>, n_in: vec3<f32>, screen: vec2<f32>) -> vec2<f
     var n = normalize(n_in);
     if dot(n, v) > 0.0 {
         n = -n;
+    }
+    // On a hill's road its smooth slope, not the triangle's own.
+    let road = road_profile(world);
+    if road.w > 0.0 {
+        n = normalize(mix(n, road.xyz * select(-1.0, 1.0, n.z >= 0.0), road.w));
     }
     // A road's small tilts (camber, drainage, the facets of its mesh: up to 2.5 degrees) keep the
     // level mirror the capture is, as natively; a ramp's (from 5 degrees) its own.
@@ -79,6 +127,8 @@ fn planar_screen(world: vec3<f32>, n_in: vec3<f32>, screen: vec2<f32>) -> vec2<f
     // The ray has been in front of the capture once: the receiver's own mirrored surface, which
     // lies on the ray's start, is no hit.
     var escaped = false;
+    // The ray has been on the capture: leaving it again, what lies that way is not in it.
+    var inside = false;
     for (var i = 1; i <= PLANAR_STEPS; i = i + 1) {
         let f = f32(i) / f32(PLANAR_STEPS);
         let s = PLANAR_REACH * f * f;
@@ -88,9 +138,17 @@ fn planar_screen(world: vec3<f32>, n_in: vec3<f32>, screen: vec2<f32>) -> vec2<f
         }
         let uv = vec2<f32>(c.x, -c.y) / c.w * 0.5 + 0.5;
         if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
-            // Off the capture: what lies that way is not in it.
-            return clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
+            if inside {
+                return clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
+            }
+            // Not on it yet: a receiver well above the plane (a road up a hill from a plane lowered
+            // to the road below) mirrors below the capture's edge; its ray comes onto the capture
+            // further along, toward its direction at infinity. Nothing stands in front of it there.
+            escaped = true;
+            prev = s;
+            continue;
         }
+        inside = true;
         let d = textureLoad(reflected_depth, vec2<i32>(min(uv * size, size - 1.0)), 0);
         let behind = c.w - b / (d + a);
         // Thick enough for the step's own length along the view.

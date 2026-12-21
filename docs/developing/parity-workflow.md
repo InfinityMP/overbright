@@ -14,7 +14,7 @@ marked.
 1. **Pick the scenario and the fields** from the coverage table (§4). If a field the fix needs
    is missing, add it to the maintainer's `fields.toml` with `clone = "context"` first and check
    that it reads sensible values in one native run (§6 lists the ones added for the planned
-   fixes, all checked). Give it a clone accessor in `src/bin/game/dev/parity.rs` (one match
+   fixes, all checked). Give it a clone accessor in `crates/ob-game-dev/src/dev/parity.rs` (one match
    arm in `car_value` / `global_value`) and a tolerance once the fix lands; the test
    `every_field_accessor_is_known` fails until the accessor exists.
 2. **Record the original once** (it does not change with the fix):

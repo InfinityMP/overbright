@@ -128,3 +128,35 @@ fn the_comparison_catches_a_change() {
     }
     assert!(!same(&a, &b), "a 40 x 40 px change");
 }
+
+/// The shots for looking at the top bar and the Online tab at every size and scale (#1083): not a comparison, so
+/// ignored; `OB_SHOT_OUT=<dir> cargo test --release --test launcher_render -- --ignored online_tab_shots`.
+#[test]
+#[ignore = "writes pictures for a person to look at"]
+fn online_tab_shots() {
+    let out = std::path::PathBuf::from(std::env::var_os("OB_SHOT_OUT").expect("OB_SHOT_OUT"));
+    std::fs::create_dir_all(&out).unwrap();
+    let sizes = [
+        (640u32, 480u32, 1.0f32),
+        (640, 480, 1.5),
+        (1280, 720, 1.0),
+        (1280, 720, 1.5),
+        (1366, 768, 1.0),
+        (1366, 768, 1.5),
+        (1920, 1080, 1.0),
+        (1920, 1080, 1.5),
+        (2560, 1080, 1.0),
+        (2560, 1080, 1.5),
+        (3840, 2160, 1.0),
+        (3840, 2160, 2.0),
+    ];
+    for (w, h, d) in sizes {
+        let tag = format!("{w}x{h}@{}", (d * 100.0) as u32);
+        for n in ["online-off", "online-host-rv", "online-vp-servers"] {
+            headless::render_state(n, w, h, d).expect("a state").save(out.join(format!("{n}-{tag}.png"))).unwrap();
+        }
+        for s in [Screen::Main, Screen::Settings, Screen::Saves, Screen::Dev] {
+            headless::render(s, w, h, d).save(out.join(format!("{}-{tag}.png", s.name()))).unwrap();
+        }
+    }
+}

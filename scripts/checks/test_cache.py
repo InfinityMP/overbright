@@ -6,12 +6,13 @@ Second rule: a source file of such a crate that starts a program with the game's
 `.env("NFSU2_ROOT"` in one file: the real game as a child) must hand it this process's cache folder (`pass_to_child` or
 `NFSU2_CACHE_DIR` in the file); a child's own defaults are the player's or the developer's folder (`~/.cache/overbright-dev`),
 whatever redirects the test process itself. Launcher files are exempt (their tests start a stub game).
-Exempt: the game package `nfsu2` (its tests run with `--features dev-harness`) and devprobes (no tests).
+Exempt: the game package `nfsu2`, the game program's library `ob-game` and its harness `ob-game-dev` (their tests run with `--features dev-harness`)
+and devprobes (no tests).
 Prints "TEST CACHE: ok (...)" and exits 0, or the offending crates and exits 1."""
 import json, os, subprocess, sys
 
 REPO = sys.argv[1] if len(sys.argv) > 1 else os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-EXEMPT = {"nfsu2", "devprobes"}
+EXEMPT = {"nfsu2", "ob-game", "ob-game-dev", "devprobes"}
 m = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--offline", "--no-deps"], cwd=REPO,
                               check=True, capture_output=True, text=True).stdout)
 P = {p["name"]: p for p in m["packages"]}

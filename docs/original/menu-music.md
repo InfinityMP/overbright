@@ -103,7 +103,7 @@ black screen, a known Wine flake) had four different random states and all playe
 - `music::Playlist::title_start` (src/audio/trax/playlist.rs): 0x47AC50's −2 branch.
 - `Streams::title_music` (src/audio/streams/music_manager.rs): state 1's stop, then the title
   start on the next frame, once the playlist is built from the options' playlist.
-- `Game::boot_screen` (src/bin/game/flow/movies.rs): the Splash's construction calls it, as
+- `Game::boot_screen` (crates/ob-game/src/flow/movies.rs): the Splash's construction calls it, as
   0x4A90F0 does — after the boot movies and after the attract movie.
 - Tests: `audio::trax::tests::the_title_starts_song_0` (the rule in both modes, any seed, the
   first position's state), `the_title_plays_riders_on_the_storm_in_the_game` (the player's

@@ -23,6 +23,10 @@ ob-map = { path = "../ob-map" }
 ob-studio = { path = "../ob-studio" }
 # The Data page's record views (the Dyno) read and write the record overlay files.
 ob-asset-format = { path = "../ob-asset-format" }
+# Studio's Live page (#1079): the admin protocol's client (a server's socket or an ssh tunnel, in a thread of its own)
+# and its types.
+ob-admin = { path = "../ob-admin" }
+ob-net-proto = { path = "../ob-net-proto" }
 # The look shared with the launcher (colour tokens, type, lamps, legends).
 ob-look = { path = "../ob-look" }
 anyhow.workspace = true
@@ -63,6 +67,11 @@ ob-testkit = { path = "../ob-testkit" }
 ab_glyph.workspace = true
 # The Agents page test reads the MCP server's JSON answers.
 serde_json.workspace = true
+
+# The Live page's GUI test (src/studio/live_e2e_tests.rs) applies a ban and an undo against a server running in the
+# test, through the admin client; players come in through the online client.
+ob-server = { path = "../ob-server", default-features = false }
+ob-net = { path = "../ob-net" }
 
 [features]
 # The game library's allocator choice and developer harness, as the root

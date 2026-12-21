@@ -16,9 +16,9 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-infinity", "crates/ob-records", "crates/ob-server"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-admin", "crates/ob-online", "crates/ob-game", "crates/ob-game-dev", "crates/ob-infinity", "crates/ob-records", "crates/ob-server"]
 exclude = ["fuzz", "third_party/naga", "third_party/opus-decoder", "third_party/rav1d"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-infinity", "crates/ob-records", "crates/ob-server"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-admin", "crates/ob-online", "crates/ob-game", "crates/ob-game-dev", "crates/ob-infinity", "crates/ob-records", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
@@ -61,7 +61,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 
 # One version for every package of the workspace (the release's).
 [workspace.package]
-version = "0.15.0"
+version = "0.16.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -100,14 +100,18 @@ ob-presence = { path = "crates/ob-presence" }
 # Online play (experimental): the protocol, the transport and the in-process server for Host game.
 ob-net-proto = { path = "crates/ob-net-proto" }
 ob-net = { path = "crates/ob-net" }
-# The verified-play client's own thread (src/bin/game/trials/net.rs); the runtime ob-net already builds on.
-tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+# The online client (the game's online_net, online_internet and online_look before the split; docs/developing/game-crate-split.md).
+ob-online = { path = "crates/ob-online" }
+# The game program as a library (crates/ob-game: everything of src/bin/game.rs but its `main`; docs/developing/game-crate-split.md).
+# Its default `mimalloc` is this package's (below), so `--no-default-features` builds the game with the system allocator.
+ob-game = { path = "crates/ob-game", default-features = false }
+# The developer harness and the game's tests over the game library (crates/ob-game-dev; `dev-harness` only, never in a
+# shipped build; docs/developing/game-crate-split.md step 3).
+ob-game-dev = { path = "crates/ob-game-dev", optional = true, default-features = false }
 ob-server = { path = "crates/ob-server", default-features = false }
-# The Infinity network's client (crates/ob-infinity: the Infinity Launcher's account, friends, the lobby list).
-ob-infinity = { path = "crates/ob-infinity" }
 # The asset format: the base set the game reads through by default once a verified import exists
 # (src/asset_layer.rs), the importer the launcher's Game data screen runs (src/launcher/game_data.rs), and the run
-# file check (`ob.run`) on the simulation's stream (src/bin/game/enh/sim_stream.rs).
+# file check (`ob.run`) on the simulation's stream (crates/ob-game/src/enh/sim_stream.rs).
 ob-asset-format = { path = "crates/ob-asset-format" }
 anyhow.workspace = true
 bytemuck.workspace = true
@@ -129,10 +133,6 @@ memmap2.workspace = true
 xxhash-rust.workspace = true
 # CPU profiling scopes (no-ops unless a `profile-*` feature is on).
 profiling.workspace = true
-# The game's allocator (`allocator.rs`): mimalloc by default, the lean or
-# the system allocator on small machines; `--no-default-features` builds
-# with the system allocator only.
-mimalloc = { version = "0.1", optional = true, default-features = false }
 # SHA-256 of the game's key files (`fingerprint`: --check-game, crash
 # reports). RustCrypto, MIT OR Apache-2.0.
 sha2.workspace = true
@@ -158,34 +158,30 @@ serde_json.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
-# The records server, for the two-game test of the Infinity menus (src/bin/game/tests/infinity_e2e.rs).
-ob-records = { path = "crates/ob-records" }
 # Property-based fuzzing of the file readers (tests/fuzz_readers.rs).
 # MIT OR Apache-2.0.
 proptest.workspace = true
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "crates/ob-testkit" }
-# The game's verified-play tests (src/bin/game/tests/trials_e2e.rs) run a real server with its run store; the game
-# itself uses ob-server without `store`. Named here so a test build of this crate alone (`-p nfsu2`, a narrow check
-# scope) has it too, not only a workspace build where the ob-server program turns it on.
-ob-server = { path = "crates/ob-server", default-features = false, features = ["store"] }
 
 [features]
 # Tracy: `cargo build --release --features profile-tracy`, then connect the
 # Tracy profiler (wgpu-core's and wgpu-hal's own scopes come too).
 profile-tracy = ["profiling/profile-with-tracy"]
 default = ["mimalloc"]
-mimalloc = ["dep:mimalloc"]
+# The game's allocator (crates/ob-game/src/allocator.rs): mimalloc by default, the lean or the system allocator on
+# small machines; `--no-default-features` builds with the system allocator only.
+mimalloc = ["ob-game/mimalloc", "ob-game-dev?/mimalloc"]
 # VR through OpenXR (off by default; at run time also `--vr`): `cargo build --release --features vr`.
-vr = ["ob-render/vr", "ob-launcher/vr"]
+vr = ["ob-render/vr", "ob-launcher/vr", "ob-game/vr"]
 # The developer harness (`--shot`, `--selftest`, flows, benches, parity,
-# playthrough, audio capture …, src/bin/game/dev/): not part of the shipped
+# playthrough, audio capture …, crates/ob-game-dev/src/dev/): not part of the shipped
 # game, off by default. Without it the dev hooks in the game's paths are
-# no-ops (src/bin/game/dev_hooks.rs) and the dev flags end in the usage
+# no-ops (crates/ob-game/src/dev_hooks.rs) and the dev flags end in the usage
 # error. The checks, the gate, perf.sh and pgo.sh build with it:
 # `cargo build --release --features dev-harness`; the game's tests need it
 # too (`cargo test --release --features dev-harness`).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness"]
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness", "ob-online/dev-harness", "ob-game/dev-harness", "dep:ob-game-dev", "ob-game-dev/dev-harness"]
 
 # Integration tests that use the developer harness's library aids
 # (`frontend::drawn_texts`): built only with `dev-harness`.
@@ -218,6 +214,15 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# The two game crates are one 55,000-line codegen-unit pool: with 16 units a body edit re-optimizes a sixteenth of it
+# (~41 CPU s); with 256 about 13 (docs/developing/game-crate-split.md, sub-step 5.0). Gate and tests only; the shipped
+# `profile.release` is untouched. (`dev` and `test` already default to 256 units.)
+[profile.gate.package.ob-game]
+codegen-units = 256
+
+[profile.gate.package.ob-game-dev]
+codegen-units = 256
 
 # naga 30.0.1 with one change: `@builtin(sample_mask)` is written as the array Vulkan asks for (gfx-rs/wgpu#7311;
 # third_party/naga/OVERBRIGHT.md). Drop it once a wgpu release writes it so.

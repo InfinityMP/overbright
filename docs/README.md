@@ -26,7 +26,7 @@ Time trials and a daily run for your own group: [running a verified-play server]
 VPS or in a container, settings, limits, logs, export and delete, bans, backups, updates) and
 [what a server holds and a privacy notice for your players](server-privacy.md). Lobby games and a shared free roam:
 [running a lobby and world server](running-a-lobby-server.md) (the one config file, set-up on a VPS or in a container,
-rate limits, logs and privacy, the ban list, updates, backups, firewall). A server for testing a build with a small group:
+rate limits, logs and privacy, the ban list, [admin access](running-a-lobby-server.md#admin-access) with Studio's Live page, updates, backups, firewall). A server for testing a build with a small group:
 [running a test server](testing-an-online-test-server.md) (the build pin, the smoke case after every deploy, the wipe, the note for testers).
 
 ## Modding

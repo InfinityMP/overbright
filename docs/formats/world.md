@@ -991,7 +991,7 @@ L4RA.BUN container 0x8003B600 holds 13 named, position-dependent tables.
   `FogState` output, zero before any. The garage view draws with it:
   the game keeps its own copy (`Visuals::fog_row`, written after each
   drive tick's fog step, carried to the garage by `GarageRequest::fog`;
-  `Fog::frontend_from` in src/bin/game/garage/draw.rs, the shop fixes).
+  `Fog::frontend_from` in crates/ob-game/src/garage/draw.rs, the shop fixes).
   One game per process makes that the original's process-wide struct;
   the tests' games in one process no longer share it.
 * world.efx's vertex shader (shader text in the trace): `viewZ = dp4(v0,

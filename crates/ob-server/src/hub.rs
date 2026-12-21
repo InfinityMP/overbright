@@ -324,6 +324,9 @@ pub struct ServerConfig {
     /// The operator's ban file (`ob-server --ban-file`, #760, `trust::Moderation`): read at the start and again
     /// within a few seconds of every change. A file that does not read keeps the last list in force.
     pub ban_file: Option<std::path::PathBuf>,
+    /// The lines of `chat-ban-file` (#1079): each fingerprint read from it and its line, so the admin's lists name the
+    /// file (`chat_bans` holds them too; a chat ban not here came from the command line).
+    pub chat_ban_lines: Vec<(String, u32)>,
     /// Player challenges (version 6, #778, [`features::CHALLENGES`]): a player challenges another of its room or world
     /// instance to a two-player race. Default on (a game that hosts takes them too); `ob-server --no-challenges` turns
     /// it off.
@@ -504,6 +507,7 @@ impl Default for ServerConfig {
             world_bar_us: 600_000_000,
             world_reset_burst: 10,
             ban_file: None,
+            chat_ban_lines: Vec::new(),
             challenges: true,
             challenge_expiry_us: 20_000_000,
             challenge_seen_poses: 30,
@@ -571,14 +575,16 @@ pub(crate) enum Stage {
 
 pub(crate) struct Conn {
     pub(crate) stage: Stage,
-    connected_us: u64,
+    pub(crate) connected_us: u64,
+    /// When the connection started, Unix ms (the admin protocol's `Target::Conn`, #1079).
+    pub(crate) since_ms: u64,
     /// When the last step of the join was completed (the connection, the hello).
     progress_us: u64,
     /// What this connection's measured round trips add to the step budget.
-    link_us: u64,
+    pub(crate) link_us: u64,
     /// Taken out of its room by the server: it may stay connected without joining (the hello timeout is off).
     parked: bool,
-    strikes: u32,
+    pub(crate) strikes: u32,
     overflow: u32,
     control: Bucket,
     pose: Bucket,
@@ -589,7 +595,7 @@ pub(crate) struct Conn {
     bytes: Bucket,
     /// When the server last heard anything from it (#763, the idle timeout).
     heard_us: u64,
-    traffic: Traffic,
+    pub(crate) traffic: Traffic,
     /// The connection was not proven by the room code's secret (a pinned certificate on a server that takes no long
     /// codes): it may only take an old slot back with its resume token.
     resume_only: bool,
@@ -680,6 +686,8 @@ pub(crate) struct Room {
     pub(crate) interest: crate::interest::Interest,
     /// A world instance's typed chat allowance (#761, `ServerConfig::world_chat_per_sec`), made at its first line.
     pub(crate) chat: Option<Bucket>,
+    /// When the room opened (hub clock; the admin's session age, #1079).
+    pub(crate) opened_us: u64,
 }
 
 impl Room {
@@ -697,6 +705,7 @@ impl Room {
             world: None,
             interest: Default::default(),
             chat: None,
+            opened_us: 0,
         }
     }
 }
@@ -749,6 +758,8 @@ pub struct Hub {
     pub(crate) reports: crate::report::Reports,
     /// Player challenges (version 6, `challenge.rs`).
     pub(crate) challenges: crate::challenge::Challenges,
+    /// The admin's moderation state (#1079, `admin/`).
+    pub(crate) admin: crate::admin::Admin,
     out: Vec<Out>,
 }
 
@@ -785,6 +796,7 @@ impl Hub {
             hubs: crate::presence::HubState::new(),
             reports: crate::report::Reports::new(),
             challenges: crate::challenge::Challenges::default(),
+            admin: crate::admin::Admin::default(),
             out: Vec::new(),
         }
     }
@@ -831,10 +843,12 @@ impl Hub {
 
     /// [`Hub::connect`] for a connection whose round trip time is known: each step of its join may take 8 of them more.
     pub fn connect_with_rtt(&mut self, cid: ConnId, now: u64, rtt_us: u64) {
+        let since_ms = self.unix_ms(now);
         let c = &self.cfg;
         let conn = Conn {
             stage: Stage::New,
             connected_us: now,
+            since_ms,
             progress_us: now,
             link_us: rtt_us.min(c.join_cap_us / 8).saturating_mul(8),
             parked: false,
@@ -1020,6 +1034,7 @@ impl Hub {
         self.traffic_tick(now);
         self.hub_tick(now);
         self.reports.tick(now);
+        self.admin_expire(now);
     }
 
     /// Closes everything politely.
@@ -1351,7 +1366,7 @@ impl Hub {
         if !exists {
             self.games.room_opened(&room, cid);
         }
-        let r = self.rooms.entry(room.clone()).or_insert_with(|| Room { lobby: made_lobby, ..Room::new(room.clone(), id) });
+        let r = self.rooms.entry(room.clone()).or_insert_with(|| Room { lobby: made_lobby, opened_us: now, ..Room::new(room.clone(), id) });
         r.players.push(id);
         if self.seed_host == Some(id) {
             r.host = id;

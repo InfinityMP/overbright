@@ -2142,7 +2142,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x5325F0	function	WorldMap_StartRace	World Map event list race: D-Day script 9, 0x5322F0(event, 1), career +0xD27 = 1 (no bank or reputation)	verified	formats.md (Career audit round 2)
 0x602660	function	Player_Update	the player's per-frame update; calls 0x5EB050 (free-roam triggers) with no D-Day gate	inferred	formats.md (D-Day script)
 0x5A6890	function	Perf_RefitToTarget	(target, categories, n): per category, parts tried level by level until its level is within 0.05 of target	verified	formats.md AI performance
-0x5B7580	function	Perf_MatchToHuman	(human perf, nitrous, offline): 0x5B6AE0(human +8, 0, human score) then nitrous 0x5A64B0(round(human +0x2E8), 2)	verified	formats.md AI performance
+0x5B7580	function	Perf_MatchToHuman	(human perf, nitrous, scored = not drag at both callers): 0x5B6AE0(human +8, 0, scored ? human score : -1) then nitrous 0x5A64B0(round(human +0x2E8), 2)	verified	formats.md AI performance
 0x5A6220	function	Perf_RefitPick	unfitted part of a category level with the largest (or smallest) mean gain	verified	formats.md AI performance
 0x591140	function	PerfPart_MeanGain	mean of a performance part's gains (count of non −1)	verified	formats.md AI performance
 0x610350	function	Ride_UpgradeToRating	0x5B6AE0(rating, scaled, offline ? spread lerp : −1)	verified	formats.md AI performance

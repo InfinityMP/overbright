@@ -451,6 +451,178 @@ fn vp_down_msgs() -> Vec<verified::VpDown> {
 }
 
 
+fn admin_reason() -> admin::Reason {
+    admin::Reason::default_for(admin::Category::Griefing)
+}
+
+fn admin_audit() -> admin::AuditRow {
+    use admin::*;
+    AuditRow {
+        seq: 9,
+        time_ms: 1_797_775_391_000,
+        actor: Actor::Local { uid: 1001, user: "op".into() },
+        act: Act::Mute,
+        target: Some(AuditTarget { who: Target::Conn { conn: 3, since_ms: 5 }, fp: None, name: Some("Ann".into()) }),
+        scope: None,
+        for_secs: Some(3600),
+        reason: Some(admin_reason()),
+        note: None,
+        case: Some(1),
+        undo_of: None,
+        undo_until_ms: Some(1_797_775_991_000),
+        affected: 0,
+        undone_by: None,
+    }
+}
+
+fn admin_player() -> admin::PlayerRow {
+    admin::PlayerRow {
+        conn: 3,
+        since_ms: 5,
+        number: 1,
+        name: "Ann".into(),
+        key: Some([4; 32]),
+        fp: Some("0123-4567-89ab-cdef".into()),
+        session: Some(admin::SessionId::World(1)),
+        activity: Activity::FreeRoam,
+        rtt_ms: 40,
+        kbps_in: 12,
+        flags: 0,
+        strikes: 0,
+        muted_until: Some(admin::FOREVER),
+    }
+}
+
+fn admin_up_msgs() -> Vec<admin::AdminUp> {
+    use admin::*;
+    let key = Target::Key([4; 32]);
+    vec![
+        AdminUp::Hello { version: ADMIN_VERSION, client: "ob-server admin 0.16.0".into() },
+        AdminUp::Prove { key: [4; 32], sig: Signature([1; 32], [2; 32]) },
+        AdminUp::Status { id: 1 },
+        AdminUp::Sessions { id: 2, from: 0, n: 100 },
+        AdminUp::Players {
+            id: 3,
+            from: 5,
+            n: 20,
+            filter: PlayerFilter { session: Some(SessionId::Hub), text: Some("ann".into()), keyed_only: false },
+        },
+        AdminUp::Player { id: 4, target: key },
+        AdminUp::Bans { id: 5, from: 0, n: 40, scope: None },
+        AdminUp::Mutes { id: 6, from: 0, n: 40 },
+        AdminUp::Audit { id: 7, before_seq: None, n: 20, target: None },
+        AdminUp::Reports { id: 8, from: 0, n: 10 },
+        AdminUp::Cases { id: 9, open_only: false, from: 0, n: 20 },
+        AdminUp::Subscribe { id: 10, topics: topics::PLAYERS | topics::MODERATION },
+        AdminUp::Kick { id: 11, target: Target::Conn { conn: 3, since_ms: 5 }, reason: admin_reason() },
+        AdminUp::Mute { id: 12, target: key, for_secs: 600, reason: admin_reason() },
+        AdminUp::Unmute { id: 13, target: key, reason: admin_reason() },
+        AdminUp::Ban { id: 14, target: key, scope: Scope::Chat, for_secs: Some(86_400), reason: admin_reason() },
+        AdminUp::Unban { id: 15, key: [4; 32], scope: Scope::Chat, reason: admin_reason() },
+        AdminUp::Undo { id: 16, action: 9, reason: admin_reason() },
+        AdminUp::CaseNote { id: 17, case: 1, text: "Spoke to them in the world chat".into(), close: true },
+        AdminUp::Keys { id: 18 },
+        AdminUp::Bye,
+        AdminUp::AuditVerify { id: 19 },
+        AdminUp::Case { id: 20, case: 1 },
+    ]
+}
+
+fn admin_down_msgs() -> Vec<admin::AdminDown> {
+    use admin::*;
+    let report = ReportRow {
+        seq: 2,
+        time_ms: 7,
+        key: [4; 32],
+        fp: "0123-4567-89ab-cdef".into(),
+        lines: vec![ReportLine { secs_before: 3, text: "gg".into() }],
+    };
+    let case = CaseRow {
+        case: 1,
+        key: [4; 32],
+        fp: "0123-4567-89ab-cdef".into(),
+        last_name: "Ann".into(),
+        opened_ms: 1,
+        updated_ms: 2,
+        state: CaseState::Open,
+        reports: 1,
+        actions: 1,
+        last_action: Some(admin_audit()),
+    };
+    let session = SessionRow {
+        id: SessionId::World(1),
+        name: String::new(),
+        players: 11,
+        capacity: 64,
+        state: SessionState::Roaming,
+        mode: None,
+        track: None,
+        age_s: 30,
+    };
+    vec![
+        AdminDown::Welcome {
+            version: ADMIN_VERSION,
+            server_build: "0.16.0".into(),
+            room_protocol: PROTOCOL_VERSION,
+            features: features::THIS_BUILD,
+            role: None,
+            challenge: Some([8; 32]),
+            undo_secs: DEFAULT_UNDO_SECS,
+            server_name: "Lakeside".into(),
+        },
+        AdminDown::Refused { id: Some(3), why: AdminRefusal::InFile { file: FileKind::ChatBanFile, line: 4 } },
+        AdminDown::Refused { id: None, why: AdminRefusal::LockedOut { secs: 600 } },
+        AdminDown::Sessions { id: 2, total: 1, rows: vec![session.clone()] },
+        AdminDown::Players { id: 3, total: 1, rows: vec![admin_player()] },
+        AdminDown::Player {
+            id: 4,
+            detail: PlayerDetail { row: admin_player(), car: 2, reports: 0, actions: vec![admin_audit()], case: None },
+        },
+        AdminDown::Bans {
+            id: 5,
+            total: 1,
+            rows: vec![BanRow {
+                key: None,
+                fp: "0123-4567-89ab-cdef".into(),
+                scope: Scope::Server,
+                until_ms: None,
+                source: Source::File { file: FileKind::CommandLine, line: 0 },
+            }],
+        },
+        AdminDown::Mutes {
+            id: 6,
+            total: 1,
+            rows: vec![MuteRow {
+                target: Some(Target::Key([4; 32])),
+                fp: Some("0123-4567-89ab-cdef".into()),
+                name: None,
+                until_ms: 99,
+                source: Source::Admin {
+                    action: 9,
+                    by: Actor::Key { key: [5; 32], note: String::new() },
+                    reason: admin_reason(),
+                    since_ms: 1,
+                },
+            }],
+        },
+        AdminDown::Audit { id: 7, rows: vec![admin_audit()], head_seq: 9, checked: None },
+        AdminDown::Reports { id: 8, total: 1, rows: vec![report.clone()] },
+        AdminDown::Cases { id: 9, total: 1, rows: vec![case.clone()] },
+        AdminDown::Subscribed { id: 10, topics: topics::ALL },
+        AdminDown::Done { id: 11, action: 9, undo_until_ms: 1_797_775_991_000, affected: 1 },
+        AdminDown::Event(AdminEvent::Joined(admin_player())),
+        AdminDown::Event(AdminEvent::Session(session)),
+        AdminDown::Event(AdminEvent::Missed(4)),
+        AdminDown::Keys {
+            id: 18,
+            rows: vec![KeyRow { key: [5; 32], role: Role::Watch, until_day: None, note: "stream helper".into(), last_used_ms: None }],
+        },
+        AdminDown::SignedIn { role: Role::Watch },
+        AdminDown::AuditChecked { id: 19, check: AuditCheck { checked_to: 9, broken_at: None, when_ms: 3 } },
+        AdminDown::Case { id: 20, row: case, reports: vec![report], history: vec![admin_audit()] },
+    ]
+}
+
 fn sample_carry() -> RaceCarry {
     RaceCarry {
         setup: RaceSetup { mode: RaceMode::Circuit, track: 4, laps: 2, options: 0 },
@@ -489,6 +661,16 @@ fn all_decoders(b: &[u8]) {
     if let Ok(m) = decode_control::<verified::VpDown>(b) {
         assert_eq!(decode_back(&m), m);
     }
+    if let Ok(m) = admin::decode_up(b, admin::limits::MAX_FRAME) {
+        assert_eq!(admin::decode_up(&postcard::to_stdvec(&m).unwrap(), admin::limits::MAX_FRAME).unwrap(), m);
+    }
+    if let Ok(m) = admin::decode_up(b, admin::limits::PRE_AUTH_FRAME) {
+        assert!(b.len() <= admin::limits::PRE_AUTH_FRAME);
+        assert_eq!(admin::decode_up(&postcard::to_stdvec(&m).unwrap(), admin::limits::MAX_FRAME).unwrap(), m);
+    }
+    if let Ok(m) = admin::decode_down(b) {
+        assert_eq!(admin::decode_down(&postcard::to_stdvec(&m).unwrap()).unwrap(), m);
+    }
     if let Ok(m) = decode_datagram::<DatagramUp>(b) {
         assert_eq!(decode_back(&m), m);
     }
@@ -518,6 +700,16 @@ fn round_trips() {
         let f = encode_control(&m).unwrap();
         assert_eq!(decode_control::<verified::VpDown>(&f[2..]).unwrap(), m);
     }
+    for m in admin_up_msgs() {
+        let f = admin::encode(&m).unwrap();
+        let mut r = admin::frame_reader(admin::limits::MAX_FRAME);
+        r.push(&f);
+        assert_eq!(admin::decode_up(&r.next_frame().unwrap().unwrap(), admin::limits::MAX_FRAME).unwrap(), m);
+    }
+    for m in admin_down_msgs() {
+        let f = admin::encode(&m).unwrap();
+        assert_eq!(admin::decode_down(&f[2..]).unwrap(), m);
+    }
     let d = DatagramUp::Pose(pose());
     let b = encode_datagram(&d).unwrap();
     assert!(b.len() < 100, "a pose is {} bytes", b.len());
@@ -541,6 +733,8 @@ fn mutated_and_truncated_valid_messages_never_panic() {
     seeds.extend(server_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()));
     seeds.extend(vp_up_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()));
     seeds.extend(vp_down_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()));
+    seeds.extend(admin_up_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()));
+    seeds.extend(admin_down_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()));
     seeds.push(postcard::to_stdvec(&DatagramUp::Pose(pose())).unwrap());
     seeds.push(postcard::to_stdvec(&DatagramDown::Pose { player: 2, pose: pose() }).unwrap());
     for s in &seeds {
@@ -1497,4 +1691,210 @@ fn challenge_messages_out_of_range_are_refused() {
         m[i] = r.next() as u8;
         let _ = decode_control::<ClientMsg>(&m);
     }
+}
+
+#[test]
+fn admin_messages_out_of_range_are_refused() {
+    use admin::limits::*;
+    use admin::*;
+    let bad = |m: AdminUp| {
+        let b = postcard::to_stdvec(&m).unwrap();
+        assert!(matches!(decode_up(&b, MAX_FRAME), Err(DecodeError::Invalid(_))), "{m:?}");
+    };
+    let key = Target::Key([4; 32]);
+    let r = |t: &str| Reason { category: Category::Abuse, text: t.into() };
+    // Reasons: 3 to 200 characters, trimmed, admin text only.
+    bad(AdminUp::Kick { id: 1, target: key, reason: r("") });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r("ab") });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r(" abc") });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r("abc ") });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r(&"x".repeat(REASON_CHARS + 1)) });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r("two\nlines") });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r("esc \u{1b}[31m red") });
+    bad(AdminUp::Kick { id: 1, target: key, reason: r("flip \u{202E}txet") });
+    bad(AdminUp::Unban { id: 1, key: [4; 32], scope: Scope::Server, reason: r("a\u{2028}b") });
+    bad(AdminUp::Undo { id: 1, action: 1, reason: r("\u{FEFF}abc") });
+    assert!(decode_up(&postcard::to_stdvec(&AdminUp::Kick { id: 1, target: key, reason: r("ab\u{e9}") }).unwrap(), MAX_FRAME).is_ok());
+    assert!(
+        decode_up(&postcard::to_stdvec(&AdminUp::Kick { id: 1, target: key, reason: r(&"\u{4e2d}".repeat(REASON_CHARS)) }).unwrap(), MAX_FRAME)
+            .is_ok()
+    );
+    // Lengths.
+    bad(AdminUp::Mute { id: 1, target: key, for_secs: MIN_ACTION_SECS - 1, reason: admin_reason() });
+    bad(AdminUp::Mute { id: 1, target: key, for_secs: MAX_MUTE_SECS + 1, reason: admin_reason() });
+    bad(AdminUp::Ban { id: 1, target: key, scope: Scope::Server, for_secs: Some(0), reason: admin_reason() });
+    bad(AdminUp::Ban { id: 1, target: key, scope: Scope::Server, for_secs: Some(MAX_BAN_SECS + 1), reason: admin_reason() });
+    // Pages: 1 to the kind's cap.
+    bad(AdminUp::Sessions { id: 1, from: 0, n: 0 });
+    bad(AdminUp::Sessions { id: 1, from: 0, n: SESSIONS_PAGE as u8 + 1 });
+    bad(AdminUp::Players { id: 1, from: 0, n: PLAYERS_PAGE as u8 + 1, filter: PlayerFilter::default() });
+    bad(AdminUp::Bans { id: 1, from: 0, n: BANS_PAGE as u8 + 1, scope: None });
+    bad(AdminUp::Mutes { id: 1, from: 0, n: MUTES_PAGE as u8 + 1 });
+    bad(AdminUp::Audit { id: 1, before_seq: None, n: AUDIT_PAGE as u8 + 1, target: None });
+    bad(AdminUp::Reports { id: 1, from: 0, n: REPORTS_PAGE as u8 + 1 });
+    bad(AdminUp::Cases { id: 1, open_only: false, from: 0, n: CASES_PAGE as u8 + 1 });
+    // Text fields.
+    bad(AdminUp::Players { id: 1, from: 0, n: 1, filter: PlayerFilter { text: Some(String::new()), ..Default::default() } });
+    bad(AdminUp::Players { id: 1, from: 0, n: 1, filter: PlayerFilter { text: Some("x".repeat(FIND_CHARS + 1)), ..Default::default() } });
+    bad(AdminUp::Hello { version: 1, client: String::new() });
+    bad(AdminUp::Hello { version: 1, client: "x".repeat(CLIENT_CHARS + 1) });
+    bad(AdminUp::CaseNote { id: 1, case: 1, text: String::new(), close: false });
+    bad(AdminUp::CaseNote { id: 1, case: 1, text: "x".repeat(NOTE_CHARS + 1), close: false });
+    bad(AdminUp::Subscribe { id: 1, topics: 0x20 });
+    // Down: a welcome with both or neither of role and challenge, bad rows.
+    let bad_down = |m: AdminDown| {
+        let b = postcard::to_stdvec(&m).unwrap();
+        assert!(matches!(decode_down(&b), Err(DecodeError::Invalid(_))), "{m:?}");
+    };
+    let welcome = |role: Option<Role>, challenge: Option<[u8; 32]>| AdminDown::Welcome {
+        version: 1,
+        server_build: "0.16.0".into(),
+        room_protocol: 6,
+        features: 0,
+        role,
+        challenge,
+        undo_secs: 600,
+        server_name: String::new(),
+    };
+    bad_down(welcome(None, None));
+    bad_down(welcome(Some(Role::Owner), Some([0; 32])));
+    let mut p = admin_player();
+    p.fp = None;
+    bad_down(AdminDown::Players { id: 1, total: 1, rows: vec![p] });
+    let mut p = admin_player();
+    p.fp = Some("0123-4567-89AB-CDEF".into());
+    bad_down(AdminDown::Players { id: 1, total: 1, rows: vec![p] });
+    let mut p = admin_player();
+    p.name = "a\nb".into();
+    bad_down(AdminDown::Event(AdminEvent::Joined(p)));
+    bad_down(AdminDown::Players { id: 1, total: 1, rows: vec![admin_player(); PLAYERS_PAGE + 1] });
+    bad_down(AdminDown::Refused { id: None, why: AdminRefusal::InFile { file: FileKind::BanFile, line: 0 } });
+    bad_down(AdminDown::Refused { id: None, why: AdminRefusal::InFile { file: FileKind::CommandLine, line: 3 } });
+    let mut a = admin_audit();
+    a.reason = None;
+    bad_down(AdminDown::Event(AdminEvent::Action(a)));
+    bad_down(AdminDown::Keys {
+        id: 1,
+        rows: vec![KeyRow { key: [0; 32], role: Role::Owner, until_day: None, note: String::new(), last_used_ms: None }],
+    });
+    // Cleaning: what a person typed becomes a valid reason, or is refused as too short.
+    let c = Reason::new(Category::Spam, "  flood\tof \u{202E}lines\r\n  in chat  ").unwrap();
+    assert_eq!(c.text, "flood of lines in chat");
+    assert!(Reason::new(Category::Spam, " \n a \u{0} ").is_err());
+    assert_eq!(Reason::new(Category::Spam, &"y".repeat(500)).unwrap().text.chars().count(), REASON_CHARS);
+}
+
+#[test]
+fn admin_frames_unknown_numbers_truncated_and_oversized() {
+    use admin::limits::*;
+    use admin::*;
+    // Unknown message numbers: one past the last variant of each enum.
+    for tag in [23u8, 24, 0x7f] {
+        assert_eq!(decode_up(&[tag, 0], MAX_FRAME), Err(DecodeError::Malformed));
+    }
+    for tag in [18u8, 19, 0x7f] {
+        assert_eq!(decode_down(&[tag, 0]), Err(DecodeError::Malformed));
+    }
+    // An unknown refusal, live update, category and scope.
+    assert_eq!(decode_down(&[1, 0, 19]), Err(DecodeError::Malformed));
+    assert_eq!(decode_down(&[13, 8, 0]), Err(DecodeError::Malformed));
+    let kick = postcard::to_stdvec(&AdminUp::Kick { id: 1, target: Target::Key([4; 32]), reason: admin_reason() }).unwrap();
+    let mut k = kick.clone();
+    k[1 + 1 + 1 + 32] = 6; // the category
+    assert_eq!(decode_up(&k, MAX_FRAME), Err(DecodeError::Malformed));
+    // Every truncation of every message is refused (none decodes as a shorter message).
+    for m in admin_up_msgs() {
+        let b = postcard::to_stdvec(&m).unwrap();
+        for cut in 0..b.len() {
+            assert!(decode_up(&b[..cut], MAX_FRAME).is_err(), "{m:?} cut at {cut}");
+        }
+        let mut t = b.clone();
+        t.push(0);
+        assert_eq!(decode_up(&t, MAX_FRAME), Err(DecodeError::Trailing));
+    }
+    for m in admin_down_msgs() {
+        let b = postcard::to_stdvec(&m).unwrap();
+        for cut in 0..b.len() {
+            assert!(decode_down(&b[..cut]).is_err(), "{m:?} cut at {cut}");
+        }
+    }
+    // Oversize: a payload over the cap is refused before it is read; the frame reader refuses the header.
+    assert_eq!(decode_up(&vec![0; PRE_AUTH_FRAME + 1], PRE_AUTH_FRAME), Err(DecodeError::TooLong));
+    assert_eq!(decode_down(&vec![0; MAX_FRAME + 1]), Err(DecodeError::TooLong));
+    let mut r = frame_reader(PRE_AUTH_FRAME);
+    r.push(&((PRE_AUTH_FRAME + 1) as u16).to_le_bytes());
+    assert_eq!(r.next_frame(), Err(FrameError::Oversize));
+    let mut r = frame_reader(PRE_AUTH_FRAME);
+    let hello = admin::encode(&admin_up_msgs()[0]).unwrap();
+    r.push(&hello);
+    assert!(r.next_frame().unwrap().is_some());
+    r.set_cap(MAX_FRAME);
+    let big = AdminUp::CaseNote { id: 1, case: 1, text: "\u{4e2d}".repeat(NOTE_CHARS), close: false };
+    let f = admin::encode(&big).unwrap();
+    assert!(f.len() > PRE_AUTH_FRAME);
+    for c in f.chunks(7) {
+        r.push(c);
+    }
+    assert_eq!(decode_up(&r.next_frame().unwrap().unwrap(), MAX_FRAME).unwrap(), big);
+    let mut r = frame_reader(MAX_FRAME);
+    r.push(&[0xff, 0xff]);
+    assert_eq!(r.next_frame(), Ok(None), "65535 bytes is a frame the reader waits for");
+    // Lists that claim 4 GiB with a few bytes behind them.
+    let mut b = vec![4u8, 1, 1]; // Players { id: 1, total: 1, rows: <huge> }
+    b.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 1, 2, 3]);
+    assert!(decode_down(&b).is_err());
+    // Encoding refuses a message over the frame.
+    let huge = AdminDown::Players { id: 1, total: 1, rows: vec![admin_player(); 1000] };
+    assert_eq!(admin::encode(&huge), Err(DecodeError::TooLong));
+    // The room protocol's reader keeps its own cap.
+    let mut r = FrameReader::new();
+    r.push(&((MAX_CONTROL + 1) as u16).to_le_bytes());
+    assert_eq!(r.next_frame(), Err(FrameError::Oversize));
+}
+
+/// Random and mutated admin frames for `OB_ADMIN_FUZZ_SECS` seconds (default: a short round in every run; the spec's
+/// "10 minutes find nothing" is `OB_ADMIN_FUZZ_SECS=600`).
+#[test]
+fn admin_decoders_survive_a_timed_mutation_run() {
+    let secs: u64 = std::env::var("OB_ADMIN_FUZZ_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let mut seeds: Vec<Vec<u8>> = admin_up_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()).collect();
+    seeds.extend(admin_down_msgs().iter().map(|m| postcard::to_stdvec(m).unwrap()));
+    let mut rng = Rng(0xAD_1079);
+    let start = std::time::Instant::now();
+    let mut rounds = 0u64;
+    loop {
+        for s in &seeds {
+            let mut m = s.clone();
+            for _ in 0..1 + rng.next() % 4 {
+                match rng.next() % 4 {
+                    0 if !m.is_empty() => {
+                        let i = (rng.next() % m.len() as u64) as usize;
+                        m[i] = rng.next() as u8;
+                    }
+                    1 if !m.is_empty() => {
+                        let i = (rng.next() % m.len() as u64) as usize;
+                        m.truncate(i);
+                    }
+                    2 => {
+                        let i = (rng.next() % (m.len() as u64 + 1)) as usize;
+                        m.insert(i, rng.next() as u8);
+                    }
+                    _ => {
+                        let i = (rng.next() % (m.len() as u64 + 1)) as usize;
+                        let n = (rng.next() % 16) as usize;
+                        let extra = rng.bytes(n);
+                        m.splice(i..i, extra);
+                    }
+                }
+            }
+            all_decoders(&m);
+        }
+        let n = (rng.next() % 600) as usize;
+        all_decoders(&rng.bytes(n));
+        rounds += 1;
+        if (secs == 0 && rounds >= 2000) || (secs > 0 && start.elapsed().as_secs() >= secs) {
+            break;
+        }
+    }
+    println!("admin mutation rounds: {rounds} in {:.1} s", start.elapsed().as_secs_f64());
 }

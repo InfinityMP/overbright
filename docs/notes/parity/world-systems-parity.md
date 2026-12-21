@@ -152,6 +152,12 @@ once per camera setting (`camera_bumper|hood|near|high`, the profile's setting p
   The camera button cycles 0–3 outside a drift (0x4B7765). The clone kept a saved 4 in free
   roam (kind 5) and never forced it in drift races. Now `Settings::race_camera` at each race
   set-up and free-roam entry. Test `options::tests::drift_races_take_super_far_and_the_rest_give_it_back`.
+  No set-up keeps the view a drift race replaces, so a player comes back from every drift race in Far
+  (observed under Wine 2026-12-20: 0x83AA74 set to 1, Hood; a Quick Race drift read 4; the next set-up,
+  a circuit, read 3; a circuit started from 1 kept 1). Opt-in fix `enh.keep_view_after_drift` (Keep View
+  After Drift, #1077) gives the view back; off is the rule above. Tests
+  `options::tests::native_drift_race_leaves_far_not_the_view_before`, `keep_view_after_drift_*` and the game's
+  `tests::keep_view_after_drift`.
 * **Eye height with acceleration (open item): resolved.** With this work's chase-pitch fix the
   eye's height above the centre of mass follows the original's within 0.01–0.02 m through
   launches, braking, the wall hit and the circuit (1.12–1.60 m), so the eye lag's input (car

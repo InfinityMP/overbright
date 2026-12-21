@@ -48,7 +48,7 @@ fn road_reflection_gpu_native_restore_angle_and_mask() {
         let instances = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&surface.to_cols_array()), usage: wgpu::BufferUsages::VERTEX });
         let material_view = upload_rgba(&gpu, 1, 1, &[16, 16, 16, mask]);
         let material = bind_world_texture(&gpu.device, &make_texture_layout(&gpu.device, "material", true), &sampler, &material_view, &Scroll::default());
-        let uniform = FrameUniform { view_proj: surface.inverse().to_cols_array_2d(), camera: surface.transform_point3(eye).extend(1.0).to_array(), forward: [0.0, 0.0, 1.0, 0.0], fog_value: [0.0, 0.0, 1.0, 0.0], fog_color: [0.0; 4], clip: [if enhanced { 1.0 } else { f32::MIN }, 0.0, 0.0, 0.0], cull: [0.0; 4], headlight: [[0.0; 4]; 5], wet: [0.0; 4], lamps: [0.0; 4], cluster: [0.0; 4], cluster_near: [0.0; 4] };
+        let uniform = FrameUniform { view_proj: surface.inverse().to_cols_array_2d(), camera: surface.transform_point3(eye).extend(1.0).to_array(), forward: [0.0, 0.0, 1.0, 0.0], fog_value: [0.0, 0.0, 1.0, 0.0], fog_color: [0.0; 4], clip: [if enhanced { 1.0 } else { f32::MIN }, 0.0, 0.0, 0.0], cull: [0.0; 4], headlight: [[0.0; 4]; 5], wet: [0.0; 4], lamps: [0.0; 4], cluster: [0.0; 4], cluster_near: [0.0; 4], road: [[0.0; 4]; 4] };
         let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::bytes_of(&uniform), usage: wgpu::BufferUsages::UNIFORM });
         let frame = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &frame_layout(&gpu.device), entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
@@ -302,10 +302,10 @@ fn road_planar_capture_geometry_effects_and_native_fallback() {
     };
     let pools = [HeadlightPool { transform: Mat4::from_translation(Vec3::new(-13.0, 8.0, 3.0)), color: [80, 100, 120] }];
     let glows = [ob_assets::particles::Quad { texture: 0, corners: [Vec3::new(-1.0, 8.0, 1.0), Vec3::new(1.0, 8.0, 1.0), Vec3::new(1.0, 8.0, 3.0), Vec3::new(-1.0, 8.0, 3.0)], uv: [[0.0; 2]; 4], rgba: [80, 100, 120, 255] }];
-    let render = |renderer: &mut WorldRenderer, enhanced, height, effects| {
+    let render = |renderer: &mut WorldRenderer, enhanced, height: Option<f32>, effects| {
         ob_settings::qol::Enhancements { enhanced_reflections: enhanced, ..Default::default() }.apply();
         let params = FrameParams { camera: &camera, aspect: 4.0/3.0, visible_sections: None, far_sections: None, fog: None, time: 0.0,
-            road_reflections: true, road_reflection_plane: height, sky: SkyFrame::default(), reversed: false,
+            road_reflections: true, road_reflection_plane: height.map(RoadPlane::level), sky: SkyFrame::default(), reversed: false,
             headlight_pools: if effects == 1 { &pools } else { &[] }, reflection_glows: if effects == 2 { &glows } else { &[] }, display: display::Display::ALL, opts: &crate::render::RenderOptions::in_force(), rear_view: None, occluders: &[] };
         let plan = renderer.plan_views(&gpu, &params);
         let (cull, color, depth) = plan.reflection.as_ref().expect("reflective fixture requests capture");
@@ -433,4 +433,134 @@ fn planar_lookup_reads_the_capture_depth_from_the_main_matrix() {
             assert!((screen(c0 + c1 * s) - screen(c0)).length() < 1e-5);
         }
     }
+}
+
+/// Enhanced Reflections' plane on hills (#1076, docs/notes/graphics/reflections.md "Hills"): the plane goes
+/// down to the lowest road ahead, so the capture holds what stands on a road below the player.
+#[test]
+fn road_plane_follows_the_road_ahead_down_and_ignores_bridges() {
+    let forward = Vec3::new(0.0, 1.0, -0.2);
+    let origin = Vec3::new(5.0, 10.0, 20.5);
+    // A flat road: the plane stays at the road under the player, the profile level.
+    let flat = RoadPlane::along(origin, 20.0, forward, |_| Some(20.0));
+    assert_eq!(flat.height, 20.0);
+    let profile = flat.profile.expect("a profile on a road");
+    assert_eq!(profile.count, ROAD_PROFILE_AT.len());
+    assert!(profile.heights.iter().all(|&h| h == 20.0));
+    assert!((profile.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    // Down a 10 % hill (the road under the player at 20 m): the road under the player is not the
+    // lowest receiver; the plane is the lowest road reached, 9 m lower at 90 m.
+    let hill = |p: Vec3| Some(20.0 - 0.1 * (p.y - 10.0).max(0.0));
+    let down = RoadPlane::along(origin, 20.0, forward, hill);
+    assert!((down.height - 11.0).abs() < 1e-4, "{}", down.height);
+    // A small drop ahead keeps the plane under the player (its level receivers keep their own pixel).
+    let dip = RoadPlane::along(origin, 20.0, forward, |p| Some(if p.y > 40.0 { 19.9 } else { 20.0 }));
+    assert_eq!(dip.height, 20.0);
+    // A bridge 8 m over the road ahead is above where each sample asks from: not taken.
+    let bridge = |p: Vec3| Some(if (30.0..50.0).contains(&p.y) && p.z > 28.0 { 28.0 } else { 20.0 });
+    let under = RoadPlane::along(origin, 20.0, forward, bridge);
+    assert!(under.profile.unwrap().heights.iter().all(|&h| h == 20.0));
+    // A road 12 m below past an edge (another road, not this one going down): the profile ends there.
+    let edge = RoadPlane::along(origin, 20.0, forward, |p| Some(if p.y > 35.0 { 8.0 } else { 20.0 }));
+    let p = edge.profile.unwrap();
+    assert_eq!(edge.height, 20.0);
+    assert!(ROAD_PROFILE_AT[p.count - 1] <= 25.0 && p.count >= 2, "{p:?}");
+    // No direction along the ground (looking straight down) or no road: a level plane, no profile.
+    assert_eq!(RoadPlane::along(origin, 20.0, -Vec3::Z, hill), RoadPlane::level(20.0));
+    assert!(RoadPlane::along(origin, 20.0, forward, |_| None).profile.is_none());
+}
+
+/// A hill's road is drawn in flat triangles. With each triangle's own tilt, the reflected ray turned by
+/// twice the step between two triangles' tilts at every edge, and the planar lookup jumped there: a tear
+/// across the road, moving as the car drove (#1076). With the road's profile the lookup runs smoothly
+/// over the edges. The capture encodes its own v (green over red), so the output shows the lookup.
+#[test]
+#[ignore = "requires a GPU adapter; run serially with --ignored"]
+fn planar_lookup_runs_smoothly_over_a_hills_triangles() {
+    let _globals = crate::qol::test_globals();
+    let gpu = pollster::block_on(Gpu::new(None, wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()))).unwrap();
+    let shared = WorldShared::new(None, gpu.build_tag());
+    let mode = shared.mode(&gpu.device, false, false);
+    let key = PipelineKey { effect: Effect::Reflect, blend: Blend::None, alpha_test: false };
+    let pipeline = make_pipeline(&gpu.device, &Default::default(), &mode.layout, &mode.shader, key, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::ALL, None,
+        SceneMode { planar: true, ..SceneMode::NATIVE }, None, 0);
+    let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+    const C: u32 = 256;
+    let mut capture = Vec::new();
+    for y in 0..C { for _ in 0..C { capture.extend([255, y as u8, 0, 255]); } }
+    let capture_view = upload_rgba(&gpu, C, C, &capture);
+    // The capture's depth: nothing in it (the ray goes to its direction at infinity).
+    let reflection = bind_reflection(&gpu.device, &make_reflection_layout(&gpu.device), &capture_view, &create_depth(&gpu, C, C), &sampler);
+    // The hill: z = 0.002 y², in triangles 4 m long (grades 0 … 0.24, 0.9 degrees apart).
+    let hill = |y: f32| 0.002 * y * y;
+    let mut corners = Vec::new();
+    let mut y = 0.0;
+    while y < 60.0 {
+        let (a, b) = (Vec3::new(-6.0, y, hill(y)), Vec3::new(6.0, y, hill(y)));
+        let (c, d) = (Vec3::new(6.0, y + 4.0, hill(y + 4.0)), Vec3::new(-6.0, y + 4.0, hill(y + 4.0)));
+        corners.extend([a, b, c, a, c, d]);
+        y += 4.0;
+    }
+    let vertices: Vec<Vertex> = corners.iter().map(|p| Vertex { position: p.to_array(), color: [255; 4], uv: [0.5; 2] }).collect();
+    let vertices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX });
+    let instances = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&Mat4::IDENTITY.to_cols_array()), usage: wgpu::BufferUsages::VERTEX });
+    const W: u32 = 64;
+    const H: u32 = 512;
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+    let color = target.create_view(&Default::default());
+    let depth = create_depth(&gpu, W, H);
+    let lamp_placeholder = super::lamps::LampBindings::placeholder(&gpu.device);
+    let material_view = upload_rgba(&gpu, 1, 1, &[0, 0, 0, 255]);
+    let material = bind_world_texture(&gpu.device, &make_texture_layout(&gpu.device, "material", true), &sampler, &material_view, &Scroll::default());
+    let camera = Camera::looking_at(Vec3::new(0.0, -3.0, 1.6), Vec3::new(0.0, 40.0, 2.0));
+    let view_proj = camera.view_projection(W as f32 / H as f32);
+    let render = |profile: Option<RoadProfile>| {
+        let uniform = FrameUniform { view_proj: view_proj.to_cols_array_2d(), camera: camera.position.extend(1.0).to_array(), forward: camera.forward().extend(0.0).to_array(),
+            fog_value: [0.0, 0.0, 1.0, 0.0], fog_color: [0.0; 4], clip: [2.0, 0.0, 0.0, 0.0], cull: [0.0; 4], headlight: [[0.0; 4]; 5], wet: [0.0; 4], lamps: [0.0; 4],
+            cluster: [0.0; 4], cluster_near: [0.0; 4], road: profile.map_or([[0.0; 4]; 4], |p| p.uniform()) };
+        let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::bytes_of(&uniform), usage: wgpu::BufferUsages::UNIFORM });
+        let frame = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &frame_layout(&gpu.device), entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&material_view) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+        ].into_iter().chain(lamp_placeholder.entries()).collect::<Vec<_>>() });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &color, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &frame, &[]);
+            pass.set_bind_group(1, &material, &[]);
+            pass.set_bind_group(2, &reflection, &[]);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_vertex_buffer(1, instances.slice(..));
+            pass.draw(0..corners.len() as u32, 0..1);
+        }
+        gpu.queue.submit([encoder.finish()]);
+        let image = read_back(&gpu, &target, W, H);
+        // The looked-up v down the middle column, where the road is drawn (red: the capture's).
+        (0..H).filter_map(|row| {
+            let p = &image[((row * W + W / 2) * 4) as usize..][..4];
+            (p[0] > 32).then(|| (row, f32::from(p[1]) / f32::from(p[0]) * 255.0))
+        }).collect::<Vec<_>>()
+    };
+    // The largest jump: a step between two neighbouring rows of the road against the median of the
+    // six steps around it (the lookup's own run down the road, and the 8-bit rounding, cancel).
+    let largest_step = |column: &[(u32, f32)]| {
+        let steps: Vec<f32> = column.windows(2).map(|w| w[1].1 - w[0].1).collect();
+        (3..steps.len().saturating_sub(3)).map(|i| {
+            let mut around: Vec<f32> = steps[i - 3..i].iter().chain(&steps[i + 1..i + 4]).copied().collect();
+            around.sort_by(f32::total_cmp);
+            (steps[i] - 0.5 * (around[2] + around[3])).abs()
+        }).fold(0.0, f32::max)
+    };
+    let faceted = render(None);
+    let ground = |p: Vec3| Some(hill(p.y.max(0.0)));
+    let plane = RoadPlane::along(Vec3::new(0.0, 0.0, 0.0), 0.0, camera.forward(), ground);
+    let smooth = render(plane.profile);
+    assert!(faceted.len() > H as usize / 3 && smooth.len() == faceted.len(), "the road covers the column: {} {}", faceted.len(), smooth.len());
+    let (torn, even) = (largest_step(&faceted), largest_step(&smooth));
+    eprintln!("largest row-to-row step of the lookup: triangles' own tilt {torn:.2}, the road's profile {even:.2}");
+    assert!(torn > 8.0, "the fixture's triangles tear the lookup with their own tilt ({torn})");
+    assert!(even < 0.4 * torn, "the profile's slope runs smoothly over the triangles' edges ({even} vs {torn})");
+    ob_settings::qol::Enhancements::default().apply();
 }

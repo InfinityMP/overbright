@@ -1,0 +1,244 @@
+# #420: traffic coverage gaps 2, 9, 10 (2026-12-20)
+# This game: stand (career free roam, the player at the garage exit), 6 seeds x 300 s, and qr:drag, 12 seeds x 40 s,
+# fixed 1/60, before = master e9a3711a5, after = this branch. The original: SPEED2.EXE under Wine (DXVK, fixed 1/60),
+# stand 5 boots x 300 s (TRAFH_NAT_ENT=1), qr:drag 4 boots x 40 s (TRAFH_NAT_PREGREEN=1 in the last two).
+
+## Gap 2: where the head of a queue waits (tools/parity/trafh_waitline.py NATIVE BEFORE AFTER)
+stand-nat*/native-stand-r*.tsv: 52 head stands in 5 runs, 6 approaches
+ours/before/ours-stand-s*.tsv: 99 head stands in 6 runs; median offset along the heading over the approaches (weighted): +2.98 m
+   approach at (440, -74) heading 62: 8 / 14 stands, median offset +1.16 m
+   approach at (458, -33) heading -118: 25 / 26 stands, median offset +2.98 m
+   approach at (432, -89) heading 62: 2 / 5 stands, median offset +6.04 m
+   approach at (427, -49) heading -30: 15 / 5 stands, median offset +2.54 m
+   approach at (442, -54) heading -21: 1 / 5 stands, median offset -13.27 m
+   approach at (469, -8) heading -103: 1 / 1 stands, median offset +12.95 m
+ours/a1/ours-stand-s*.tsv: 107 head stands in 6 runs; median offset along the heading over the approaches (weighted): -0.03 m
+   approach at (440, -74) heading 62: 8 / 10 stands, median offset -0.95 m
+   approach at (458, -33) heading -118: 25 / 39 stands, median offset -0.03 m
+   approach at (432, -89) heading 62: 2 / 2 stands, median offset +8.81 m
+   approach at (427, -49) heading -30: 15 / 7 stands, median offset -0.34 m
+   approach at (442, -54) heading -21: 1 / 1 stands, median offset +8.25 m
+   approach at (469, -8) heading -103: 1 / 21 stands, median offset +4.48 m
+
+## Gap 2: the own road entry's +0x0C per model (metres)
+native (TRAFH_NAT_ENT=1, 260045 samples, 5 boots): 4DR_SEDAN 2.31, 4DR_SEDAN02 2.35, COUPE 2.31, HATCHBACK 1.98, HATCHBACK02 2.02, MINIVAN 2.15, PANELVAN 2.42, PARCELVAN 2.64, PICKUP 2.41-2.42, SUV 2.51, TAXI 2.30, TAXI02 2.38
+this game (TRAFH_ENT=1, own entry along, 1761 samples): 4DR_SEDAN 2.31, HATCHBACK 1.98, HATCHBACK02 2.02, PANELVAN 2.42, PARCELVAN 2.64, PICKUP 2.42, TAXI02 2.38
+
+## Gap 9: torn action reads (native tables, '# torn action reads'), other action types
+stand-nat/native-stand-r1.tsv: torn action reads 44
+stand-nat2/native-stand-r0.tsv: torn action reads 30
+stand-nat2/native-stand-r1.tsv: torn action reads 22
+stand-nat2/native-stand-r2.tsv: torn action reads 47
+drag-nat/native-qr-drag-r0.tsv: torn action reads 4
+drag-nat/native-qr-drag-r1.tsv: torn action reads 3
+drag-nat/native-qr-drag-r2.tsv: torn action reads 2
+drag-nat/native-qr-drag-r3.tsv: torn action reads 5
+traffic samples 250400, action types other than 7 / 2 / 0x11: 0
+before the check (23 older native tables, 375588 traffic samples): 10 one-sample types 6 / 0xC / 0xF, contexts 7->12->2 x3, 2->12->7 x2, 2->15->2 x2, 2->12->2 x2, 7->6->2 x1
+
+## Gap 10: the start scene and countdown (native .pregreen, r2 / r3; poll every ~0.7-1.2 s)
+status 0: 16 cars mode 4, speed 0; status 2 (the scene): mode 2, brake input 1.00, 19.2 / 15.7 m/s braking to 0 in about 6 s;
+status 3 (the countdown): speed 0.00, brake 1.00 for all 16 cars, some mode 3 (MeloMvr) at standstill.
+cars placed at the green, speed at t = 0 / 0.5 / 1 / 1.5 / 2 / 3 s after it:
+drag-nat/native-qr-drag-r*.tsv 4 runs, cars placed at the green per run 2
+   t0:  0.60 (stand 0.75, n 8)  t0.5:  2.33 (stand 0.00, n 8)  t1:  3.77 (stand 0.00, n 8)  t1.5:  5.36 (stand 0.00, n 8)  t2:  6.86 (stand 0.00, n 8)  t3:  9.64 (stand 0.00, n 8)
+ours/before/ours-qr-drag-s*.tsv 12 runs, cars placed at the green per run 2
+   t0:  0.03 (stand 1.00, n 24)  t0.5:  1.77 (stand 0.00, n 24)  t1:  3.30 (stand 0.00, n 24)  t1.5:  4.88 (stand 0.00, n 24)  t2:  6.36 (stand 0.00, n 24)  t3:  9.25 (stand 0.00, n 24)
+ours/a1/ours-qr-drag-s*.tsv 12 runs, cars placed at the green per run 2
+   t0:  0.03 (stand 1.00, n 24)  t0.5:  1.77 (stand 0.00, n 24)  t1:  3.30 (stand 0.00, n 24)  t1.5:  4.88 (stand 0.00, n 24)  t2:  6.36 (stand 0.00, n 24)  t3:  9.25 (stand 0.00, n 24)
+(inferred: the original's t = 0 row comes up to about 0.15 s after the green, its poll's green detection and first sample; the steps after it match)
+
+# #420: traffic coverage gaps 4-7 (2026-12-20)
+# This game: fixed 1/60. a1 = master 10bcb22ea (the previous tables), a56 = gaps 5 and 6, a7 = gaps 5-7.
+# Circuits: one build, gap 7 switched off for the "old" runs by a measurement-only switch (not kept).
+# The original: SPEED2.EXE under Wine (DXVK, fixed 1/60), qr:circuit 4 boots on 4014, 3 valid on 4001 (a 4th failed
+# the frame-rate guard); stand and qr:drag native tables from the gaps 2/9/10 round above.
+
+## Gaps 5 and 6: tables byte for byte as before (cmp of a1 against a56: stand s0, s3, qr:drag s0, s7 identical)
+TRAFH_LANE_FALLBACK lines: stand 6 x 300 s 312 (records 672 / 492 lane 3: 172 / 122), qr:drag 12 x 40 s 0;
+qr:circuit 4014 16 x 120 s 1881 (old 1724), 4001 68 (old 84); of all 3757: 3753 kept the car's lane, 4 changed
+(4014 record 432 point 23 backward: 3 -> 2, 4 -> 2, twice each).
+qr:drag (4201F) lane_changes_per_car_min 0.446 [0-1.15] (12) against the original's 0.473 [0-0.957] (4);
+lane_not_own 0.0646 [0.001-0.127] against 0.0405 [0.019-0.049].
+
+## Gap 7: road entries (old = without the cap, the second chance and the race-coordinate window)
+metric          4014 new / old / native           4001 new / old / native            stand a7 / a56 / native
+act_avoid       0.516 / 0.533 / 0.51 [0.44-0.55]  0.360 / 0.348 / 0.333 [0.30-0.39]   0.450 / 0.442 / 0.49 [0.44-0.53]
+stopped         0.090 / 0.110 / 0.139 [0.04-0.28] 0.033 / 0.031 / 0.036 [0.02-0.07]   0.022 / 0.030 / 0.025
+jam_share       0.030 / 0.057 / 0.060             0.005 / 0.001 / 0.038                0.007 / 0.023 / 0.046
+within100       0.252 / 0.235 / 0.266             0.238 / 0.241 / 0.250                0.252 / 0.263 / 0.295
+mutual_share    0.059 / 0.063 / 0.035             0.004 / 0.004 / 0                    0.107 / 0.108 / 0.208
+lane_changes    0.373 / 0.308 / 0.156             0.441 / 0.463 / 0.271                0.273 / 0.258 / 0.293
+(every range of ours overlaps the original's; ours 16 seeds per circuit, 6 in stand)
+The cap: in stand at most 10 other objects within a traffic car's reach in any sample (3 seeds checked): it never binds.
+
+# #420: circuit 4014 jams and the Quick Race drag's density with more runs (2026-12-21)
+# This game: fixed 1/60, master 62e33f237 (the gap 7 build) and this branch (byte for byte the same tables: 64 seeds on
+# 4014 and 24 drag seeds cmp-identical). The original: SPEED2.EXE under Wine (DXVK, fixed 1/60, every boot valid by the
+# frame-rate guard). Per-run mean, sd and sem (sd / sqrt(n)).
+
+## 4014 (qr:circuit track 0, 120 s): ours 64 seeds, the original 21 boots (17 new + the 4 of the gap 7 round)
+metric        ours (64)                        original (21)                    gap 7 round (16 seeds / 4 boots)
+jam_share     0.064 sd 0.119 sem 0.015         0.027 sd 0.070 sem 0.015         0.030 / 0.060
+stopped       0.126 sd 0.078 sem 0.010         0.118 sd 0.095 sem 0.021         0.090 / 0.139
+act_avoid     0.528 sd 0.064 sem 0.008         0.500 sd 0.067 sem 0.015         0.516 / 0.51
+within100     0.248 sd 0.047 sem 0.006         0.235 sd 0.035 sem 0.008
+placed        8.73 sd 1.15                     8.77 sd 1.92
+mutual_share  0.048 sd 0.093                   0.039 sd 0.061
+stops/5 min   19.4 sd 5.7                      22.3 sd 7.5
+runs with jam_share > 0.01: 26 of 64 against 5 of 21; over 0.1: 14 of 64 against 2 of 21; jam episodes 0.39 against
+0.14 a run (25 episodes in 64 runs against 3 in 21). Fisher p 0.20 (any jam) and 0.34 (over 0.1); the episodes
+p 0.06 one-sided. Seeds 0-15 give 0.030, seeds 16-31 0.102, 32-63 0.061: the gap 7 round's 0.030 against 0.060 was
+the spread of a heavy-tailed metric over 16 seeds and 4 boots, not a change. Verdict: ours is not below the original;
+the jam share and the stops are within each other's spread; the jam episodes lean above the original's (borderline,
+open: more native boots would settle it). No change made for it.
+4001 (track 1, 16 seeds against the gap 7 round's 3 boots): jam 0.005 / 0.038, stopped 0.033 / 0.036, Avoid 0.360 / 0.333.
+
+## The road entries' node list (0x8A2CA4) under Wine, Quick Race 4014 at Maximum (two reads in one boot)
+node ids 1 R1, 2 the player, 3 R2, 4 R3, 5-16 the twelve traffic cars in pool order (R<k> as the harness's # ptrs line);
+16 nodes, so 0x6148F0's cap (15 besides the car itself) cannot bind on this track. Car +0x998 (0x5EC070) read 0 for
+every car. Ported: in a race the first rival comes before the player (no table changed).
+
+## Quick Race drag (4201F, 40 s): the density gap
+                      placed               within100              player_speed_mean
+ours master (24)      4.27 sd 0.55         0.218 sd 0.036 sem 0.007    25.1
+ours, the player's speed set to the original's mean curve (72, experiment only, not kept)
+                      4.58 sd 0.68         0.235 sd 0.028 sem 0.003    27.6
+original (16 boots)   4.98 sd 0.60         0.256 sd 0.016 sem 0.004    27.0
+Cause 1 (observed): the player's car (PEUGOT, the drag bot, the same shift times) accelerates about 10 % less than the
+original's from the green on: 0.5 -> 1.5 s 3.2 against 3.6 m/s per s; at 10 s 13.9 against 15.3-16.3 m/s; 85 against
+92-102 m driven; at 30 s 38.8 against 39.7-41.5 m/s. The rivals are 5-10 % slower too. Cars placed 250-300 m ahead then
+pull away from the slower player past the keep test's 250 m and are parked: with the original's speed curve forced on
+our player, within100 goes 0.218 -> 0.235 and the lives that come within 100 m of the player 7.0 -> 8.9 a run (the
+original 8.9). This is the drag physics (the player's and the rivals' engines), not the traffic: open, for its own issue.
+Cause 2 (open): the rest, 0.235 against 0.256, sits at 22-30 s (the original places more cars that survive, at
+250-260 m from the player). Ruled out by observation: the placer's pass period (19 frames in both: the original's
+countdown +0 fits 0.3165 s over three boots; this game's 0.300 / 0.333 at the table's 2-frame samples), the spacing at
+a placement (nearest other placed car: the same distribution), the survival of a placement by its distance (the same
+curve: about 1.0 under 255 m, 0.3 at 260-270, 0.1 past 280), the jam test (0x4112A0 binds only at t = 0 and after the
+finish in both), the tracked list of 0x5F12B0 (world +0x14 = 1). The race coordinates read by the poll (# n / # c / # w)
+are read 0.1-0.2 s after the places, so they cannot settle a few metres of coordinate.
+
+# Quick Race drag: the player's acceleration (2026-12-21)
+# The 420 round above saw this game's player ~10 % slower in the qr:drag (13.9 against 15.3-16.3 m/s at 10 s).
+# This game: fixed 1/60, master 6748da8e4 + the harness changes of this round. The original: SPEED2.EXE under Wine
+# (DXVK, fixed 1/60, every boot valid by the frame-rate guard). Speeds in m/s, mean ± sd over runs.
+
+## Cause: the original's harness input, not the physics (observed)
+1. Its up-shifts were sent from the table poll (one sample takes 0.1-0.2 s): with gear logging (car +0x434) the
+   1st -> 2nd change lands about 0.2 s after the scheduled 1.5 s (speed peak 1.67-1.70 s against this game's 1.50 s).
+   The drag bot's shift times are early for the PEUGOT (shown rpm +0x440 near 2200 of the 6400 up-shift point,
+   every grade +0x68 = 0 in both games), so each late shift keeps a lower gear longer and gains speed.
+   This game with every shift 0.20 s later reproduces the original's old curve: 10 s 15.03 against 15.00
+   (one native run), 15 s 23.19 against 23.13.
+2. Its t = 0 was the poll's first sample after its set-up, 0.02-1.3 s after the green (the menu's waits hide the
+   green): the rivals were already rolling at up to 4.8 m/s at t = 0, so they looked 5-10 % faster.
+With both fixed (t = 0 at the green from the race clock [0x890118]+0x14, the throttle at race status 4 from a
+watcher thread, the shifts from a clock thread; 8 native boots, this game 12 seeds):
+  t      1.0         2.0         3.0         5.0         8.0          10.0         12.0         15.0
+  nat    2.78±0.03   4.88±0.07   6.73±0.05   9.19±0.07   12.27±0.12   13.79±0.13   15.77±0.17   21.28±0.20
+  ours   2.86±0.02   4.96±0.03   6.88±0.03   9.35±0.04   12.47±0.05   13.93±0.05   15.94±0.07   21.53±0.09
+  (the 420 round's native: 3.14, 5.91, 7.77, 10.48, 13.82, 15.40, 17.92, 23.72)
+This game is now 1 % ahead (the original's keys go through xdotool and two frames of input delay: 1 m/s at
+0.42 s against 0.40 s from the green). First gear with no time origin at all, 1.5 -> 4.5 m/s: 0.926 ± 0.007 s
+(original, 16 boots) against 0.931 ± 0.003 s (24 seeds). Not drag-only either way: the qr:circuit player (same
+PEUGOT, automatic) 1.5 -> 4.5 m/s 1.063 ± 0.010 (21) against 1.063 ± 0.006 (64), 4.5 -> 10 1.224 ± 0.059 against
+1.267 ± 0.120. Verdict: the player's drag acceleration matches; no game change.
+
+## The rivals from the green (11 native boots with the green from the race clock, 36 seeds)
+time to reach  1 m/s       5 m/s       10 m/s      20 m/s      30 m/s
+  nat (33)     0.37±0.03   1.01±0.12   1.87±0.25   4.66±0.52   8.88±0.70
+  ours (108)   0.39±0.02   1.02±0.10   1.96±0.28   4.94±0.71   9.17±0.88
+The launch matches (countdown revs 6500-7400 rpm, 1st in at ~0.18 s in both); from the first shift on this
+game's rivals are about 3 % slower on average, by model: the COROLLA and PEUGOT106 differ, the PEUGOT, CORSA
+and FOCUS match. Observed cause candidate (open): the 1st gear's up-shift rpm (drivetrain +0x84 + 8) differs
+by model, so the matched preset differs: COROLLA 6900 natively (6 of 6 boots) against 7400 here (24 of 24 seeds),
+PEUGOT106 6900 (3 of 3) against 6400 (10 of 10); 240SX, CORSA, FOCUS, MIATA and PEUGOT agree. The rivals' first shifts: COROLLA at 4.16 ± 0.41 s,
+6618 rpm natively against 5.10 ± 0.52 s, 7113 rpm here. 0x5B7580 → 0x5B6AE0 (preset by the human's rating, then
+refit by 150 × (human score − fitted score), scores on the drag-tuned block, flag 2 → 0x5B4DD0) is ported in
+match_to_human / fitted_score; which input differs in a drag (the human's score, the drag tune 0x5A7840 or the
+preset list) is not yet read under Wine. Not changed in this round.
+
+# Quick Race drag: the rivals' presets and the density again (2026-12-21)
+# The original: SPEED2.EXE under Wine (DXVK, fixed 1/60, t = 0 at the green, shifts on the game clock), 24 boots
+# valid by the frame-rate guard (2 more failed it and were dropped); with the 18 boots of the round above for the
+# rivals' times. This game: fixed 1/60, 24 seeds before (master 210cd6476), 48 after. Means ± sd (n), ± sem where noted.
+
+## Cause of the rivals' 3 % (traced and observed)
+0x532020 calls 0x5B7580(human, 1, not drag) (0x5321E9..0x53220D: `sete` on 0x89E7D8 / 0x890108; 0x526234 the same):
+in a drag the human's score is −1 and 0x5B6AE0 returns after its first fit, the preset nearest the human's rating.
+This game refitted by the score as in the other modes. Racer infos (0x89E810 + 0x20) read in every native boot:
+  COROLLA 197.6584 parts 26 30 38 48 · FOCUS 196.5641 48 50 · 240SX 195.9229 none · PEUGOT 196.6961 none ·
+  MIATA 189.2986 48 · PEUGOT106 205.2379 48 50 · CORSA 184.5896 48   (all the first fit; the refit gave the COROLLA
+  189.17 (15 16 17 18 30 40 48 50), the PEUGOT106 188.02 (48), the MIATA 179.79 (none))
+First gear's up-shift rpm (drivetrain +0x84 + 8) now agrees for every model (COROLLA, MIATA, PEUGOT106 6900).
+Rivals' time to 30 m/s by model (s):
+             240SX       COROLLA     CORSA       FOCUS       MIATA       PEUGOT      PEUGOT106   mean of models
+  nat        8.63±0.88   8.67±0.73   9.37±0.54   8.52±0.86   9.71±0.70   8.94±0.81   9.08±0.67   8.99
+  before     8.45±0.40   9.04±0.57   9.86±0.79   8.24±0.43  10.15±0.78   9.00±0.56  10.09±0.63   9.26 (+3.0 %)
+  after      8.60±0.51   8.95±0.51   9.26±0.62   8.26±0.40   9.71±0.68   8.95±0.51   9.25±0.53   9.00 (+0.1 %)
+Still open (observed, not changed): neutral's up-shift rpm (+0x84 + 4) of the rear-drive rivals reads 6336 (COROLLA,
+MIATA) and 5896 (240SX) natively against 5760 / 5760 / 5360 here (front-drive models agree); the drag tune 0x5A7540
+does not write the gearbox, so another writer is suspected. The COROLLA reaches 10 m/s at 2.39±0.27 s here against
+2.10±0.45 natively; by 20 m/s it is level.
+
+## Density (40 s, traffic Maximum), per run mean ± sem
+                       placed        within100       player_speed_mean   lives within 100 m
+  original (24)        4.55±0.11     0.234±0.006     25.3                6.96 (sd 2.93)
+  ours before (24)     4.27±0.11     0.218±0.007     25.1
+  ours after (48)      4.31±0.08     0.218±0.005     25.3                7.33 (sd 2.25)
+  runs with the player's mean speed ≥ 24 m/s: original (16) 4.77±0.12 / 0.242±0.005, after (36) 4.44±0.09 / 0.225±0.004
+The fixed harness halves the gap of the 420 round (0.256 there was with the late native shifts). The preset fix does
+not move it. A gap of about 7 % (2-2.5 sem) remains. Ruled out by these runs: the player's speed, the placement
+distance (p10/p50/p90 258/280/295 against 259/281/296), the survival of placements by distance at 20-32 s (the same
+curve), placements per run at 20-32 s (16.7 against 17.5), the lives that come within 100 m (not fewer here), the
+traffic speeds (p50 19.0 against 19.2) and actions (avoid 0.44 both), the mover shares. It sits in when the cars are
+near: within100 share by 5 s bin 25-30 s 0.26 natively against 0.20 here, 30-35 s 0.35 / 0.33, 35-40 s 0.40 / 0.41;
+and in the first 5 s the original has more cars placed (3.31 against 2.89 per sample).
+
+# Quick Race drag: neutral's up-shift and the placer's first pass (2026-12-21)
+# The original: SPEED2.EXE under Wine (DXVK, fixed 1/60, t = 0 at the green from the race clock), the 24 boots of the
+# round above plus 12 new ones, all 36 valid by the frame-rate guard (none dropped). This game: fixed 1/60, 48 seeds
+# before (master 065fd5772) and 48 after (this branch). Means ± sd (n) for times, ± sem for per-run shares.
+
+## Neutral's up-shift (drivetrain +0x88) by drive layout (traced and observed)
+0x5AF9E0 (0x5AFAA4..0x5AFABD) and its re-fit 0x5AFB70 (0x5AFB91..0x5AFBA0) multiply +0x88 by the drive layout row's
++0x10 right after 0x5AC7E0: 0x7FC2B8 + 0x144 · layout = 1.0 (front, rear split under 0.2), 1.2 (all), 1.1 (rear, over
+0.8), the layout picked at 0x5B6034..0x5B606A. The clone had it only in the light mover (0x5B0040).
+  up-shift out of neutral     COROLLA / MIATA   240SX    front-drive rivals
+  original (every boot)       6336              5896     5360-5770 unscaled
+  before / after              5760 / 6336       5360 / 5896   unchanged
+The player's car takes it too (one constructor for every car, 0x5B608F; free roam under Wine, TRAFH_NAT_UP=1, one boot
+each): PEUGOT (front, stage1_win_streetx.sav) 5360, 240SX (rear, car_lot.sav) 5896 = 5360 × 1.1, LANCEREVO8 (all,
+career_complete.sav, redline tuned to 8500) 8364 = 6970 × 1.2; this game's constructor now gives the same values.
+The gate's Original image sets img-drive / img-rain (a career Sprint with traffic, the Peugeot) change through the
+placer's first pass alone: a build with only the neutral change gives frames identical to master (7 of 7, both sets).
+The rivals' drag launch does not read it (the countdown revs are above both values when 1st goes in at the green):
+time to 10 m/s, COROLLA, original 2.25±0.38 (15), before 2.37±0.27 (16), after 2.39±0.27 (31); MIATA 2.11±0.16 (17)
+against 2.19±0.14 (24); all rivals 1.91±0.27 (108) against 1.99±0.31 (144). The COROLLA's difference is about 1.3
+standard errors: not a separate finding. Seen in passing, not changed: the rivals' rpm per m/s in 1st gear at 12-16 m/s
+reads about 6 % higher in the original for every model, front and rear drive (e.g. 240SX 432 against 408, PEUGOT 442
+against 418), but not in 2nd; open whether that is wheel slip or what the harness reads as rpm on each side.
+
+## The placer's first pass after the green (traced and observed)
+0x4179F0 sets the countdown +0 to the pass interval (0.3 s in a drag race, else 1 s; 0x417A1C..0x417A51) and 0x42F910
+runs it down only in race status 4 (0x42F967). Observed: in every native drag boot with a read before 0.2 s the
+set-up's 16 cars stand placed (13 of them beyond 250 m), and the next read (0.46-0.95 s) shows 3; in Quick Race 4014
+the first re-placements come at 0.92-1.05 s. The clone passed on the green's frame (the 13 parked before its first
+row); now at 0.30 s (drag) and 1.0 s.
+Despawns per minute: original 86.3 (the 13 boots with a read before the first pass) and 64.1 (the 11 without), this
+game 69 before (the set-up's far cars parked before the first row) and 91.8 after: the 69 / 78 gap was this counting.
+
+## Density (40 s, traffic Maximum), the rows at 1.3-38.5 s (every native boot has rows there), per run mean ± sem
+                     within100        placed         player_speed_mean
+  original (36)      0.219±0.005      4.22±0.09      25.4
+  before (48)        0.210±0.005      4.11±0.08      25.8
+  after (48)         0.208±0.005      4.01±0.06      25.7
+  player ≥ 24 m/s: original (26) 0.227±0.005, before (39) 0.219±0.004, after (39) 0.217±0.003
+The first-pass timing does not move the density. Over a common window the gap is 0.011 (about 1.5 combined sem);
+the earlier "first 5 s" difference (3.31 against 2.89 cars per sample) was the original's reads before its first
+pass (16 cars placed), not more traffic. The rest sits in when cars come near: within100 by 5 s bin, 20-25 s 0.069
+against 0.026, 25-30 s 0.255 against 0.206; placements at 15-20 s 4.50 against 3.62 per run, the same-side chain of
+re-placements (~300 m, then about 5 m nearer each pass until one stays under 250 m) looks alike in both. Ruled out
+here as well: the set-up's two kept cars (2 per run in both, the third parked by the first pass in both) and their
+speed curves (1 s 3.39 against 3.31 m/s, 5 s 14.75 against 14.29, 10 s 18.2 against 18.8, sd 2-3). Open.

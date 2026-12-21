@@ -190,6 +190,8 @@ impl SharedTraffic {
                     traffic: None,
                     human: true,
                     id: usize::MAX - 100 - k,
+                    accel: glam::Vec2::ZERO,
+                    coord: None,
                 })
             })
             .collect()

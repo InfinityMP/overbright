@@ -52,7 +52,7 @@ All numbers are little endian.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 8 | Magic `OBSTATE\0` |
-| 8 | 4 | Format version (`u32`, `state_file::VERSION`, now 1) |
+| 8 | 4 | Format version (`u32`, `state_file::VERSION`, now 3) |
 | 12 | 8 | Body length in bytes (`u64`) |
 | 20 | 8 | Body checksum, xxh3-64 (`u64`) |
 | 28 | n | Body |
