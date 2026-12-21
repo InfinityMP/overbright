@@ -133,7 +133,7 @@ pub(crate) fn game_folder(command: &super::command::Command) -> Result<bool> {
 /// `game --verify-cache [track …]`: the asset cache against a fresh parse
 /// of the game's files (every cached track, or those named).
 pub(crate) fn verify_cache(names: &[String]) -> Result<()> {
-    for line in ob_render::cache::verify(crate::BUILD_ID, &ob_core::game_root(), names)? {
+    for line in ob_render::cache::verify(&ob_core::game_root(), names)? {
         println!("{line}");
     }
     Ok(())
