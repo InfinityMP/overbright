@@ -97,6 +97,9 @@ pub struct Server {
     /// verified-play ALPN and hands those connections here. `None` (the default): it answers the game's protocol only.
     /// The door's service must have been started with this server's [`Self::identity`].
     pub verified: Option<crate::verified::VerifiedDoor>,
+    /// The admin's moderation state (#1079, [`crate::admin::Admin::open`]): its bans and mutes hold from the start
+    /// and its timed ones end on the hub's tick. `None` (the default): an empty state in memory.
+    pub admin: Option<crate::admin::Admin>,
 }
 
 /// How the registration with the meeting server stands.
@@ -133,6 +136,7 @@ impl Server {
             clock_base_us: 0,
             query_limits: crate::query::QueryLimits::default(),
             verified: None,
+            admin: None,
         }
     }
 
@@ -160,7 +164,7 @@ impl Server {
         let stats2 = stats.clone();
         let (auth2, discovery) = (auth.clone(), self.discovery);
         let rv_list = self.rendezvous;
-        let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us));
+        let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us, self.admin));
         let crash = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let crash2 = crash.clone();
         let rv_status = Arc::new(Mutex::new(if rv_list.is_empty() { RvStatus::Off } else { RvStatus::Connecting }));
@@ -563,7 +567,7 @@ async fn serve(
     auth: Arc<Auth>,
     door: Option<crate::verified::VerifiedDoor>,
     rv_status: Arc<Mutex<RvStatus>>,
-    seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64),
+    seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64, Option<crate::admin::Admin>),
     crash: Arc<std::sync::atomic::AtomicBool>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
 ) {
@@ -581,8 +585,14 @@ async fn serve(
     let reports = crate::report::ReportSink::start(&cfg.reports);
     let mut hub = Hub::new(cfg);
     let mut bans = BanFile::default();
-    let (seed, race_seed, base) = seed;
+    let (seed, race_seed, base, admin) = seed;
     let now = |o: &Instant| base + o.elapsed().as_micros() as u64;
+    // The admin's times are Unix ms: the hub's clock is tied to the wall clock at every tick (#1079).
+    let unix_ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    hub.admin_clock(now(&origin), unix_ms());
+    if let Some(a) = admin {
+        hub.set_admin(a, now(&origin));
+    }
     if let Some((r, host)) = &seed {
         hub.seed(r, *host, now(&origin));
     }
@@ -670,6 +680,7 @@ async fn serve(
                         hub.set_moderation(&m, now(&origin));
                     }
                 }
+                hub.admin_clock(now(&origin), unix_ms());
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
                 let lan = hub.lan_game();

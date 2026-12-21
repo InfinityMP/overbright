@@ -369,6 +369,7 @@ impl Hub {
         r.reported.push((key, now));
         r.last_us = now;
         log::info!("chat report about {} queued ({} line(s))", ob_net::player_key::fingerprint_of(&key), lines.len());
+        self.admin_report(key, &lines, now);
         self.reports.queue.push(ChatReport { key, lines });
         ReportOutcome::Queued
     }

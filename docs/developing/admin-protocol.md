@@ -389,6 +389,28 @@ No row anywhere holds an address.
 - An entry from the operator's own files or command line is never edited: `Unban` or `Unmute` of one is `InFile`.
 - An action the server could not write to its audit log is refused `AuditFailing` and changes nothing.
 
+How the server takes an action (`crates/ob-server/src/admin/core.rs`, in the hub's own step, no locks): the role
+(`NotAllowed`), the target (`NoSuchTarget` for a kick of a key not online, `TargetLeft`, `NeedsKey`), the scope
+(`NoStore`), the role's ceiling (`TooLong`), the files (`InFile`), the rate limits (`RateLimited`), then the audit line
+(`AuditFailing`); only then does anything change. Details a client sees:
+
+- A `Kick`, `Mute` or `Ban` of a `Conn` target whose connection has proven a key acts on the key (the audit line names
+  the key). A keyless mute ends with its connection.
+- A `Ban` or `Mute` over an admin's own entry of the same key (and scope) replaces it; its undo puts the older one back
+  when that has not ended meanwhile. `Undo` of an `Unban` or `Unmute` puts the lifted entry back unless a newer one is
+  in place or it has ended (`NoSuchTarget`). An undo line is not undone (`NoSuchAction`); an action too old for the
+  server's bookkeeping (the last 4096 actions) has nothing left to reverse (`NoSuchTarget`).
+- `Unban` or `Unmute` of a key that the operator's files also hold is `InFile` even when the admin's own entry exists:
+  lifting the admin's would not let the key back, and the refusal says where it holds.
+- Timed bans and mutes end on the hub's tick, when the operator's ban file is read again, and at the start (entries
+  that ran out while the server was off); each end is an `expire` line by `Actor::Server`.
+- The admin's state is the server's own file (`admin-state`, default `moderation.json` beside the identity file),
+  machine-written JSON replaced atomically with mode 0600: the admin's bans, mutes, cases and undo bookkeeping. A
+  file that does not read stops the start with its path and the reason. The operator's `ban-file`, `chat-ban-file`
+  and command line are read and listed with `Source::File` and their line, and never written.
+- Cases are opened (or reopened) by the first action on a key and by a chat report on it, and closed by a
+  `CaseNote` with `close`. Reports are kept in memory (the newest 500) for `Reports` and `Case`.
+
 ## The audit log's acts
 
 `AuditRow::act` and the log's `act` word (`Act::word`): `start`, `stop`, `session-open`, `session-close`,

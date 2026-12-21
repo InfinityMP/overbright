@@ -54,6 +54,12 @@ pub const VALUE_KEYS: &[&str] = &[
     "ban",
     "ban-file",
     "name-filter",
+    // The admin's state and limits (#1079).
+    "admin-state",
+    "admin-audit",
+    "admin-undo-minutes",
+    "admin-actions-per-minute",
+    "admin-actions-per-hour",
     // Challenges and rankings on the same address (#991): verified play's store and its trial settings.
     "store",
     "max-run",
@@ -127,8 +133,15 @@ pub fn expand(cli: Vec<String>) -> Result<Vec<String>, String> {
 
 /// The fingerprints in a ban file, or what is wrong with it (the line, never a guess).
 pub fn read_ban_file(path: &Path) -> Result<Vec<String>, String> {
+    Ok(read_ban_file_lines(path)?.into_iter().map(|(fp, _)| fp).collect())
+}
+
+/// [`read_ban_file`] with the line each fingerprint is on (the admin's lists name it, #1079).
+pub fn read_ban_file_lines(path: &Path) -> Result<Vec<(String, u32)>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read the ban file {}: {e}", path.display()))?;
-    ban_list(&text).map_err(|e| format!("{}: {e}", path.display()))
+    let bans = ban_list(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let lines = crate::trust::Moderation::parse(&text).map(|m| m.ban_lines).unwrap_or_default();
+    Ok(bans.into_iter().zip(lines).collect())
 }
 
 /// The fingerprints of a chat ban list, read by the server's one ban-file parser ([`crate::trust::Moderation::parse`]):
