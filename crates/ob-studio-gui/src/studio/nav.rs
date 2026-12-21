@@ -121,7 +121,7 @@ pub struct KeyRow {
 }
 
 /// The key table: Help ▸ Controls and the legend row are made from it.
-pub const KEYS: [KeyRow; 30] = [
+pub const KEYS: [KeyRow; 31] = [
     KeyRow {
         command: Command::Select,
         keys: words::ENTER,
@@ -269,6 +269,13 @@ pub const KEYS: [KeyRow; 30] = [
         pad: None,
         word: words::SAVES_CAREER,
         help: words::CAREER_WHAT,
+    },
+    KeyRow {
+        command: Command::Workspace(Workspace::Live),
+        keys: words::CTRL_PERIOD,
+        pad: None,
+        word: words::LIVE,
+        help: words::LIVE_WHAT,
     },
     KeyRow {
         command: Command::NewMod,

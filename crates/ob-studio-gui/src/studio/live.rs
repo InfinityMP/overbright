@@ -1,0 +1,596 @@
+//! The Live page (Ctrl+., `ob://<mod>/@live`, `--workspace live`; docs/modding/studio.md, "Live"): watch a server you
+//! run. Part A: the servers list and how to add one, the page for no connection, the header and the Overview tab
+//! (health tiles, sessions, the last actions). It is a page of [`super::lists`] (rows and chips, walked with the keys
+//! and the pad like Saves and Cars) with one more kind of item, the tiles.
+//!
+//! The window never waits for the server: [`ob_admin::live::Live`] runs the session on a thread of its own and this
+//! state copies its newest snapshot each frame it changed; a request is a channel read later. A session ends on a
+//! thread of its own too (an ssh forward may take a moment to stop).
+//!
+//! Part B fills the Players, Cases and Audit tabs (their chips are here, their content says it comes next) and the action
+//! panel: [`Tab`], [`Id`], [`State::lines`], [`State::items`].
+
+use std::path::Path;
+
+use ob_admin::live::{Link, Live, Snapshot};
+use ob_look::lamp::Mark;
+use ob_net_proto::admin::{Act as AuditAct, AuditRow, Role, SessionState, Target};
+
+use super::live_servers::{How, Server, Store};
+use super::lists::{Item, Line};
+use super::words;
+
+/// The name this program gives the server for its session (the server's audit log may show it).
+pub const CLIENT: &str = "overbright-studio";
+/// How many of the newest audit lines the Overview shows.
+pub const LAST_ACTIONS: usize = 5;
+
+/// The page's tabs (part B adds Players, Cases and Audit).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Overview,
+    Players,
+    Cases,
+    Audit,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::Overview, Tab::Players, Tab::Cases, Tab::Audit];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Overview => words::t(words::LIVE_OVERVIEW),
+            Tab::Players => words::t(words::LIVE_TILE_PLAYERS),
+            Tab::Cases => words::t(words::LIVE_TAB_CASES),
+            Tab::Audit => words::t(words::LIVE_TAB_AUDIT),
+        }
+    }
+}
+
+/// A row the keys can stand on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Id {
+    /// The server's header (chip: Servers).
+    Header,
+    /// The tab chips.
+    Tab,
+    /// A session of the Overview.
+    Session(usize),
+    /// One of the last actions.
+    Action(usize),
+    /// A way in (chips: Connect and Add a server… for this machine, Add a server… for the others).
+    WayLocal,
+    WaySsh,
+    WayKey,
+    /// A saved server (chips: Connect or Disconnect, Remove).
+    Saved(usize),
+    /// Make an operator key (the key way, part of a later unit).
+    MakeKey,
+}
+
+/// Which way the add dialog starts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WayKind {
+    Local,
+    Ssh,
+    Key,
+}
+
+/// What the page asks the window to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Open the Add a server dialog on this way.
+    AddServer(WayKind),
+}
+
+/// What a row did when it was taken.
+pub enum Act {
+    /// A line for the page's note (or none).
+    Note(Option<(Mark, String)>),
+}
+
+/// The session in use.
+struct Current {
+    live: Live,
+    /// The server's name as saved (or "This machine").
+    name: String,
+    /// Its place in the saved list, when it is one of them.
+    saved: Option<usize>,
+}
+
+pub struct State {
+    pub store: Store,
+    current: Option<Current>,
+    snap: Option<Snapshot>,
+    /// The saved list (with Add and Make a key) is shown over the connected server.
+    pub servers_open: bool,
+    pub tab: usize,
+    confirm: Option<usize>,
+    /// Set when the rows changed under the focus: the page starts at the top again.
+    pub reset: bool,
+    pub ask: Option<Ask>,
+    /// The time the page counts from: a fixture's own recording time (so a picture does not change from day to day).
+    fixture_ms: Option<u64>,
+    /// The saved list was read.
+    loaded: bool,
+}
+
+impl State {
+    pub fn new() -> State {
+        State {
+            store: Store::in_memory(vec![]),
+            current: None,
+            snap: None,
+            servers_open: false,
+            tab: 0,
+            confirm: None,
+            reset: false,
+            ask: None,
+            fixture_ms: None,
+            loaded: false,
+        }
+    }
+
+    /// Reads Studio's own saved list, once, when the page is first shown (a window that never opens it never reads it).
+    pub fn load(&mut self) {
+        if !self.loaded {
+            self.loaded = true;
+            self.store = Store::standard();
+        }
+    }
+
+    /// Keeps the list in this file instead (tests).
+    pub fn set_file(&mut self, file: std::path::PathBuf) {
+        self.loaded = true;
+        self.store = Store::open(file);
+    }
+
+    /// Draws from a recorded fixture (`--live-fixture`): no server, no thread.
+    pub fn load_fixture(&mut self, file: &Path) -> Result<(), String> {
+        let f = ob_admin::fixture::Fixture::load(file)?;
+        let snap = f.snapshot();
+        self.fixture_ms = Some(f.recorded_ms);
+        self.snap = Some(snap.clone());
+        let old = self.current.take();
+        self.end(old);
+        self.current = Some(Current { live: Live::from_snapshot(snap), name: f.welcome.server_name.clone(), saved: None });
+        self.servers_open = false;
+        Ok(())
+    }
+
+    pub fn connected(&self) -> bool {
+        self.current.is_some()
+    }
+
+    pub fn snapshot(&self) -> Option<&Snapshot> {
+        self.snap.as_ref()
+    }
+
+    /// Ends a session on a thread of its own: stopping an ssh forward may wait for the child.
+    fn end(&mut self, c: Option<Current>) {
+        if let Some(c) = c {
+            std::thread::spawn(move || drop(c));
+        }
+    }
+
+    /// Takes the session's newest snapshot when it changed. True when the page must be drawn again.
+    pub fn poll(&mut self) -> bool {
+        let Some(c) = &self.current else { return false };
+        let seen = self.snap.as_ref().map_or(u64::MAX, |s| s.changes);
+        if c.live.changed_since(seen) || self.snap.is_none() {
+            self.snap = Some(c.live.snapshot());
+            return true;
+        }
+        false
+    }
+
+    /// Connects to saved server `i`.
+    pub fn connect(&mut self, i: usize) -> Option<(Mark, String)> {
+        let s = self.store.servers.get(i)?.clone();
+        match s.way() {
+            Ok(w) => {
+                self.begin(w, s.name, Some(i));
+                None
+            }
+            Err(e) => Some((Mark::Warn, e)),
+        }
+    }
+
+    fn begin(&mut self, w: ob_admin::Way, name: String, saved: Option<usize>) {
+        let old = self.current.take();
+        self.end(old);
+        self.snap = None;
+        self.fixture_ms = None;
+        self.current = Some(Current { live: Live::start(w, CLIENT), name, saved });
+        self.servers_open = false;
+        self.tab = 0;
+        self.reset = true;
+    }
+
+    /// Chip Connect of the first saved server (tests).
+    #[cfg(test)]
+    pub fn activate_chip_connect(&mut self) -> Option<(Mark, String)> {
+        self.connect(0)
+    }
+
+    /// Connects to this machine's own socket, without saving it.
+    pub fn connect_here(&mut self) {
+        self.begin(ob_admin::Way::Socket(super::live_servers::default_socket()), words::t(words::LIVE_WAY_LOCAL).into(), None);
+    }
+
+    pub fn disconnect(&mut self) {
+        let old = self.current.take();
+        self.end(old);
+        self.snap = None;
+        self.servers_open = false;
+        self.reset = true;
+    }
+
+    /// The Add dialog's result: save the server, and connect to it when asked.
+    pub fn add(&mut self, s: Server, connect: bool) -> Option<(Mark, String)> {
+        let name = s.name.trim().to_string();
+        if let Err(e) = self.store.add(s) {
+            return Some((Mark::Error, words::live_not_saved(&e)));
+        }
+        if connect && let Some(i) = self.store.servers.iter().position(|x| x.name == name) {
+            return self.connect(i).or(Some((Mark::Ok, words::live_connected_named(&name))));
+        }
+        Some((Mark::Ok, match self.store.file() {
+            Some(f) => words::live_saved_at(&f.display().to_string()),
+            None => name,
+        }))
+    }
+
+    /// Whether the page shows the server (else the servers list).
+    fn on_server(&self) -> bool {
+        self.current.is_some() && !self.servers_open
+    }
+
+    pub fn lines(&self) -> Vec<Id> {
+        if self.on_server() {
+            let mut v = vec![Id::Header, Id::Tab];
+            if let (Some(s), Tab::Overview) = (&self.snap, Tab::ALL[self.tab.min(Tab::ALL.len() - 1)]) {
+                v.extend((0..s.sessions.len()).map(Id::Session));
+                v.extend((0..s.recent.len().min(LAST_ACTIONS)).map(Id::Action));
+            }
+            v
+        } else {
+            let mut v = vec![Id::WayLocal, Id::WaySsh, Id::WayKey];
+            v.extend((0..self.store.servers.len()).map(Id::Saved));
+            v.push(Id::MakeKey);
+            v
+        }
+    }
+
+    pub fn chips(&self, id: Id) -> Vec<&'static str> {
+        let t = words::t;
+        match id {
+            Id::Header => vec![t(words::LIVE_SERVERS)],
+            Id::Tab => Tab::ALL.iter().map(|x| x.name()).collect(),
+            Id::Session(_) | Id::MakeKey => vec![],
+            Id::Action(i) => if self.undo_left(i).is_some() { vec![t(words::UNDO)] } else { vec![] },
+            Id::WayLocal => vec![t(words::LIVE_CONNECT), t(words::LIVE_ADD_SERVER)],
+            Id::WaySsh | Id::WayKey => vec![t(words::LIVE_ADD_SERVER)],
+            Id::Saved(i) => {
+                let here = self.current.as_ref().is_some_and(|c| c.saved == Some(i));
+                vec![if here { t(words::LIVE_DISCONNECT) } else { t(words::LIVE_CONNECT) }, t(words::REMOVE)]
+            }
+        }
+    }
+
+    /// The chips as drawn: the Undo chip counts down.
+    pub fn chip_labels(&self, id: Id) -> Vec<String> {
+        match id {
+            Id::Action(i) => match self.undo_left(i) {
+                Some(ms) => vec![words::live_undo_chip(ms)],
+                None => vec![],
+            },
+            _ => self.chips(id).into_iter().map(String::from).collect(),
+        }
+    }
+
+    /// Milliseconds left of the undo window of action `i` of the Overview, when it has one open.
+    fn undo_left(&self, i: usize) -> Option<u64> {
+        let r = self.snap.as_ref()?.recent.get(i)?;
+        let until = r.undo_until_ms?;
+        (r.undone_by.is_none() && until > self.now_ms()).then(|| until - self.now_ms())
+    }
+
+    /// LB / RB: the next or previous tab. False when the page is not on a server.
+    pub fn walk_tab(&mut self, d: i32) -> bool {
+        if !self.on_server() {
+            return false;
+        }
+        self.tab = (self.tab as i32 + d).clamp(0, Tab::ALL.len() as i32 - 1) as usize;
+        true
+    }
+
+    pub fn chip_main(&self, id: Id, k: usize) -> bool {
+        match id {
+            Id::Tab => k == self.tab,
+            _ => k == 0,
+        }
+    }
+
+    pub fn default_chip(&self, id: Id) -> usize {
+        match id {
+            Id::Tab => self.tab,
+            _ => 0,
+        }
+    }
+
+    /// Esc / B: from the servers list back to the server. False when it was not open.
+    pub fn back(&mut self) -> bool {
+        self.confirm = None;
+        if self.servers_open && self.current.is_some() {
+            self.servers_open = false;
+            self.reset = true;
+            return true;
+        }
+        false
+    }
+
+    /// Enter / A on a row with chip `chip` chosen.
+    pub fn activate(&mut self, id: Id, chip: usize) -> Act {
+        let was = self.confirm.take();
+        match id {
+            Id::Header => {
+                self.servers_open = true;
+                self.reset = true;
+            }
+            Id::Tab => self.tab = chip.min(Tab::ALL.len() - 1),
+            Id::Session(_) => {}
+            Id::Action(_) => return Act::Note(Some((Mark::Info, words::t(words::LIVE_UNDO_NEXT).into()))),
+            Id::WayLocal if chip == 0 => self.connect_here(),
+            Id::WayLocal => self.ask = Some(Ask::AddServer(WayKind::Local)),
+            Id::WaySsh => self.ask = Some(Ask::AddServer(WayKind::Ssh)),
+            Id::WayKey => self.ask = Some(Ask::AddServer(WayKind::Key)),
+            Id::MakeKey => return Act::Note(Some((Mark::Info, words::t(words::LIVE_MAKE_KEY_WAIT).into()))),
+            Id::Saved(i) => {
+                let here = self.current.as_ref().is_some_and(|c| c.saved == Some(i));
+                if chip == 0 {
+                    if here {
+                        self.disconnect();
+                    } else {
+                        return Act::Note(self.connect(i));
+                    }
+                } else if was == Some(i) {
+                    let name = self.store.servers.get(i).map(|s| s.name.clone()).unwrap_or_default();
+                    if here {
+                        self.disconnect();
+                    }
+                    let note = match self.store.remove(i) {
+                        Ok(()) => (Mark::Ok, words::live_removed(&name)),
+                        Err(e) => (Mark::Error, words::live_not_saved(&e)),
+                    };
+                    if let Some(c) = &mut self.current
+                        && let Some(s) = c.saved
+                        && s > i
+                    {
+                        c.saved = Some(s - 1);
+                    }
+                    return Act::Note(Some(note));
+                } else {
+                    self.confirm = Some(i);
+                    let name = self.store.servers.get(i).map(|s| s.name.clone()).unwrap_or_default();
+                    return Act::Note(Some((Mark::Warn, words::live_remove_again(&name))));
+                }
+            }
+        }
+        Act::Note(None)
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.fixture_ms.unwrap_or_else(|| {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+        })
+    }
+
+    fn link_mark(l: &Link) -> Mark {
+        match l {
+            Link::Connected => Mark::Ok,
+            Link::Fixture => Mark::Info,
+            Link::Connecting | Link::Reconnecting { .. } => Mark::Warn,
+            Link::Stopped { .. } => Mark::Error,
+        }
+    }
+
+    fn actor_words(a: &ob_net_proto::admin::Actor) -> String {
+        use ob_net_proto::admin::Actor;
+        match a {
+            Actor::Local { user, .. } => user.clone(),
+            Actor::Key { note, key } if note.is_empty() => ob_admin::target::hex(key).chars().take(8).collect(),
+            Actor::Key { note, .. } => note.clone(),
+            Actor::Server => words::t(words::LIVE_THE_SERVER).to_lowercase(),
+        }
+    }
+
+    fn who(r: &AuditRow) -> String {
+        match &r.target {
+            None => String::new(),
+            Some(t) => {
+                let name = t.name.clone().unwrap_or_default();
+                let fp = t.fp.clone().or_else(|| match t.who {
+                    Target::Key(k) => Some(ob_admin::target::hex(&k).chars().take(19).collect()),
+                    Target::Conn { .. } => None,
+                });
+                match (name.is_empty(), fp) {
+                    (false, Some(fp)) => format!("{name} ({fp})"),
+                    (false, None) => name,
+                    (true, Some(fp)) => fp,
+                    (true, None) => String::new(),
+                }
+            }
+        }
+    }
+
+    fn act_mark(a: AuditAct) -> Mark {
+        match a {
+            AuditAct::Ban => Mark::Warn,
+            AuditAct::AuthFailed => Mark::Error,
+            AuditAct::Unban | AuditAct::Unmute | AuditAct::Undo => Mark::Ok,
+            _ => Mark::Info,
+        }
+    }
+
+    /// What the page draws, top to bottom.
+    pub fn items(&self) -> Vec<Item> {
+        if self.on_server() { self.server_items() } else { self.servers_items() }
+    }
+
+    fn servers_items(&self) -> Vec<Item> {
+        let t = words::t;
+        let mut v = vec![];
+        if self.current.is_none() {
+            v.push(Item::Bar { line: None, mark: Mark::Info, name: t(words::LIVE_NOT_CONNECTED).into(), value: String::new(), button: None });
+            v.push(Item::Text { text: t(words::LIVE_INTRO).into(), dim: true, mark: None });
+        }
+        v.push(Item::Head(t(words::LIVE_WAYS).into()));
+        for (id, name, what) in [
+            (Id::WayLocal, words::LIVE_WAY_LOCAL, words::LIVE_WAY_LOCAL_WHAT),
+            (Id::WaySsh, words::LIVE_WAY_SSH, words::LIVE_WAY_SSH_WHAT),
+            (Id::WayKey, words::LIVE_WAY_KEY, words::LIVE_WAY_KEY_WHAT),
+        ] {
+            v.push(Item::Row { line: Some(Line::Live(id)), mark: Mark::Info, name: t(name).into(), value: String::new(), tag: None });
+            v.push(Item::Text { text: t(what).into(), dim: true, mark: None });
+            v.push(Item::Chips(Line::Live(id)));
+        }
+        v.push(Item::Head(t(words::LIVE_YOUR_SERVERS).into()));
+        if self.store.servers.is_empty() {
+            v.push(Item::Text { text: t(words::LIVE_NO_SERVERS).into(), dim: true, mark: None });
+        }
+        for (i, s) in self.store.servers.iter().enumerate() {
+            let here = self.current.as_ref().is_some_and(|c| c.saved == Some(i));
+            let mark = if here { self.snap.as_ref().map_or(Mark::Warn, |s| Self::link_mark(&s.link)) } else { Mark::Info };
+            v.push(Item::Row { line: Some(Line::Live(Id::Saved(i))), mark, name: s.name.clone(), value: s.way_words(), tag: None });
+            v.push(Item::Chips(Line::Live(Id::Saved(i))));
+        }
+        v.push(Item::Row {
+            line: Some(Line::Live(Id::MakeKey)),
+            mark: Mark::Info,
+            name: t(words::LIVE_MAKE_KEY).into(),
+            value: t(words::LIVE_MAKE_KEY_WAIT).into(),
+            tag: None,
+        });
+        v.push(Item::Text { text: t(words::LIVE_GUIDE).into(), dim: true, mark: None });
+        v
+    }
+
+    fn server_items(&self) -> Vec<Item> {
+        let t = words::t;
+        let mut v = vec![];
+        let (name, snap) = (self.current.as_ref().map_or("", |c| c.name.as_str()), self.snap.as_ref());
+        let link = snap.map_or(Link::Connecting, |s| s.link.clone());
+        let way = snap.map_or_else(String::new, |s| s.way.clone());
+        let role = snap.and_then(|s| s.welcome.as_ref()).map(|w| w.role);
+        let role = match role {
+            Some(Role::Watch) => Role::Watch.word(),
+            Some(Role::Moderate) => Role::Moderate.word(),
+            Some(Role::Owner) => Role::Owner.word(),
+            None => "",
+        };
+        let server = snap.and_then(|s| s.welcome.as_ref()).map(|w| w.server_name.clone()).filter(|n| !n.is_empty());
+        v.push(Item::Bar {
+            line: Some(Line::Live(Id::Header)),
+            mark: Self::link_mark(&link),
+            name: server.unwrap_or_else(|| name.to_string()),
+            value: if role.is_empty() { way } else { words::live_header(&way, role) },
+            button: Some(t(words::LIVE_SERVERS).into()),
+        });
+        match &link {
+            Link::Connecting => v.push(Item::Text { text: t(words::LIVE_CONNECTING).into(), dim: false, mark: Some(Mark::Warn) }),
+            Link::Reconnecting { why, attempt } => {
+                v.push(Item::Text { text: words::live_reconnecting(why, *attempt), dim: false, mark: Some(Mark::Warn) })
+            }
+            Link::Stopped { why } => v.push(Item::Text { text: words::live_stopped(why), dim: false, mark: Some(Mark::Error) }),
+            Link::Fixture => v.push(Item::Text { text: t(words::LIVE_FIXTURE).into(), dim: true, mark: Some(Mark::Info) }),
+            Link::Connected => {}
+        }
+        v.push(Item::Chips(Line::Live(Id::Tab)));
+        let Some(s) = snap else { return v };
+        if self.tab != 0 {
+            v.push(Item::Text { text: t(words::LIVE_TAB_NEXT).into(), dim: true, mark: Some(Mark::Info) });
+            return v;
+        }
+        match &s.health {
+            None => v.push(Item::Text { text: t(words::LIVE_WAITING).into(), dim: true, mark: None }),
+            Some(h) => {
+                let warn = h.warnings.len();
+                v.push(Item::Tiles(vec![
+                    (t(words::LIVE_TILE_PLAYERS).into(), words::live_tile_players(h.players, h.max_players), None),
+                    (t(words::LIVE_TILE_ROOMS).into(), words::live_tile_rooms(h.rooms, h.games), None),
+                    (t(words::WORLD_2).into(), words::live_tile_world(h.world_players, h.world_instances), None),
+                    (t(words::LIVE_TILE_TRAFFIC).into(), words::live_tile_traffic(h.bytes_in_per_s, h.bytes_out_per_s), None),
+                    (t(words::LIVE_TILE_TICK).into(), words::live_tile_tick(h.hub_tick_us_p99), None),
+                    (t(words::LIVE_TILE_WARNINGS).into(), warn.to_string(), Some(if warn == 0 { Mark::Ok } else { Mark::Warn })),
+                ]));
+                for w in &h.warnings {
+                    use ob_net_proto::admin::HealthWarning as W;
+                    let c = match w {
+                        W::TickOverBudget => words::LIVE_WARN_TICK,
+                        W::QueueNearFull => words::LIVE_WARN_QUEUE,
+                        W::StoreWriteFailing => words::LIVE_WARN_STORE,
+                        W::BanFileUnreadable => words::LIVE_WARN_BANS,
+                        W::ReportSinkDropping => words::LIVE_WARN_SINK,
+                        W::AdminKeysUnreadable => words::LIVE_WARN_KEYS,
+                        W::AuditWriteFailing => words::LIVE_WARN_AUDIT,
+                        W::StateWriteFailing => words::LIVE_WARN_STATE,
+                    };
+                    v.push(Item::Text { text: t(c).into(), dim: false, mark: Some(Mark::Warn) });
+                }
+            }
+        }
+        v.push(Item::Head(t(words::LIVE_SESSIONS).into()));
+        if s.sessions.is_empty() {
+            v.push(Item::Text { text: t(words::LIVE_NO_SESSIONS).into(), dim: true, mark: None });
+        }
+        for (i, r) in s.sessions.iter().enumerate() {
+            let st = match r.state {
+                SessionState::Lobby => 0,
+                SessionState::Countdown => 1,
+                SessionState::Racing => 2,
+                SessionState::Results => 3,
+                SessionState::Roaming => 4,
+            };
+            let mark = if matches!(r.state, SessionState::Racing | SessionState::Roaming) { Mark::Ok } else { Mark::Info };
+            v.push(Item::Row {
+                line: Some(Line::Live(Id::Session(i))),
+                mark,
+                name: words::live_session_name(&r.id, &r.name),
+                value: words::live_session_value(r.players, r.capacity, st, r.mode, r.track, r.age_s),
+                tag: None,
+            });
+        }
+        v.push(Item::Head(t(words::LIVE_LAST_ACTIONS).into()));
+        if s.recent.is_empty() {
+            v.push(Item::Text { text: t(words::LIVE_NO_ACTIONS).into(), dim: true, mark: None });
+        }
+        let now = self.now_ms();
+        for (i, r) in s.recent.iter().take(LAST_ACTIONS).enumerate() {
+            let name = format!("{} {}", words::live_clock(r.time_ms, now), words::live_act(r.act.word(), r.for_secs));
+            let why = r.reason.as_ref().map(|x| (x.category.word(), x.text.as_str()));
+            v.push(Item::Row {
+                line: Some(Line::Live(Id::Action(i))),
+                mark: Self::act_mark(r.act),
+                name,
+                value: words::live_action_value(&Self::who(r), why, &Self::actor_words(&r.actor), r.undone_by.is_some()),
+                tag: None,
+            });
+            if self.undo_left(i).is_some() {
+                v.push(Item::Chips(Line::Live(Id::Action(i))));
+            }
+        }
+        v
+    }
+}
+
+impl Default for State {
+    fn default() -> State {
+        State::new()
+    }
+}
+
+/// A server for the list, from what the dialog holds.
+pub fn server(name: &str, how: How) -> Server {
+    Server { name: name.trim().to_string(), how }
+}

@@ -23,6 +23,7 @@ use super::inside::{FindItem, PLACES_SHOWN};
 use super::bench;
 use super::bench_stage;
 use super::career;
+use super::live;
 use super::hud;
 use super::looks;
 use super::layout::{self, Dock, Layout, Memory, Want};
@@ -40,7 +41,7 @@ use ob_studio::create::Template;
 /// The menus, left to right (Test and Mod fold into Go and File on narrow windows).
 const MENUS: [&str; 7] = [words::FILE, words::EDIT, words::VIEW, words::GO, words::TEST, words::MOD, words::HELP];
 /// Home's "what each place does" rows, in rail order.
-pub(super) const PLACES: [Workspace; 16] = [
+pub(super) const PLACES: [Workspace; 17] = [
     Workspace::World,
     Workspace::Races,
     Workspace::Looks,
@@ -56,6 +57,7 @@ pub(super) const PLACES: [Workspace; 16] = [
     Workspace::Agents,
     Workspace::Automation,
     Workspace::Mod,
+    Workspace::Live,
     Workspace::Settings,
 ];
 /// What the car registry was built for: the game folder, the mod's list of added cars, the mod's folder.
@@ -209,6 +211,10 @@ pub struct Studio {
     pub find_first: usize,
     /// The Strings tab's Add language / Add string dialog, while it is open.
     pub strings_form: Option<super::strings_form::Dialog>,
+    /// The Live page's Add a server dialog.
+    pub live_form: Option<super::live_form::Dialog>,
+    /// The Live page (`--live-fixture` fills it for a picture).
+    pub live: super::lists::Page,
     /// The Engine sounds dialogs (Use for a car, Add a recording).
     pub engine_form: Option<super::engine_form::Dialog>,
     pub media_form: Option<super::media_form::Dialog>,
@@ -333,6 +339,8 @@ impl Studio {
             import: None,
             find_first: 0,
             strings_form: None,
+            live_form: None,
+            live: super::lists::Page::new(maps.clone(), super::lists::Which::Live),
             engine_form: None,
             media_form: None,
             home_focus: 0,
@@ -547,6 +555,9 @@ impl Studio {
         if w == Workspace::Cars {
             self.cars_feed();
         }
+        if w == Workspace::Live {
+            self.live.live.load();
+        }
         if w == Workspace::Career {
             self.career_feed();
         }
@@ -610,6 +621,14 @@ impl Studio {
                     let _ = self.go_quiet(&a);
                 }
                 return;
+            }
+            Command::PrevWorkspace | Command::NextWorkspace
+                if pad.is_some() && self.nav.workspace == Workspace::Live && self.nav.area == Area::View && !self.live.typing() =>
+            {
+                // LB / RB walk the Live page's tabs (Ctrl+PgUp / Ctrl+PgDn still step the rail).
+                if self.live.live.walk_tab(if c == Command::NextWorkspace { 1 } else { -1 }) {
+                    return;
+                }
             }
             Command::NextPlace => {
                 self.nav.run(c, pad, &l);
@@ -755,6 +774,19 @@ impl Studio {
                 Pad::Right => self.strings_form_key(egui::Key::ArrowRight, false),
                 Pad::A => self.strings_form_key(egui::Key::Enter, false),
                 Pad::B => self.strings_form_key(egui::Key::Escape, false),
+                _ => {}
+            }
+            return;
+        }
+        if self.live_form.is_some() {
+            self.nav.input = kind;
+            match b {
+                Pad::Up => self.live_form_key(egui::Key::ArrowUp, false),
+                Pad::Down => self.live_form_key(egui::Key::ArrowDown, false),
+                Pad::Left => self.live_form_key(egui::Key::ArrowLeft, false),
+                Pad::Right => self.live_form_key(egui::Key::ArrowRight, false),
+                Pad::A => self.live_form_key(egui::Key::Enter, false),
+                Pad::B => self.live_form_key(egui::Key::Escape, false),
                 _ => {}
             }
             return;
@@ -1212,7 +1244,7 @@ impl Studio {
 
     /// Whether a dialog of the shell's own is up (it has the keys and the pad).
     pub fn dialog_up(&self) -> bool {
-        self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.engine_form.is_some() || self.media_form.is_some()
+        self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.live_form.is_some() || self.engine_form.is_some() || self.media_form.is_some()
     }
 
     /// Open the Import dialog (the Mod page's Import row, File ▸ Import…, Ctrl+Shift+I): a file goes into the open
@@ -2595,6 +2627,7 @@ impl Studio {
             Workspace::Extensions => self.extensions.typing(),
             Workspace::Saves => self.saves.typing(),
             Workspace::Cars => self.cars.typing(),
+            Workspace::Live => self.live.typing(),
             _ => false,
         }
     }
@@ -2612,13 +2645,14 @@ impl Studio {
             Workspace::Extensions => Some(&mut self.extensions),
             Workspace::Saves => Some(&mut self.saves),
             Workspace::Cars => Some(&mut self.cars),
+            Workspace::Live => Some(&mut self.live),
             _ => None,
         }
     }
 
     /// The Conflicts or Extensions page has the keys: its view has focus and nothing else is typed.
     pub(super) fn on_lists_rows(&self) -> bool {
-        matches!(self.nav.workspace, Workspace::Conflicts | Workspace::Extensions | Workspace::Saves | Workspace::Cars)
+        matches!(self.nav.workspace, Workspace::Conflicts | Workspace::Extensions | Workspace::Saves | Workspace::Cars | Workspace::Live)
             && self.nav.area == Area::View
             && self.nav.level != Level::Menu
             && !self.nav.find_open
@@ -2950,6 +2984,77 @@ impl Studio {
         }
     }
 
+    /// What the Live page asked of the window: its Add a server dialog.
+    pub(super) fn live_asks(&mut self) {
+        let Some(live::Ask::AddServer(way)) = self.live.live.ask.take() else { return };
+        self.nav.find_open = false;
+        self.nav.address_text = false;
+        self.verdict = None;
+        self.live_form = Some(super::live_form::Dialog::new(way, self.live.live.store.servers.clone()));
+    }
+
+    /// A key in the Add a server dialog: Tab / arrows move, Enter takes, Esc cancels.
+    fn live_form_key(&mut self, key: egui::Key, shift: bool) {
+        use super::live_form::Ask;
+        let Some(d) = self.live_form.as_mut() else { return };
+        let ask = match key {
+            egui::Key::Tab => {
+                d.step(if shift { -1 } else { 1 });
+                None
+            }
+            egui::Key::ArrowDown => {
+                d.step(1);
+                None
+            }
+            egui::Key::ArrowUp => {
+                d.step(-1);
+                None
+            }
+            egui::Key::ArrowLeft => {
+                d.pick(-1);
+                None
+            }
+            egui::Key::ArrowRight => {
+                d.pick(1);
+                None
+            }
+            egui::Key::Enter => d.activate(),
+            egui::Key::Escape => Some(Ask::Cancel),
+            _ => None,
+        };
+        if let Some(a) = ask {
+            self.live_form_ask(a);
+        }
+    }
+
+    /// What the dialog asked: keep the server, or say why not and keep the dialog.
+    fn live_form_ask(&mut self, a: super::live_form::Ask) {
+        use super::live_form::Ask;
+        match a {
+            Ask::Cancel => self.live_form = None,
+            Ask::Add(s) => {
+                let name = s.name.clone();
+                match self.live.live.store.add(s) {
+                    Ok(()) => {
+                        self.live_form = None;
+                        self.live.note = Some((
+                            ob_look::lamp::Mark::Ok,
+                            match self.live.live.store.file() {
+                                Some(f) => words::live_saved_at(&f.display().to_string()),
+                                None => name,
+                            },
+                        ));
+                    }
+                    Err(e) => {
+                        if let Some(d) = self.live_form.as_mut() {
+                            d.failed = Some(words::live_not_saved(&e));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// What the dialog asked: write it as one step, or say why not and keep the dialog.
     fn strings_form_ask(&mut self, a: super::strings_form::Ask) {
         use super::strings_form::Ask;
@@ -3193,6 +3298,44 @@ impl Studio {
             }
             return;
         }
+        if self.live_form.is_some() {
+            // The dialog has the keys: Tab, the arrows up and down (left and right on the way), Enter and Esc are
+            // its own; the rest types.
+            let on_way = self.live_form.as_ref().is_some_and(|d| d.part() == super::live_form::Part::Way);
+            let mut keys = vec![];
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if !modifiers.command
+                        && !modifiers.alt
+                        && (matches!(
+                            key,
+                            egui::Key::Tab | egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::Enter | egui::Key::Escape
+                        ) || on_way && matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight)) =>
+                {
+                    keys.push((*key, modifiers.shift));
+                    false
+                }
+                egui::Event::Key { modifiers, key, .. }
+                    if modifiers.command
+                        && !matches!(
+                            key,
+                            egui::Key::A | egui::Key::C | egui::Key::V | egui::Key::X | egui::Key::Z | egui::Key::Y
+                        ) =>
+                {
+                    false
+                }
+                egui::Event::PointerButton { pressed: true, .. } => {
+                    self.nav.mouse();
+                    true
+                }
+                _ => true,
+            });
+            for (key, shift) in keys {
+                self.nav.input = InputKind::Keyboard;
+                self.live_form_key(key, shift);
+            }
+            return;
+        }
         if self.media_form.is_some() {
             // The dialog has the keys: Tab, the arrows up and down (left and right on the kind), Enter and Esc are its own;
             // the rest types.
@@ -3360,6 +3503,7 @@ impl Studio {
             || self.extensions.typing() && self.nav.workspace == Workspace::Extensions
             || self.saves.typing() && self.nav.workspace == Workspace::Saves
             || self.cars.typing() && self.nav.workspace == Workspace::Cars
+            || self.live.typing() && self.nav.workspace == Workspace::Live
             || (self.nav.workspace == Workspace::Automation && self.automation.is_typing())
             || (self.nav.workspace == Workspace::Data && self.data.typing())
             || (self.nav.workspace == Workspace::Bench && self.bench.typing());
@@ -4206,6 +4350,13 @@ impl Studio {
                 self.strings_form_ask(a);
             }
         }
+        if self.live_form.is_some() {
+            let focused = self.nav.legend();
+            let ask = self.live_form.as_mut().and_then(|d| d.draw(ui, screen, focused));
+            if let Some(a) = ask {
+                self.live_form_ask(a);
+            }
+        }
         if self.new_mod.is_some() {
             let maps = self.maps.clone();
             let focused = self.nav.legend();
@@ -4625,22 +4776,22 @@ impl Studio {
             let col = if current { rgb(t.lime) } else { rgb(t.ink) };
             // A slot under its full 74 points (twelve entries on a short rail) keeps the three lines in the same
             // proportions: the icon, the name and the key.
-            let k = (slot.height() / 74.0).min(1.0);
-            let icon_c = if names { pos2(slot.center().x, slot.top() + 22.0 * k) } else { slot.center() };
+            let (ys, sizes) = layout::rail_lines(slot.height());
+            let icon_c = if names { pos2(slot.center().x, slot.top() + ys[0]) } else { slot.center() };
             draw::rail_icon(&p, w, icon_c, col);
             if names {
                 p.text(
-                    pos2(slot.center().x, slot.top() + 48.0 * k),
+                    pos2(slot.center().x, slot.top() + ys[1]),
                     Align2::CENTER_CENTER,
                     w.name(),
-                    draw::label_font(14.0),
+                    draw::label_font(sizes[0]),
                     col,
                 );
                 p.text(
-                    pos2(slot.center().x, slot.top() + 67.0 * k),
+                    pos2(slot.center().x, slot.top() + ys[2]),
                     Align2::CENTER_CENTER,
                     bindings::workspace_label(w),
-                    font("body", 11.0),
+                    font("body", sizes[1]),
                     rgb(t.dim),
                 );
             } else {
@@ -4801,6 +4952,12 @@ impl Studio {
                 if let Some(a) = self.career.draw(ui, inner, focused, time) {
                     self.career_ask(a);
                 }
+            }
+            Workspace::Live => {
+                let focused = self.nav.area == Area::View && self.nav.legend();
+                let time = self.time();
+                self.live.draw(ui, inner, focused, time);
+                self.live_asks();
             }
             Workspace::Cars => {
                 let focused = self.nav.area == Area::View && self.nav.legend();

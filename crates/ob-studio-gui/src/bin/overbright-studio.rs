@@ -5,11 +5,11 @@
 //! overbright-studio [--mod <name|folder>] [--region <code>] [--maps <dir>]  the window, with that mod open (its folder name in the
 //!                                                        mods folder, or its folder's path)
 //! overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>]
-//!                   [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
+//!                   [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves|live] [--input mouse|keyboard|xbox|playstation|deck]
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -36,7 +36,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
+const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves|live] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
 
 #[derive(Default)]
 struct Cli {
@@ -116,6 +116,11 @@ struct Cli {
     /// part shown and the edits typed as `field=value` (`--saves-profiles`, `--saves-work`, `--saves-open`,
     /// `--saves-section`, `--saves-edit`, a `--shot`).
     saves_profiles: Option<String>,
+    /// The Live page: a recorded fixture to draw from, the file of saved servers to use, and a view (`--live-fixture`,
+    /// `--live-servers`, `--live-view`, a `--shot`).
+    live_fixture: Option<String>,
+    live_servers: Option<String>,
+    live_view: Option<String>,
     saves_work: Option<String>,
     saves_open: Option<String>,
     saves_section: Option<String>,
@@ -226,6 +231,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
                 })
             }
             "--install-from" => c.install_from = Some(val("--install-from")?),
+            "--live-fixture" => c.live_fixture = Some(val("--live-fixture")?),
+            "--live-servers" => c.live_servers = Some(val("--live-servers")?),
+            "--live-view" => c.live_view = Some(val("--live-view")?),
             "--saves-profiles" => c.saves_profiles = Some(val("--saves-profiles")?),
             "--saves-work" => c.saves_work = Some(val("--saves-work")?),
             "--saves-open" => c.saves_open = Some(val("--saves-open")?),
@@ -476,6 +484,30 @@ fn run_shot(cli: &Cli) -> Result<()> {
             s.load_lists(folder.as_deref());
             if let Some(from) = &cli.install_from {
                 s.extensions.show_install(from);
+            }
+        }
+        if w == Workspace::Live {
+            // A picture never reads the player's own list of servers: a file is given, or the list is empty.
+            match &cli.live_servers {
+                Some(f) => s.live.live.set_file(f.into()),
+                None => s.live.live.set_file(std::env::temp_dir().join(format!("ob-live-none-{}.toml", std::process::id()))),
+            }
+            if let Some(f) = &cli.live_fixture {
+                s.live.live.load_fixture(std::path::Path::new(f)).map_err(anyhow::Error::msg)?;
+            }
+            match cli.live_view.as_deref() {
+                None => {}
+                Some("servers") => s.live.live.servers_open = true,
+                Some(v @ ("add-local" | "add-ssh" | "add-key")) => {
+                    use ob_studio_gui::studio::live::WayKind;
+                    let way = match v {
+                        "add-local" => WayKind::Local,
+                        "add-ssh" => WayKind::Ssh,
+                        _ => WayKind::Key,
+                    };
+                    s.live_form = Some(ob_studio_gui::studio::live_form::Dialog::new(way, s.live.live.store.servers.clone()));
+                }
+                Some(v) => bail!("--live-view {v}?"),
             }
         }
         if w == Workspace::Saves {

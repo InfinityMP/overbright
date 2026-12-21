@@ -9,10 +9,10 @@
 ```
 overbright-studio [--mod <name|folder>] [--region <code>] [--maps <dir>]
 overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>]
-                  [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
+                  [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves|live] [--input mouse|keyboard|xbox|playstation|deck]
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
-                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--media-add FILE [--media-kind sound|speech|movie] [--media-place PARTS]] [--tutorial N] [--race-tutorial N]
+                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--media-add FILE [--media-kind sound|speech|movie] [--media-place PARTS]] [--tutorial N] [--race-tutorial N]
                   [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
@@ -41,7 +41,7 @@ to a frame. The game folder is
 | Part | What it is |
 |---|---|
 | Menu bar | File, Edit, View, Go (every place, Changes and Data included), Test, Mod, Help; back and forward (← →); the address bar; Find; the open mod's name with its lamp. Under 1100 points wide, Test and Mod sit in Go and File. |
-| Rail | Home at the top, then the workspaces that make things (MAKE) in the order they shipped, then Mod (SHARE) and Settings at the bottom. Saves (Ctrl+F, the save editor) is the last MAKE entry: a tool for the player's own profiles, not a mod's. With names and Ctrl+number at 860 or more points high, icons only below (the name shows on hover). The entries share the rail's height when it is shorter than their full size (never under 53 points with names, 34 with icons only; the three lines of a short entry keep their proportions); `studio::access_tests` checks that no entry meets another at any standard size. A workspace never moves and its Ctrl+number is never given to another. Changes (Ctrl+D), Data (Ctrl+G), Agents (Ctrl+J), Automation (Ctrl+U), Conflicts (Ctrl+M) and Extensions (Ctrl+H) are pages, not rail entries (Changes and Data open over World, the others under Mod): the Go menu, Home's list of places and Find open them. |
+| Rail | Home at the top, then the workspaces that make things (MAKE) in the order they shipped, then Mod (SHARE), Live (RUN) and Settings at the bottom. Saves (Ctrl+F, the save editor) is the last MAKE entry: a tool for the player's own profiles, not a mod's. With names and Ctrl+number at 860 or more points high, icons only below (the name shows on hover). The entries share the rail's height when it is shorter than their full size (never under 47 points with names, 33 with icons only; the three lines of a short entry keep their proportions, and under 53 points they sit closer and a point smaller); `studio::access_tests` checks that no entry meets another at any standard size. A workspace never moves and its Ctrl+number is never given to another. Changes (Ctrl+D), Data (Ctrl+G), Agents (Ctrl+J), Automation (Ctrl+U), Conflicts (Ctrl+M) and Extensions (Ctrl+H) are pages, not rail entries (Changes and Data open over World, the others under Mod): the Go menu, Home's list of places and Find open them. |
 | Left panel | The workspace's own (World: the Mod tree). 270 points (230 under 1400 wide), dragged between 180 and 40 % of the width; folds to a 28-point strip under 1400 wide. |
 | Right dock | Inspector, History, Help, Browser (the Mod page's dock holds the Browser only, open from 1400 wide, a drawer under that). 320 points (300 under 1400 wide), 260 to 40 %; under 1180 wide a 28-point strip that opens a 340-point drawer over the view (Esc or B closes it). |
 | Bottom dock | Problems, Log, Jobs, then the workspace's tabs. 20 % of the height (120 to 240); folded to its tab strip under 700 points high (Runs: open at any height, 36 % of it, for its graphs). It spans the view's width only. |
@@ -871,6 +871,34 @@ the pad; with the game files it picks, fits and owns a part with the keys and th
 sizes and refuses a part the game would not find. Every profile in them is made up; `ob_studio`'s `saves_load` test
 loads an edited copy of a save the original wrote (private test set).
 
+## Live
+
+Ctrl+. (or `ob://<mod id>/@live`, `--workspace live`; the Go menu; the RUN entry of the rail) is the page for a server
+you run: who is on it, what its rooms are doing and what was done about problems. It is a wide page like Data and the
+Career board, and like Saves it works with or without an open mod. (Ctrl+I is taken by Import in Data and Browser.)
+Nothing connects until you choose a server.
+
+- **No connection**: what Live is and the three ways in. *This machine*: the server's own admin socket, no port and no
+  password (Connect uses the socket of `ob-server` under your user, `$XDG_RUNTIME_DIR/ob-server-27020/admin.sock`, else
+  the service's `/run/ob-server/admin.sock`). *Through SSH*: Studio starts `ssh -N -L` itself; your ssh agent and keys
+  sign you in and Studio keeps no password. *With an operator key*: over the game's own port, for a moderator without an
+  account on the server (it can be filled in; it connects in a later part of Live, #1079). Add a server… opens the dialog (a
+  name and the way), and Make an operator key waits for the key way too.
+- **Your servers**: the list kept in `live-servers.toml` beside Studio's settings (names and ways, never a password or
+  a key's bytes). Each has Connect (or Disconnect) and Remove (Enter twice); removing one does not touch the server.
+- **The header**: the server's name with a lamp (lime connected, amber connecting or trying again, red stopped), how it
+  is reached and the role you have there (watch, moderate or owner), and the Servers chip, which shows the list over
+  the server (Esc comes back). A lost link is tried again after 1, 2, 4 … 15 seconds and the page says so; a server
+  with another admin version is not tried again.
+- **Overview**: health tiles (players, rooms and games, the world, traffic, the hub's tick, warnings, each warning in
+  words), the sessions with their players, state, mode and age, and the last five actions of the audit log with who
+  did them and why. The tabs for Players, Cases and Audit and the action panel come in the next part of Live.
+
+The window never waits for the server: the session runs on a thread of its own and the page draws its newest answers.
+`--live-fixture FILE` draws the page from a recorded set of answers (`ob-server admin record FILE` makes one) with no
+server, `--live-servers FILE` uses that list of servers and `--live-view servers|add-local|add-ssh|add-key` shows the
+list or the dialog (pictures and tests). The keys are the other pages': ↑ ↓ rows, ← → chips, Enter takes, Esc goes back.
+
 ## Automation
 
 Ctrl+U (or `ob://<mod id>/@automation`; Go ▸ Automation, Home's list of places and Find) opens the Automation page for the open
@@ -1079,6 +1107,7 @@ letters are the tools' keys and typing here (the launcher keeps Q E, Space and R
 | – | Ctrl+M | Conflicts |
 | – | Ctrl+H | Extensions |
 | – | Ctrl+F | Saves |
+| – | Ctrl+. | Live |
 | – | Ctrl+U | Automation |
 | – | Ctrl+W | Career |
 | – | Ctrl+N | New mod |

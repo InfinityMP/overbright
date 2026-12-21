@@ -123,6 +123,7 @@ fn view_row(s: &Studio) -> usize {
         Workspace::Hud => s.hud.focus,
         Workspace::Bench => s.bench.focus,
         Workspace::Cars => s.cars.focus,
+        Workspace::Live => s.live.focus,
         Workspace::Career => s.career.col * 1000 + s.career.row,
         Workspace::Changes => s.changes.focus,
         Workspace::Data => s.data.row.unwrap_or(0),
@@ -531,8 +532,11 @@ fn the_rail_entries_never_overlap() {
                 }
                 if l.rail_names {
                     assert!(r.height() >= layout::RAIL_ITEM_MIN, "{what}: {w:?} is {} high", r.height());
-                    // The key line is the lowest (67 of 74 down the slot, in proportion in a shorter one; 11 points of text).
-                    assert!(67.0 * (r.height() / 74.0).min(1.0) + 5.0 <= r.height(), "{what}: {w:?}'s lines do not fit its slot");
+                    // The key line is the lowest and ends inside the slot, below the name line (`layout::rail_lines`).
+                    let (ys, sizes) = layout::rail_lines(r.height());
+                    assert!(ys[2] + sizes[1] / 2.0 <= r.height(), "{what}: {w:?}'s lines do not fit its slot");
+                    assert!(ys[1] + sizes[0] / 2.0 <= ys[2] - sizes[1] / 2.0 + 1.5, "{what}: {w:?}'s name meets its key");
+                    assert!(ys[0] + 9.0 <= ys[1] - sizes[0] / 2.0 + 1.0, "{what}: {w:?}'s icon meets its name");
                 }
             }
             for (word, at) in &heads {

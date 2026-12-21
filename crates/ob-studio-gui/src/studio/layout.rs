@@ -405,22 +405,34 @@ impl Layout {
 
 /// The rail's entry height with names (the icon, the name and the key), at its largest and at its smallest.
 pub const RAIL_ITEM_H: f32 = 82.0;
-pub const RAIL_ITEM_MIN: f32 = 53.0;
+pub const RAIL_ITEM_MIN: f32 = 47.0;
 /// The icon-only rail's smallest entry.
-pub const RAIL_ICON_MIN: f32 = 34.0;
+pub const RAIL_ICON_MIN: f32 = 33.0;
+
+/// Where an entry's three lines sit in a slot `h` high (icon, name, key: centres from the slot's top) and the sizes
+/// of the name and the key. A slot under its full 74 points keeps the proportions; under 53 (fourteen entries on a
+/// 864-point rail) the lines are set closer and a point smaller so the key line still ends inside the slot.
+pub fn rail_lines(h: f32) -> ([f32; 3], [f32; 2]) {
+    if h >= 53.0 {
+        let k = (h / 74.0).min(1.0);
+        ([22.0 * k, 48.0 * k, 67.0 * k], [14.0, 11.0])
+    } else {
+        ([0.22 * h, 0.60 * h, 0.86 * h], [13.0, 10.0])
+    }
+}
 
 /// Where the rail's entries and the MAKE / SHARE headings go in `rail`: the entries from the top (Home, then MAKE
-/// and its workspaces) and from the bottom (Settings, Mod, with SHARE over them). With names the entries share
+/// and its workspaces) and from the bottom (Settings, Live with RUN over it, Mod with SHARE over it). With names the entries share
 /// the rail's height when it is too short for the full size, and are never smaller than [`RAIL_ITEM_MIN`] (names
 /// are shown only from a height where that fits, [`RAIL_NAMES_FROM_H`]). Pure geometry: `rail_tests` checks it.
 pub fn rail_slots(rail: Rect, names: bool) -> (Vec<(Workspace, Rect)>, Vec<(&'static str, egui::Pos2)>) {
-    let in_rail = |w: &Workspace| matches!(w.section(), Section::Top | Section::Make | Section::Share | Section::Bottom);
+    let in_rail = |w: &Workspace| matches!(w.section(), Section::Top | Section::Make | Section::Share | Section::Run | Section::Bottom);
     let count = Workspace::ALL.into_iter().filter(in_rail).count() as f32;
-    // Eight points at each end, a heading's 20 for MAKE and for SHARE, four between entries.
+    // Eight points at each end, a heading's 20 for MAKE, SHARE and RUN, four between entries.
     let item_h = if names {
-        ((rail.height() - 16.0 - 40.0 - 4.0 * count) / count).clamp(RAIL_ITEM_MIN, RAIL_ITEM_H).floor()
+        ((rail.height() - 16.0 - 60.0 - 4.0 * count) / count).clamp(RAIL_ITEM_MIN, RAIL_ITEM_H).floor()
     } else {
-        // Icons only: 42 points each, fewer when the rail is short (thirteen entries in a 600-point window).
+        // Icons only: 42 points each, fewer when the rail is short (fourteen entries in a 600-point window).
         ((rail.height() - 16.0 - 4.0 * count) / count).clamp(RAIL_ICON_MIN, 42.0).floor()
     };
     let mut top = rail.top() + 8.0;
@@ -437,11 +449,11 @@ pub fn rail_slots(rail: Rect, names: bool) -> (Vec<(Workspace, Rect)>, Vec<(&'st
         slots.push((w, Rect::from_min_size(pos2(rail.left() + 6.0, top), vec2(rail.width() - 14.0, item_h))));
         top += item_h + 4.0;
     }
-    for w in Workspace::ALL.into_iter().rev().filter(|w| matches!(w.section(), Section::Share | Section::Bottom)) {
+    for w in Workspace::ALL.into_iter().rev().filter(|w| matches!(w.section(), Section::Share | Section::Run | Section::Bottom)) {
         bottom -= item_h;
         slots.push((w, Rect::from_min_size(pos2(rail.left() + 6.0, bottom), vec2(rail.width() - 14.0, item_h))));
-        if names && w.section() == Section::Share {
-            heads.push(("SHARE", pos2(rail.center().x, bottom - 12.0)));
+        if names && matches!(w.section(), Section::Share | Section::Run) {
+            heads.push((if w.section() == Section::Run { "RUN" } else { "SHARE" }, pos2(rail.center().x, bottom - 12.0)));
             bottom -= 20.0;
         }
         bottom -= 4.0;
