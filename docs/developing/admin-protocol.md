@@ -5,8 +5,8 @@ numbers, sessions, players, and moderation (kick, mute, ban, undo, cases, the au
 (`crates/ob-net-proto/src/admin.rs`, `codec.rs`, `validate.rs`) and tested against it:
 `crates/ob-net-proto/tests/admin_spec.rs` reads the vector table at the end of this page, encodes every message a second
 time from the rules below and fails when a message changes without a version bump; `tests/fuzz.rs` throws random,
-mutated, cut and oversized bytes at the decoders. The server side (state, audit log, socket, remote keys) and the client
-crate `ob-admin` come in later parts of #1079 and follow this page.
+mutated, cut and oversized bytes at the decoders. The server side is `crates/ob-server/src/admin/`; the client is the
+crate `ob-admin` ([below](#the-client-and-the-command-line)); the remote key way comes in a later part of #1079.
 
 The room protocol ([room-protocol.md](room-protocol.md), `overbright/1`) and verified play
 ([verified-protocol.md](verified-protocol.md), `overbright-vp/1`) are different protocols with their own versions. The
@@ -477,6 +477,87 @@ The server's side, `crates/ob-server/src/admin/audit.rs`. Not part of the wire: 
   `tick`), implemented by `AuditLog` (on disk: `AuditLog::open(base)`, `segments`, `prune`) and `MemoryAudit` (tests;
   `fail = true` makes appends fail). `Anchor::parse_all` reads anchors from journal text.
 
+## The client and the command line
+
+The crate `crates/ob-admin` is the protocol's client; `ob-server admin …` (`crates/ob-server/src/admin/cli.rs`) and
+Studio's Live page use it. No window, no server code, no async runtime.
+
+- **One session** (`ob_admin::Client`): connects the local socket (`Way::Socket`) or an ssh tunnel (`Way::Ssh`), says
+  `Hello` as `ob-server-admin VERSION` or `studio VERSION`, refuses a welcome without a role (the key way's challenge
+  is a later part), and words a version refusal with `version_words`. Requests get ids from 1 and are answered in
+  order; live updates between answers wait in a queue (`next_event`). Lists are read page by page to the end
+  (`sessions`, `players`, `bans`, `mutes`, `reports`, `cases`, `audit`). The client keeps to the server's request
+  budget itself (a little under `REQUESTS_PER_SEC` after a burst of `REQUEST_BURST` - 2), so a long read waits
+  instead of meeting `RateLimited`; one that comes anyway is waited out and sent again once.
+- **The socket's check**: before it connects, the client checks the socket and its folder
+  (`ob_admin::folder::client_problem`, the server's `folder_problem` rule from the other side): a socket, in a real
+  folder (not a symbolic link) that neither group nor others may write, owned by the socket's owner (the server's
+  user), by root, or by the client's own user. A socket somebody planted in a folder they can write is not used.
+- **The SSH way** (`ob_admin::ssh`): `ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o
+  StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -L LOCAL:REMOTE -- DEST`, from the PATH. The local end is
+  `$XDG_STATE_HOME/overbright/live/HOST-PID-N.sock` (`~/.local/state/…`; `$XDG_RUNTIME_DIR/ob-live` when that path is
+  too long for a socket) in a folder made 0700; it is removed as soon as the client is connected (the ssh child keeps the
+  forward) and at the end, and the child is stopped with the session. A destination that starts with `-` or holds a
+  space or a control character is refused before anything starts. A failure shows ssh's own error words. To the
+  server the session is a local one of the operator's account on that machine.
+- **Live, on a thread** (`ob_admin::live::Live`): for a window that must never wait. It subscribes to every topic,
+  reads the lists once, keeps a `Snapshot` (link state, welcome, health, sessions, players, the newest 50 audit lines
+  and reports) from the updates, reads the lists again on `Missed` and every 2 s (ping, traffic and age come by
+  polling), and opens a lost session again after 1, 2, 4 … 15 s (another version stops it). Requests go through
+  `Live::request` and are answered on a channel.
+- **Windows**: the crate builds; the socket and the SSH way say they are not available there (the standard library
+  has no Unix sockets on Windows). Windows reaches a server with an operator key (a later part); an ssh forward to a
+  TCP loopback port is a possible later addition.
+
+### `ob-server admin`
+
+```
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH]] [--json] COMMAND
+```
+
+Commands: `status`, `sessions`, `players [--in SESSION] [--find TEXT] [--keyed]`, `player T`, `kick T`, `mute T --for
+D`, `unmute T`, `ban T [--scope S] (--for D | --permanent)`, `unban T [--scope S]`, `undo N`, `bans [--scope S]`,
+`mutes`, `reports`, `cases [--all]`, `case N [--note TEXT] [--close]`, `audit [--target T] [--last N]`, `audit verify`,
+`audit verify --from-journal --audit FILE < JOURNAL`, `watch`, `keys`, `key new [--out FILE] [--name NAME] [--role
+watch|moderate] [--note TEXT]`, `state repair --state FILE [--audit FILE]`, `record FILE`. Actions take `--why
+CATEGORY` (needed for kick, mute and ban; `other` by default for unmute, unban and undo) and `--reason TEXT` (always).
+`ob-server admin --help` lists them.
+
+- **Targets** (`ob_admin::target`): the full key (64 hex digits, `ed25519:` allowed), a fingerprint, or `conn:N`. A
+  fingerprint is looked up in what the server lists (players, bans, mutes, cases) and must name exactly one key; two
+  are refused with both keys named. `conn:N` is looked up among the players to carry its start time.
+- **The socket by default**: `$XDG_RUNTIME_DIR/ob-server-PORT/admin.sock` (`--port`, default 27020) when it is
+  there, else the service's `/run/ob-server/admin.sock`.
+- **Exit codes**: 0 done, 2 refused (the refusal's `words` on stderr), 1 could not connect, broke, or a wrong command
+  line (checked before anything connects).
+- **`--json`**: the answer as one JSON line (`ob_admin::json`): the protocol's types as serde writes them (an enum is
+  `{"Variant":{…}}`), with every 32-byte key as 64 hex digits. A list is one answer with every page's rows; a refusal
+  is `{"Refused":{"id":null,"why":…}}` (and exit 2); `watch --json` prints one line per update.
+- **`watch`** subscribes to every topic and prints a line per update until Ctrl+C (health at most every 10 s without
+  `--json`).
+- **`key new`** makes an operator key (`ob_admin::keys`): `OBOK1` and the key's PKCS#8 bytes in a new file, mode 0600,
+  folder 0700, never overwritten; by default `~/.config/overbright/operator-keys/HOST.key` (Windows: `%APPDATA%\
+  overbright\operator-keys`). It prints the line for the server's keys file, `ed25519:<64 hex> ROLE NOTE`; the private
+  key is never printed or sent.
+- **`audit verify --from-journal`** reads the log's files without writing (`AuditLog::open_read_only`) and compares
+  the chain with the anchors in the journal text on stdin (`journalctl -u ob-server | ob-server admin audit verify
+  --from-journal --audit /var/lib/ob-server/admin-audit.jsonl`). Exit 1 when the chain breaks.
+- **`state repair`** (`crates/ob-server/src/admin/repair.rs`; the server stopped): replays the audit log into the
+  admin's state as the hub took the actions (bans, mutes, undo bookkeeping, cases with their numbers), keeps the old
+  file as `FILE.broken-<seconds>`, writes the new one atomically and adds a `state-repair` line. Not rebuilt: cases a
+  chat report alone opened, report counts, mutes of keyless connections (they ended with the connection).
+
+### Fixtures (`record`, Studio's `--live-fixture`)
+
+`ob-server admin record FILE` saves what the Live page shows, so Studio can draw it with no server
+(`ob_admin::fixture::Fixture`, `Fixture::load`, `Fixture::snapshot`). The file is one JSON object in the plain serde
+form of the protocol's types (it reads back exactly; a 32-byte key is an array of 32 numbers): `format`
+(`"overbright-admin-fixture"`), `version` (1; another is refused), `admin_version`, `recorded_ms`, `way`, `welcome`
+(`version`, `server_build`, `room_protocol`, `features`, `role`, `undo_secs`, `server_name`), `health`, `sessions`,
+`players`, `player_details` (the first 50), `bans`, `mutes`, `audit` (`rows` newest first, at most 200, `head_seq`,
+`checked`), `reports` (newest first), `cases`, `case_details` (the first 50: `row`, `reports`, `history`), `keys`
+(empty unless recorded by the owner). Hand-made fixtures for pictures start from a recorded one.
+
 ## Signed bytes
 
 A remote operator signs, with its Ed25519 key, `admin::sign_in_message`:
@@ -519,79 +600,16 @@ that the admin ALPN exists.
 - `crates/ob-net-proto/tests/fuzz.rs`: every admin message round-tripped, cut, mutated, thrown random bytes, unknown
   variant numbers and oversized frames.
 - `crates/ob-net-proto/tests/vectors.rs`, `room_spec.rs`, `verified_spec.rs`: the other protocols' bytes, unchanged.
+- `crates/ob-server/tests/admin_socket.rs`: the socket end to end (roles, hello, caps, budget, live updates, folders).
+- `crates/ob-server/tests/admin_cli.rs`: every `ob-server admin` command through the socket as the program runs it,
+  the audit lines each action writes, `watch`, `record`, `key new`, `--from-journal`, `state repair`, and the SSH way
+  through a fake `ssh` (python3) that forwards a socket as `-L` does.
+- `crates/ob-admin` unit tests: the folder rule, targets and durations, `--json`'s keys, operator keys, ssh's
+  arguments.
 
 ## Vectors
 
-Each message's postcard bytes (without the frame header), in hex. `PRINT_| `up-hello` | `00010d73747564696f20302e31362e30` |
-| `up-prove` | `01090909090909090909090909090909090909090909090909090909090909090901010101010101010101010101010101010101010101010101010101010101010202020202020202020202020202020202020202020202020202020202020202` |
-| `up-status` | `0201` |
-| `up-sessions` | `03020064` |
-| `up-players` | `04030032010201010372616301` |
-| `up-player` | `0504012a98f28d9ea934` |
-| `up-bans` | `060528280101` |
-| `up-mutes` | `0706000a` |
-| `up-audit` | `0807012a14010707070707070707070707070707070707070707070707070707070707070707` |
-| `up-reports` | `0908000a` |
-| `up-cases` | `0a09010014` |
-| `up-subscribe` | `0b0a1f` |
-| `up-kick` | `0c0b012a98f28d9ea9340029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f727473` |
-| `up-mute` | `0d0c000707070707070707070707070707070707070707070707070707070707070707901c0029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f727473` |
-| `up-unmute` | `0e0d0007070707070707070707070707070707070707070707070707070707070707070029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f727473` |
-| `up-ban` | `0f0e000707070707070707070707070707070707070707070707070707070707070707000180f5240029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f727473` |
-| `up-ban-permanent` | `0f0f00070707070707070707070707070707070707070707070707070707070707070702000029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f727473` |
-| `up-unban` | `10100707070707070707070707070707070707070707070707070707070707070707000029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f727473` |
-| `up-undo` | `11112a050c77726f6e6720706c61796572` |
-| `up-case-note` | `1212071b61736b656420666f72206120636c6970206f6620746865206c617000` |
-| `up-keys` | `1313` |
-| `up-bye` | `14` |
-| `up-audit-verify` | `1514` |
-| `up-case` | `161507` |
-| `down-welcome-local` | `000106302e31362e3006ff03010200d8040e4c616b6573696465206c6f626279` |
-| `down-welcome-remote` | `000106302e31362e3006ff0300010808080808080808080808080808080808080808080808080808080808080808d80400` |
-| `down-refused-session` | `01000001` |
-| `refused-version` | `0101090002` |
-| `refused-not-allowed` | `01010901` |
-| `refused-bad-proof` | `01010902` |
-| `refused-locked-out` | `01010903d804` |
-| `refused-rate-limited` | `010109040106` |
-| `refused-no-such-target` | `01010905` |
-| `refused-target-left` | `01010906` |
-| `refused-needs-key` | `01010907` |
-| `refused-no-store` | `01010908` |
-| `refused-undo-expired` | `01010909` |
-| `refused-already-undone` | `0101090a` |
-| `refused-too-long` | `0101090b809a9e01` |
-| `refused-in-file` | `0101090c000c` |
-| `refused-busy` | `0101090d` |
-| `refused-out-of-order` | `0101090e` |
-| `refused-no-such-action` | `0101090f` |
-| `refused-no-such-case` | `01010910` |
-| `refused-no-reports` | `01010911` |
-| `refused-audit-failing` | `01010912` |
-| `down-status` | `0201a03806302e31362e30061740190402010b02a8c002f0840e03000084079c18026001788407808080800401020101030105000100` |
-| `down-sessions` | `03020202010c0c446f636b7320737072696e74060802010101dd24f00103000200000000a038` |
-| `down-players` | `040301012a98f28d9ea934030552616365720107070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d6364656601010c01301f030100` |
-| `down-player` | `05042a98f28d9ea934030552616365720107070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d6364656601010c01301f0301001103012a98f28d9ea934010909090909090909090909090909090909090909090909090909090909090909186c6170746f70206f6620746865206576656e74206c6561640a010007070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d636465660105526163657201000180f524010029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f7274730001070001d8c1b29ea93401000107` |
-| `down-bans` | `0605020201070707070707070707070707070707070707070707070707070707070707070713303132332d343536372d383961622d63646566000198fabfbeab34002a00e907026f700029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f72747398f28d9ea9340013666564632d626139382d373635342d33323130000001000c` |
-| `down-mutes` | `0706010101012a98f28d9ea93400010878585f4772316566ffffffffffffffffff01002b020029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f72747398f28d9ea934` |
-| `down-audit` | `0807012a98f28d9ea934010909090909090909090909090909090909090909090909090909090909090909186c6170746f70206f6620746865206576656e74206c6561640a010007070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d636465660105526163657201000180f524010029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f7274730001070001d8c1b29ea93401002a012a0098f28d9ea934` |
-| `down-reports` | `090801010598f28d9ea934070707070707070707070707070707070707070707070707070707070707070713303132332d343536372d383961622d63646566010c0d796f7520616c6c206368656174` |
-| `down-cases` | `0a09010107070707070707070707070707070707070707070707070707070707070707070713303132332d343536372d383961622d63646566055261636572b89d8a9ea93498f28d9ea934000301012a98f28d9ea934010909090909090909090909090909090909090909090909090909090909090909186c6170746f70206f6620746865206576656e74206c6561640a010007070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d636465660105526163657201000180f524010029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f7274730001070001d8c1b29ea9340100` |
-| `down-subscribed` | `0b0a0b` |
-| `down-done` | `0c0e2ad8c1b29ea93401` |
-| `event-health` | `0d00a03806302e31362e30061740190402010b02a8c002f0840e03000084079c18026001788407808080800401020101030105000100` |
-| `event-joined` | `0d012a98f28d9ea934030552616365720107070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d6364656601010c01301f030100` |
-| `event-left` | `0d022a` |
-| `event-session` | `0d03010c0c446f636b7320737072696e74060802010101dd24f001` |
-| `event-session-ended` | `0d04004d` |
-| `event-action` | `0d052a98f28d9ea934010909090909090909090909090909090909090909090909090909090909090909186c6170746f70206f6620746865206576656e74206c6561640a010007070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d636465660105526163657201000180f524010029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f7274730001070001d8c1b29ea9340100` |
-| `event-report` | `0d060598f28d9ea934070707070707070707070707070707070707070707070707070707070707070713303132332d343536372d383961622d63646566010c0d796f7520616c6c206368656174` |
-| `event-missed` | `0d0711` |
-| `down-keys` | `0e1301090909090909090909090909090909090909090909090909090909090909090901019aa101186c6170746f70206f6620746865206576656e74206c6561640198f28d9ea934` |
-| `down-signed-in` | `0f01` |
-| `down-audit-checked` | `10142a011198f28d9ea934` |
-| `down-case` | `111507070707070707070707070707070707070707070707070707070707070707070713303132332d343536372d383961622d63646566055261636572b89d8a9ea93498f28d9ea934000301012a98f28d9ea934010909090909090909090909090909090909090909090909090909090909090909186c6170746f70206f6620746865206576656e74206c6561640a010007070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d636465660105526163657201000180f524010029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f7274730001070001d8c1b29ea9340100010598f28d9ea934070707070707070707070707070707070707070707070707070707070707070713303132332d343536372d383961622d63646566010c0d796f7520616c6c206368656174012a98f28d9ea934010909090909090909090909090909090909090909090909090909090909090909186c6170746f70206f6620746865206576656e74206c6561640a010007070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d636465660105526163657201000180f524010029696d706f737369626c65206c6170206f6e20446f636b7320737072696e742c2033207265706f7274730001070001d8c1b29ea9340100` |
-| `bytes-sign-in` | `6f7665726272696768742061646d696e207369676e2d696e207631000101010101010101010101010101010101010101010101010101010101010101020202020202020202020202020202020202020202020202020202020202020203030303030303030303030303030303030303030303030303030303030303030404040404040404040404040404040404040404040404040404040404040404` |=1 cargo test -p ob-net-proto --test
+Each message's postcard bytes (without the frame header), in hex. `PRINT_VECTORS=1 cargo test -p ob-net-proto --test
 admin_spec -- --nocapture` prints them; the test reads this table.
 
 <!-- vectors -->

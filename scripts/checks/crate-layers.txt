@@ -246,6 +246,8 @@ launcher ob-launcher
 package ob-testkit
 package ob-net-proto
 package ob-net
+# The admin protocol's client (#1079): the CLI in ob-server and Studio's Live page use it.
+package ob-admin
 package ob-core
 package ob-presence
 package ob-look
@@ -300,6 +302,8 @@ forbid ob-net-proto wgpu winit cpal egui
 forbid ob-net wgpu winit cpal egui
 forbid ob-operator wgpu winit cpal gilrs egui
 forbid ob-server wgpu winit cpal egui
+# The admin client: no window, GPU, audio or game code; no server either (the server uses it).
+forbid ob-admin wgpu winit cpal gilrs egui ob-server
 forbid ob-presence wgpu winit cpal egui
 # The game's online client: no editor (its window, GPU and audio crates come only through ob-menus, for the online text table).
 forbid ob-online egui

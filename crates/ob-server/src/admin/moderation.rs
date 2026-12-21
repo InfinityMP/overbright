@@ -444,7 +444,7 @@ impl Admin {
     }
 }
 
-fn read_state(path: &Path) -> Result<Option<State>, String> {
+pub(crate) fn read_state(path: &Path) -> Result<Option<State>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -464,7 +464,7 @@ fn read_state(path: &Path) -> Result<Option<State>, String> {
 }
 
 /// Writes the state atomically: a temporary file beside it (mode 0600), fsync, rename, fsync of the folder.
-fn write_state(path: &Path, s: &State) -> std::io::Result<()> {
+pub(crate) fn write_state(path: &Path, s: &State) -> std::io::Result<()> {
     use std::io::Write;
     let text = serde_json::to_string(s).map_err(std::io::Error::other)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "moderation.json".into());
