@@ -207,7 +207,19 @@ fn start_over(root: &Path, data: &OperatorData, clock: Arc<AtomicI64>, link: Opt
         workers: 3,
         queue: 16,
     });
-    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, ..VpConfig::default() };
+    // Both ends of every connection live in this test process: a machine that does not run it for a few seconds stops
+    // both, which a lost peer cannot be told from. So the connections' waits get patience (the product's stay as they are).
+    let patience = Duration::from_secs(600);
+    ob_net::set_test_idle(Some(patience));
+    ob_net::verified::set_test_witness_stall(Some(patience));
+    let cfg = VpConfig {
+        connect_burst: 1000,
+        connects_per_minute: 60_000,
+        sign_in_timeout: patience,
+        idle_timeout: patience,
+        quic_idle: patience,
+        ..VpConfig::default()
+    };
     let mut s = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config = cfg;
     s.link = link;

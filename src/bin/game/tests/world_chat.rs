@@ -11,12 +11,13 @@ use ob_launcher::launcher::online::{OnlinePrefs, identity_file};
 use ob_net::{Client, ClientEvent, ClientOptions, WorldJoin};
 use ob_net_proto::{Profile as NetProfile, ServerMsg};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn server() -> (ob_server::ServerHandle, ServerLink) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.world = true;
     s.max_per_ip = 32;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let addr = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr;
     let mut cert = [0u8; 32];
@@ -84,8 +85,8 @@ fn tick(g: &mut Game, hz: u32) {
 }
 
 fn until(g: &mut Game, hz: u32, other: &mut Other, what: &str, done: impl Fn(&Game, &Other) -> bool) {
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && !done(g, other) {
+    let mut end = super::Wait::secs(20);
+    while !end.out() && !done(g, other) {
         other.pump();
         frame(g, hz);
     }
