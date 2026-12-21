@@ -4,7 +4,7 @@
 //! the mouse.
 use super::Wait;
 use super::online_e2e::SERIAL;
-use crate::menus::lan_lobby::TEST_DISCOVERY;
+use ob_online::lan::TEST_DISCOVERY;
 use crate::menus::lan_online::LanPage;
 use crate::online_session::TEST_PORT;
 use crate::*;

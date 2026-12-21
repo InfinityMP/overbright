@@ -7,7 +7,7 @@
 //! host gone, quit, timed out, flagged, setting off, online off and a plain race leave the save byte-identical; the
 //! result is applied on the same simulation tick at 30, 60, 120 and 200 fps.
 
-use crate::online_net::{NetEvent, ResultLine};
+use ob_online::net::{NetEvent, ResultLine};
 use crate::online_race::Stage;
 use crate::*;
 use career::online::{OnlineKind, OnlineRace, solo_only};

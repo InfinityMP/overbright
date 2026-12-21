@@ -150,7 +150,7 @@ impl Game {
     pub(crate) fn new_beside<A, B>(early: impl FnOnce() -> A, beside: impl FnOnce() -> B) -> Result<(Game, A, B)> {
         // Unit tests that run both ends of a connection here give it patience (tests/mod.rs, `calm_net`).
         #[cfg(all(test, feature = "dev-harness"))]
-        crate::tests::calm_net();
+        ob_online::test_net::calm_net();
         // Unit tests build games that may save: they keep their profile and
         // options in a directory of their own, never the player's — the
         // process's (for any thread a test spawns), and each test thread

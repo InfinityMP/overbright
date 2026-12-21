@@ -16,7 +16,7 @@
 use crate::*;
 use ob_presence::{DrawnPlayer, Feed, FeedSender, RemotePlayers};
 use ob_render::render::display::{Place, UiFrame};
-use crate::online_look::{self, Fit};
+use ob_online::look::Fit;
 use ob_net_proto::Activity;
 use std::collections::BTreeMap;
 
@@ -178,7 +178,7 @@ impl RemoteCars {
             let (Some(car), Some(look)) = (c.car.as_ref(), c.look.as_ref()) else { continue };
             let cached = self.fits.get(id).filter(|(l, n, _)| l == look && n == car).map(|f| f.2.clone());
             let fit = cached.unwrap_or_else(|| {
-                let fit = Arc::new(online_look::fit_of(db, car, look));
+                let fit = Arc::new(ob_online::look::fit_of(db, car, look));
                 self.fits.insert(*id, (look.clone(), car.clone(), fit.clone()));
                 fit
             });

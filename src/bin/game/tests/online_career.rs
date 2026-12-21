@@ -13,11 +13,11 @@ use super::online_busy::Room;
 use super::online_e2e::SERIAL;
 use crate::dev::playthrough::{SEGMENT_COVERS, SegmentHooks, career_segment};
 use super::online_e2e::Bot;
-use crate::online_net::{Link, OnlineConfig, Role};
+use ob_online::net::{Link, OnlineConfig, Role};
 use crate::online_race::Doing;
 use crate::online_race::Stage;
 use crate::*;
-use crate::online_net::LocalCar;
+use ob_online::net::LocalCar;
 use ob_net_proto::Activity;
 use std::cell::RefCell;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -229,7 +229,7 @@ impl Lobby {
     }
 
     /// Everybody in the room holds the successor's key, the guest too: the host may die now.
-    fn ready_for_handover(&self, guest: &crate::online_net::Net) -> bool {
+    fn ready_for_handover(&self, guest: &ob_online::net::Net) -> bool {
         match self {
             Lobby::Plain(_) | Lobby::Stopped { .. } => true,
             Lobby::Hosted { bots, .. } => {
@@ -394,7 +394,7 @@ impl Way {
 
     /// The guest's connection and the room's players as they are (for a failure's message).
     fn describe(&self, g: &Game) -> String {
-        let one = |n: &crate::online_net::Net| {
+        let one = |n: &ob_online::net::Net| {
             format!("{:?} players {} host {} ready {}", n.link, n.player_count(), n.is_host(), n.client().handover_ready())
         };
         let guest = g.online_play.net.as_ref().map(one);

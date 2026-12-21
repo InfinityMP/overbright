@@ -36,7 +36,7 @@ impl Game {
     /// A drawn frame of `units` (`frame_clock::UNITS`).
     fn advance_frame(&mut self, units: i64) -> Result<f32> {
         #[cfg(all(test, feature = "dev-harness"))]
-        crate::tests::note_step();
+        ob_online::test_net::note_step();
         // With a world loaded it advances by ticks (
         // `ob_core::frame_clock::TickClock`): each tick's rate is picked from
         // the state before it, inside the catch-up loop: the

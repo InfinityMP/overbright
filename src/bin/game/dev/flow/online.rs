@@ -26,7 +26,7 @@
 //! Frames are paced like the window's frame loop at `OB_ONLINE_FPS` (default 60): each waits for its slot and steps
 //! by the time that really passed. `OB_ONLINE_TIMEOUT` (seconds, default 600) bounds the run.
 
-use crate::online_net::Link;
+use ob_online::net::Link;
 use crate::online_race::Stage;
 use crate::*;
 use ob_world::ai::autopilot::Autopilot;

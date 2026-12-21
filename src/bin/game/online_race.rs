@@ -10,7 +10,7 @@
 //! the others send, is shown -> each game reports its own finish time and goes back to free roam, where the results
 //! list appears once the server has everybody's time (or the time-outs); the results are the final order.
 
-use crate::online_net::{LocalCar, Net, NetEvent, OnlineConfig, PoseSeen, ResultLine};
+use ob_online::net::{LocalCar, Net, NetEvent, OnlineConfig, PoseSeen, ResultLine};
 use ob_net_proto::{RaceMode, RaceSetup, RaceValue, Scoring, race_options};
 use ob_server::{TrackRules, TrackTable};
 use crate::*;
@@ -215,7 +215,7 @@ pub(crate) struct OnlinePlay {
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
     /// The lobby server's games being looked up for the LAN lobby's list (#764); `None` without a lobby server and
     /// once the list is in.
-    pub(crate) browse: Option<crate::online_internet::Browse>,
+    pub(crate) browse: Option<ob_online::internet::Browse>,
     /// What the last network search and the last server look-up gave, as list rows (kept apart so each can come first).
     pub(crate) lan_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
     pub(crate) server_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
@@ -318,7 +318,7 @@ impl Game {
             }
             Some(Err(e)) => {
                 log::error!("{e}");
-                crate::online_net::write_start_failure(crate::online_net::connection_file_from_env().as_deref(), false, &e);
+                ob_online::net::write_start_failure(ob_online::net::connection_file_from_env().as_deref(), false, &e);
                 self.online_play.note(e);
             }
         }
@@ -359,7 +359,7 @@ impl Game {
             return None;
         }
         let perf = self.with_uniques(&perf);
-        Some(crate::online_look::encode(car, &installed, &perf))
+        Some(ob_online::look::encode(car, &installed, &perf))
     }
 
     /// The local car for the pose, with the world it is in.
@@ -749,12 +749,12 @@ impl Game {
             }
             // Kicked by the host (#750): the session is over as for a closed connection, and the room says why.
             NetEvent::Kicked if self.online_play.world.is_some() => {
-                self.online_world_closed(crate::online_net::KICKED_WORDS);
+                self.online_world_closed(ob_online::net::KICKED_WORDS);
             }
             NetEvent::Kicked => {
                 self.online_play.career_pick = None;
                 self.online_play.kicked = true;
-                self.online_play.note(crate::online_net::KICKED_WORDS);
+                self.online_play.note(ob_online::net::KICKED_WORDS);
                 self.online.detach();
                 self.online_race_gone();
             }

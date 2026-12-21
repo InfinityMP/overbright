@@ -245,7 +245,7 @@ impl Game {
         // "Play On: Server" (#764): the game is made on the lobby server, not hosted here.
         let from_hub = create.lobby.hub.is_some();
         if (rows.server_offered && rows.on_server) || from_hub {
-            self.lan_server_go(create.lobby, crate::online_internet::ServerAsk::Create(setup), now);
+            self.lan_server_go(create.lobby, ob_online::internet::ServerAsk::Create(setup), now);
             return;
         }
         let mut o = LanOnline::new(now, LanPage::Choose);

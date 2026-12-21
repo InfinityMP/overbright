@@ -1,0 +1,180 @@
+# Splitting the game program into crates
+
+The game program (`src/bin/game.rs` and `src/bin/game/`, about 130,000 lines in one binary crate) is split into
+crates one step at a time, each step merged on its own with no change in behaviour (issue #1078). This page is the
+map of the program, the cut lines, the order of the steps and the build times before and after each step. It
+follows the earlier splits of the library (ARCHITECTURE.md "Layers", `scripts/checks/crate-layers.txt`,
+[build-times.md](build-times.md)).
+
+## The program today
+
+Sizes (lines, before step 1). `impl Game` counts the files that add methods to `struct Game` (`state.rs`); `glob`
+counts the files that start with `use crate::*`.
+
+| part | lines | files | `impl Game` | glob | what it is |
+|---|---:|---:|---:|---:|---|
+| `tests/` | 36,612 | 122 | 0 | 63 | the program's unit tests (`cfg(all(test, feature = "dev-harness"))`) |
+| `dev/` | 30,373 | 76 | 6 | 60 | the developer harness: shots, parity, selftest, bench, playthrough (`dev-harness` only) |
+| `menus/` | 10,649 | 46 | 42 | 45 | the front end's glue: screens' actions, LAN / online / server lobbies, save flow, dialogs |
+| `render/` | 8,301 | 32 | 10 | 29 | the frame: native and enhanced passes' glue, the drive view, snapshots |
+| `shell/` | 4,746 | 18 | 6 | 12 | start-up, command line, window, frame loop, cadence, first run |
+| `input/` | 4,462 | 21 | 19 | 8 | keys, mouse, pads, the input queue |
+| `flow/` | 4,287 | 11 | 10 | 10 | race set-up and end, scenes, movies, explore, live settings |
+| `enh/` | 3,784 | 14 | 11 | 11 | opt-in extras: run files (`sim_stream`), replay, ghost, photo mode, free camera |
+| `shops/` | 3,017 | 11 | 8 | 9 | the shops' sessions |
+| `audio/` | 2,812 | 7 | 6 | 7 | the game's audio glue (front end, world, mix) |
+| `garage/` | 2,754 | 7 | 3 | 7 | the front end's garage scene |
+| online client (`online_net`, `online_internet`, `online_look`) | 2,789 | 3 | 0 | 0 | the transport adapter, the server's games, a car's look on the wire |
+| online play (the other `online_*.rs`) | 3,867 | 10 | 10 | 10 | the online flows on `Game`: race, lobby, session, world, challenges, traffic, chat |
+| `loads/` | 2,242 | 9 | 5 | 9 | loading screens, preload, drive-in, cache |
+| `career_glue/` | 1,610 | 12 | 9 | 10 | the career's free roam |
+| `sim/` | 1,388 | 8 | 1 | 6 | the simulation session's glue, effects |
+| `trials/` | 1,371 | 6 | 3 | 3 | verified time trials |
+| `hud/` | 1,134 | 4 | 2 | 4 | the HUD's state |
+| `update/` | 912 | 5 | 5 | 5 | the frame's update phases |
+| `dyno/` | 822 | 5 | 3 | 5 | the dyno and tuning |
+| `ui/` | 697 | 3 | 2 | 2 | UI composition, the help bar |
+| `state.rs`, `car_build.rs`, `effects_glue.rs`, `dev_hooks.rs` | 737 | 4 | 3 | 3 | `struct Game`, the car build, the effects' glue, the harness's facade |
+
+## The dependency graph
+
+Two facts shape every cut:
+
+- **`Game` is the hub.** `struct Game` (`state.rs`) holds every part's state as a field, and 178 `impl Game` blocks
+  in 160 files add its behaviour. An inherent `impl` must live in the crate that defines the type, so a module with
+  `impl Game` can only leave the program together with `Game` itself. Only about 7,300 lines outside `dev/` and
+  `tests/` (and the online client) never name `Game`.
+- **The root is one namespace.** `src/bin/game.rs` re-exports about 70 module globs at the crate root
+  (`pub(crate) use render::native::fog::*;` …) and 318 files read them with `use crate::*`, so most references
+  between parts are bare names, not paths.
+
+The graph between the parts (references by name or by `crate::` path, from a scan of the sources:
+`crate::<part>` paths plus names defined in exactly one part; approximate, it counts a method name that also exists
+on a library type). Only the parts named by others are listed; `dev/` and `tests/` name every part and are named by
+none of the shipped code except through `dev_hooks` and `cfg` blocks:
+
+| part | names (outgoing, the largest) | named by (shipped code) |
+|---|---|---|
+| `menus/` | `shops`, online client, `flow`, `state`, `update`, `dyno`, `trials`, online play | nearly every part (input 561, shops 333, flow 189, ui 181, render 166, garage 166) |
+| `render/` | `menus`, `update`, `online_presence`, `enh`, online client | `garage`, `loads`, `sim`, `menus`, `flow` |
+| `state.rs` (`Game`) | its owners' types | 29 parts |
+| `flow/` | `menus`, `shell`, `state`, `enh`, `loads`, `sim` | 20 parts |
+| `enh/` | online client, `shell`, `state`, `menus` | 18 parts |
+| online play | the online client, `menus`, `trials`, `flow`, `state` | `menus`, `flow`, `render`, `sim`, `update` |
+| online client | `trials` (names only), `menus::lan_lobby::discovery_port`, `tests::{patient_cfg, just_stalled, stall_credit}` | online play, `menus`, `enh`, `shell`, `render`, `loads`, `garage`, `flow`, `trials` |
+| `trials/` | `menus`, `loads`, online client, `enh` | online play, `menus`, `audio`, `loads`, `update` |
+
+The binary-only parts are `src/bin/game.rs` (the root, `main`), `shell/startup.rs`, `shell/cli.rs` and
+`shell/window.rs` (winit's event loop); `dev/` and `tests/` exist only with `dev-harness`.
+
+The online client is the only sizeable part with no `impl Game`, no `use crate::*` and only three back-references
+(the tests' patient waits, the LAN discovery port), all test or harness hooks. It goes first.
+
+## Cut lines and order
+
+Each step compiles on its own, keeps every path explicit (no re-export at an old path:
+`scripts/checks/reexports.sh`) and is proven by the gate (parity: Original byte-identical at 30/60/120/200 fps,
+shots, saves).
+
+1. **`ob-online`: the online client** (`online_net.rs`, `online_internet.rs`, `online_look.rs` → `crates/ob-online`
+   `net`, `internet`, `look`). Done; see "Step 1" below.
+2. **`ob-game`: the program as a library.** Everything but `main` moves from the binary crate into
+   `crates/ob-game` (`src/bin/game.rs`'s root becomes `lib.rs`; the `#[path]` modules keep their `crate::` paths,
+   so the move is mechanical); `src/bin/game.rs` keeps `main`, the Windows subsystem attribute and nothing else.
+   The game's own tests and the harness stay in `ob-game` (behind the same `cfg`s). This alone does not make an edit
+   faster, but it is the base for step 3 and lets Studio and other tools link the game's parts.
+3. **The harness and the tests over `ob-game`.** `dev/` (30k lines) and `tests/` (37k) move to a crate over
+   `ob-game` (`ob-game-dev`, `dev-harness` only; the tests as its test target). Today a test build compiles the
+   whole program twice (the binary and its `cfg(test)` copy, 130k + 167k lines); after this step `ob-game` (about
+   60k lines) is compiled once and shared by the binary, the harness and the tests, which is the gate's largest
+   saving. It needs the items the harness and the tests use to be `pub` (mechanical, by the compiler's list, as
+   in step 1) and the harness's hooks in shipped code (`dev_hooks.rs`) to stay a facade with stubs.
+4. **Game-free leaves**, each a small step that can go any time: `trials/net.rs` and `trials/config.rs` (the
+   verified-play client's thread and its settings, with `ob-online`), `input/pairs.rs`, `shell/probe.rs`,
+   `shell/oom.rs`, `career_glue/uniques.rs`, `sim/effects/` (the parts that do not name `Game`).
+5. **`Game` by its owners.** `state.rs` already groups `Game`'s state into owner structs with their own behaviour
+   (`sim::SimSession`, `render::state::RenderState`, `shell::cadence::Pacing`, `loads::Loads`, `hud_glue::HudState`,
+   `flow::RaceFlow`, `menus::FeState`, `shops::ShopState`, `garage::GarageFe` …). Each owner, with the methods that
+   take only it, can move to a crate below `ob-game`; the `impl Game` glue that ties several owners together
+   stays. This is the step that makes edits in the menus, render and flow glue cheap, and it is not mechanical:
+   each owner needs its own small design (which `impl Game` methods become methods of the owner) and its own
+   review. Order by the graph: render glue first (named by few parts, names `menus` and `update` mostly
+   through data), then the menus glue last (named by every part).
+
+## Build times
+
+Measured the way [build-times.md](build-times.md) does it: the gate profile, `--features dev-harness`, no compile
+cache (`RUSTC_WRAPPER` empty), `CARGO_BUILD_JOBS=8`, `nice -n 10`, wall time of the whole `cargo` command, median of
+3 runs. Incremental: one file changed (an exported `#[unsafe(no_mangle)]` function whose value changes each run
+appended), then:
+
+- **loop:** `cargo build --profile gate --features dev-harness --bin game`;
+- **test:** `cargo test --profile gate --features dev-harness --no-run -p nfsu2 --bin game`;
+- **check:** `cargo check --profile gate --features dev-harness --bin game`.
+
+Cold: a new, empty target folder, `loop` with `--timings` (dependencies included).
+
+The machine: 16 cores, 61 GB RAM, NVMe; other agents' work was running (1-minute load 3–8 during the runs).
+
+### Before step 1 (master e9a3711a5)
+
+| file changed | loop | test | check |
+|---|---:|---:|---:|
+| `src/bin/game/online_net.rs` (online client) | 11.7 | 16.9 | 2.3 |
+| `src/bin/game/state.rs` (`Game`) | 12.7 | 15.0 | 2.3 |
+| `src/bin/game/menus/save_flow.rs` (menus glue) | 12.4 | 15.7 | 2.1 |
+| `src/bin/game/dev/headless.rs` (harness) | 12.6 | 16.4 | 2.2 |
+
+Cold `loop`: 113.6 s in all; the `game` binary itself 19.7 s (it starts at 94.0 s, after `ob-server`).
+
+The gate's test step (`scripts/checks/gate.sh`, "tests: … rc=0 N s", the last 102 gates with a test step in
+`lead/gates/*.log`): median 1,466 s, first quartile 826 s, shortest 155 s. It depends more on the machine's load
+than on the code; a test build of the program is about 16 s of it after a one-file change.
+
+### After step 1
+
+Same commands and file edits, on the branch of step 1 (the online client's file is now
+`crates/ob-online/src/net.rs`):
+
+| file changed | loop | test | check |
+|---|---:|---:|---:|
+| `crates/ob-online/src/net.rs` (online client) | **4.9** (was 11.7) | **6.3** (was 16.9) | 2.3 (was 2.3) |
+| `src/bin/game/state.rs` (`Game`) | 12.9 | 14.5 | 2.7 |
+| `src/bin/game/menus/save_flow.rs` (menus glue) | 12.5 | 14.5 | 2.1 |
+| `src/bin/game/dev/headless.rs` (harness) | 12.1 | 13.4 | 2.2 |
+
+Cold `loop`: 113.8 s in all (was 113.6); `ob-online` 1.4 s, in parallel with the end of `ob-server`; the `game`
+binary 19.3 s (was 19.7), starting at 94.4 s (was 94.0). The cold build is unchanged.
+
+- An edit in the moved part now costs about 5 s instead of 12 (loop) and 6 s instead of 17 (test build): `ob-online`
+  is rebuilt, and the `game` binary is rebuilt too, but its incremental cache is reused almost whole because the
+  items it uses from `ob-online` did not change. A change to an item the game uses (a signature, a public type)
+  costs more; an edit inside a function body is what the measurement shows.
+- Edits elsewhere in the program are unchanged (within the noise of a busy machine): the binary is still about
+  127,000 lines.
+- `cargo check` is about 2 s either way.
+
+This is the pattern each later step follows: a part that leaves the program makes its own edits cheap, so the
+order favours the parts edited most once the mechanical steps (2 and 3) are done.
+
+## Step 1: `ob-online`
+
+What moved, unchanged apart from paths and visibility:
+
+- `src/bin/game/online_net.rs` → `crates/ob-online/src/net.rs`, `online_internet.rs` → `internet.rs`,
+  `online_look.rs` → `look.rs`.
+- `discovery_port` and the tests' `TEST_DISCOVERY` (from `src/bin/game/menus/lan_lobby.rs`) →
+  `crates/ob-online/src/lan.rs`: the client's host and join name the port, and so does the LAN lobby.
+- The online tests' patient waits (`PATIENCE`, `calm_net`, `patient_cfg`, `real_timing`, `note_step`,
+  `stall_credit`, `just_stalled`, from `src/bin/game/tests/mod.rs`) → `crates/ob-online/src/test_net.rs`: the
+  client's host and fail-over call them in a test build.
+- Every caller names the new path (`ob_online::net::Net`, `ob_online::lan::discovery_port` …); no re-export at the
+  old paths.
+- Visibility: `pub(crate)` became `pub` only on the items, fields and methods the game names (found by the
+  compiler: every privacy error fixed, nothing else).
+- The test-only code: what was `cfg(test)` or `cfg(all(test, feature = "dev-harness"))` in the program is
+  `cfg(any(test, feature = "test-hooks"))` in the crate, and only the game's dev-dependency turns `test-hooks` on, so
+  the shipped and harness builds have none of it (as before). The crate's own unit tests (moved with their files)
+  run in `cargo test -p ob-online`.
+- `ob-online` depends on `ob-menus` for one module (`frontend::online_text`, the online words); moving that table
+  down would take `ob-menus` (and with it wgpu) out of the client's tree, a later step.

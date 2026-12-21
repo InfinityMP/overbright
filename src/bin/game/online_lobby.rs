@@ -190,7 +190,7 @@ impl Game {
     /// The room's results of the lobby race came: the race is over for this game, its world goes, and the original's
     /// Event Results opens (`lobby_results_open`, #752) with the racers and the players that sat it out. Continue there
     /// leaves for the LAN lobby. The race world is not kept behind the screen (it is drawn on black, as #752's shots).
-    pub(crate) fn online_lobby_results(&mut self, lines: Vec<crate::online_net::ResultLine>) {
+    pub(crate) fn online_lobby_results(&mut self, lines: Vec<ob_online::net::ResultLine>) {
         self.online_play.stage = Stage::None;
         self.online_play.from_lobby = false;
         self.online_end_race();

@@ -340,7 +340,7 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
     // The host stays in its room: the lobby's own query, as Refresh runs it, from here.
     anyhow::ensure!(in_room(game), "lan-lobby: the host left its room");
     let found = ob_net::discovery::find_games(
-        crate::menus::lan_lobby::discovery_port(),
+        ob_online::lan::discovery_port(),
         Duration::from_millis(crate::menus::lan_lobby::SEARCH_MS),
     )?;
     for (i, r) in game.lan_lobby_rows(&found).iter().enumerate() {
@@ -461,7 +461,7 @@ fn wrong_code(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<(
     let refused = |g: &Game| match g.online_play.net.as_ref() {
         None => Some(String::new()),
         Some(n) => match &n.link {
-            crate::online_net::Link::Closed(why) => Some(why.clone()),
+            ob_online::net::Link::Closed(why) => Some(why.clone()),
             _ => None,
         },
     };

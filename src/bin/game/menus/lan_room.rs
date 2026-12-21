@@ -224,7 +224,7 @@ impl Game {
         let Mode::Menu(Menu::LanRoom(r)) = &self.mode else { return };
         let (leaving, lobby) = (r.leaving, r.lobby.clone());
         // A connection that ended (the kick's Removed, a server that stopped) ends the session as no connection does.
-        let closed = self.online_play.net.as_ref().is_some_and(|n| matches!(n.link, crate::online_net::Link::Closed(_)));
+        let closed = self.online_play.net.as_ref().is_some_and(|n| matches!(n.link, ob_online::net::Link::Closed(_)));
         let gone = closed || self.online_play.net.is_none();
         if !leaving && !gone {
             return;
@@ -232,7 +232,7 @@ impl Game {
         // A refusal on the way in stays a note on the list (a wrong code, a full room); a version mismatch and a
         // connection that was up and ended get a dialog of their own (#754).
         let why = self.online_play.net.as_ref().and_then(|n| match &n.link {
-            crate::online_net::Link::Closed(w) => Some((w.clone(), n.me.is_some())).filter(|_| !self.online_play.kicked),
+            ob_online::net::Link::Closed(w) => Some((w.clone(), n.me.is_some())).filter(|_| !self.online_play.kicked),
             _ => None,
         });
         let failure = why.and_then(|(w, was_in)| {
@@ -277,7 +277,7 @@ impl Game {
     /// 0x4D2984: the kicked game's one-button dialog (OK) with the original's words, over `back` (the lobby).
     /// The lobby stays drawn under it (**inferred**: the original shows it over the room, then leaves for the lobby).
     pub(crate) fn lan_room_kicked_dialog(&self, back: Mode) -> Mode {
-        let text = self.label(KICKED, crate::online_net::KICKED_WORDS);
+        let text = self.label(KICKED, ob_online::net::KICKED_WORDS);
         let mut mode = self.lan_create_refused(&text, back);
         if let Mode::Menu(Menu::Dialog(d, outcomes)) = &mut mode
             && matches!(outcomes.first(), Some(Mode::Menu(Menu::LanLobby(_) | Menu::ServerLobby(_))))

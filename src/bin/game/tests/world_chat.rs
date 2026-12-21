@@ -5,7 +5,7 @@
 
 use super::online_e2e::SERIAL;
 use crate::menus::online_main::{OnlineMainState, ServerLink};
-use crate::online_net::Link;
+use ob_online::net::Link;
 use crate::*;
 use ob_launcher::launcher::online::{OnlinePrefs, identity_file};
 use ob_net::{Client, ClientEvent, ClientOptions, WorldJoin};
@@ -17,7 +17,7 @@ fn server() -> (ob_server::ServerHandle, ServerLink) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.world = true;
     s.max_per_ip = 32;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let addr = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr;
     let mut cert = [0u8; 32];

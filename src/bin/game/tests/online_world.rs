@@ -12,7 +12,7 @@
 use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::online_main::{OnlineMainState, ServerLink};
-use crate::online_net::Link;
+use ob_online::net::Link;
 use crate::online_world::WorldKind;
 use crate::*;
 use ob_launcher::launcher::online::{OnlinePrefs, identity_file};
@@ -31,7 +31,7 @@ fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::S
     s.config.hub = true;
     s.config.traffic = traffic;
     s.max_per_ip = 32;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let addr = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).addr;
     // The key check keeps the certificate's whole SHA-256; its first bytes are the pin (the rest is not checked here).
@@ -490,7 +490,7 @@ fn the_servers_trust_checks_refuse_the_entry_with_their_words() {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
         s.config.world = true;
         setup(&mut s.config);
-        s.config = super::patient_cfg(std::mem::take(&mut s.config));
+        s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
         let h = s.start().expect("server starts");
         let mut cert = [0u8; 32];
         cert[..ob_net::FINGERPRINT_LEN].copy_from_slice(&h.fingerprint());

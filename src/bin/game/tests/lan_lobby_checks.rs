@@ -5,7 +5,7 @@
 //! the race itself, twice, in `scripts/checks/online_two_hosts.sh` (`lan-lobby`, `lan-lobby-three`).
 use super::lan_create::{dir, in_lobby, key, page, quiet_port, until};
 use super::online_e2e::SERIAL;
-use crate::menus::lan_lobby::TEST_DISCOVERY;
+use ob_online::lan::TEST_DISCOVERY;
 use crate::menus::lan_online::LanPage;
 use crate::online_session::TEST_PORT;
 use crate::*;
@@ -73,7 +73,7 @@ pub(super) fn join_by_code(game: &mut Game, code: &str) {
 pub(super) fn outcome(game: &Game) -> Option<bool> {
     match game.online_play.net.as_ref() {
         None => Some(false),
-        Some(n) if matches!(n.link, crate::online_net::Link::Closed(_)) => Some(false),
+        Some(n) if matches!(n.link, ob_online::net::Link::Closed(_)) => Some(false),
         Some(n) if n.player_count() >= 2 => Some(true),
         Some(_) => None,
     }
@@ -159,7 +159,7 @@ fn a_full_room_refuses_the_next_joiner_with_words() {
     let joined = settle_join(&mut cat);
     assert!(!joined, "a third player joined a room of two");
     match cat.online_play.net.as_ref().map(|n| n.link.clone()) {
-        Some(crate::online_net::Link::Closed(why)) => assert!(why.contains("full"), "the words: {why}"),
+        Some(ob_online::net::Link::Closed(why)) => assert!(why.contains("full"), "the words: {why}"),
         other => panic!("the refusal's words are not kept: {other:?} / {}", notice_of(&cat)),
     }
     assert_eq!(host.online_play.net.as_ref().unwrap().player_count(), 2);

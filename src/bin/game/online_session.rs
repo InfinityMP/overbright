@@ -9,7 +9,7 @@
 //!
 //! With Online off (no settings, no variables) none of this runs and nothing opens.
 
-use crate::online_net::{Link, OnlineConfig};
+use ob_online::net::{Link, OnlineConfig};
 use crate::*;
 use ob_net::session::{Busy, Entry, Room, SessionFile, SessionInfo};
 use std::time::{Duration, Instant};
@@ -56,10 +56,10 @@ impl Game {
     pub(crate) fn online_session_begin(&mut self, entry: Entry, cfg: OnlineConfig) -> Result<(), StartError> {
         self.online_session_drop_closed();
         let kind = match cfg.role {
-            crate::online_net::Role::Host { .. } => ob_net::session::Kind::Host,
-            crate::online_net::Role::Join(_) => ob_net::session::Kind::Join,
-            crate::online_net::Role::Server { ref ask, .. } if ask.hosts() => ob_net::session::Kind::Host,
-            crate::online_net::Role::Server { .. } | crate::online_net::Role::World { .. } => ob_net::session::Kind::Join,
+            ob_online::net::Role::Host { .. } => ob_net::session::Kind::Host,
+            ob_online::net::Role::Join(_) => ob_net::session::Kind::Join,
+            ob_online::net::Role::Server { ref ask, .. } if ask.hosts() => ob_net::session::Kind::Host,
+            ob_online::net::Role::Server { .. } | ob_online::net::Role::World { .. } => ob_net::session::Kind::Join,
         };
         let pid = std::process::id();
         if self.online_play.net.is_some() {
@@ -75,7 +75,7 @@ impl Game {
             self.online_play.hold = Some(SessionHold { file: f.clone(), pid, entry });
         }
         let host_identity = match &cfg.role {
-            crate::online_net::Role::Host { identity, .. } => Some(identity.clone()),
+            ob_online::net::Role::Host { identity, .. } => Some(identity.clone()),
             _ => None,
         };
         self.online_net_begin(cfg);
@@ -106,12 +106,12 @@ impl Game {
         // Tests host on a port of their own, not the default one.
         #[cfg(test)]
         if let Some(p) = TEST_PORT.with(|c| c.get()) {
-            vars.push((crate::online_net::env::PORT.to_string(), p.to_string()));
+            vars.push((ob_online::net::env::PORT.to_string(), p.to_string()));
         }
         // The developer harness's two-process lobby check hosts on a port of its own (a dev-harness build only).
         #[cfg(feature = "dev-harness")]
         if let Some(p) = std::env::var("OB_LOBBY_ROOM_PORT").ok().and_then(|v| v.trim().parse::<u16>().ok()) {
-            vars.push((crate::online_net::env::PORT.to_string(), p.to_string()));
+            vars.push((ob_online::net::env::PORT.to_string(), p.to_string()));
         }
         let cfg = match OnlineConfig::from_vars(|k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())) {
             Some(Ok(cfg)) => cfg,
@@ -122,10 +122,10 @@ impl Game {
     }
 
     /// The LAN tab's internet games (#764): creates a game on the lobby server the settings name, or joins one there.
-    /// The same one session, claimed first, and the same `Net`; the connection is made through `online_internet::Route`.
+    /// The same one session, claimed first, and the same `Net`; the connection is made through `ob_online::internet::Route`.
     pub(crate) fn online_session_start_server(
         &mut self,
-        ask: crate::online_internet::ServerAsk,
+        ask: ob_online::internet::ServerAsk,
     ) -> Result<(), StartError> {
         let Some(settings) = self.online_play.settings.clone() else {
             return Err(StartError::Failed("Online play is off. Switch it on in the launcher.".into()));
@@ -144,7 +144,7 @@ impl Game {
         };
         let cfg = OnlineConfig {
             name: if from_menu { self.hub_name() } else { settings.name.trim().to_string() },
-            role: crate::online_net::Role::Server { route: crate::online_internet::Route::to(server), ask },
+            role: ob_online::net::Role::Server { route: ob_online::internet::Route::to(server), ask },
             rendezvous: None,
             relay: false,
             connection_file: Some(settings.connection.clone()),

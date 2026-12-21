@@ -9,8 +9,8 @@ use super::lan_create::{dir, in_lobby, key, until};
 use super::lan_lobby_checks::join_by_code;
 use super::online_e2e::{Bot, SERIAL, car_at, play_until};
 use crate::menus::lan_failure::{LOAD_TIMEOUT_WORDS, LOST_LOADING_WORDS, LOST_WORDS};
-use crate::menus::lan_lobby::TEST_DISCOVERY;
-use crate::online_net::{Link, Net, NetEvent};
+use ob_online::lan::TEST_DISCOVERY;
+use ob_online::net::{Link, Net, NetEvent};
 use crate::online_race::Stage;
 use crate::online_session::TEST_PORT;
 use crate::*;
@@ -33,7 +33,7 @@ fn bot_host(handover: bool, load_timeout_us: Option<u64>) -> (Bot, String, u16, 
     if let Some(t) = load_timeout_us {
         s.config.load_timeout_us = t;
     }
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let port = h.discovery_port().expect("the host answers the local network");
     let code = h.join_code(LO);

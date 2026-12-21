@@ -20,6 +20,8 @@ depends ob-launcher
 # ob-map, ob-menus, ob-render, ob-sim and ob-world name no parser; they need ob-formats for the plain data types, the name hash, the player's own files (native_save, ZIP) and the road edits
 depends ob-map
 depends ob-menus
+# ob-online names no parser; it needs ob-formats for the parts table's plain type (part_data::PartDb) a car's look is read against
+depends ob-online
 depends ob-render
 depends ob-sim
 depends ob-world

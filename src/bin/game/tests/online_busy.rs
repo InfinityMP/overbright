@@ -8,7 +8,7 @@
 
 use super::Wait;
 use super::online_e2e::{Bot, SERIAL, car_at};
-use crate::online_net::{Link, NetEvent, OnlineConfig, ResultLine, Role};
+use ob_online::net::{Link, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::{Doing, Stage};
 use crate::*;
 use ob_net_proto::{Activity, FinishStatus, RaceMode, RaceSetup, RaceValue};
@@ -82,7 +82,7 @@ impl Room {
         s.config.traffic = traffic;
         s.config.countdown_us = 600_000;
         s.config.load_timeout_us = 3_000_000;
-        s.config = super::patient_cfg(std::mem::take(&mut s.config));
+        s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
         let server = s.start().expect("server starts");
         let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
         let mut ann = Bot::join("Ann", &code, 0);
