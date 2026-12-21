@@ -131,7 +131,7 @@ impl Game {
         } else if std::env::var_os("NFSU2_AUDIO_STALL").is_some() {
             std::thread::sleep(std::time::Duration::from_secs_f32(secs));
         } else if let Some(a) = self.audio.as_ref() {
-            pump_audio_capture(&a.mixer, frames, &|| self.audio_state());
+            pump_audio_capture(&a.mixer, frames, &|| super::audio_capture::audio_state(self));
         }
     }
 }
@@ -176,4 +176,29 @@ pub(crate) fn traffic_out(batches: &[(f64, Vec<ob_world::traffic::shared::Shared
 /// The shared-traffic trace's tap: the cars this game receives from the server.
 pub(crate) fn traffic_in(batches: &[(f64, Vec<ob_net_proto::SharedCar>)]) {
     super::traffic_tap::received(batches);
+}
+
+/// The hooks' table the `game` program installs at its start
+/// (`dev_hooks::install`; the unit tests' on first use).
+pub fn table() -> crate::dev_hooks::DevHooks {
+    crate::dev_hooks::DevHooks {
+        instant_forward,
+        rain_clock_override,
+        rng_pin,
+        record_state,
+        check_tick_dt,
+        teleport,
+        traffic_out,
+        traffic_in,
+        replay_controls,
+        parity_grid,
+        headless_size,
+        audio_capture_frame,
+        audio_tick_end,
+        frame_trace,
+        unknown_flag,
+        print_shot_list: super::shot::targets::print_list,
+        playthrough_all: super::playthrough::playthrough_all,
+        run_command: super::commands::run_command,
+    }
 }

@@ -227,3 +227,45 @@ As planned, the step changes no edit cost: the same 127,000 lines are compiled o
 for the tests; the differences in the table are the machine's load. Its value is the base for step 3, where the
 gate's saving lands (#1078): the test step's build of the game (the second, `cfg(test)` copy of all 127,000 lines) shrinks
 to the harness and the tests over a shared `ob-game`.
+
+## Step 3a: the hook table
+
+The harness's hooks in the game's paths (`crates/ob-game/src/dev_hooks.rs`) are a table of function pointers,
+`DevHooks`, that the `game` program installs at its start when it is built with `dev-harness`
+(`src/bin/game.rs`: `dev_hooks::install(dev::hooks::table())`). Without the feature nothing changed: the hooks are
+the same stubs, compiled in, and no harness code is in the build. With it each hook reads the table (a `OnceLock`)
+and calls through it; an empty table (a program that installed none) answers as the stubs do. The unit tests,
+still inside `ob-game` until 3c, fill the table on first use.
+
+What the game's own code names of the harness was found by the compiler (a `dev-harness` build with `dev/`
+taken out): besides the 15 hooks of the facade only the harness commands' dispatch (`shell/cli.rs`, the
+self-tests, flows, playthrough, photo check, bench and shot after the game is made), `--shot-list`,
+`--playthrough-all`, the photo check's re-export and one debug line (`audio_state`). The other lines that name
+`dev-harness` in shipped files are harness-only items the harness uses (the other direction, which stays). So
+the table has three more entries: `run_command` (the dispatch, moved unchanged to `dev/commands.rs`),
+`print_shot_list` and `playthrough_all`; `audio_state` moved to `dev/audio_capture.rs` and the photo check is
+named at its own path. After this no shipped file names `crate::dev`, which is what 3b needs.
+
+The hooks on the per-frame path (`record_state`, `check_tick_dt`, `frame_trace`, `audio_capture_frame`,
+`instant_forward`) cost an atomic load and an indirect call in a harness build; the shipped build calls the
+stubs as before.
+
+
+Measured on the branch against master 985a4c8ee (both `--release --features dev-harness`), `--bench explore 600`,
+interleaved, median of 3 (the machine at 1-minute load 32-36, the second PC running this step's gate): update
+0.22 ms/frame before, 0.21 after; the whole frame 1.48 before, 1.40 after; the difference is in the noise. Build
+times (same commands as above, median of 3, load 5-13 with single runs spread from 15 to 160 s):
+
+| file changed | loop before | loop after | check before | check after |
+|---|---:|---:|---:|---:|
+| `state.rs` (`Game`) | 38.0 | 21.2 | 18.9 | 10.9 |
+| `dev/headless.rs` (harness) | 27.3 | 17.9 | 6.7 | 7.3 |
+
+As expected the step changes no edit cost (the same lines in the same crate); the differences are the machine's
+load and disk. Its value is that the harness can leave `ob-game` (3b).
+
+Next, 3b and 3c together: with `dev/` taken out of a `dev-harness` test build the compiler names 351 places in 70
+of the files under `tests/` and in two shipped files' inline tests (`hud/tests.rs`, `flow/live_apply.rs`) that use
+the harness (`state_hash`, `ticks`, the flows' drivers, the crate root's `dev::…::*` imports). The tests are
+`ob-game`'s own test target, which cannot reach a crate above `ob-game`, so `dev/` cannot leave before the tests that
+use it: the harness and those tests move in one step (the two inline test modules move into the tests).

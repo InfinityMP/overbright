@@ -126,3 +126,20 @@ pub(crate) fn write_audio_capture(path: &str) -> Result<()> {
     );
     Ok(())
 }
+
+/// The game's audio for a debug line: the mode, the music context and
+/// song, the volumes and what the mix holds.
+pub(crate) fn audio_state(game: &Game) -> String {
+    let st = &game.settings;
+    let mix =
+        game.audio.as_ref().map_or(String::new(), |a| format!("song {:?} | {}", a.streams.song(), a.mixer.state()));
+    format!(
+        "{} {:?} scene {} | master {} menu {} game {} | {mix}",
+        flow_mode(&game.mode),
+        game.music_context(),
+        game.sim.scene.is_some(),
+        st.master,
+        st.menu_music,
+        st.game_music
+    )
+}

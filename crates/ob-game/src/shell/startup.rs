@@ -226,7 +226,7 @@ pub fn main() -> Result<()> {
     // Several seeded playthroughs, each a child process of its own.
     #[cfg(feature = "dev-harness")]
     if let Command::PlaythroughAll(seeds) = &command {
-        return playthrough::playthrough_all(seeds.as_deref());
+        return dev_hooks::playthrough_all(seeds.as_deref());
     }
     // The headless modes' data folders (removed at the end).
     let _data = headless_data(&command);
