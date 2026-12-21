@@ -403,3 +403,238 @@ Each new crate costs its registration in eight check lists and the docs, and sav
 of them rebuilds `ob-game` just as much as today (`ob-game` depends on them). They become worth it when a second user
 appears (Studio linking the verified-play client, `trials/`, without the game; the effects' table for a tool), or as
 part of step 5's owner crates (`sim/effects/` with `sim::SimSession`).
+
+## Step 5 design
+
+Design only (0.16); the build is 0.17 (#1078). Numbers from master 89b404fc3; the scans and timing scripts are not
+part of the repository.
+
+### The measured problem
+
+**Where the edits land.** The three weeks before the design (2026-11-30 to 2026-12-21): 241 commits changed
+`ob-game`'s shipped code (and 267 the harness or the tests, which step 3 already took out). Each edited line of each
+commit is placed by the file it lands in at that commit: inside an `impl Game` block (the glue), in a file that never
+names `Game`, or elsewhere (types and free functions in a file that also has glue). The online client's files
+(`ob-online` since step 1) are left out.
+
+| part | commits | edited lines | in `impl Game` | in `Game`-free files | other |
+|---|---:|---:|---:|---:|---:|
+| `menus/` | 74 | 15,840 | 79% | 5% | 16% |
+| online play (`online_*.rs`) | 72 | 8,611 | 56% | 0% | 43% |
+| `flow/` | 53 | 5,342 | 55% | 1% | 44% |
+| `enh/` | 38 | 5,460 | 30% | 0% | 69% |
+| `shell/` | 37 | 5,111 | 23% | 20% | 55% |
+| `input/` | 34 | 5,657 | 62% | 19% | 19% |
+| `render/` | 30 | 9,249 | 15% | 45% | 40% |
+| `sim/` | 25 | 1,975 | 12% | 72% | 2% |
+| `audio/` | 25 | 3,015 | 84% | 2% | 13% |
+| `garage/` | 18 | 2,919 | 37% | 54% | 9% |
+| `loads/` | 16 | 2,391 | 59% | 30% | 12% |
+| `trials/` | 16 | 2,945 | 52% | 40% | 8% |
+| `shops/`, `career_glue/`, `update/`, `hud/`, `ui/`, `dyno/` | 8–22 each | 8,821 | 89% | 7% | 4% |
+| all shipped `ob-game` | 241 | 79,920 | **54%** | 17% | 28% |
+
+**What an edit costs today.** One file changed (an exported `#[unsafe(no_mangle)]` function appended, as in "Build
+times"), then `cargo build --profile gate --features dev-harness --bin game`; wall and CPU seconds (user + system of
+cargo and its compilers), median of 3 after one untimed run, and the `--timings` unit times of `ob-game`, `ob-game-dev`
+and the `game` program's link. The machine was very busy (1-minute load 45–90, other units' builds and gates), so the
+wall times are high and spread; the CPU seconds are the steadier measure.
+
+| file changed | wall | CPU | `ob-game` | `ob-game-dev` | link | load |
+|---|---:|---:|---:|---:|---:|---|
+| `render/frame/mod.rs` (render glue) | 23.3 | 40.3 | 21.4 | 5.8 | 1.7 | 50–62 |
+| `sim/effects/mod.rs` (sim) | 28.4 | 42.0 | 23.4 | 7.6 | 2.0 | 49–59 |
+| `flow/race_setup.rs` (flow) | 26.9 | 41.2 | 24.2 | 4.3 | 1.8 | 50–60 |
+| `menus/model.rs` (menus) | 23.4 | 41.8 | 21.8 | 6.7 | 1.1 | 46–59 |
+| `state.rs` (`Game`) | 34.2 | 38.6 | 32.3 | 4.9 | 1.5 | 45–63 |
+| `crates/ob-online/src/net.rs` (a crate below `ob-game`) | 12.8 | **6.4** | 6.5 | 5.4 | 1.3 | 47–78 |
+| *with `codegen-units = 256` for `ob-game` and `ob-game-dev`:* | | | | | | |
+| `flow/race_setup.rs` | 25.5 | **13.2** | 22.3 | 5.0 | 2.6 | 60–90 |
+| `render/frame/mod.rs` | 30.5 | **13.5** | 27.1 | 8.7 | 1.9 | 62–90 |
+| `state.rs` | 37.6 | 28.5 | 34.3 | 7.7 | 2.1 | 67–79 |
+
+Three facts follow:
+
+- **The crate is the unit, not the area.** Every body edit in `ob-game` costs about 41 CPU s, whatever part it is in:
+  the likely reason (inferred from the next row and the codegen-units row, not profiled) is that rustc re-optimizes the
+  whole codegen unit that holds the change, and with the gate profile's 16 units that is a sixteenth of 55,000 lines.
+- **A crate below `ob-game` is cheap.** A body edit in `ob-online` (2,800 lines) costs 6.4 CPU s: `ob-online` itself,
+  then `ob-game` and `ob-game-dev` reuse their incremental caches almost whole (the items they use did not change).
+  This corrects "When the leaves are worth a crate" above: a dependency's body edit does not rebuild `ob-game` "just as
+  much". A changed signature or public type costs more.
+- **Smaller codegen units do most of it for every edit.** `codegen-units = 256` on the two game crates alone cuts a
+  glue edit from about 41 to 13 CPU s, with no code moved (an edit in `state.rs` gains less, 39 → 29, as more of the
+  crate depends on `Game`). It changes only how the gate and agents' builds are cut into units, not the shipped build
+  (`profile.release`: thin LTO, one unit). The wall times at this load do not show it; the quiet-machine wall time is
+  the first thing sub-step 5.0 measures.
+
+### What can move
+
+`ob-game` has 939 methods in `impl Game` blocks (157 files). By the fields of `Game` each one reads (`self.<field>`)
+and the `Game` methods it calls:
+
+| owner (fields) | only it | it + read-only context¹ | crosses owners | its module's code outside `impl Game` |
+|---|---:|---:|---:|---|
+| `SimSession` (`sim`) | 7 | 19 | 143 | `sim/` 1,191 of 1,388 lines |
+| `RenderState`, `Visuals` (`render`, `visuals`) | 2 | 0 | 37 | `render/` 6,297 of 7,602 |
+| `Pacing`, `Interp` (`pacing`, `interp`) | 4 | 0 | 56 | `shell/` 2,967 of 4,092 |
+| `Loads` (`loads`) | 3 | 2 | 29 | `loads/` 891 of 2,242 |
+| `GarageFe` (`garage_fe`) | 0 | 1 | 16 | `garage/` 1,679 of 2,710 |
+| `HudState` (`hud_state`) | 0 | 0 | 12 | `hud/` 40 of 552 |
+| `RaceFlow`, `Scenes` (`race_flow`, `scenes`) | 3 | 5 | 51 | `flow/` 793 of 3,309 |
+| `FeState`, `QuickRaceState` (`fe`, `quick`) | 4 | 1 | 64 | `menus/` 1,869 of 10,530 |
+| `SaveFlow` (`save_flow`) | 2 | 2 | 24 | (in `menus/`) |
+| `ShopState` (`shop`) | 2 | 4 | 46 | `shops/` 137 of 3,017 |
+| `DynoTuning` (`dyno`) | 0 | 2 | 37 | `dyno/` 80 of 537 |
+| `CareerWorld`, `Showcase` (`career_world`, `showcase`) | 0 | 6 | 44 | `career_glue/` 155 of 1,152 |
+| none of these (`platform`, `audio`, `online_play` … or only other methods) | | | 549 | |
+
+¹ `game_data`, `settings`, `mode`, `profile`, `rng`. A method counts once per owner it touches.
+
+- **The glue cannot move.** Only 27 methods take a single owner, 42 more with read-only context; the other 870 cross
+  owners or call other `Game` methods. Those calls make one cycle: 18 of the 21 parts call each other's `Game`
+  methods (`menus` → `shops` 77 calls, → `flow` 36, → `dyno` 34; `flow` → `menus` 24, → `sim` 18 …), so the glue
+  can neither go below `Game` nor be layered above it as extension traits. It stays in `ob-game`.
+- **What moves is the code beside the glue.** The owners' fields are almost all library types (`ob_sim`, `ob_world`,
+  `ob_assets`, `ob_render`, `ob_menus`) plus a few of the game's own (`DriveView`, `KeptExtras`, `WarmedFor`,
+  `GarageScene`, `GarageAhead`, `Waits`, `TickSettings`, `Mode`, `Menu`). Most files that define them have exactly one
+  `impl Game` block: the file splits, its types, inherent impls and free functions move, its `impl Game` block stays
+  in `ob-game` at the same module path.
+- **Where that pays:** `render/`, `sim/`, `garage/`, `shell/`, `loads/`, `trials/` (their edits are 15–59% glue).
+  `menus/`, `shops/`, `audio/`, `career_glue/`, `update/`, `hud/`, `ui/`, `dyno/` are 79–95% glue: a crate for their
+  owner structs would carry almost none of their edits.
+
+### Crates: one per cycle, not one per owner
+
+The owners that pay name each other (`RenderState` holds `loads::kept::KeptExtras`, `loads::warm::WarmedFor` and
+`garage::GarageScene`; `Loads` holds `garage::ahead::GarageAhead` and `shell::waits::Waits`; `Pacing` holds
+`sim::TickSettings`; the render glue names `Mode` and `Menu` 100 times). A crate per owner would cut every one of
+those edges by hand; three crates, each one cluster, cut only the edges to the glue. In `crate-layers.txt`, between
+`ob-online` and `ob-game`, bottom to top:
+
+1. **`ob-game-model`: the game's shared state types.** `menus/model.rs` (`Mode`, `Menu`, `MenuKind`, `AfterSave`,
+   `McAct`, `StatusMenu`, `LotDeal`), the state types `Menu` holds (`LanOnline`, `OnlineServer`, `MovieScreen`,
+   `PerfPending`, `Reward`, `Trials` with `trials/net.rs` and `trials/config.rs`, `Showcase` with `CoverShot`) and what
+   their fields need, found by the compiler; `HudState`; the `Game`-free half of `dev_hooks.rs` (the rain clock
+   override, `unit_tests`, `SHOT_RAIN_CLOCK`). About 2,000–3,000 lines. Its own payoff is small (the trials client's
+   edits); it is the floor the other two need.
+2. **`ob-game-sim`: the simulation's session.** `SimSession` and `sim/` (`effects/`, `drive/`, `event_camera.rs`,
+   `tick_settings.rs`, `rng.rs`'s non-glue part), `DriveView` (`render/drive_view.rs`: the drive's view state, which
+   `SimSession` holds). About 1,300 lines. Edges out: `dev_hooks::rain_clock_override` (in `ob-game-model`),
+   `Mode`/`Menu` in `event_camera.rs` (in `ob-game-model`), `enh::photo_open` and `flow::difficulty` (if they name
+   no `Game` they move here; if they do, the caller gets the value passed in). Layering rule 4 and the determinism
+   scope (`sim`) then hold for a whole crate.
+3. **`ob-game-frame`: the frame's state and the code that draws it.** `RenderState`, `Keyed`, `Visuals` and the
+   rest of `render/` outside `impl Game` (`native/`, `enh/`, `frame/`, `cars_ahead.rs`, `streak.rs`, `clocks.rs`,
+   `snapshot.rs`); `GarageFe` and `garage/` (`scene.rs`, `draw.rs`, `rig.rs`, `ahead.rs`, `request.rs`); `Loads` and
+   `loads/` (`kept.rs`, `warm.rs`, `preload.rs`, `loading_screen.rs`, `cache.rs`); `Pacing`, `Interp` and the
+   `Game`-free `shell/` (`cadence.rs`, `waits.rs`, `probe.rs`, `oom.rs`, the window's surface helpers). About
+   11,000–12,000 lines. Edges out, by the scan of the non-glue code: `enh` (`GhostCar`, `Photo`, `photo_open`),
+   `online_presence` (`RemoteCars`, `online_on`), `flow` (`MOVIE_TEXTURE`, `Reward`), `input` (`FORCE_FEEDBACK`),
+   `shell::window` (`WindowState`, `configure_surface`, `hdr_frame`, `ACQUIRE_STALL_S`), `hud` (`hud_textures`). Each
+   defining file has one `impl Game` block: the type, constant or `Game`-free function moves down with the cluster
+   (or into `ob-game-model` when the glue's types need it too); a function that takes `Game` stays, and the moved
+   caller gets its result passed in.
+
+How a cycle is broken, in this order of preference: (1) the type or constant moves down (data has no behaviour to
+untangle); (2) the value is passed in, computed by the caller at the same point it was computed before; (3) a trait in
+the lower crate that `Game` implements, only where a moved function must call back into the glue in the middle of its
+work (none found yet). No events or queues: they would change the order things happen in.
+
+`ob-game` keeps `Game`, `Game::new`, every `impl Game` block, `menus/`, `flow/`, `shops/`, `career_glue/`, `dyno/`,
+`update/`, `ui/`, `audio/`, `input/`, `enh/` (glue), online play, `car_build.rs`, `effects_glue.rs`, the hook table and
+`startup`/`cli`/`window`'s event loop: about 40,000 of its 55,600 lines.
+
+### Order and sizes
+
+Each sub-step is one branch and one unit, merged after its own gate, with the tree green in between. Sizes at the
+project's pace (5–10 agent hours a unit):
+
+| sub-step | what | size | why here |
+|---|---|---:|---|
+| 5.0 | `[profile.gate.package.ob-game]` and `ob-game-dev`: `codegen-units = 256`; the same for the agents' `--release` builds through their own build settings (`fastbuild.env`; the shipped `profile.release` stays); measure the edit loop on a quiet machine and the gate's test step against master | 2 h | every edit 41 → 13 CPU s, no code moved; the base the other gains are measured against |
+| 5a | `ob-game-model` | 7–9 h | the floor for 5b and 5c; the type cycles found and cut once |
+| 5b | `ob-game-sim` | 5–6 h | the smallest real move: proves the file split, the glob cleanup, the tests' paths and the check lists on 1,300 lines |
+| 5c | `ob-game-frame` part 1: `render/` (`native/`, `enh/`, `state.rs`, `visuals.rs`, `cars_ahead.rs`, `streak.rs`, `clocks.rs`) with `loads/kept.rs`, `loads/warm.rs`, `garage/scene.rs` (what `RenderState` holds) | 8–10 h | the most edited non-glue code (render: 7,900 edited lines in three weeks) |
+| 5d | `ob-game-frame` part 2: `render/frame/`, `render/snapshot.rs`, the rest of `garage/` and `loads/`, `Pacing`/`Interp` and `shell/`'s non-glue files | 8–10 h | the rest of the cluster; after it the frame's code is one crate |
+
+About 30–37 agent hours in all, four units after 5.0. 5a, 5b and 5c each depend on the one before; 5d on 5c. 5.0 is
+independent and goes first, so every later before/after is measured with it in place.
+
+### Expected gain and where it stops
+
+| | an edit in moved code | an edit in the glue | share of edited lines that gets cheaper |
+|---|---:|---:|---:|
+| today | 41 CPU s | 41 CPU s | — |
+| after 5.0 | 13 | 13 | 100% (3×) |
+| after 5a | about 6–7 (`ob-online`'s 6.4 as the model) | about 13 | about 2% (trials' client, the model types) |
+| after 5b | about 6 | about 13 | about 4% |
+| after 5c | about 7–8 (a larger crate of its own) | about 12 | about 14% |
+| after 5d | about 7–8 | about 12 | about 20% |
+
+The moved code's cost is `ob-online`'s measured 6.4 CPU s (its own compile, `ob-game` and `ob-game-dev` reusing
+their caches, the link) plus its own compile's growth with size; the glue's gets slightly cheaper as `ob-game` loses
+a quarter of its lines. Each sub-step measures both with this page's commands and adds its row.
+
+**Where it stops paying:** after 5d. About 80% of the edited lines are in the glue or in parts that are 80–95% glue;
+another crate would carry only their few types. Making the glue cheaper again needs a different shape of code (the
+glue's methods turned into functions over the owners they use, which is a rewrite of the cycle), not a split; with
+5.0 in place a glue edit is about 13 CPU s, and the next lever for it, if one is wanted, is the rest of the loop
+(`ob-game-dev`'s 5 s rebuild on every `ob-game` change in a `dev-harness` build; a plain `--bin game` build skips it).
+
+### Rules for every sub-step
+
+- **No logic edits.** Allowed: moving items between files and crates; splitting a file into its moved part and its
+  `impl Game` glue (the glue keeps the old module path in `ob-game`); paths (`crate::x` → `ob_game_frame::x`);
+  visibility (`pub(crate)` → `pub`, only on the compiler's list); explicit imports instead of globs; a value passed in
+  that the moved code read through `Game` before, computed at the same point. Not allowed: changing a body beyond
+  paths, turning `impl Game` methods into owner methods, reordering, events or queues.
+- **Original byte-identical at 30/60/120/200 fps.** The gate (extreme: parity, shots, saves, the rate tests) proves it
+  for each sub-step; perfgate's numbers must stay within noise (moved small functions lose cross-crate inlining in the
+  gate profile, which has no LTO; the shipped build has thin LTO; if perfgate flags one, `#[inline]` on it).
+- **The glob cleanup.** `ob-game`'s root has 39 imports of its own modules (most of them globs) and 193 of its
+  files read the root with `use crate::*`. A
+  root glob of a moved module is removed (re-exporting it from the new crate would be a shim, `reexports.sh` rule 1);
+  the `ob-game` files that used its names import them by path (`use ob_game_frame::render::native::fog::FogPass;`).
+  The new crates have no `use crate::*` and no root globs: each moved file imports what it names. The import lists come
+  from the compiler (remove the glob, build, apply rustc's "consider importing" suggestions with a script; the
+  ambiguous ones by hand). `ob-game`'s own globs of modules that stay are left as they are.
+- **The tests.** The owner crates have no test build (`[lib] test = false`, as `ob-game`): their files' unit tests
+  stay in `ob-game-dev`'s `src/tests/unit/` at the same paths and read `ob_game_frame::…::*` instead of
+  `ob_game::…::*`. `ob-game-dev` depends on the new crates; its root imports their modules by name where a moved
+  module's name would otherwise resolve to `ob-game`'s glue module of the same name. Paths in the tests change by the
+  compiler's list; no test's body changes. The same tests run before and after (names mapped one to one, as in step 4).
+- **The `dev-harness` and `test-hooks` features** of the new crates mirror `ob-game`'s (the game package's features
+  turn them on); `cfg(feature = "test-hooks")` arms move with their files.
+- **The check lists, in the sub-step's first commit** (so a missing entry fails loudly): `crate-layers.txt` (`package`
+  line in order below `ob-game`, `forbid <crate> egui`); `original-readers.txt` (`depends <crate>`); `test_cache.py`
+  (exempt like `ob-game`); `reexports-allow.txt` (the root imports that go are taken off; nothing added);
+  `stray-opens.txt` (paths of moved files that open files); `layering.sh` (rule 3 reads the new crates' sources too;
+  rule 4's `sim/session` path); `checks.sh`'s scoped test features and `scope-parts.txt`; `determinism-scope.txt`
+  and `determinism.sh`'s `MAPS_ROOTS` and `MAPS_PACKAGES` (the `sim` scope moves to `ob-game-sim`);
+  `crate_tests.sh` (the new crates, `--features dev-harness`); `docs/refactor/move-map.tsv` (old file → new file);
+  ARCHITECTURE.md ("Layers", "The game") and this page.
+- **Build ids.** The new crates get none: nothing reads `ob_game::BUILD_ID` (the caches use `ob_assets::BUILD_ID`).
+  If something comes to read it, the crates below it need a `build.rs` with `links` so their sources count.
+- **Conflicts.** The moved folders are among the most edited (`render/frame/mod.rs`: 21 commits in three weeks): the
+  unit rebases on master just before its gate, and open branches that touch moved files get the move map's rows.
+
+### Risks
+
+- The compiler's inventory for `ob-game-model` may pull more than the listed types (a state type's field naming glue
+  types): if a type needs code that names `Game`, it stays and the dependent type stays with it; 5a's first hour is
+  that inventory, and the estimate is redone from it.
+- Cross-crate inlining in the gate profile (above): a measurable frame-time change blocks the merge until it is
+  explained.
+- 5.0 makes the gate's and agents' builds use more, smaller units: a cold build of the two crates may take longer and
+  the test step's run time may move; both are measured before it merges, and 5.0 is reverted alone if the gate's test
+  step gets slower overall.
+- Merge conflicts with parallel work, above.
+
+### Not done
+
+- The glue: no `impl Game` method leaves `ob-game`; none becomes an owner method; no extension traits above `Game`.
+- No crate for `menus/`, `shops/`, `flow/`, `career_glue/`, `dyno/`, `update/`, `ui/`, `audio/`, `input/` or online
+  play: their edits are mostly glue.
+- No crate per owner struct: the clusters above instead.
+- No change to the shipped build's profile.
