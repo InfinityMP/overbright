@@ -339,9 +339,10 @@ pub fn listen_meeting_q(
 /// Makes a game's server endpoint (any of the `listen*` above but the meeting server's) also answer verified play
 /// on the same socket (#991): a connection whose handshake picked [`ob_net_proto::verified::VERIFIED_ALPN`] is a
 /// verified-play session, every other one is the game's as before. `identity` must be the one the endpoint was made
-/// with. Connections already open are not touched.
+/// with. Connections already open are not touched. The idle time stays the endpoint's own ([`idle_now`]: a test
+/// process's patience is not dropped back to [`IDLE_TIMEOUT`] here).
 pub fn answer_verified_too(ep: &quinn::Endpoint, identity: &ServerIdentity) -> Result<(), NetError> {
-    ep.set_server_config(Some(server_config(identity, tls::Service::GameAndVerified, IDLE_TIMEOUT)?));
+    ep.set_server_config(Some(server_config(identity, tls::Service::GameAndVerified, idle_now())?));
     Ok(())
 }
 

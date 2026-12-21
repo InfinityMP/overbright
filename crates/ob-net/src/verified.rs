@@ -151,14 +151,17 @@ fn no_common_protocol(e: &quinn::ConnectionError) -> bool {
 }
 
 /// Connects to the verified-play server at `addr` (with `pin`, only the certificate with that fingerprint is
-/// accepted), says hello and reads its challenge. Call it inside a tokio runtime.
+/// accepted), says hello and reads its challenge. Call it inside a tokio runtime. The connection's QUIC idle time is
+/// [`crate::IDLE_TIMEOUT`], or a test process's own ([`crate::set_test_idle`]): QUIC takes the shorter of the two ends'
+/// idle times, so a test that gives its server patience must give its clients the same or a stall of its process still
+/// ends their connections.
 pub async fn connect(
     addr: SocketAddr,
     pin: Option<[u8; crate::FINGERPRINT_LEN]>,
     link: Option<LinkProfile>,
     wait: Duration,
 ) -> Result<VpConnection, VpError> {
-    connect_idle(addr, pin, link, wait, crate::IDLE_TIMEOUT).await
+    connect_idle(addr, pin, link, wait, crate::idle_now()).await
 }
 
 /// [`connect`] with the connection's QUIC idle time set to `idle` (tests that run both ends in one process on a machine
@@ -239,7 +242,11 @@ impl VpConnection {
     /// Sends one message.
     pub async fn send(&mut self, m: &VpUp) -> Result<(), VpError> {
         let f = encode_control(m).map_err(|_| VpError::Protocol("message too long"))?;
-        self.send.write_all(&f).await.map_err(|e| NetError::Connect(e.to_string()))?;
+        self.send.write_all(&f).await.map_err(|e| match e {
+            // The reason the connection ended (timed out, closed by the server and its code, reset), not only that it did.
+            quinn::WriteError::ConnectionLost(why) => NetError::Connect(format!("connection lost: {why}")),
+            e => NetError::Connect(e.to_string()),
+        })?;
         Ok(())
     }
 
