@@ -58,6 +58,8 @@ impl CarTable {
 pub struct Moderation {
     pub bans: Vec<String>,
     pub kicks: Vec<String>,
+    /// The line (from 1) each of `bans` is on, in the same order: the admin's lists name it (#1079).
+    pub ban_lines: Vec<u32>,
 }
 
 /// True for a fingerprint as the logs write it: four groups of four hex digits.
@@ -79,7 +81,8 @@ impl Moderation {
             }
             let mut words = line.split_whitespace();
             let first = words.next().unwrap_or_default().to_ascii_lowercase();
-            let (list, fp) = if first == "kick" {
+            let kick = first == "kick";
+            let (list, fp) = if kick {
                 (&mut m.kicks, words.next().unwrap_or_default().to_ascii_lowercase())
             } else {
                 (&mut m.bans, first)
@@ -92,6 +95,9 @@ impl Moderation {
             }
             if !list.contains(&fp) {
                 list.push(fp);
+                if !kick {
+                    m.ban_lines.push(i as u32 + 1);
+                }
             }
         }
         Ok(m)
@@ -122,10 +128,12 @@ pub fn parse_name_filter(text: &str) -> Vec<String> {
 pub(crate) struct Mod {
     /// Banned keys by fingerprint (the config's and the file's).
     bans: HashSet<String>,
+    /// The ban file's bans and their lines, as last read (the admin's lists, #1079).
+    pub(crate) file_bans: Vec<(String, u32)>,
     /// The file's kick lines at its last read: a kick acts once, when its line is new.
     kicks_seen: HashSet<String>,
     /// Keys the operator kicked: barred from the whole server until then.
-    barred: HashMap<String, u64>,
+    pub(crate) barred: HashMap<String, u64>,
     /// Names (lower case) and keys (`key:` and the fingerprint) barred from the shared world for flags, until then.
     world_barred: HashMap<String, u64>,
 }
@@ -151,6 +159,9 @@ impl Hub {
             self.moderation.barred.insert(fp.clone(), now.saturating_add(self.cfg.kick_bar_us));
         }
         self.moderation.kicks_seen = kicks;
+        self.moderation.file_bans = m.bans.iter().cloned().zip(m.ban_lines.iter().copied()).collect();
+        // A reload is one of the times the admin's timed bans and mutes are checked for their end (#1079).
+        self.admin_expire(now);
         log::info!("moderation: {} banned keys", self.moderation.bans.len());
         let proven: Vec<(ConnId, [u8; 32])> = self.conns.iter().filter_map(|(&c, x)| x.key.map(|k| (c, k))).collect();
         for (cid, key) in proven {
@@ -169,6 +180,11 @@ impl Hub {
         let fp = ob_net::player_key::fingerprint_of(key).to_ascii_lowercase();
         if self.moderation.bans.contains(&fp) {
             log::info!("moderation: banned key {fp} removed");
+            self.kick(cid, KickReason::Banned, now);
+            return true;
+        }
+        if self.admin_server_banned(key, now) {
+            log::info!("moderation: key {fp} under an admin's ban removed");
             self.kick(cid, KickReason::Banned, now);
             return true;
         }
@@ -326,6 +342,7 @@ mod tests {
         .unwrap();
         assert_eq!(m.bans, ["0123-4567-89ab-cdef"]);
         assert_eq!(m.kicks, ["1111-2222-3333-4444"]);
+        assert_eq!(m.ban_lines, [3], "the line of each ban, the repeat not counted");
         assert!(Moderation::parse("\nkick\n").unwrap_err().starts_with("line 2:"));
         assert!(Moderation::parse("0123-4567-89ab\n").unwrap_err().starts_with("line 1:"));
         assert!(Moderation::parse("ban 0123-4567-89ab-cdef\n").is_err());

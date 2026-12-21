@@ -34,6 +34,10 @@ impl Hub {
 
     fn muted(&self, room: &str, pid: u32) -> bool {
         let Some(r) = self.rooms.get(room) else { return false };
+        // An operator's mute (#1079) holds in every room and shows there as the host's does.
+        if self.admin_muted(pid) {
+            return true;
+        }
         let key = self.chat_key_of(pid);
         r.muted.iter().any(|(p, k)| *p == pid || (k.is_some() && *k == key))
     }
@@ -43,6 +47,9 @@ impl Hub {
     }
 
     fn banned(&self, key: &[u8; 32]) -> bool {
+        if self.admin_chat_banned(key) {
+            return true;
+        }
         if self.cfg.chat_bans.is_empty() {
             return false;
         }
@@ -155,6 +162,8 @@ impl Hub {
             if self.banned(&k) {
                 log::info!("chat: a banned key ({}) tried to chat in the world", ob_net::player_key::fingerprint_of(&k));
                 Some(ChatRefusal::Banned)
+            } else if self.admin_muted(pid) {
+                Some(ChatRefusal::Muted)
             } else if !instance_ok {
                 Some(ChatRefusal::TooFast)
             } else if !self.players.get_mut(&pid).is_some_and(|p| p.chat.take(now)) {

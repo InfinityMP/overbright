@@ -140,7 +140,10 @@ fn usage() -> ! {
          --world-key-wait SECS  with --world: how long a player has to prove its key after entering (default 10; 0: no key needed,\n                     and then no ban by key holds in the world)\n  \
          --ban FP           remove the key with this fingerprint from the server (rooms, games, world) whenever it proves itself;\n                     repeat for more\n  \
          --ban-file FILE    the ban file: a line 'FINGERPRINT [note]' bans a key, 'kick FINGERPRINT [note]' takes it off the server\n                     once and bars it for 10 minutes; # comments. Read again within seconds of every change\n  \
-         --name-filter FILE  words a player name may not contain, one per line (case, spaces and punctuation ignored)"
+         --name-filter FILE  words a player name may not contain, one per line (case, spaces and punctuation ignored)\n  \
+         --admin-state FILE  the admin's own bans, mutes and cases, written by the server (default moderation.json beside\n                     --identity; off: kept in memory). A file that does not read stops the start\n  \
+         --admin-audit FILE  the admin's audit log, one file a month (default admin-audit.jsonl beside the state file)\n  \
+         --admin-undo-minutes N, --admin-actions-per-minute N, --admin-actions-per-hour N  the undo window (default 10) and\n                     the admin's action limits (10 a minute per operator after a burst of 10; 120 an hour in all)"
     );
     std::process::exit(2)
 }
@@ -188,6 +191,11 @@ fn main() {
     let mut code_file: Option<std::path::PathBuf> = None;
     // A standalone server closes connections that stay silent (a game that hosts does not, ServerConfig's default).
     let mut cfg = ServerConfig { idle_timeout_us: DEFAULT_IDLE_TIMEOUT_US, ..ServerConfig::default() };
+    // The admin's moderation state (#1079): `--admin-state FILE` (`off`: in memory), else moderation.json beside the
+    // identity file.
+    let mut admin = ob_server::admin::AdminConfig::default();
+    let mut admin_state: Option<String> = None;
+    let mut admin_audit: Option<std::path::PathBuf> = None;
     let mut game_dir: Option<std::path::PathBuf> = std::env::var_os("OVERBRIGHT_SERVER_GAME_DIR").filter(|v| !v.is_empty()).map(Into::into);
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "sandbox-check") {
@@ -353,8 +361,11 @@ fn main() {
                 }
                 cfg.chat_bans.push(fp);
             }
-            "--chat-ban-file" => match ob_server::config::read_ban_file(std::path::Path::new(&val())) {
-                Ok(list) => cfg.chat_bans.extend(list),
+            "--chat-ban-file" => match ob_server::config::read_ban_file_lines(std::path::Path::new(&val())) {
+                Ok(list) => {
+                    cfg.chat_bans.extend(list.iter().map(|(fp, _)| fp.clone()));
+                    cfg.chat_ban_lines.extend(list);
+                }
                 Err(e) => {
                     eprintln!("ob-server: {e}");
                     std::process::exit(2);
@@ -406,6 +417,13 @@ fn main() {
                     }
                 }
             }
+            "--admin-state" => admin_state = Some(val()),
+            "--admin-audit" => admin_audit = Some(val().into()),
+            "--admin-undo-minutes" => {
+                admin.undo_secs = val().parse::<u32>().ok().filter(|n| (1..=1440).contains(n)).unwrap_or_else(|| usage()) * 60
+            }
+            "--admin-actions-per-minute" => admin.actions_per_minute = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--admin-actions-per-hour" => admin.actions_per_hour = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--name-filter" => {
                 let path = val();
                 match std::fs::read_to_string(&path) {
@@ -485,6 +503,43 @@ fn main() {
     }
     server.config = cfg;
     server.accept_long_codes = long_codes;
+    admin.state = match admin_state.as_deref() {
+        Some("off") => None,
+        Some(p) => Some(p.into()),
+        None => identity.as_ref().map(|i| i.with_file_name("moderation.json")),
+    };
+    // The audit log every action writes first (default admin-audit.jsonl beside the state file); without one every
+    // action is refused, and the server says so once here.
+    let audit_base = admin_audit.or_else(|| admin.state.as_ref().map(|s| s.with_file_name("admin-audit.jsonl")));
+    let audit = match audit_base.as_deref().map(ob_server::admin::audit::AuditLog::open) {
+        Some(Ok(log)) => Some(log),
+        Some(Err(e)) => {
+            eprintln!("ob-server: {e}");
+            std::process::exit(1);
+        }
+        None => {
+            println!("admin: no audit log (give --identity or --admin-state): moderation actions are refused");
+            None
+        }
+    };
+    // A state file that does not read stops the start (never a silent empty list).
+    match ob_server::admin::Admin::open(admin) {
+        Ok(a) => {
+            let a = match audit {
+                Some(log) => a.with_audit(Box::new(log)),
+                None => a,
+            };
+            let a = match store.as_ref().filter(|_| beside) {
+                Some(s) => a.with_rankings(Box::new(ob_server::admin::StoreRankings { path: s.clone() })),
+                None => a,
+            };
+            server.admin = Some(a);
+        }
+        Err(e) => {
+            eprintln!("ob-server: {e}");
+            std::process::exit(1);
+        }
+    }
     if let Some(p) = identity {
         match ob_net::ServerIdentity::load_or_create(&p) {
             Ok(i) => {
