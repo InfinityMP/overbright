@@ -23,6 +23,10 @@ ob-map = { path = "../ob-map" }
 ob-studio = { path = "../ob-studio" }
 # The Data page's record views (the Dyno) read and write the record overlay files.
 ob-asset-format = { path = "../ob-asset-format" }
+# Studio's Live page (#1079): the admin protocol's client (a server's socket or an ssh tunnel, in a thread of its own)
+# and its types.
+ob-admin = { path = "../ob-admin" }
+ob-net-proto = { path = "../ob-net-proto" }
 # The look shared with the launcher (colour tokens, type, lamps, legends).
 ob-look = { path = "../ob-look" }
 anyhow.workspace = true

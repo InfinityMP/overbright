@@ -189,6 +189,7 @@ impl Studio {
             Workspace::Extensions if a == Area::View => _ = self.extensions.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Automation if a == Area::View => _ = self.automation.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Cars if a == Area::View => _ = self.cars.step_focus(if end { 1000 } else { -1000 }),
+            Workspace::Live if a == Area::View => _ = self.live.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Career if a == Area::View => _ = self.career.vertical(if end { 1000 } else { -1000 }),
             Workspace::Saves if a == Area::View => _ = self.saves.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Looks if a == Area::View => {
@@ -251,6 +252,7 @@ impl Studio {
             Workspace::Extensions => self.extensions.step_focus(d),
             Workspace::Automation => self.automation.step_focus(d),
             Workspace::Cars => self.cars.step_focus(d),
+            Workspace::Live => self.live.step_focus(d),
             Workspace::Career => self.career.vertical(d),
             Workspace::Saves => self.saves.step_focus(d),
             Workspace::Settings => self.settings.step_focus(d),

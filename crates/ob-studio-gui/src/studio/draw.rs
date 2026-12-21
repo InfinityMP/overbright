@@ -432,6 +432,15 @@ pub fn rail_icon(p: &Painter, w: Workspace, c: Pos2, col: Color32) {
             p.line_segment([c + vec2(-4.0, -6.0), c + vec2(-1.0, -6.0)], s);
             p.line_segment([c + vec2(5.0, 1.0), c + vec2(8.0, 1.0)], s);
         }
+        Workspace::Live => {
+            // A lamp with a signal arc beside a short list: a server being watched.
+            p.circle_filled(c + vec2(-6.0, -5.0), 2.2, s.color);
+            p.add(Shape::line(vec![c + vec2(-1.0, -9.0), c + vec2(3.0, -5.0), c + vec2(-1.0, -1.0)], s));
+            p.add(Shape::line(vec![c + vec2(3.0, -11.0), c + vec2(9.0, -5.0), c + vec2(3.0, 1.0)], s));
+            for y in [4.0, 8.0] {
+                p.line_segment([c + vec2(-9.0, y), c + vec2(9.0, y)], s);
+            }
+        }
         Workspace::Mod => {
             let top = [c + vec2(0.0, -9.0), c + vec2(8.0, -4.5), c + vec2(0.0, 0.0), c + vec2(-8.0, -4.5)];
             p.add(Shape::closed_line(top.to_vec(), s));
