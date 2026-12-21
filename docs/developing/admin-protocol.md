@@ -31,7 +31,7 @@ admin protocol changes neither: a kicked or banned player sees the room protocol
 
 | Version | Built in | ALPN | Digest of the vectors |
 |---|---|---|---|
-| 1 | 0.16 | `overbright-admin/1` | sha256:c485465151f13970d22fbc5c82759f5e3e0604c6a2dc0b43b22b144e9f18df33 |
+| 1 | 0.16 | `overbright-admin/1` | sha256:74fad8ec263b2899266b330b3a5b136487b01b08cfa46343f752956e2b21ad5a |
 
 The row above is the table the test reads: a row starts with `| <version> |` and carries `sha256:` and the digest of
 the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian and its bytes,
@@ -332,6 +332,7 @@ Shared types:
 | 16 | `NoSuchCase` | no case of that number |
 | 17 | `NoReports` | the server takes no chat reports |
 | 18 | `AuditFailing` | the action did not reach the audit log, so the server changed nothing |
+| 19 | `Invalid { field: BadField }` | a value of the request is out of range; the session stays open and nothing changed. `BadField`: `Length` (0, a mute or ban shorter than 60 s), `Page` (1), `Reason` (2), `Text` (3), `Topics` (4). A mute over 30 days or a ban over 366 days is `TooLong` with the longest allowed instead |
 
 `AdminRefusal::words` words each for a person (the CLI's stderr, Studio's status line), for example "This entry is in
 your ban file, line 12; remove it there."
@@ -717,6 +718,7 @@ admin_spec -- --nocapture` prints them; the test reads this table.
 | `refused-no-such-case` | `01010910` |
 | `refused-no-reports` | `01010911` |
 | `refused-audit-failing` | `01010912` |
+| `refused-invalid-length` | `0101091300` |
 | `down-status` | `0201a03806302e31362e30061740190402010b02a8c002f0840e03000084079c18026001788407808080800401020101030105000100` |
 | `down-sessions` | `03020202010c0c446f636b7320737072696e74060802010101dd24f00103000200000000a038` |
 | `down-players` | `040301012a98f28d9ea934030552616365720107070707070707070707070707070707070707070707070707070707070707070113303132332d343536372d383961622d6364656601010c01301f030100` |

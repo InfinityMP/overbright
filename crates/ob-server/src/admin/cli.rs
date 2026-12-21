@@ -38,7 +38,7 @@ ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remo
   The socket by default: $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock (--port N, default 27020), else the service's
   /run/ob-server/admin.sock. --ssh starts `ssh -N -L` itself; ssh does the authentication.
   --remote signs in with an operator key over the server's own port (its admin-remote must be on and the key in its
-  admin-keys): --pin is the server's fingerprint (its long code's 32 hex digits); --key the key file, by default the
+  admin-keys): --pin is the server's fingerprint (the 'admin pin:' line of its start and --check-config); --key the key file, by default the
   only one in ~/.config/overbright/operator-keys.
   Exit codes: 0 done, 2 refused, 1 could not connect.
 ";

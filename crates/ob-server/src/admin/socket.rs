@@ -138,6 +138,44 @@ pub fn role_for(peer: &Peer, server_uid: u32, group: Option<u32>, watch_group: O
     member(watch_group).then_some(Role::Watch)
 }
 
+/// Why an existing folder (made by somebody else: the operator, systemd) does not fit the groups in `cfg`, in words that
+/// say what to set; None when it fits. The server changes only a folder it made itself. `mode` and `gid` are the
+/// folder's. With `admin-group` the folder must belong to that group and let it in (the group's execute bit);
+/// with `admin-watch-group` everybody must be let in (others' execute bit). Without a group nothing is needed.
+pub fn fit_problem(cfg: &SocketConfig, dir: &Path, mode: u32, gid: u32) -> Option<String> {
+    let (fmode, _, want_gid) = cfg.modes();
+    let mut problems = Vec::new();
+    let mut fix = Vec::new();
+    let mut mode_bad = false;
+    if let (Some(g), Some(group)) = (want_gid, &cfg.group) {
+        if gid != g {
+            problems.push(format!("its group is gid {gid}, not {} (gid {g})", group.name));
+            fix.push(format!("chgrp {} {}", group.name, dir.display()));
+        }
+        if mode & 0o010 == 0 {
+            problems.push(format!("its group may not enter it (mode {:o})", mode & 0o7777));
+            mode_bad = true;
+        }
+    }
+    if cfg.watch_group.is_some() && mode & 0o001 == 0 {
+        problems.push(format!("other users may not enter it (mode {:o}), which admin-watch-group needs", mode & 0o7777));
+        mode_bad = true;
+    }
+    if problems.is_empty() {
+        return None;
+    }
+    if mode_bad {
+        fix.push(format!("chmod {fmode:o} {}", dir.display()));
+    }
+    Some(format!(
+        "its folder {} was there before the server and {}; the server changes only a folder it made itself. Set it \
+         yourself ({}), or give admin-socket a folder that does not exist yet",
+        dir.display(),
+        problems.join(" and "),
+        fix.join(" && ")
+    ))
+}
+
 /// What is at the socket's path already (`lstat`): nothing, a socket (its owner), or something else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leftover {
@@ -287,6 +325,17 @@ mod unix {
         FolderFacts { symlink: m.file_type().is_symlink(), dir: m.is_dir(), uid: m.uid(), mode: m.mode() }
     }
 
+    /// The start's check of a folder that already exists (`main`, before anything starts): Err with the words when the
+    /// groups in `cfg` need a mode or group the folder does not have. A folder that is not there yet is fine (the
+    /// server makes it).
+    pub fn check_existing_folder(cfg: &SocketConfig) -> Result<(), String> {
+        let dir = cfg.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        match std::fs::symlink_metadata(dir) {
+            Ok(m) if m.is_dir() => fit_problem(cfg, dir, m.mode(), m.gid()).map_or(Ok(()), Err),
+            _ => Ok(()),
+        }
+    }
+
     /// Makes the folder if missing, checks it, clears a dead socket of the server's own, binds and sets the modes.
     /// The error is the one log line the server says (the game server starts without the socket).
     pub fn open(cfg: &SocketConfig) -> Result<AdminSocket, String> {
@@ -295,9 +344,11 @@ mod unix {
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let me = server_uid();
         let (fmode, smode, gid) = cfg.modes();
+        let mut made = false;
         match std::fs::symlink_metadata(dir) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                made = true;
                 let mut b = std::fs::DirBuilder::new();
                 std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
                 b.create(dir).map_err(|e| place(format!("its folder {} cannot be made: {e}", dir.display())))?;
@@ -314,21 +365,13 @@ mod unix {
         if let Some(why) = folder_problem(&facts(&m), me) {
             return Err(place(format!("its folder {}: {why}", dir.display())));
         }
-        // A folder the server made earlier, or systemd's RuntimeDirectory (0700): given the mode the groups need.
-        if let Some(g) = gid {
-            if m.gid() != g {
-                std::os::unix::fs::chown(dir, None, Some(g)).map_err(|e| {
-                    place(format!(
-                        "its folder cannot be given the admin group (gid {g}): {e}; the server's user must be in it"
-                    ))
-                })?;
+        // A folder that was there before the server started is never changed (its group, its mode): it is checked, and
+        // the start says what to set when it does not fit. Only a folder this call made has been given its group and
+        // mode above.
+        if !made {
+            if let Some(why) = fit_problem(cfg, dir, m.mode(), m.gid()) {
+                return Err(place(why));
             }
-        }
-        // Only the bits the groups need are added (an existing folder is never opened further than that, nor closed).
-        let mode = m.mode() & 0o7777;
-        if fmode & !mode != 0 {
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode | fmode))
-                .map_err(|e| place(format!("its folder's mode cannot be set: {e}")))?;
         }
         let left = match std::fs::symlink_metadata(path) {
             Ok(m) if m.file_type().is_socket() => Leftover::Socket { uid: m.uid() },

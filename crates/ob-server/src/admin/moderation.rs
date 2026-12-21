@@ -27,6 +27,8 @@ pub struct AdminConfig {
     pub actions_per_minute: u32,
     /// Actions on the whole server in any hour.
     pub actions_per_hour: u32,
+    /// Month files of the audit log kept (`admin-audit-retain-months`, 0 = every file; [`super::audit::DEFAULT_RETAIN_MONTHS`]).
+    pub audit_retain_months: u32,
 }
 
 impl Default for AdminConfig {
@@ -36,6 +38,7 @@ impl Default for AdminConfig {
             undo_secs: DEFAULT_UNDO_SECS,
             actions_per_minute: limits::ACTIONS_PER_MINUTE,
             actions_per_hour: limits::ACTIONS_PER_HOUR,
+            audit_retain_months: super::audit::DEFAULT_RETAIN_MONTHS,
         }
     }
 }

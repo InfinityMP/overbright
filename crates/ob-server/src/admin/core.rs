@@ -220,6 +220,14 @@ impl Hub {
         }
     }
 
+    /// Writes the server's own `start` or `stop` line (actor: the server). The loop calls it for `start` once the writer
+    /// thread runs and for `stop` before it waits for the writer to drain, so the line is the last one written. A log
+    /// that cannot be written is logged; the server starts and stops regardless.
+    pub(crate) fn admin_server_line(&mut self, act: Act, now: u64) {
+        let who = AdminCaller { actor: Actor::Server, role: Role::Owner };
+        self.admin_session_line(&who, act, None, now);
+    }
+
     /// Starts the writer thread (the server's loop, after [`Hub::set_admin`]): from now on audit lines and the state
     /// file are written there, and an action is answered through [`Hub::admin_written`]. None: nothing to write.
     pub(crate) fn admin_start_writer(&mut self) -> Option<tokio::sync::mpsc::UnboundedReceiver<Written>> {
@@ -368,7 +376,7 @@ impl Hub {
         }
         // The transport's decoder has validated it; a request made in-process is held to the same rules.
         if req.validate().is_err() {
-            return AdminStep::Answer(AdminDown::Refused { id, why: AdminRefusal::NotAllowed });
+            return AdminStep::Answer(AdminDown::Refused { id, why: invalid_refusal(&req) });
         }
         match self.admin_answer(who, req, now) {
             Ok(a) => AdminStep::Answer(a),

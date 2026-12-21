@@ -146,6 +146,9 @@ pub struct AuditLog {
     /// The day (since 1970) of the last anchor written.
     anchor_day: Option<u64>,
     anchors: Vec<Anchor>,
+    /// Retention (`admin-audit-retain-months`, 0 = keep every file) and the day (since 1970) of the last prune.
+    retain_months: u32,
+    prune_day: Option<u64>,
     /// Tests: the next write puts this many bytes on disk, then fails as a full disk does.
     #[cfg(test)]
     fault: Option<usize>,
@@ -165,6 +168,8 @@ impl AuditLog {
             failing: false,
             anchor_day: None,
             anchors: Vec::new(),
+            retain_months: 0,
+            prune_day: None,
             #[cfg(test)]
             fault: None,
         }
@@ -231,6 +236,23 @@ impl AuditLog {
             log.emit(head, now_ms() / DAY_MS);
         }
         Ok(log)
+    }
+
+    /// Sets the retention (`admin-audit-retain-months`; 0 keeps every file) and prunes at once (the start); from then on
+    /// [`Audit::tick`] prunes once a day. A prune that fails is logged and tried again the next day: the chain is
+    /// never touched by it (the newest file stays, every kept file is whole, and the chain check starts at the oldest
+    /// kept file's first line).
+    pub fn with_retain(mut self, months: u32, now_ms: u64) -> AuditLog {
+        self.retain_months = months;
+        self.prune_now(now_ms);
+        self
+    }
+
+    fn prune_now(&mut self, now_ms: u64) {
+        self.prune_day = Some(now_ms / DAY_MS);
+        if let Err(e) = self.prune(self.retain_months, now_ms) {
+            log::warn!("admin audit: pruning old month files failed ({e})");
+        }
     }
 
     /// The month files on disk, oldest first.
@@ -511,6 +533,9 @@ impl Audit for AuditLog {
 
     fn tick(&mut self, now_ms: u64) {
         let day = now_ms / DAY_MS;
+        if self.retain_months > 0 && self.prune_day != Some(day) {
+            self.prune_now(now_ms);
+        }
         if self.anchor_day != Some(day) {
             if let Some(head) = self.head() {
                 self.emit(head, day);
@@ -1178,6 +1203,59 @@ mod tests {
         fill(&mut log, 2, JAN);
         fs::rename(&log.segments()[1], d.join("elsewhere")).unwrap();
         assert_eq!(log.verify(&[], JAN).check.broken_at, Some(3));
+    }
+
+    #[test]
+    fn retention_prunes_at_the_start_and_every_day_and_the_chain_still_verifies() {
+        let d = dir("retain");
+        let base = d.join("admin-audit.jsonl");
+        let mut log = AuditLog::open(&base).unwrap();
+        fill(&mut log, 2, NOV);
+        fill(&mut log, 2, DEC);
+        fill(&mut log, 2, JAN);
+        drop(log);
+        // The start with 2 months kept: November's file goes, the rest verifies from its first line.
+        let mut log = AuditLog::open(&base).unwrap().with_retain(2, JAN);
+        let names = |l: &AuditLog| -> Vec<String> {
+            l.segments().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(names(&log), ["admin-audit-2026-12.jsonl", "admin-audit-2027-01.jsonl"]);
+        let v = log.verify(&[], JAN);
+        ok(&v, 6);
+        assert_eq!(v.first_seq, Some(3));
+        // The log goes on appending and anchoring after a prune.
+        log.append(row(JAN + 1000, Act::Mute)).unwrap();
+        ok(&log.verify(&[], JAN), 7);
+        // Tampering inside the kept files is still found, and so are lines cut off the end.
+        let kept = log.segments()[1].clone();
+        let mut l = lines(&kept);
+        l[0] = l[0].replace("Racer", "Other");
+        write_lines(&kept, &l);
+        assert!(log.verify(&[], JAN).check.broken_at.is_some());
+        // The daily tick prunes again once the window has moved on.
+        let d2 = dir("retain-daily");
+        let base2 = d2.join("admin-audit.jsonl");
+        let mut log = AuditLog::open(&base2).unwrap();
+        fill(&mut log, 2, NOV);
+        fill(&mut log, 2, DEC);
+        fill(&mut log, 2, JAN);
+        let mut log = log.with_retain(3, JAN);
+        assert_eq!(names(&log).len(), 3, "three months are kept");
+        // The same day again: nothing to do; the next month's day: November is out of the window.
+        log.tick(JAN + 1000);
+        assert_eq!(names(&log).len(), 3);
+        log.tick(JAN + 40 * DAY_MS);
+        assert_eq!(names(&log), ["admin-audit-2026-12.jsonl", "admin-audit-2027-01.jsonl"]);
+        ok(&log.verify(&[], JAN + 40 * DAY_MS), 6);
+        // 0 keeps everything, whatever the day.
+        let d3 = dir("retain-zero");
+        let base3 = d3.join("admin-audit.jsonl");
+        let mut log = AuditLog::open(&base3).unwrap();
+        fill(&mut log, 1, NOV);
+        fill(&mut log, 1, JAN);
+        let mut log = log.with_retain(0, JAN + 900 * DAY_MS);
+        log.tick(JAN + 1000 * DAY_MS);
+        assert_eq!(names(&log).len(), 2);
     }
 
     #[test]

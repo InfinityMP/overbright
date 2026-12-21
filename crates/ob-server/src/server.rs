@@ -646,6 +646,8 @@ async fn serve(
     // From here the admin's audit lines and state file are written on a thread of their own (#1079): a slow disk holds
     // up only the admin waiting for an answer, never the players. `admin_waiting`: the action whose line is out.
     let mut written_rx = hub.admin_start_writer();
+    // The `start` line of the audit log (after the log is open and the writer runs).
+    hub.admin_server_line(ob_net_proto::admin::Act::Start, now(&origin));
     let mut admin_waiting: Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>> = None;
     if let Some((r, host)) = &seed {
         hub.seed(r, *host, now(&origin));
@@ -850,7 +852,9 @@ async fn serve(
     }
     drop(admin_tx);
     // What is still out with the writer is finished (an action whose line is written is applied and answered), and the
-    // session ends already sent get their close lines. Bounded: a disk that hangs does not hold the stop for long.
+    // session ends already sent get their close lines. The `stop` line goes before the drain (session close lines still follow it).
+    // Bounded: a disk that hangs does not hold the stop for long.
+    hub.admin_server_line(ob_net_proto::admin::Act::Stop, now(&origin));
     if let Some(rx) = written_rx.as_mut() {
         let until = Instant::now() + Duration::from_secs(10);
         loop {

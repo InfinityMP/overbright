@@ -616,3 +616,70 @@ fn live_keeps_a_snapshot_and_answers_requests_on_a_channel() {
     assert!(text.contains("\"act\":\"kick\"") && text.contains("\"act\":\"session-close\""), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn gap_setup(name: &str) -> Setup {
+    let dir = scratch(name);
+    std::fs::create_dir_all(dir.join("st")).unwrap();
+    Setup { dir: dir.clone(), state: dir.join("st").join("moderation.json"), audit: dir.join("st").join("admin-audit.jsonl") }
+}
+
+#[test]
+fn a_value_the_protocol_rejects_is_refused_in_words_and_the_session_goes_on() {
+    use ob_net_proto::admin::{AdminRefusal, BadField, Category, Reason, Target};
+    let s = gap_setup("refuse");
+    let (server, _code) = start(&s);
+    let sock = server.admin_socket().expect("the socket is open").to_string_lossy().into_owned();
+    let cli = Cli { sock: sock.clone() };
+    let key = "07".repeat(32);
+    // The command line: exit 2 and the refusal's words on stderr, nothing written to the audit log.
+    let (code, _, err) = cli.run(&["mute", &key, "--for", "40d", "--why", "spam", "--reason", "flooding the chat"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("at most 30 days"), "{err}");
+    let (code, _, err) = cli.run(&["mute", &key, "--for", "10s", "--why", "spam", "--reason", "flooding the chat"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("too short"), "{err}");
+    let (code, _, err) = cli.run(&["ban", &key, "--for", "400d", "--why", "spam", "--reason", "flooding the chat"]);
+    assert_eq!(code, 2, "{err}");
+    let (code, out, _) = cli.run(&["mute", &key, "--for", "40d", "--why", "spam", "--reason", "flooding the chat", "--json"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("Refused") && out.contains("TooLong"), "{out}");
+    // One session: a request with a value out of range is answered with its id, and the next request is answered too.
+    let mut c = ob_admin::Client::connect(&ob_admin::Way::Socket(sock.clone().into()), "gap test").unwrap();
+    let reason = Reason { category: Category::Spam, text: "flooding the chat".into() };
+    let bad = ob_net_proto::admin::AdminUp::Mute { id: 0, target: Target::Key([7; 32]), for_secs: 40 * 86_400, reason: reason.clone() };
+    assert_eq!(c.request(bad).unwrap_err(), ob_admin::Error::Refused(AdminRefusal::TooLong { max_secs: 30 * 86_400 }));
+    let page0 = ob_net_proto::admin::AdminUp::Sessions { id: 0, from: 0, n: 0 };
+    assert_eq!(c.request(page0).unwrap_err(), ob_admin::Error::Refused(AdminRefusal::Invalid { field: BadField::Page }));
+    let short = ob_net_proto::admin::AdminUp::Kick { id: 0, target: Target::Key([7; 32]), reason: Reason { category: Category::Spam, text: "x".into() } };
+    assert_eq!(c.request(short).unwrap_err(), ob_admin::Error::Refused(AdminRefusal::Invalid { field: BadField::Reason }));
+    assert!(c.status().is_ok(), "the session is still open");
+    drop(c);
+    assert!(!audit_text(&s.dir.join("st")).contains("\"act\":\"mute\""), "a refused request writes no action");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&s.dir);
+}
+
+#[test]
+fn the_audit_log_has_a_start_and_a_stop_line_and_the_chain_holds() {
+    let s = gap_setup("startstop");
+    let (server, _code) = start(&s);
+    let sock = server.admin_socket().expect("the socket is open").to_string_lossy().into_owned();
+    let cli = Cli { sock };
+    cli.ok(&["status"]);
+    server.stop();
+    let lines = audit_lines(&s.dir.join("st"));
+    let acts: Vec<&str> = lines.iter().map(|l| l["act"].as_str().unwrap()).collect();
+    assert_eq!(acts.first(), Some(&"start"), "{acts:?}");
+    assert!(acts.contains(&"stop"), "{acts:?}");
+    let stop_at = acts.iter().position(|a| *a == "stop").unwrap();
+    assert!(acts[..stop_at].contains(&"session-open"), "{acts:?}");
+    assert_eq!(lines[0]["actor"]["via"], "server");
+    assert_eq!(lines[stop_at]["actor"]["via"], "server");
+    assert!(lines[0].get("target").is_none() && lines[0].get("reason").is_none());
+    // The chain, with these two lines in it, verifies.
+    let log = ob_server::admin::audit::AuditLog::open_read_only(&s.audit).unwrap();
+    let v = ob_server::admin::audit::Audit::verify(&log, &[], 0);
+    assert_eq!(v.check.broken_at, None, "{:?}", v.problem);
+    assert_eq!(v.check.checked_to, lines.len() as u64);
+    let _ = std::fs::remove_dir_all(&s.dir);
+}

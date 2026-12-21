@@ -350,7 +350,7 @@ fn a_reason_is_required_and_cleaned_text_only_and_a_refusal_changes_nothing() {
         for_secs: None,
         reason: bad,
     });
-    assert_eq!(refused(&a), AdminRefusal::NotAllowed);
+    assert_eq!(refused(&a), AdminRefusal::Invalid { field: ob_net_proto::admin::BadField::Reason });
     let ctl = Reason { category: Category::Other, text: "line\nbreak".into() };
     let b = t.ask(&owner(), |id| AdminUp::Ban {
         id,
@@ -359,7 +359,7 @@ fn a_reason_is_required_and_cleaned_text_only_and_a_refusal_changes_nothing() {
         for_secs: None,
         reason: ctl,
     });
-    assert_eq!(refused(&b), AdminRefusal::NotAllowed);
+    assert_eq!(refused(&b), AdminRefusal::Invalid { field: ob_net_proto::admin::BadField::Reason });
     assert!(Reason::new(Category::Other, "  ").is_err(), "an empty reason is never accepted");
     assert!(t.audit.lines().is_empty());
     assert!(t.hub.admin.state.bans.is_empty());

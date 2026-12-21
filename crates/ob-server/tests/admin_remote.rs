@@ -157,6 +157,12 @@ fn no_admin_alpn_unless_turned_on_and_allowed() {
     // Another certificate than the pinned one is refused.
     let e = AdminLink::connect(h.local_addr(), &[0x55; 16], Duration::from_secs(10)).unwrap_err();
     assert!(e.to_string().contains("certificate"), "{e}");
+    // The words name both fingerprints, in the grouped form `--pin` reads back.
+    let words = e.to_string();
+    assert!(words.contains("pinned 5555-5555-5555-5555-5555-5555-5555-5555"), "{words}");
+    let seen = ob_net::grouped_hex(&h.fingerprint());
+    assert!(words.contains(&format!("the server showed {seen}")), "{words}");
+    assert_eq!(ob_admin::client::parse_pin(&seen).unwrap(), h.fingerprint().to_vec());
     h.stop();
 }
 

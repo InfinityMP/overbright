@@ -144,6 +144,7 @@ fn usage() -> ! {
          --admin-state FILE  the admin's own bans, mutes and cases, written by the server (default moderation.json beside\n                     --identity; off: kept in memory). A file that does not read stops the start\n  \
          --admin-audit FILE  the admin's audit log, one file a month (default admin-audit.jsonl beside the state file)\n  \
          --admin-undo-minutes N, --admin-actions-per-minute N, --admin-actions-per-hour N  the undo window (default 10) and\n                     the admin's action limits (10 a minute per operator after a burst of 10; 120 an hour in all)\n  \
+         --admin-audit-retain-months N  month files of the audit log kept (default 12, 0 keeps every file); older ones are\n                     removed at the start and once a day\n  \
          --admin-socket PATH  the local admin socket (Linux, macOS; default $RUNTIME_DIRECTORY/admin.sock, else\n                     $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock; off: none). Only the server's user and root reach it\n  \
          --admin-group G    members of group G may moderate through the socket; --admin-watch-group G: may watch\n  \
          --admin-sessions N  admin sessions on the socket at once (default 8)\n  \
@@ -196,8 +197,10 @@ fn admin_socket_config(
     #[cfg(unix)]
     {
         use ob_server::admin::socket::lookup_group;
-        c.group = group.map(lookup_group).transpose().map_err(|e| format!("admin-group: {e}"))?;
+        c.group = group.map(lookup_group).transpose().map_err(|e| format!("admin socket: {e}"))?;
         c.watch_group = watch.map(lookup_group).transpose().map_err(|e| format!("admin-watch-group: {e}"))?;
+        // A folder that was there before the server is never changed: it must already fit the groups.
+        ob_server::admin::socket::check_existing_folder(&c).map_err(|e| format!("admin socket: {e}"))?;
     }
     #[cfg(not(unix))]
     {
@@ -481,6 +484,7 @@ fn main() {
             "--admin-undo-minutes" => {
                 admin.undo_secs = val().parse::<u32>().ok().filter(|n| (1..=1440).contains(n)).unwrap_or_else(|| usage()) * 60
             }
+            "--admin-audit-retain-months" => admin.audit_retain_months = val().parse().unwrap_or_else(|_| usage()),
             "--admin-actions-per-minute" => admin.actions_per_minute = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--admin-actions-per-hour" => admin.actions_per_hour = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--name-filter" => {
@@ -588,7 +592,17 @@ fn main() {
         for line in ob_server::config::admin_lines(&admin, audit_base.as_deref(), socket.as_ref()) {
             println!("{line}");
         }
+        println!("{}", ob_server::config::admin_retain_line(admin.audit_retain_months));
         println!("{}", ob_server::config::admin_remote_line(remote.as_ref()));
+        let pin = match identity.as_deref().map(ob_net::ServerIdentity::read) {
+            Some(Ok(Some(id))) => Some(id.fingerprint()),
+            Some(Err(e)) => {
+                eprintln!("ob-server: {e}");
+                std::process::exit(1);
+            }
+            _ => None,
+        };
+        println!("{}", ob_server::config::admin_pin_line(pin.as_ref()));
         println!("config: ok");
         return;
     }
@@ -601,8 +615,10 @@ fn main() {
     server.accept_long_codes = long_codes;
     // The audit log every action writes first (default admin-audit.jsonl beside the state file); without one every
     // action is refused, and the server says so once here.
+    let retain = admin.audit_retain_months;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let audit = match audit_base.as_deref().map(ob_server::admin::audit::AuditLog::open) {
-        Some(Ok(log)) => Some(log),
+        Some(Ok(log)) => Some(log.with_retain(retain, now_ms)),
         Some(Err(e)) => {
             eprintln!("ob-server: {e}");
             std::process::exit(1);
@@ -703,6 +719,7 @@ fn main() {
     println!("ob-server listening on {}", handle.local_addr());
     println!("join code: {}", handle.join_code(ip).to_text());
     println!("room code (same network): {}", handle.room_code().to_text());
+    println!("{}", ob_server::config::admin_pin_line(Some(&handle.fingerprint())));
     if long_codes {
         println!("0.10.0 long code (also accepted): {}", handle.long_join_code(ip).to_text());
     }

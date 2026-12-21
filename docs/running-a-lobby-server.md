@@ -76,7 +76,7 @@ config: ok
 | `world-chat-rate` | 2 | Chat lines one shared world instance relays per second, all its players together (a burst of four seconds' worth). |
 | `report-log`, `report-url`, `report-lines` | none, none, 5 | Where a player's chat Report goes, and how many of the reported player's last lines it holds (1 to 20). Off unless one of the two is set ([Chat reports](#chat-reports)). |
 | `ban-file`, `ban`, `name-filter` | none | Bans and kicks from the whole server by key, and words a player name may not contain (below). |
-| `admin-socket`, `admin-group`, `admin-watch-group`, `admin-sessions`, `admin-state`, `admin-audit`, `admin-undo-minutes`, `admin-actions-per-minute`, `admin-actions-per-hour`, `admin-remote`, `admin-keys`, `admin-from` | see [Admin access](#admin-access) | The admin side: a local socket, operator keys on the game's port, the audit log and the limits. |
+| `admin-socket`, `admin-group`, `admin-watch-group`, `admin-sessions`, `admin-state`, `admin-audit`, `admin-audit-retain-months`, `admin-undo-minutes`, `admin-actions-per-minute`, `admin-actions-per-hour`, `admin-remote`, `admin-keys`, `admin-from` | see [Admin access](#admin-access) | The admin side: a local socket, operator keys on the game's port, the audit log and the limits. |
 | `world-key-wait` | 10 | Seconds a world player has to prove its player key after entering; 0 asks for none, and then no ban by key holds in the world. |
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
 | `game-dir` | none | Your game copy, for the track checks. |
@@ -403,6 +403,7 @@ neither the socket is off and the start says so. Settings (all optional):
 | `admin-sessions` | 8 | Sessions open on the socket at once. |
 | `admin-state` | `moderation.json` beside `identity` | The admin's own bans, mutes and cases, written by the server (never edit it). |
 | `admin-audit` | `admin-audit.jsonl` beside the state file | The [audit log](#the-audit-log). |
+| `admin-audit-retain-months` | 12 | Month files of the [audit log](#the-audit-log) the server keeps; older ones are removed at the start and once a day. `0` keeps every file. |
 | `admin-undo-minutes` | 10 | How long an action can be undone exactly. |
 | `admin-actions-per-minute`, `admin-actions-per-hour` | 10, 120 | Actions one operator may take a minute (after a burst of 10), and all operators together in an hour. A refused action says which limit and when it frees up. |
 
@@ -411,10 +412,16 @@ group and others cannot write, or the socket is not opened (one log line; the ga
 the system who is on the other end of every connection and closes anyone who is not the server's user, root or in a
 group you named, with the log line `admin: refused local user UID`.
 
-With `admin-group`, the server gives the folder that group (mode 0750) and the socket mode 0660, and the server's user
-must be in the group. **Give the socket a folder of its own** (`admin-socket = /var/lib/ob-server/admin/admin.sock`) when
-you use a group: the server changes the mode of an existing folder, and the state folder is not a good one to open to a group.
-With `admin-watch-group` the folder becomes 0711 and the socket 0666: every local user can connect, and the check of who is on
+With `admin-group`, the socket gets mode 0660 and group `admin-group`, and the server's user must be in the group. The
+folder must let the group in: the **server gives a folder it makes itself** group `admin-group` and mode 0750, but it
+**never changes a folder that was there before it started** (neither its group nor its mode). Either **give the socket a
+folder that does not exist yet** (`admin-socket = /var/lib/ob-server/admin/admin.sock`, in a parent folder the group may
+enter), or set an existing folder yourself: `chgrp GROUP FOLDER && chmod 750 FOLDER`. If an existing folder does not fit, the
+server **does not start** and says what to set (for example: its folder `/run/ob-server` was there before the server and its
+group may not enter it (mode 700); set it yourself (chmod 750 /run/ob-server)). Under systemd, the sample service's
+`RuntimeDirectory=ob-server` is such a folder: for `admin-group` add `RuntimeDirectoryMode=0750` and run the service with
+`Group=` set to the admin group, or use a folder of your own as above.
+With `admin-watch-group` the folder must be 0711 (the socket is 0666): every local user can connect, and the check of who is on
 the other end alone decides who gets in. Keep such a server's machine to people you trust.
 
 `ob-server --config FILE --check-config` prints what it will do:
@@ -426,8 +433,13 @@ admin actions: undo within 10 minute(s); 10 a minute per operator after a burst 
 admin socket: /run/ob-server/admin.sock
 admin socket: who may connect: the server's own user and root (owner), group obmods (moderate); at most 8 sessions at once
 admin socket: folder 750, socket 660
+admin audit retention: month files older than 12 month(s) are removed (admin-audit-retain-months = 12; 0 keeps them all)
 admin key way: off (the admin ALPN is not offered; set admin-keys = FILE and admin-remote = on)
+admin pin: 386e-6d27-26e9-d013-bdd8-6101-f6ba-f9f3 (the certificate's fingerprint: operators on the key way give it to ob-server admin --pin)
 ```
+
+The `admin pin` line is the server's certificate fingerprint (read from the `identity` file; without that file, or before its
+first start, the line says it is not known yet). The server prints the same line when it starts.
 
 Without `identity` (and without `admin-state`) the server keeps the admin's state in memory and has no audit log, and
 then **every moderation action is refused**: while an action cannot be written to the audit log it does not happen. Give
@@ -491,26 +503,25 @@ you do.
    (60 characters) is what the audit log shows. Empty lines and `#` lines are skipped. A line that does not read stops the
    start, with its number; after a change while running, the last good list stays in force and `ob-server admin status` warns
    "the admin keys file does not read (the last good list holds)". At most 100 keys, each once.
-3. **The moderator needs your server's fingerprint**, to be sure they reach your server and nobody in between. It is the first
-   16 bytes of the certificate's SHA-256, the same 32 hex digits the long code holds. The server does not print it by itself.
-   On the server, from the identity file:
+3. **The moderator needs your server's pin**, to be sure they reach your server and nobody in between. It is the first 16
+   bytes of the certificate's SHA-256, the same 32 hex digits the long code holds. The server prints it: the `admin pin:` line
+   of `ob-server --config FILE --check-config` and of its start log (`journalctl -u ob-server | grep 'admin pin'`):
 
    ```
-   n=$(od -An -tu4 -j5 -N4 /var/lib/ob-server/server.id | tr -d ' ')
-   tail -c +$((10+n)) /var/lib/ob-server/server.id | sha256sum | cut -c1-32
+   admin pin: 386e-6d27-26e9-d013-bdd8-6101-f6ba-f9f3 (the certificate's fingerprint: ...)
    ```
 
-   Send it to them over a channel you trust, together with the address and port.
+   Send the digits to them over a channel you trust, together with the address and port.
 4. **The moderator connects**:
 
    ```
-   ob-server admin --remote server.example:27020 --pin 386e6d2726e9d013bdd86101f6baf9f3 \
+   ob-server admin --remote server.example.org:27020 --pin 386e-6d27-26e9-d013-bdd8-6101-f6ba-f9f3 \
        --key ~/.config/overbright/operator-keys/laptop.key status
    ```
 
    `--pin` takes the 32 digits (dashes allowed between groups of four) or the certificate's whole 64. Without `--key` the
    only `*.key` file in the operator-keys folder is used. A different certificate than the pin is refused, and the
-   command says so.
+   command names both: `the server's certificate is not the pinned one: pinned 5555-…, the server showed 386e-…`.
 
 The server proves itself by its certificate, and the operator proves themselves by signing the connection with their private
 key. The signature covers this one connection and this one server, so a proof someone records cannot be used again anywhere. There
@@ -561,14 +572,14 @@ ob-server admin bans | mutes | reports | cases   # the lists
 ob-server admin audit --target 0123-4567-89ab-cdef --last 20
 ob-server admin watch                           # live updates, one line each, until Ctrl+C
 ob-server admin --ssh moderator@server.example ban KEY64HEX --for 7d --why spam --reason "link spam"
-ob-server admin --remote server.example:27020 --pin 386e6d2726e9d013bdd86101f6baf9f3 --json players
+ob-server admin --remote server.example.org:27020 --pin 386e-6d27-26e9-d013-bdd8-6101-f6ba-f9f3 --json players
 ```
 
 A target is a full key (64 hex digits), a fingerprint (`0123-4567-89ab-cdef`) or `conn:N` for a player without a key. A
 fingerprint has to name exactly one key the server knows (online, banned, muted or in a case): for a player who is
 offline, give the full key from the audit log or a report. `--scope` is `server` (the default; removes a proven key from
 rooms, games and the world), `chat` or `rankings` (the verified-play store's ban list). Durations are `90s`, `10m`, `1h`,
-`7d`, `2w`; the shortest is 60 seconds. Exit codes: 0 done, 2 refused (the words on standard error), 1 could not connect.
+`7d`, `2w`; the shortest is 60 seconds, a mute is at most 30 days and a ban at most 366 days. A length or value the server does not accept is refused with words (exit 2) and the session stays open. Exit codes: 0 done, 2 refused (the words on standard error), 1 could not connect.
 `--json` prints each answer as one line of JSON, for scripts. An action that is over its rate limit is refused with the time it
 frees up; it is never queued.
 
@@ -582,14 +593,15 @@ line cannot be written (disk full, a file that is locked), the action is refused
   ever appended to. The folder is made with mode 0700 when it is missing.
 - **A line** is one JSON object: a sequence number, the time, who acted (`local` with the user id and name, `key` with the
   key and its note, or `server`), what (`kick`, `mute`, `unmute`, `ban`, `unban`, `undo`, `expire`, `case-note`,
-  `case-close`, `key-removed`, `key-added`, `auth-failed`, `session-open`, `session-close`, `state-repair`), the target's key, fingerprint and name at that moment, the
+  `case-close`, `key-removed`, `key-added`, `auth-failed`, `start`, `stop`, `session-open`, `session-close`, `state-repair`; `start` when the server begins and `stop` on a clean stop, both by `server`), the target's key, fingerprint and name at that moment, the
   scope, the duration, the category and the reason, the case, how many connections it removed and until when it can be undone.
   Reading is not logged line by line: a session's close line says how many reads it made. A failed sign-in is one
   `auth-failed` line with the key that tried; **never an address**.
-- **Retention.** The server keeps every monthly file. It does not remove old ones yet; delete the files older than the time
-  you tell your players (see [what the server holds](server-privacy.md)), oldest first, after you have copied what you want
-  to keep. The chain (below) goes on across files, so a removed old file does not break the newer ones, and the check says
-  where the log now starts. The newest file is the one the server is writing: leave it.
+- **Retention.** `admin-audit-retain-months` (default 12; `0` keeps every file) is how many months of files the server keeps,
+  counting the current month. It removes the older files when it starts and once a day, and logs each removal. The newest file
+  is never removed. Copy what you want to keep before it goes (see [what the server holds](server-privacy.md)). The chain
+  (below) goes on across files, so a removed old file does not break the newer ones: the check starts at the oldest file
+  kept and says where the log now starts. (Removing a file by hand works the same; removing one from the middle breaks the chain.)
 - **Tamper-evident.** Each line holds the SHA-256 of the line before it, so changing, removing or moving a line breaks the
   chain from there on. The server also writes `admin audit head SEQ HASH` to its normal log (the journal, which a moderator
   cannot write) at every start, every 100th line and once a day. To check:

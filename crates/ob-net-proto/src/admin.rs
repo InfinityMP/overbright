@@ -365,6 +365,21 @@ pub enum FileKind {
     CommandLine,
 }
 
+/// Which part of a request the server's checks refused ([`AdminRefusal::Invalid`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BadField {
+    /// A mute's or ban's length is shorter than [`MIN_ACTION_SECS`] (a longer one is `TooLong`).
+    Length,
+    /// A page size of 0 or over the list's cap.
+    Page,
+    /// The reason is too short, too long or holds characters a reason may not.
+    Reason,
+    /// Another text: a find text, a case note, the client's name.
+    Text,
+    /// A subscription asks for a topic that does not exist.
+    Topics,
+}
+
 /// Which rate limit refused a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Limit {
@@ -430,6 +445,10 @@ pub enum AdminRefusal {
     /// The action did not reach the audit log (the server wrote nothing and changed nothing): try again, tell the
     /// server's owner.
     AuditFailing,
+    /// The request's values are out of range (the session stays open; nothing changed).
+    Invalid {
+        field: BadField,
+    },
 }
 
 /// The server's warnings, as fixed codes (Studio words them).
@@ -1046,6 +1065,15 @@ impl AdminRefusal {
             AdminRefusal::AuditFailing => {
                 "The server could not write its audit log, so it changed nothing: tell the server's owner.".into()
             }
+            AdminRefusal::Invalid { field } => match field {
+                BadField::Length => format!("That length is too short: at least {}.", span(MIN_ACTION_SECS)),
+                BadField::Page => "That page size is not allowed (1 up to the list's cap).".into(),
+                BadField::Reason => format!(
+                    "The reason must be {REASON_MIN_CHARS} to {REASON_CHARS} characters of plain text."
+                ),
+                BadField::Text => "That text is empty, too long or holds characters that are not allowed.".into(),
+                BadField::Topics => "That subscription names a topic that does not exist.".into(),
+            },
         }
     }
 }
@@ -1178,6 +1206,70 @@ pub fn sign_in_message(export: &[u8; 32], server_cert_hash: &[u8; 32], nonce: &[
 /// [`MAX_FRAME`] after.
 pub fn decode_up(bytes: &[u8], cap: usize) -> Result<AdminUp, DecodeError> {
     decode_capped(bytes, cap.min(MAX_FRAME))
+}
+
+/// What the server does with a frame from an open session ([`decode_up_open`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpFrame {
+    /// A valid request.
+    Msg(AdminUp),
+    /// A request whose values are out of range: answer `Refused { id, why }` and keep the session. (Not for a frame
+    /// that is not a message at all: that ends the session.)
+    Refuse { id: Option<u32>, why: AdminRefusal },
+}
+
+/// Decodes a message of an open session. Like [`decode_up`], but a message that decodes and only fails
+/// [`Validate`] (a mute of 40 days, a page of 0) comes back as the refusal to answer it with, with the request's `id`.
+/// A frame that is too long, malformed or followed by more bytes is still an error.
+pub fn decode_up_open(bytes: &[u8], cap: usize) -> Result<UpFrame, DecodeError> {
+    match decode_capped::<AdminUp>(bytes, cap.min(MAX_FRAME)) {
+        Ok(m) => Ok(UpFrame::Msg(m)),
+        Err(DecodeError::Invalid(_)) => {
+            let (m, _) = postcard::take_from_bytes::<AdminUp>(bytes).map_err(|_| DecodeError::Malformed)?;
+            Ok(UpFrame::Refuse { id: up_id(&m), why: invalid_refusal(&m) })
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The id a request carries (None: `Hello`, `Prove`, `Bye`).
+pub fn up_id(req: &AdminUp) -> Option<u32> {
+    use AdminUp::*;
+    match req {
+        Hello { .. } | Prove { .. } | Bye => None,
+        Status { id } | Sessions { id, .. } | Players { id, .. } | Player { id, .. } | Bans { id, .. } => Some(*id),
+        Mutes { id, .. } | Audit { id, .. } | Reports { id, .. } | Cases { id, .. } | Subscribe { id, .. } => Some(*id),
+        Kick { id, .. } | Mute { id, .. } | Unmute { id, .. } | Ban { id, .. } | Unban { id, .. } => Some(*id),
+        Undo { id, .. } | CaseNote { id, .. } | Keys { id } | AuditVerify { id } | Case { id, .. } => Some(*id),
+    }
+}
+
+/// The refusal for a request that fails [`Validate`]: a length over the limit is `TooLong` (the longest allowed),
+/// anything else `Invalid` with the part that failed. Meant for requests that did fail; any other gets `Invalid`
+/// with the text field.
+pub fn invalid_refusal(req: &AdminUp) -> AdminRefusal {
+    let bad = |field| AdminRefusal::Invalid { field };
+    match req {
+        AdminUp::Mute { for_secs, .. } if *for_secs > MAX_MUTE_SECS => AdminRefusal::TooLong { max_secs: MAX_MUTE_SECS },
+        AdminUp::Ban { for_secs: Some(s), .. } if *s > MAX_BAN_SECS => AdminRefusal::TooLong { max_secs: MAX_BAN_SECS },
+        AdminUp::Mute { for_secs, .. } if *for_secs < MIN_ACTION_SECS => bad(BadField::Length),
+        AdminUp::Ban { for_secs: Some(s), .. } if *s < MIN_ACTION_SECS => bad(BadField::Length),
+        AdminUp::Mute { .. }
+        | AdminUp::Ban { .. }
+        | AdminUp::Kick { .. }
+        | AdminUp::Unmute { .. }
+        | AdminUp::Unban { .. }
+        | AdminUp::Undo { .. } => bad(BadField::Reason),
+        AdminUp::Sessions { n, .. } if page(*n, SESSIONS_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Players { n, .. } if page(*n, PLAYERS_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Bans { n, .. } if page(*n, BANS_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Mutes { n, .. } if page(*n, MUTES_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Audit { n, .. } if page(*n, AUDIT_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Reports { n, .. } if page(*n, REPORTS_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Cases { n, .. } if page(*n, CASES_PAGE).is_err() => bad(BadField::Page),
+        AdminUp::Subscribe { .. } => bad(BadField::Topics),
+        _ => bad(BadField::Text),
+    }
 }
 
 /// Decodes a server's message (at most [`MAX_FRAME`] bytes).

@@ -23,16 +23,31 @@ pub(crate) async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, msg: &AdminDow
     }
 }
 
-/// Reads the next message of at most `cap` bytes (None: the stream ended, or broke the protocol).
+/// Reads the next message of at most `cap` bytes (None: the stream ended, or broke the protocol; a value out of
+/// range counts as breaking it here: before a session is open nothing is answered).
 pub(crate) async fn next_up<R: AsyncRead + Unpin>(
     r: &mut R,
     frames: &mut ob_net_proto::codec::FrameReader,
     buf: &mut [u8],
     cap: usize,
 ) -> Option<AdminUp> {
+    match next_frame(r, frames, buf, cap).await? {
+        UpFrame::Msg(m) => Some(m),
+        UpFrame::Refuse { .. } => None,
+    }
+}
+
+/// Reads the next frame of an open session: a request, or a request whose values are out of range (the caller
+/// answers it with a refusal and goes on). None: the stream ended or the frame is not a message.
+pub(crate) async fn next_frame<R: AsyncRead + Unpin>(
+    r: &mut R,
+    frames: &mut ob_net_proto::codec::FrameReader,
+    buf: &mut [u8],
+    cap: usize,
+) -> Option<UpFrame> {
     loop {
         match frames.next_frame() {
-            Ok(Some(p)) => return decode_up(&p, cap).ok(),
+            Ok(Some(p)) => return decode_up_open(&p, cap).ok(),
             Ok(None) => {}
             Err(_) => return None,
         }
@@ -95,16 +110,34 @@ pub(crate) async fn run<R, W>(
                 None => std::future::pending::<()>().await,
             }
         };
-        let req = tokio::select! {
+        let frame = tokio::select! {
             biased;
             () = closed => {
                 let _ = ans_tx.send(refuse(None, AdminRefusal::BadProof)).await;
                 break;
             }
-            req = next_up(&mut r, &mut frames, &mut buf, limits::MAX_FRAME) => match req {
-                Some(req) => req,
+            f = next_frame(&mut r, &mut frames, &mut buf, limits::MAX_FRAME) => match f {
+                Some(f) => f,
                 None => break,
             },
+        };
+        let req = match frame {
+            UpFrame::Msg(req) => req,
+            // A value out of range (a mute of 40 days): answered with words, the session goes on. It counts against
+            // the request budget like any request.
+            UpFrame::Refuse { id, why } => {
+                let a = match budget.ready(us()) {
+                    Err(secs) => refuse(id, AdminRefusal::RateLimited { limit: Limit::Requests, secs }),
+                    Ok(()) => {
+                        budget.take(us());
+                        refuse(id, why)
+                    }
+                };
+                if ans_tx.send(a).await.is_err() {
+                    break;
+                }
+                continue;
+            }
         };
         let answer = match req {
             AdminUp::Bye => break,
@@ -139,12 +172,5 @@ pub(crate) async fn run<R, W>(
 }
 
 pub(crate) fn request_id(req: &AdminUp) -> Option<u32> {
-    use AdminUp::*;
-    match req {
-        Hello { .. } | Prove { .. } | Bye => None,
-        Status { id } | Sessions { id, .. } | Players { id, .. } | Player { id, .. } | Bans { id, .. } => Some(*id),
-        Mutes { id, .. } | Audit { id, .. } | Reports { id, .. } | Cases { id, .. } | Subscribe { id, .. } => Some(*id),
-        Kick { id, .. } | Mute { id, .. } | Unmute { id, .. } | Ban { id, .. } | Unban { id, .. } => Some(*id),
-        Undo { id, .. } | CaseNote { id, .. } | Keys { id } | AuditVerify { id } | Case { id, .. } => Some(*id),
-    }
+    up_id(req)
 }
