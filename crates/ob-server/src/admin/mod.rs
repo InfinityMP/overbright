@@ -7,11 +7,15 @@
 //!   in one step ([`crate::Hub::admin_request`]).
 //! - [`socket`]: the local socket's place, folder and peer checks; [`session`]: its listener and one task per session
 //!   (Unix); [`live`]: the sessions' live updates (topics, coalescing, `Missed` for a slow reader).
+//! - [`cli`]: `ob-server admin …`, the operator's command line (through the `ob-admin` client); [`repair`]: its
+//!   `state repair`, the state file rebuilt from the audit log.
 
 pub mod audit;
+pub mod cli;
 mod core;
 pub mod live;
 pub mod moderation;
+pub mod repair;
 #[cfg(unix)]
 pub mod session;
 pub mod socket;

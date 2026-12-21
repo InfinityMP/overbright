@@ -152,20 +152,8 @@ pub struct AuditLog {
 }
 
 impl AuditLog {
-    /// Opens the log named `base` (`admin-audit.jsonl`; its lines go to `admin-audit-YYYY-MM.jsonl` beside it): finds
-    /// the head, cuts off a torn last line, writes the start anchor to the journal. Creates the folder (0700) when it
-    /// is missing. An `Err` means the log cannot be used: the server starts and refuses every action.
-    pub fn open(base: &Path) -> Result<AuditLog, AuditError> {
-        let dir = match base.parent() {
-            Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
-            _ => PathBuf::from("."),
-        };
-        let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("admin-audit").to_string();
-        let ext = base.extension().and_then(|s| s.to_str()).map(str::to_string);
-        if !dir.exists() {
-            make_dir(&dir).map_err(|e| io_err(&dir, e))?;
-        }
-        let mut log = AuditLog {
+    fn shell(dir: PathBuf, stem: String, ext: Option<String>) -> AuditLog {
+        AuditLog {
             dir,
             stem,
             ext,
@@ -179,7 +167,38 @@ impl AuditLog {
             anchors: Vec::new(),
             #[cfg(test)]
             fault: None,
+        }
+    }
+
+    /// Opens the log named `base` for reading only (`ob-server admin audit verify --from-journal`, `state repair`):
+    /// nothing is cut, made or written, no anchor goes to the journal. Appending to it is not meant (use [`Self::open`]).
+    pub fn open_read_only(base: &Path) -> Result<AuditLog, AuditError> {
+        let dir = match base.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+            _ => PathBuf::from("."),
         };
+        let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("admin-audit").to_string();
+        let ext = base.extension().and_then(|s| s.to_str()).map(str::to_string);
+        if !dir.is_dir() {
+            return Err(io_err(&dir, io::Error::new(io::ErrorKind::NotFound, "no such folder")));
+        }
+        Ok(AuditLog::shell(dir, stem, ext))
+    }
+
+    /// Opens the log named `base` (`admin-audit.jsonl`; its lines go to `admin-audit-YYYY-MM.jsonl` beside it): finds
+    /// the head, cuts off a torn last line, writes the start anchor to the journal. Creates the folder (0700) when it
+    /// is missing. An `Err` means the log cannot be used: the server starts and refuses every action.
+    pub fn open(base: &Path) -> Result<AuditLog, AuditError> {
+        let dir = match base.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+            _ => PathBuf::from("."),
+        };
+        let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("admin-audit").to_string();
+        let ext = base.extension().and_then(|s| s.to_str()).map(str::to_string);
+        if !dir.exists() {
+            make_dir(&dir).map_err(|e| io_err(&dir, e))?;
+        }
+        let mut log = AuditLog::shell(dir, stem, ext);
         let segs = log.months();
         if let Some(&(month, ref newest)) = segs.last() {
             log.month = Some(month);

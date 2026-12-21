@@ -2684,6 +2684,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-admin"
+version = "0.15.0"
+dependencies = [
+ "libc",
+ "ob-net-proto",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ob-asset-format"
 version = "0.15.0"
 dependencies = [
@@ -3082,6 +3093,7 @@ dependencies = [
  "glam",
  "libc",
  "log",
+ "ob-admin",
  "ob-core",
  "ob-map",
  "ob-net",

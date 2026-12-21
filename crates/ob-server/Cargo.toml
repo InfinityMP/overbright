@@ -35,6 +35,10 @@ name = "kit"
 required-features = ["store"]
 
 [[test]]
+name = "admin_cli"
+required-features = ["store"]
+
+[[test]]
 name = "trials"
 harness = false
 required-features = ["store"]
@@ -42,6 +46,8 @@ required-features = ["store"]
 [dependencies]
 ob-net-proto = { path = "../ob-net-proto" }
 ob-net = { path = "../ob-net" }
+# The admin protocol's client (#1079): `ob-server admin …` and the socket folder's rule it shares with the server.
+ob-admin = { path = "../ob-admin" }
 # The operator's own copy of the game (docs/developing/operator-data.md): track data for the lap-time and progress checks.
 ob-operator = { path = "../ob-operator" }
 log.workspace = true

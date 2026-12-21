@@ -20,6 +20,9 @@
 //! Windows: Rust's standard library has no Unix sockets there; a named pipe with an owner-only ACL comes later as its
 //! own part. On Windows [`open`] says so and the server runs without the admin socket.
 
+// The folder's rule is shared with the client, which checks a socket's folder before it trusts it (ob-admin).
+#[cfg(unix)]
+use ob_admin::folder::{FolderFacts, folder_problem};
 use ob_net_proto::admin::Role;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -133,32 +136,6 @@ pub fn role_for(peer: &Peer, server_uid: u32, group: Option<u32>, watch_group: O
         return Some(Role::Moderate);
     }
     member(watch_group).then_some(Role::Watch)
-}
-
-/// What the server sees of the socket's folder (`lstat`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FolderFacts {
-    pub symlink: bool,
-    pub dir: bool,
-    pub uid: u32,
-    pub mode: u32,
-}
-
-/// Why the folder is not safe for the socket, or None.
-pub fn folder_problem(f: &FolderFacts, server_uid: u32) -> Option<String> {
-    if f.symlink {
-        return Some("it is a symbolic link".into());
-    }
-    if !f.dir {
-        return Some("it is not a folder".into());
-    }
-    if f.uid != server_uid {
-        return Some(format!("it belongs to uid {}, not to the server's user (uid {server_uid})", f.uid));
-    }
-    if f.mode & 0o022 != 0 {
-        return Some(format!("group or others may write it (mode {:o})", f.mode & 0o7777));
-    }
-    None
 }
 
 /// What is at the socket's path already (`lstat`): nothing, a socket (its owner), or something else.
@@ -414,22 +391,6 @@ mod tests {
         // In both: the higher role.
         assert_eq!(role_for(&peer(1001, &[27, 100]), 1000, Some(27), Some(100)), Some(Role::Moderate));
         assert_eq!(role_for(&peer(1001, &[5]), 1000, Some(27), Some(100)), None);
-    }
-
-    #[test]
-    fn the_folder_must_be_the_servers_own_and_closed() {
-        let ok = FolderFacts { symlink: false, dir: true, uid: 1000, mode: 0o40700 };
-        assert_eq!(folder_problem(&ok, 1000), None);
-        assert_eq!(folder_problem(&FolderFacts { mode: 0o40750, ..ok }, 1000), None);
-        assert_eq!(folder_problem(&FolderFacts { mode: 0o40711, ..ok }, 1000), None);
-        let wrong_owner = folder_problem(&FolderFacts { uid: 1001, ..ok }, 1000).unwrap();
-        assert!(wrong_owner.contains("uid 1001"), "{wrong_owner}");
-        assert!(
-            folder_problem(&FolderFacts { symlink: true, dir: false, ..ok }, 1000).unwrap().contains("symbolic link")
-        );
-        assert!(folder_problem(&FolderFacts { dir: false, ..ok }, 1000).unwrap().contains("not a folder"));
-        assert!(folder_problem(&FolderFacts { mode: 0o40770, ..ok }, 1000).unwrap().contains("770"));
-        assert!(folder_problem(&FolderFacts { mode: 0o41777, ..ok }, 1000).unwrap().contains("may write"));
     }
 
     #[test]
