@@ -39,7 +39,7 @@ impl Session<'_> {
         for d in race.racers.rivals.iter_mut().filter_map(|r| r.drift.as_mut()) {
             d.hold = false;
         }
-        let mut rec = race.replay.recording.take().unwrap_or_else(|| Recording::new(d, race));
+        let mut rec = race.replay.recording.take().unwrap_or_else(|| Box::new(Recording::new(d, race)));
         // The world's step under the slow motion (0x5EA370); its
         // end runs the event's end (0x6022E0).
         let (sim_dt, expired) = race.camera.events.slow.advance(dt);

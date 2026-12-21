@@ -483,7 +483,7 @@ pub(super) fn replay(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     game.platform.keys.clear();
     if let Mode::Race(r) = &mut game.mode {
         let at = r.replay.recording.as_ref().map_or(0, |rec| rec.frames.len() / 2);
-        let markers = r.replay.recording.as_ref().map_or_else(Vec::new, Recording::markers);
+        let markers = r.replay.recording.as_deref().map_or_else(Vec::new, Recording::markers);
         let region = game.sim.drive.as_ref().map_or_else(String::new, |d| d.region.clone());
         r.replay.playback = Some(Playback {
             at,

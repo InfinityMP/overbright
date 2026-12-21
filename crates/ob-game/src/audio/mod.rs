@@ -255,8 +255,9 @@ impl Game {
         self.audio.as_ref().map_or(0, |a| a.tick_frames.1)
     }
 
-    /// The game's sounds on `mixer` (the device's, or an offline one).
-    pub fn new_audio(&self, mixer: Mixer) -> Audio {
+    /// The game's sounds on `mixer` (the device's, or an offline one), on the heap: `Game::audio` holds it boxed so
+    /// the game itself stays small on the stack (`state::Game`).
+    pub fn new_audio(&self, mixer: Mixer) -> Box<Audio> {
         let mut streams = ob_audio::audio::streams::Streams::new(&self.game_data.root);
         // An offline mix (the harness's captures) decodes the lines inline,
         // so a line plays from the tick that asked for it.
@@ -264,7 +265,7 @@ impl Game {
         // The tick clock from the start: a line started before the first tick (audio_tick_begin) must
         // not be stamped on the wall clock (a real-time stall would then end it, or not, at another tick).
         streams.set_line_clock(ob_audio::audio::streams::LineClock::Mixer { frames: 0, rate: mixer.rate() });
-        Audio {
+        Box::new(Audio {
             mixer,
             speech_fields: [0; 2],
             fe: ob_audio::audio::fe::FeEvents::new(&self.game_data.root),
@@ -313,7 +314,7 @@ impl Game {
             tick_frames: (0, 0, 0),
             stepping: false,
             session_rng: None,
-        }
+        })
     }
 }
 
