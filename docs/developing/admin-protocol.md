@@ -490,10 +490,23 @@ The server's side, `crates/ob-server/src/admin/audit.rs`. Not part of the wire: 
   carries the previous month's last hash, and the oldest files may be removed (`admin-audit-retain-months`, default
   12, 0 keeps all) without breaking the newer ones.
 - **Write-ahead, the rule for every action.** The hub builds the whole line first (including `affected`, counted in the
-  same step), calls `Audit::append`, and changes its state only when that returns `Ok`: the line is then on disk
-  (`fdatasync`). On `Err` the action is refused `AuditFailing` and nothing changes; `Audit::failing` then reports
-  `HealthWarning::AuditWriteFailing` until a write succeeds again. A write that fails halfway (a full disk) is cut back
-  to the last whole line, so the next line still follows the chain.
+  same step) and changes its state only once the line is on disk (`Audit::append` returned `Ok`, after `fdatasync`).
+  When the write fails the action is refused `AuditFailing` and nothing changes; `HealthWarning::AuditWriteFailing`
+  then shows until a write succeeds again. A write that fails halfway (a full disk) is cut back to the last whole
+  line, so the next line still follows the chain.
+- **Off the server's loop.** In the server the disk work is done by one writer thread (`admin/writer.rs`), never in the
+  loop that serves the players: a slow or busy disk (one `fdatasync` can take seconds) holds up only the admin waiting
+  for an answer. The flow of an action: the hub checks it (role, target, limits) and builds its line, hands the line to
+  the writer and goes on serving; the writer appends it (giving it its `seq` and `prev`) and reports back; the hub then
+  applies the action and answers the admin, or, when the write failed, answers `AuditFailing` with nothing changed.
+  While a line or the state file is with the writer, the loop takes no further admin request (they wait in their
+  channel), so an action is applied with no other admin change between its check and its line, and lines keep the
+  order they were decided in. Session lines (`session-open`, `session-close`), the key way's lines (`auth-failed`, `key-added`, `key-removed`) and `expire` lines (the hub's tick; the
+  expiry itself happens at once, as before) are handed over the same way without anyone waiting; the daily anchor
+  and the state file (written after each change) go through the same queue. Entries an action names are found again
+  when it is applied (an expiry may have ended one meanwhile; a kick of a key also takes a connection of the key that
+  came meanwhile). At a stop the server waits up to 10 s for what is still with the writer. A hub driven in-process
+  (tests) writes in its own step (`Hub::admin_request`).
 - **A torn last line** (power lost during a write; it was never acknowledged, so no action stands on it) is cut off when
   the log opens, with a warning naming the file and the bytes dropped. If the file cannot be cut (append-only
   attribute), the log does not open, the server starts and refuses every action until the owner removes the torn bytes.

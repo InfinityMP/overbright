@@ -643,6 +643,10 @@ async fn serve(
     if let Some(a) = admin {
         hub.set_admin(a, now(&origin));
     }
+    // From here the admin's audit lines and state file are written on a thread of their own (#1079): a slow disk holds
+    // up only the admin waiting for an answer, never the players. `admin_waiting`: the action whose line is out.
+    let mut written_rx = hub.admin_start_writer();
+    let mut admin_waiting: Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>> = None;
     if let Some((r, host)) = &seed {
         hub.seed(r, *host, now(&origin));
     }
@@ -737,12 +741,28 @@ async fn serve(
                 }
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
             }
-            a = admin_rx.recv() => {
+            // While a line or the state file is out with the writer, admin requests wait in their channel: an action
+            // is decided and applied with no other admin change in between. Players are never held.
+            a = admin_rx.recv(), if !hub.admin_writing() => {
                 let Some(a) = a else { continue };
                 let t = now(&origin);
                 let ban_failing = bans.failing;
                 let mut facts = || side.facts(&stats, &ev_tx, &rv_status, reports.as_ref(), origin, ban_failing);
-                admin_event(&mut hub, &mut live, a, t, &mut facts, admin_door.as_ref());
+                admin_event(&mut hub, &mut live, a, t, &mut facts, admin_door.as_ref(), &mut admin_waiting);
+                live.push(hub.take_admin_events());
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+            }
+            w = async { match written_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
+                match w {
+                    Some(w) => admin_written(&mut hub, w, &mut admin_waiting),
+                    None => {
+                        // The writer thread ended (a panic): what waited on it failed; later lines fail at once.
+                        written_rx = None;
+                        for w in hub.admin_writer_lost() {
+                            admin_written(&mut hub, w, &mut admin_waiting);
+                        }
+                    }
+                }
                 live.push(hub.take_admin_events());
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
             }
@@ -829,6 +849,29 @@ async fn serve(
         }
     }
     drop(admin_tx);
+    // What is still out with the writer is finished (an action whose line is written is applied and answered), and the
+    // session ends already sent get their close lines. Bounded: a disk that hangs does not hold the stop for long.
+    if let Some(rx) = written_rx.as_mut() {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            while let Ok(a) = admin_rx.try_recv() {
+                if let crate::admin::live::AdminEv::Close { .. } = a {
+                    let mut facts = HealthFacts::default;
+                    admin_event(&mut hub, &mut live, a, now(&origin), &mut facts, admin_door.as_ref(), &mut admin_waiting);
+                }
+            }
+            if !hub.admin_writing() {
+                break;
+            }
+            match tokio::time::timeout(until.saturating_duration_since(Instant::now()), rx.recv()).await {
+                Ok(Some(w)) => admin_written(&mut hub, w, &mut admin_waiting),
+                _ => {
+                    log::warn!("admin: the stop did not wait longer for the audit log and state file writes");
+                    break;
+                }
+            }
+        }
+    }
     hub.shutdown(now(&origin));
     dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -873,7 +916,8 @@ impl BanFile {
     }
 }
 
-/// One admin session's message on the hub's loop (#1079 L4): answered in the hub's own step, never waited on.
+/// One admin session's message on the hub's loop (#1079 L4): answered in the hub's own step, never waited on; an
+/// action whose line went to the writer thread is answered later (`waiting`, through [`admin_written`]).
 fn admin_event(
     hub: &mut Hub,
     live: &mut crate::admin::live::Live,
@@ -881,6 +925,7 @@ fn admin_event(
     t: u64,
     facts: &mut dyn FnMut() -> HealthFacts,
     keys: Option<&crate::admin::remote::AdminDoor>,
+    waiting: &mut Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>>,
 ) {
     use ob_net_proto::admin::{Act, Actor, AdminDown, AdminRefusal, Role};
     match a {
@@ -900,7 +945,14 @@ fn admin_event(
                 let _ = reply.send(AdminDown::Refused { id: None, why: AdminRefusal::OutOfOrder });
                 return;
             };
-            let mut answer = hub.admin_request(&caller, req, t);
+            let mut answer = match hub.admin_begin(&caller, req, t) {
+                crate::admin::AdminStep::Answer(a) => a,
+                crate::admin::AdminStep::Writing => {
+                    // Answered when the writer gives the line back (`admin_written`).
+                    *waiting = Some(reply);
+                    return;
+                }
+            };
             match &mut answer {
                 AdminDown::Subscribed { topics, .. } => live.subscribe(sid, *topics),
                 AdminDown::Status { health, .. } => {
@@ -919,6 +971,19 @@ fn admin_event(
             if let Some(s) = live.close(sid) {
                 hub.admin_session_line(&s.caller, Act::SessionClose, Some(format!("{reads} reads")), t);
             }
+        }
+    }
+}
+
+/// A writer result on the hub's loop: an action's answer goes to the admin who waits for it.
+fn admin_written(
+    hub: &mut Hub,
+    w: crate::admin::writer::Written,
+    waiting: &mut Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>>,
+) {
+    if let Some(answer) = hub.admin_written(w) {
+        if let Some(reply) = waiting.take() {
+            let _ = reply.send(answer);
         }
     }
 }

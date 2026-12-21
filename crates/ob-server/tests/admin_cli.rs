@@ -57,9 +57,7 @@ fn start(s: &Setup) -> (ServerHandle, JoinCode) {
     srv.admin = Some(a);
     let h = srv.start().expect("server starts");
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
-    // One session first: the audit log's file is made (and synced with its folder) before any player joins. The
-    // server writes its audit lines in its own loop, so a slow disk holds the players' traffic up meanwhile (on a busy
-    // test machine for seconds; the players' handshakes ran out of time).
+    // One session first: the socket answers before any player joins.
     let sock = h.admin_socket().expect("the socket is open").to_string_lossy().into_owned();
     let (code_, out, err) = cli_env(&["--socket", &sock, "status"], &[], None);
     assert_eq!(code_, 0, "{out}{err}");
@@ -213,7 +211,7 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
     let players = loop {
         let v = cli.json(&["players"]);
         let rows = v["Players"]["rows"].as_array().unwrap().clone();
-        if rows.iter().filter(|r| !r["key"].is_null()).count() == 2 || t.elapsed() > Duration::from_secs(30) {
+        if rows.iter().filter(|r| !r["key"].is_null()).count() == 2 || t.elapsed() > Duration::from_secs(15) {
             break rows;
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -243,7 +241,7 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
     assert!(cli.ok(&["player", &conn_c]).contains("cid"));
 
     // A chat report on bob opens his case and shows in `reports`.
-    assert!(wait(&mut [&mut ann, &mut bob], 30, |x| x[0].c.reports_on() && x[1].c.chat_on()));
+    assert!(wait(&mut [&mut ann, &mut bob], 10, |x| x[0].c.reports_on() && x[1].c.chat_on()));
     // A line goes once the key is proven (a line before that is refused): send until ann has one.
     let t = Instant::now();
     loop {
@@ -254,7 +252,7 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
         let chat = |b: &Bot| -> Vec<String> {
             b.msgs.iter().filter(|m| format!("{m:?}").contains("Chat")).map(|m| format!("{m:?}")).collect()
         };
-        if t.elapsed() > Duration::from_secs(30) {
+        if t.elapsed() > Duration::from_secs(15) {
             panic!(
                 "bob's line never reached ann: bob {:?} {:?} chat {} features {:#x}, ann {:?} {:?}\n{}\nbob on the server: {}\nann on the server: {}",
                 chat(&bob),
@@ -272,7 +270,7 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
     assert!(ann.c.report(bob.player.unwrap()));
     let t = Instant::now();
     while !cli.ok(&["reports"]).contains(&fp_b) {
-        assert!(t.elapsed() < Duration::from_secs(30), "the report never showed");
+        assert!(t.elapsed() < Duration::from_secs(15), "the report never showed");
         std::thread::sleep(Duration::from_millis(100));
     }
 
@@ -299,8 +297,8 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
     let mute = cli.act(&["mute", &fp_b, "--for", "10m", "--why", "abuse", "--reason", "insults in chat"]);
     let t = Instant::now();
     let watched = loop {
-        let l = rx.recv_timeout(Duration::from_secs(30)).expect("watch prints the action");
-        if l.contains("\"Action\"") || t.elapsed() > Duration::from_secs(30) {
+        let l = rx.recv_timeout(Duration::from_secs(15)).expect("watch prints the action");
+        if l.contains("\"Action\"") || t.elapsed() > Duration::from_secs(15) {
             break l;
         }
     };
@@ -312,16 +310,16 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
     let words = cli.ok(&["unmute", &fp_b, "--reason", "said sorry"]);
     assert!(words.starts_with("Done: unmute, audit line #"), "{words}");
     let ban = cli.act(&["ban", &fp_a, "--for", "1d", "--why", "cheating", "--reason", "impossible lap"]);
-    assert!(wait(&mut [&mut ann], 30, |x| x[0].closed.is_some()), "ann is taken off at once");
+    assert!(wait(&mut [&mut ann], 10, |x| x[0].closed.is_some()), "ann is taken off at once");
     assert!(cli.ok(&["bans"]).contains(&fp_a));
     let undo = cli.act(&["undo", &ban.to_string(), "--reason", "wrong player"]);
     assert!(cli.ok(&["bans"]).contains("0 bans"));
     let chat_ban = cli.act(&["ban", &key_a, "--permanent", "--scope", "chat", "--why", "spam", "--reason", "spam bot"]);
     let unban = cli.act(&["unban", &fp_a, "--scope", "chat", "--reason", "appeal accepted"]);
     let kick_c = cli.act(&["kick", &conn_c, "--why", "name", "--reason", "an offensive name"]);
-    assert!(wait(&mut [&mut cid], 30, |x| x[0].closed.is_some()), "cid is kicked");
+    assert!(wait(&mut [&mut cid], 10, |x| x[0].closed.is_some()), "cid is kicked");
     let kick_b = cli.act(&["kick", &fp_b, "--why", "griefing", "--reason", "ramming on purpose"]);
-    assert!(wait(&mut [&mut bob], 30, |x| x[0].closed.is_some()), "bob is kicked");
+    assert!(wait(&mut [&mut bob], 10, |x| x[0].closed.is_some()), "bob is kicked");
 
     // Refusals: exit 2, the refusal's words, and with --json the refusal on stdout.
     let (code2, out, err) = cli.run(&[
@@ -571,7 +569,7 @@ fn live_keeps_a_snapshot_and_answers_requests_on_a_channel() {
     let live = Live::start(ob_admin::Way::Socket(server.admin_socket().unwrap().to_path_buf()), "studio test");
     let mut ann = Bot::join(&code, "ann", true);
     assert!(
-        wait(&mut [&mut ann], 30, |x| x[0].player.is_some()),
+        wait(&mut [&mut ann], 10, |x| x[0].player.is_some()),
         "ann never joined: {:?} {:?}\n{}",
         ann.msgs,
         ann.closed,
@@ -595,7 +593,7 @@ fn live_keeps_a_snapshot_and_answers_requests_on_a_channel() {
         target: Target::Key(key),
         reason: Reason::new(Category::Griefing, "ramming at the start").unwrap(),
     });
-    match answer.recv_timeout(Duration::from_secs(40)).expect("an answer") {
+    match answer.recv_timeout(Duration::from_secs(15)).expect("an answer") {
         Ok(AdminDown::Done { affected, .. }) => assert_eq!(affected, 1),
         other => panic!("{other:?}"),
     }
@@ -605,12 +603,12 @@ fn live_keeps_a_snapshot_and_answers_requests_on_a_channel() {
         if snap.recent.first().is_some_and(|r| r.act == Act::Kick) && snap.players.is_empty() {
             break;
         }
-        assert!(t.elapsed() < Duration::from_secs(30), "the kick never reached the snapshot: {snap:?}");
+        assert!(t.elapsed() < Duration::from_secs(15), "the kick never reached the snapshot: {snap:?}");
         std::thread::sleep(Duration::from_millis(50));
     }
     // A refusal comes back on the channel too; the session goes on.
     let r = live.request(AdminUp::Undo { id: 0, action: 9999, reason: Reason::default_for(Category::Other) });
-    assert!(matches!(r.recv_timeout(Duration::from_secs(40)).unwrap(), Err(ob_admin::Error::Refused(_))));
+    assert!(matches!(r.recv_timeout(Duration::from_secs(15)).unwrap(), Err(ob_admin::Error::Refused(_))));
     assert_eq!(live.snapshot().link, Link::Connected);
     drop(live);
     drop(server);

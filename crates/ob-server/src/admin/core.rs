@@ -8,7 +8,9 @@
 //! written. Expiry is checked when the hub takes the state ([`Hub::set_admin`], the start), when the operator's ban
 //! file is read again, and on every tick.
 
+use super::audit::AuditError;
 use super::moderation::*;
+use super::writer::{Writer, Written, lock};
 use crate::hub::{ConnId, Hub, Stage};
 use ob_net_proto::admin::*;
 use ob_net_proto::{Activity, KickReason, RacePhase, Validate};
@@ -73,7 +75,64 @@ struct Line {
     case: Option<u32>,
 }
 
-type Answer = Result<AdminDown, AdminRefusal>;
+type Answer = Result<AdminDown, NotNow>;
+
+/// Why a request has no answer yet: refused, or its line is with the writer thread.
+enum NotNow {
+    Refused(AdminRefusal),
+    Writing,
+}
+
+impl From<AdminRefusal> for NotNow {
+    fn from(r: AdminRefusal) -> Self {
+        NotNow::Refused(r)
+    }
+}
+
+/// A request in the server's loop ([`Hub::admin_begin`]).
+pub(crate) enum AdminStep {
+    Answer(AdminDown),
+    /// An action's line is with the writer thread; [`Hub::admin_written`] gives its answer.
+    Writing,
+}
+
+/// What an action does once its line is written (given the line as written, its `seq` set): its answer.
+type Then = Box<dyn FnOnce(&mut Hub, AuditRow) -> AdminDown + Send>;
+
+/// An action waiting on its line: what the hub does with it when it comes back.
+pub(crate) struct Post {
+    id: u32,
+    actor: Actor,
+    action: bool,
+    act: Act,
+    key: Option<[u8; 32]>,
+    name: Option<String>,
+    fp: Option<String>,
+    unix: u64,
+    now: u64,
+    /// A new case's number taken for the line, and `next_case` before (given back when the line fails).
+    new_case: Option<(u32, u32)>,
+    then: Then,
+}
+
+/// What waits on the writer thread's next result.
+pub(crate) enum Pending {
+    Action(Post),
+    Session,
+    Expire([u8; 32]),
+    State,
+}
+
+impl Pending {
+    fn words(&self) -> &'static str {
+        match self {
+            Pending::Action(_) => "an action's line",
+            Pending::Session => "a session line",
+            Pending::Expire(_) => "an expiry line",
+            Pending::State => "the state file",
+        }
+    }
+}
 
 impl Hub {
     /// Takes the admin state (at the start): bans and mutes that ran out while the server was off expire now.
@@ -132,10 +191,13 @@ impl Hub {
     }
 
     /// Writes a session's `session-open` or `session-close` line (the close line's note counts its reads). A log that
-    /// cannot be written is logged; a session is never refused for it (reads change nothing).
+    /// cannot be written is logged; a session is never refused for it (reads change nothing). With the writer thread
+    /// the line is handed over and the session goes on at once.
     pub fn admin_session_line(&mut self, who: &AdminCaller, act: Act, note: Option<String>, now: u64) {
+        if self.admin.audit.is_none() {
+            return;
+        }
         let unix = self.unix_ms(now);
-        let Some(audit) = self.admin.audit.as_mut() else { return };
         let row = AuditRow {
             seq: 0,
             time_ms: unix,
@@ -152,7 +214,97 @@ impl Hub {
             affected: 0,
             undone_by: None,
         };
-        match audit.append(row) {
+        match self.audit_append(row) {
+            None => self.admin.pending.push_back(Pending::Session),
+            Some(r) => self.audit_result(&r),
+        }
+    }
+
+    /// Starts the writer thread (the server's loop, after [`Hub::set_admin`]): from now on audit lines and the state
+    /// file are written there, and an action is answered through [`Hub::admin_written`]. None: nothing to write.
+    pub(crate) fn admin_start_writer(&mut self) -> Option<tokio::sync::mpsc::UnboundedReceiver<Written>> {
+        if self.admin.audit.is_none() && self.admin.cfg.state.is_none() {
+            return None;
+        }
+        let (w, rx) = Writer::start(self.admin.audit.clone());
+        self.admin.writer = Some(w);
+        Some(rx)
+    }
+
+    /// Whether a line or state file is still out with the writer thread. The loop takes no admin request meanwhile.
+    pub(crate) fn admin_writing(&self) -> bool {
+        !self.admin.pending.is_empty()
+    }
+
+    /// One result of the writer thread: an action applied (or refused) and its answer, or a session line, an expiry
+    /// line or a state file done (None).
+    pub(crate) fn admin_written(&mut self, w: Written) -> Option<AdminDown> {
+        let Some(p) = self.admin.pending.pop_front() else {
+            log::error!("admin: a writer result nothing waits for");
+            return None;
+        };
+        match (p, w) {
+            (Pending::Action(post), Written::Line(r)) => {
+                let id = post.id;
+                Some(self.action_written(post, r).unwrap_or_else(|why| AdminDown::Refused { id: Some(id), why }))
+            }
+            (Pending::Session, Written::Line(r)) => {
+                self.audit_result(&r);
+                None
+            }
+            (Pending::Expire(key), Written::Line(r)) => {
+                self.expire_written(&key, r);
+                None
+            }
+            (Pending::State, Written::State(r)) => {
+                self.admin.state_written(r);
+                None
+            }
+            (p, _) => {
+                log::error!("admin: the writer's results are out of step ({})", p.words());
+                None
+            }
+        }
+    }
+
+    /// The writer thread is gone: a failed result for everything still waiting on it, to feed to
+    /// [`Hub::admin_written`].
+    pub(crate) fn admin_writer_lost(&mut self) -> Vec<Written> {
+        log::error!("admin: the audit writer thread ended; actions are refused");
+        let gone = || AuditError::Io {
+            path: std::path::PathBuf::new(),
+            kind: std::io::ErrorKind::BrokenPipe,
+            words: "the audit writer thread is gone".into(),
+        };
+        self.admin
+            .pending
+            .iter()
+            .map(|p| match p {
+                Pending::State => Written::State(Err(gone().to_string())),
+                _ => Written::Line(Err(gone())),
+            })
+            .collect()
+    }
+
+    /// Hands a line to the writer thread (None: the caller queues what waits on it), or, without one, writes it now.
+    fn audit_append(&mut self, row: AuditRow) -> Option<Result<AuditRow, AuditError>> {
+        if let Some(w) = &self.admin.writer {
+            if w.line(row) {
+                return None;
+            }
+            return Some(Err(AuditError::Io {
+                path: std::path::PathBuf::new(),
+                kind: std::io::ErrorKind::BrokenPipe,
+                words: "the audit writer thread is gone".into(),
+            }));
+        }
+        let a = self.admin.audit.as_ref()?;
+        Some(lock(a).append(row))
+    }
+
+    /// A line's result for the health warning (`AuditWriteFailing`); the first failure is logged.
+    fn audit_result(&mut self, r: &Result<AuditRow, AuditError>) {
+        match r {
             Ok(_) => self.admin.audit_failing = false,
             Err(e) => {
                 if !self.admin.audit_failing {
@@ -164,10 +316,13 @@ impl Hub {
     }
 
     /// A line of the key way (#1079 L6) that names an operator key: `auth-failed` (by the key a failed proof claimed),
-    /// `key-added` and `key-removed` (by the server, on a reload of the keys file). `note`: the keys file's note.
+    /// `key-added` and `key-removed` (by the server, on a reload of the keys file). `note`: the keys file's note. With
+    /// the writer thread the line is handed over and nothing waits for it.
     pub fn admin_key_line(&mut self, actor: Actor, act: Act, key: &[u8; 32], note: Option<String>, now: u64) {
+        if self.admin.audit.is_none() {
+            return;
+        }
         let unix = self.unix_ms(now);
-        let Some(audit) = self.admin.audit.as_mut() else { return };
         let row = AuditRow {
             seq: 0,
             time_ms: unix,
@@ -184,33 +339,41 @@ impl Hub {
             affected: 0,
             undone_by: None,
         };
-        match audit.append(row) {
-            Ok(_) => self.admin.audit_failing = false,
-            Err(e) => {
-                if !self.admin.audit_failing {
-                    log::warn!("admin: the audit log cannot be written ({e}); actions are refused until it can");
-                }
-                self.admin.audit_failing = true;
-            }
+        match self.audit_append(row) {
+            None => self.admin.pending.push_back(Pending::Session),
+            Some(r) => self.audit_result(&r),
         }
     }
 
-    /// Answers one request of an open admin session: its answer, or `Refused` with its id.
+    /// Answers one request of an open admin session at once: its answer, or `Refused` with its id. For a hub without
+    /// the writer thread (tests, in-process use); the server's loop uses [`Hub::admin_begin`].
     pub fn admin_request(&mut self, who: &AdminCaller, req: AdminUp, now: u64) -> AdminDown {
         let id = id_of(&req);
+        match self.admin_begin(who, req, now) {
+            AdminStep::Answer(a) => a,
+            // Only with the writer thread; its answer comes from `admin_written`, which this caller does not read.
+            AdminStep::Writing => AdminDown::Refused { id, why: AdminRefusal::AuditFailing },
+        }
+    }
+
+    /// One request of an open admin session: answered now, or (an action, with the writer thread) its line handed
+    /// to the writer and its answer left to [`Hub::admin_written`].
+    pub(crate) fn admin_begin(&mut self, who: &AdminCaller, req: AdminUp, now: u64) -> AdminStep {
+        let id = id_of(&req);
         let Some(need) = needs(&req) else {
-            return AdminDown::Refused { id, why: AdminRefusal::OutOfOrder };
+            return AdminStep::Answer(AdminDown::Refused { id, why: AdminRefusal::OutOfOrder });
         };
         if who.role < need {
-            return AdminDown::Refused { id, why: AdminRefusal::NotAllowed };
+            return AdminStep::Answer(AdminDown::Refused { id, why: AdminRefusal::NotAllowed });
         }
         // The transport's decoder has validated it; a request made in-process is held to the same rules.
         if req.validate().is_err() {
-            return AdminDown::Refused { id, why: AdminRefusal::NotAllowed };
+            return AdminStep::Answer(AdminDown::Refused { id, why: AdminRefusal::NotAllowed });
         }
         match self.admin_answer(who, req, now) {
-            Ok(a) => a,
-            Err(why) => AdminDown::Refused { id, why },
+            Ok(a) => AdminStep::Answer(a),
+            Err(NotNow::Refused(why)) => AdminStep::Answer(AdminDown::Refused { id, why }),
+            Err(NotNow::Writing) => AdminStep::Writing,
         }
     }
 
@@ -239,15 +402,17 @@ impl Hub {
                 let Some(a) = self.admin.audit.as_ref() else {
                     return Ok(AdminDown::Audit { id, rows: Vec::new(), head_seq: 0, checked: None });
                 };
+                let a = lock(a);
                 let rows =
                     a.page(before_seq, usize::from(n), target.as_ref()).map_err(|_| AdminRefusal::AuditFailing)?;
                 let (head_seq, checked) = (a.head().map_or(0, |h| h.seq), self.admin.last_check.clone());
+                drop(a);
                 let rows = rows.into_iter().map(|r| self.admin.with_undone(r)).collect();
                 Ok(AdminDown::Audit { id, rows, head_seq, checked })
             }
             AdminUp::Reports { id, from, n } => {
                 if !self.cfg.reports.on() {
-                    return Err(AdminRefusal::NoReports);
+                    return Err(AdminRefusal::NoReports.into());
                 }
                 let (total, rows) = page(self.admin.reports.iter().rev().cloned().collect(), from, n);
                 Ok(AdminDown::Reports { id, total, rows })
@@ -281,7 +446,7 @@ impl Hub {
             AdminUp::AuditVerify { id } => {
                 // The journal's anchors are the command line's (`audit verify --from-journal`); here the log's own.
                 let a = self.admin.audit.as_ref().ok_or(AdminRefusal::AuditFailing)?;
-                let v = a.verify(&[], unix);
+                let v = lock(a).verify(&[], unix);
                 if let Some(p) = &v.problem {
                     log::warn!("admin: the audit chain breaks: {p}");
                 }
@@ -297,7 +462,7 @@ impl Hub {
             AdminUp::Unban { id, key, scope, reason } => self.admin_unban(id, who, key, scope, reason, now),
             AdminUp::Undo { id, action, reason } => self.admin_undo(id, who, action, reason, now),
             AdminUp::CaseNote { id, case, text, close } => self.admin_case_note(id, who, case, text, close, now),
-            AdminUp::Hello { .. } | AdminUp::Prove { .. } | AdminUp::Bye => Err(AdminRefusal::OutOfOrder),
+            AdminUp::Hello { .. } | AdminUp::Prove { .. } | AdminUp::Bye => Err(AdminRefusal::OutOfOrder.into()),
         }
     }
 
@@ -340,16 +505,20 @@ impl Hub {
         AuditTarget { who, fp: r.key.as_ref().map(fp), name: r.name.clone() }
     }
 
-    /// Writes an action's (or a note's) audit line after the rate limits: its seq, or the refusal. Nothing in the
-    /// state has changed when this refuses.
+    /// Writes an action's (or a note's) audit line after the rate limits, then applies it (`then`, given the line as
+    /// written): its answer, or the refusal. Nothing in the state has changed when this refuses. With the writer
+    /// thread the line is handed over (`NotNow::Writing`) and the rest happens in [`Hub::admin_written`].
+    #[allow(clippy::too_many_arguments)]
     fn admin_line(
         &mut self,
+        id: u32,
         who: &AdminCaller,
         l: Line,
         reason: Option<Reason>,
         note: Option<String>,
         now: u64,
-    ) -> Result<AuditRow, AdminRefusal> {
+        then: Then,
+    ) -> Answer {
         let unix = self.unix_ms(now);
         let action = l.act.is_action();
         if action {
@@ -357,11 +526,25 @@ impl Hub {
                 .limit_check(&who.actor, now)
                 .map_err(|(limit, secs)| AdminRefusal::RateLimited { limit, secs })?;
         }
+        let Some(_) = self.admin.audit.as_ref() else {
+            log::warn!("admin: {} refused: the server has no audit log", l.act.word());
+            return Err(AdminRefusal::AuditFailing.into());
+        };
         let case = l
             .case
             .or_else(|| l.key.map(|k| self.admin.case_of(&k).map_or(self.admin.state.next_case.max(1), |c| c.case)));
+        // A key without a case gets the next number, taken now: a report that opens another case while the line is
+        // written takes the one after. Given back when the line fails.
+        let new_case = match (l.case, l.key, case) {
+            (None, Some(k), Some(n)) if self.admin.case_of(&k).is_none() => {
+                let before = self.admin.state.next_case;
+                self.admin.state.next_case = n + 1;
+                Some((n, before))
+            }
+            _ => None,
+        };
         let undo_window = action && l.act != Act::Undo;
-        let mut row = AuditRow {
+        let row = AuditRow {
             seq: 0,
             time_ms: unix,
             actor: who.actor.clone(),
@@ -377,31 +560,47 @@ impl Hub {
             affected: l.affected,
             undone_by: None,
         };
-        let Some(audit) = self.admin.audit.as_mut() else {
-            log::warn!("admin: {} refused: the server has no audit log", l.act.word());
-            return Err(AdminRefusal::AuditFailing);
+        let post = Post {
+            id,
+            actor: who.actor.clone(),
+            action,
+            act: l.act,
+            key: l.key,
+            name: l.target.name,
+            fp: l.target.fp,
+            unix,
+            now,
+            new_case,
+            then,
         };
-        match audit.append(row.clone()) {
-            Ok(written) => {
-                row = written;
-                self.admin.audit_failing = false;
+        match self.audit_append(row) {
+            None => {
+                self.admin.pending.push_back(Pending::Action(post));
+                Err(NotNow::Writing)
             }
-            Err(e) => {
-                if !self.admin.audit_failing {
-                    log::warn!("admin: the audit log cannot be written ({e}); actions are refused until it can");
+            Some(r) => self.action_written(post, r).map_err(NotNow::from),
+        }
+    }
+
+    /// An action's line came back: written, the action is applied and answered; not written, it is refused and
+    /// nothing changes.
+    fn action_written(&mut self, p: Post, r: Result<AuditRow, AuditError>) -> Result<AdminDown, AdminRefusal> {
+        self.audit_result(&r);
+        let Ok(row) = r else {
+            if let Some((n, before)) = p.new_case {
+                if self.admin.state.next_case == n + 1 {
+                    self.admin.state.next_case = before;
                 }
-                self.admin.audit_failing = true;
-                return Err(AdminRefusal::AuditFailing);
             }
+            return Err(AdminRefusal::AuditFailing.into());
+        };
+        if p.action {
+            self.admin.limit_take(&p.actor, p.now);
         }
-        if action {
-            self.admin.limit_take(&who.actor, now);
-        }
-        if let Some(k) = l.key {
-            let name = l.target.name.clone();
-            self.admin.touch_case(&k, name.as_deref(), unix);
+        if let Some(k) = p.key {
+            self.admin.touch_case_as(&k, p.name.as_deref(), p.unix, p.new_case.map(|(n, _)| n));
             if let Some(c) = self.admin.state.cases.iter_mut().find(|c| c.key == k) {
-                if action {
+                if p.action {
                     c.actions = c.actions.saturating_add(1);
                     c.last_action = Some(row.seq);
                 }
@@ -409,13 +608,13 @@ impl Hub {
         }
         log::info!(
             "admin: {} {} by {} (audit #{})",
-            l.act.word(),
-            l.target.fp.as_deref().unwrap_or("a connection without a key"),
-            actor_words(&who.actor),
+            p.act.word(),
+            p.fp.as_deref().unwrap_or("a connection without a key"),
+            actor_words(&p.actor),
             row.seq
         );
         self.admin.events.push(AdminEvent::Action(row.clone()));
-        Ok(row)
+        Ok((p.then)(self, row))
     }
 
     fn done(&mut self, id: u32, row: &AuditRow, prior: Option<Prior>) -> AdminDown {
@@ -442,7 +641,7 @@ impl Hub {
     fn admin_kick(&mut self, id: u32, who: &AdminCaller, t: &Target, reason: Reason, now: u64) -> Answer {
         let r = self.resolve(t)?;
         if r.conns.is_empty() {
-            return Err(AdminRefusal::NoSuchTarget);
+            return Err(AdminRefusal::NoSuchTarget.into());
         }
         let category = reason.category;
         let line = Line {
@@ -455,14 +654,19 @@ impl Hub {
             affected: r.conns.len().min(usize::from(u16::MAX)) as u16,
             case: None,
         };
-        let row = self.admin_line(who, line, Some(reason), None, now)?;
-        if let Some(k) = r.key {
-            self.moderation.barred.insert(fp(&k), now.saturating_add(self.cfg.kick_bar_us));
-        }
-        for c in r.conns {
-            self.kick(c, KickReason::Other(kick_text(category)), now);
-        }
-        Ok(self.done(id, &row, None))
+        let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+            let mut conns = r.conns;
+            if let Some(k) = r.key {
+                hub.moderation.barred.insert(fp(&k), now.saturating_add(hub.cfg.kick_bar_us));
+                // A connection of the key that came while the line was written goes too.
+                conns.extend(hub.conns_of_key(&k));
+            }
+            for c in conns {
+                hub.kick(c, KickReason::Other(kick_text(category)), now);
+            }
+            hub.done(id, &row, None)
+        });
+        self.admin_line(id, who, line, Some(reason), None, now, then)
     }
 
     fn admin_mute(
@@ -475,7 +679,6 @@ impl Hub {
         now: u64,
     ) -> Answer {
         let r = self.resolve(t)?;
-        let unix = self.unix_ms(now);
         let line = Line {
             act: Act::Mute,
             target: Self::audit_target(&r, t),
@@ -486,40 +689,30 @@ impl Hub {
             affected: 0,
             case: None,
         };
-        let row = self.admin_line(who, line, Some(reason.clone()), None, now)?;
-        let until_ms = unix.saturating_add(u64::from(for_secs) * 1000);
-        let prior = match (r.key, r.conn) {
-            (Some(key), _) => {
-                let old =
-                    self.admin.state.mutes.iter().position(|m| m.key == key).map(|i| self.admin.state.mutes.remove(i));
-                let m = AdminMute {
-                    key,
-                    until_ms,
-                    action: row.seq,
-                    by: who.actor.clone(),
-                    reason,
-                    since_ms: unix,
-                    name: r.name,
-                };
-                self.admin.state.mutes.push(m);
-                old.map(Prior::Mute)
-            }
-            (None, Some((conn, since_conn_ms))) => {
-                let m = ConnMute {
-                    since_conn_ms,
-                    until_ms,
-                    action: row.seq,
-                    by: who.actor.clone(),
-                    reason,
-                    since_ms: unix,
-                    name: r.name,
-                };
-                self.admin.conn_mutes.insert(conn, m);
-                None
-            }
-            (None, None) => None,
-        };
-        Ok(self.done(id, &row, prior))
+        let by = who.actor.clone();
+        let reason2 = reason.clone();
+        let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+            let (reason, unix) = (reason2, row.time_ms);
+            let until_ms = unix.saturating_add(u64::from(for_secs) * 1000);
+            let prior = match (r.key, r.conn) {
+                (Some(key), _) => {
+                    let mutes = &mut hub.admin.state.mutes;
+                    let old = mutes.iter().position(|m| m.key == key).map(|i| mutes.remove(i));
+                    let m = AdminMute { key, until_ms, action: row.seq, by, reason, since_ms: unix, name: r.name };
+                    hub.admin.state.mutes.push(m);
+                    old.map(Prior::Mute)
+                }
+                (None, Some((conn, since_conn_ms))) => {
+                    let m =
+                        ConnMute { since_conn_ms, until_ms, action: row.seq, by, reason, since_ms: unix, name: r.name };
+                    hub.admin.conn_mutes.insert(conn, m);
+                    None
+                }
+                (None, None) => None,
+            };
+            hub.done(id, &row, prior)
+        });
+        self.admin_line(id, who, line, Some(reason), None, now, then)
     }
 
     /// The operator's own chat ban of a key, if one holds: the file and line (or the command line).
@@ -564,22 +757,30 @@ impl Hub {
             (Some(key), _) => {
                 // A key in the operator's chat ban list stays refused whatever the admin lifts: say where it is.
                 if let Some(in_file) = self.chat_ban_in_file(&key) {
-                    return Err(in_file);
+                    return Err(in_file.into());
                 }
-                let i = self.admin.state.mutes.iter().position(|m| m.key == key).ok_or(AdminRefusal::NoSuchTarget)?;
-                let row = self.admin_line(who, line(Act::Unmute), Some(reason), None, now)?;
-                let old = self.admin.state.mutes.remove(i);
-                Ok(self.done(id, &row, Some(Prior::Mute(old))))
+                if !self.admin.state.mutes.iter().any(|m| m.key == key) {
+                    return Err(AdminRefusal::NoSuchTarget.into());
+                }
+                let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+                    // Found again: an expiry may have moved the list while the line was written.
+                    let mutes = &mut hub.admin.state.mutes;
+                    let old = mutes.iter().position(|m| m.key == key).map(|i| mutes.remove(i));
+                    hub.done(id, &row, old.map(Prior::Mute))
+                });
+                self.admin_line(id, who, line(Act::Unmute), Some(reason), None, now, then)
             }
             (None, Some((conn, _))) => {
                 if !self.admin.conn_mutes.contains_key(&conn) {
-                    return Err(AdminRefusal::NoSuchTarget);
+                    return Err(AdminRefusal::NoSuchTarget.into());
                 }
-                let row = self.admin_line(who, line(Act::Unmute), Some(reason), None, now)?;
-                self.admin.conn_mutes.remove(&conn);
-                Ok(self.done(id, &row, None))
+                let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+                    hub.admin.conn_mutes.remove(&conn);
+                    hub.done(id, &row, None)
+                });
+                self.admin_line(id, who, line(Act::Unmute), Some(reason), None, now, then)
             }
-            (None, None) => Err(AdminRefusal::NoSuchTarget),
+            (None, None) => Err(AdminRefusal::NoSuchTarget.into()),
         }
     }
 
@@ -597,12 +798,12 @@ impl Hub {
         let r = self.resolve(t)?;
         let key = r.key.ok_or(AdminRefusal::NeedsKey)?;
         if scope == Scope::Rankings && self.admin.rankings.is_none() {
-            return Err(AdminRefusal::NoStore);
+            return Err(AdminRefusal::NoStore.into());
         }
         match for_secs {
-            None if who.role != Role::Owner => return Err(AdminRefusal::TooLong { max_secs: 0 }),
+            None if who.role != Role::Owner => return Err(AdminRefusal::TooLong { max_secs: 0 }.into()),
             Some(s) if s > who.role.max_ban_secs() => {
-                return Err(AdminRefusal::TooLong { max_secs: who.role.max_ban_secs() });
+                return Err(AdminRefusal::TooLong { max_secs: who.role.max_ban_secs() }.into());
             }
             _ => {}
         }
@@ -617,19 +818,17 @@ impl Hub {
             affected: removed.len().min(usize::from(u16::MAX)) as u16,
             case: None,
         };
-        let row = self.admin_line(who, line, Some(reason.clone()), None, now)?;
-        let unix = row.time_ms;
-        let old = self
-            .admin
-            .state
-            .bans
-            .iter()
-            .position(|b| b.key == key && b.scope == scope)
-            .map(|i| self.admin.state.bans.remove(i));
-        let until_ms = for_secs.map(|s| unix.saturating_add(u64::from(s) * 1000));
-        let ban = AdminBan { key, scope, until_ms, action: row.seq, by: who.actor.clone(), reason, since_ms: unix };
-        self.admin_ban_on(ban, now);
-        Ok(self.done(id, &row, old.map(Prior::Ban)))
+        let (by, reason2) = (who.actor.clone(), reason.clone());
+        let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+            let unix = row.time_ms;
+            let bans = &mut hub.admin.state.bans;
+            let old = bans.iter().position(|b| b.key == key && b.scope == scope).map(|i| bans.remove(i));
+            let until_ms = for_secs.map(|s| unix.saturating_add(u64::from(s) * 1000));
+            let ban = AdminBan { key, scope, until_ms, action: row.seq, by, reason: reason2, since_ms: unix };
+            hub.admin_ban_on(ban, now);
+            hub.done(id, &row, old.map(Prior::Ban))
+        });
+        self.admin_line(id, who, line, Some(reason), None, now, then)
     }
 
     /// A ban in force: kept, the store told (`Rankings`), proven connections of the key removed (`Server`).
@@ -678,18 +877,14 @@ impl Hub {
             Scope::Rankings => None,
         };
         if let Some(f) = in_file {
-            return Err(f);
+            return Err(f.into());
         }
         if scope == Scope::Rankings && self.admin.rankings.is_none() {
-            return Err(AdminRefusal::NoStore);
+            return Err(AdminRefusal::NoStore.into());
         }
-        let i = self
-            .admin
-            .state
-            .bans
-            .iter()
-            .position(|b| b.key == key && b.scope == scope)
-            .ok_or(AdminRefusal::NoSuchTarget)?;
+        if !self.admin.state.bans.iter().any(|b| b.key == key && b.scope == scope) {
+            return Err(AdminRefusal::NoSuchTarget.into());
+        }
         let t = Target::Key(key);
         let r = self.resolve(&t)?;
         let line = Line {
@@ -702,26 +897,31 @@ impl Hub {
             affected: 0,
             case: None,
         };
-        let row = self.admin_line(who, line, Some(reason), None, now)?;
-        let old = self.admin_ban_off(i);
-        Ok(self.done(id, &row, Some(Prior::Ban(old))))
+        let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+            // Found again: an expiry may have moved the list while the line was written.
+            let i = hub.admin.state.bans.iter().position(|b| b.key == key && b.scope == scope);
+            let old = i.map(|i| hub.admin_ban_off(i));
+            hub.done(id, &row, old.map(Prior::Ban))
+        });
+        self.admin_line(id, who, line, Some(reason), None, now, then)
     }
 
     fn admin_undo(&mut self, id: u32, who: &AdminCaller, action: u64, reason: Reason, now: u64) -> Answer {
         let unix = self.unix_ms(now);
         let Some(rec) = self.admin.rec(action).cloned() else {
-            let known = self.admin.audit.as_ref().and_then(|a| a.find(action).ok().flatten());
+            let known = self.admin.audit.as_ref().and_then(|a| lock(a).find(action).ok().flatten());
             return Err(match known {
                 // An action too old for the bookkeeping: nothing of it is left to reverse.
                 Some(r) if r.act.is_action() && r.act != Act::Undo => AdminRefusal::NoSuchTarget,
                 _ => AdminRefusal::NoSuchAction,
-            });
+            }
+            .into());
         };
         if rec.undone_by.is_some() {
-            return Err(AdminRefusal::AlreadyUndone);
+            return Err(AdminRefusal::AlreadyUndone.into());
         }
         if unix > rec.undo_until_ms && who.role != Role::Owner {
-            return Err(AdminRefusal::UndoExpired);
+            return Err(AdminRefusal::UndoExpired.into());
         }
         let key = match rec.target.who {
             Target::Key(k) => Some(k),
@@ -731,8 +931,8 @@ impl Hub {
         enum Step {
             LiftBar([u8; 32]),
             Nothing,
-            DropBan(usize, Option<AdminBan>),
-            DropMute(usize, Option<AdminMute>),
+            DropBan(Option<AdminBan>),
+            DropMute(Option<AdminMute>),
             DropConnMute(ConnId),
             PutBan(AdminBan),
             PutMute(AdminMute),
@@ -741,28 +941,25 @@ impl Hub {
         let step = match rec.act {
             Act::Kick => key.map_or(Step::Nothing, Step::LiftBar),
             Act::Ban => {
-                let i =
-                    self.admin.state.bans.iter().position(|b| b.action == action).ok_or(AdminRefusal::NoSuchTarget)?;
+                if !self.admin.state.bans.iter().any(|b| b.action == action) {
+                    return Err(AdminRefusal::NoSuchTarget.into());
+                }
                 let prior = match &rec.prior {
                     Some(Prior::Ban(b)) if alive_ban(b) => Some(b.clone()),
                     _ => None,
                 };
-                Step::DropBan(i, prior)
+                Step::DropBan(prior)
             }
             Act::Mute => match key {
                 Some(_) => {
-                    let i = self
-                        .admin
-                        .state
-                        .mutes
-                        .iter()
-                        .position(|m| m.action == action)
-                        .ok_or(AdminRefusal::NoSuchTarget)?;
+                    if !self.admin.state.mutes.iter().any(|m| m.action == action) {
+                        return Err(AdminRefusal::NoSuchTarget.into());
+                    }
                     let prior = match &rec.prior {
                         Some(Prior::Mute(m)) if m.until_ms > unix => Some(m.clone()),
                         _ => None,
                     };
-                    Step::DropMute(i, prior)
+                    Step::DropMute(prior)
                 }
                 None => {
                     let c = self.admin.conn_mutes.iter().find(|(_, m)| m.action == action).map(|(&c, _)| c);
@@ -775,15 +972,15 @@ impl Hub {
                 {
                     Step::PutBan(b.clone())
                 }
-                _ => return Err(AdminRefusal::NoSuchTarget),
+                _ => return Err(AdminRefusal::NoSuchTarget.into()),
             },
             Act::Unmute => match &rec.prior {
                 Some(Prior::Mute(m)) if m.until_ms > unix && !self.admin.state.mutes.iter().any(|x| x.key == m.key) => {
                     Step::PutMute(m.clone())
                 }
-                _ => return Err(AdminRefusal::NoSuchTarget),
+                _ => return Err(AdminRefusal::NoSuchTarget.into()),
             },
-            _ => return Err(AdminRefusal::NoSuchAction),
+            _ => return Err(AdminRefusal::NoSuchAction.into()),
         };
         let affected = match &step {
             Step::PutBan(b) if b.scope == Scope::Server => {
@@ -801,34 +998,39 @@ impl Hub {
             affected,
             case: None,
         };
-        let row = self.admin_line(who, line, Some(reason), None, now)?;
-        match step {
-            Step::LiftBar(k) => {
-                self.moderation.barred.remove(&fp(&k));
-            }
-            Step::Nothing => {}
-            Step::DropBan(i, prior) => {
-                self.admin_ban_off(i);
-                if let Some(b) = prior {
-                    self.admin_ban_on(b, now);
+        let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+            // Entries are found again by their action: an expiry may have moved the lists while the line was written.
+            match step {
+                Step::LiftBar(k) => {
+                    hub.moderation.barred.remove(&fp(&k));
                 }
-            }
-            Step::DropMute(i, prior) => {
-                self.admin.state.mutes.remove(i);
-                if let Some(m) = prior {
-                    self.admin.state.mutes.push(m);
+                Step::Nothing => {}
+                Step::DropBan(prior) => {
+                    if let Some(i) = hub.admin.state.bans.iter().position(|b| b.action == action) {
+                        hub.admin_ban_off(i);
+                    }
+                    if let Some(b) = prior {
+                        hub.admin_ban_on(b, now);
+                    }
                 }
+                Step::DropMute(prior) => {
+                    hub.admin.state.mutes.retain(|m| m.action != action);
+                    if let Some(m) = prior {
+                        hub.admin.state.mutes.push(m);
+                    }
+                }
+                Step::DropConnMute(c) => {
+                    hub.admin.conn_mutes.remove(&c);
+                }
+                Step::PutBan(b) => hub.admin_ban_on(b, now),
+                Step::PutMute(m) => hub.admin.state.mutes.push(m),
             }
-            Step::DropConnMute(c) => {
-                self.admin.conn_mutes.remove(&c);
+            if let Some(r) = hub.admin.state.actions.iter_mut().find(|r| r.seq == action) {
+                r.undone_by = Some(row.seq);
             }
-            Step::PutBan(b) => self.admin_ban_on(b, now),
-            Step::PutMute(m) => self.admin.state.mutes.push(m),
-        }
-        if let Some(r) = self.admin.state.actions.iter_mut().find(|r| r.seq == action) {
-            r.undone_by = Some(row.seq);
-        }
-        Ok(self.done(id, &row, None))
+            hub.done(id, &row, None)
+        });
+        self.admin_line(id, who, line, Some(reason), None, now, then)
     }
 
     fn admin_case_note(
@@ -852,14 +1054,16 @@ impl Hub {
             affected: 0,
             case: Some(case),
         };
-        let row = self.admin_line(who, line, None, Some(text), now)?;
-        if let Some(x) = self.admin.state.cases.iter_mut().find(|x| x.case == case) {
-            x.updated_ms = row.time_ms;
-            if close {
-                x.open = false;
+        let then: Then = Box::new(move |hub: &mut Hub, row: AuditRow| {
+            if let Some(x) = hub.admin.state.cases.iter_mut().find(|x| x.case == case) {
+                x.updated_ms = row.time_ms;
+                if close {
+                    x.open = false;
+                }
             }
-        }
-        Ok(self.done(id, &row, None))
+            hub.done(id, &row, None)
+        });
+        self.admin_line(id, who, line, None, Some(text), now, then)
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -868,8 +1072,10 @@ impl Hub {
     /// Ends timed admin bans and mutes whose time is up (an `expire` line each), and mutes of connections that left.
     pub(crate) fn admin_expire(&mut self, now: u64) {
         let unix = self.unix_ms(now);
-        if let Some(a) = self.admin.audit.as_mut() {
-            a.tick(unix);
+        if let Some(w) = &self.admin.writer {
+            w.tick(unix);
+        } else if let Some(a) = &self.admin.audit {
+            lock(a).tick(unix);
         }
         let gone: Vec<ConnId> = self
             .admin
@@ -900,6 +1106,9 @@ impl Hub {
     /// The audit line of an ended ban or mute. Expiry is the server's own: it happens whether or not the line is
     /// written (a failure is logged).
     fn expire_line(&mut self, key: &[u8; 32], scope: Option<Scope>, of: u64, now: u64) {
+        if self.admin.audit.is_none() {
+            return;
+        }
         let unix = self.unix_ms(now);
         let t = Target::Key(*key);
         let name = self.resolve(&t).ok().and_then(|r| r.name);
@@ -925,10 +1134,17 @@ impl Hub {
             if scope.is_some() { "ban" } else { "mute" },
             fp(key)
         );
-        match self.admin.audit.as_mut().map(|a| a.append(row)) {
-            Some(Ok(written)) => self.admin.events.push(AdminEvent::Action(written)),
-            Some(Err(e)) => log::warn!("admin: the expiry of {} is not in the audit log ({e})", fp(key)),
-            None => {}
+        match self.audit_append(row) {
+            None => self.admin.pending.push_back(Pending::Expire(*key)),
+            Some(r) => self.expire_written(key, r),
+        }
+    }
+
+    fn expire_written(&mut self, key: &[u8; 32], r: Result<AuditRow, AuditError>) {
+        self.audit_result(&r);
+        match r {
+            Ok(written) => self.admin.events.push(AdminEvent::Action(written)),
+            Err(e) => log::warn!("admin: the expiry of {} is not in the audit log ({e})", fp(key)),
         }
     }
 
@@ -1064,14 +1280,14 @@ impl Hub {
     }
 
     fn audit_of(&self, key: &[u8; 32], n: usize) -> Vec<AuditRow> {
-        let rows = self.admin.audit.as_ref().and_then(|a| a.page(None, n, Some(key)).ok()).unwrap_or_default();
+        let rows = self.admin.audit.as_ref().and_then(|a| lock(a).page(None, n, Some(key)).ok()).unwrap_or_default();
         rows.into_iter().map(|r| self.admin.with_undone(r)).collect()
     }
 
     fn case_row(&self, c: &Case) -> CaseRow {
         let last_action = c
             .last_action
-            .and_then(|s| self.admin.audit.as_ref().and_then(|a| a.find(s).ok().flatten()))
+            .and_then(|s| self.admin.audit.as_ref().and_then(|a| lock(a).find(s).ok().flatten()))
             .map(|r| self.admin.with_undone(r));
         CaseRow {
             case: c.case,
@@ -1221,7 +1437,9 @@ impl Hub {
         let world: Vec<&crate::hub::Room> = self.rooms.values().filter(|r| r.world.is_some()).collect();
         let games = self.rooms.keys().filter(|k| self.games.game_of_room(k).is_some()).count();
         let mut warnings = Vec::new();
-        if self.admin.audit_failing || self.admin.audit.as_ref().is_some_and(|a| a.failing()) {
+        // With the writer thread the flag follows its results (the log itself is not locked from the loop).
+        let log_failing = self.admin.writer.is_none() && self.admin.audit.as_ref().is_some_and(|a| lock(a).failing());
+        if self.admin.audit_failing || log_failing {
             warnings.push(HealthWarning::AuditWriteFailing);
         }
         if self.admin.state_failing {
