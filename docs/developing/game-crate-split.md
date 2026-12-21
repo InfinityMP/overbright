@@ -466,7 +466,60 @@ Three facts follow:
   glue edit from about 41 to 13 CPU s, with no code moved (an edit in `state.rs` gains less, 39 → 29, as more of the
   crate depends on `Game`). It changes only how the gate and agents' builds are cut into units, not the shipped build
   (`profile.release`: thin LTO, one unit). The wall times at this load do not show it; the quiet-machine wall time is
-  the first thing sub-step 5.0 measures.
+  the first thing sub-step 5.0 measures (result below, "Sub-step 5.0 measured").
+
+### Sub-step 5.0 measured
+
+What changed: `Cargo.toml` gets `[profile.gate.package.ob-game]` and `[profile.gate.package.ob-game-dev]` with
+`codegen-units = 256`. The profiles that exist and what became of each:
+
+| profile | used by | codegen units for the two game crates |
+|---|---|---|
+| `release` (ship) | shipped binaries, perf numbers, PGO, `release_check.sh`, the gate's parity builds | 1, thin LTO: **unchanged** |
+| `gate` | the gate's build and test steps, developers' loops | 16 → **256** |
+| `dev` | `cargo build` / `cargo check` | already 256 (cargo's default for it): no change needed |
+| `test` | `cargo test` without `--profile` | inherits `dev`: no change needed |
+| `bench` | unused | inherits `release`: untouched |
+
+The agents' `--release` builds (`fastbuild.env` sets `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`) are not changed here:
+cargo reads no per-package value from an environment variable (tried: `CARGO_PROFILE_RELEASE_PACKAGE_dep-x_CODEGEN_UNITS`
+had no effect), only `--config 'profile.release.package.ob-game.codegen-units=256'` or a cargo config file does, and a
+config file in `$CARGO_HOME` would also reach `perf.sh build`'s shipped-profile builds. Agents' loops should use
+`--profile gate`.
+
+Edit loop, second PC (12 threads, `CARGO_BUILD_JOBS=8`, `nice -n 10`; the same probe-function edit as above, median of 3
+after a warm-up build; CPU = user + system seconds; each run started once the 1-minute load was under 6, and it was
+1.5–4.8 at the start of every run below, never above 4 at the end: only the run's own build). An earlier pass
+taken at load 13–44 (other units building there) gave the same picture with spread of ±15% and was thrown away.
+`cargo build --profile gate --features dev-harness --bin game`:
+
+| file changed | CPU before | CPU after | wall before | wall after |
+|---|---:|---:|---:|---:|
+| `render/frame/mod.rs` (render glue) | 45.6 | **14.0** | 12.5 | 10.6 |
+| `flow/race_setup.rs` (flow) | 47.3 | **14.1** | 12.1 | 10.4 |
+| `state.rs` (`Game`) | 44.0 | **29.4** | 16.6 | 16.6 |
+| `ob-game-dev/src/dev/commands.rs` (harness) | 28.8 | **3.6** | 6.6 | 2.6 |
+
+`cargo test --no-run -p ob-game-dev` (the test build), same method (load at the start 3.3–5.9):
+
+| file changed | CPU before | CPU after | wall before | wall after |
+|---|---:|---:|---:|---:|
+| `ob-game-dev/src/tests/career_playtest.rs` (a test file) | 70.9 | **10.7** | 15.3 | 8.2 |
+| `render/frame/mod.rs` | 47.9 | **15.7** | 15.3 | 14.2 |
+
+The before figures are higher than the 41 s of the design measurement (another machine, another load; not
+investigated further); the ratio is what carries over: about 3x for glue, 1.5x for `state.rs`, 8x for a harness or
+test file.
+
+Runtime cost: the gate-profile `game`, built before and after, ran interleaved on this machine
+(`perf.sh bench`, 600 frames, explore/racing/race at Original 1080p and explore Extreme 1080p, 5 and 12 repetitions; this machine's 1-minute load 4.0–6.4 during the runs):
+every CPU and GPU frame-time median is within the runs' own noise (process CPU per frame -1.3% to +2.6%, frame p50 -7.7%
+to +4.1% at 7–12% noise, GPU median unchanged to 0.4%); no direction, so no cost is measurable.
+Test step: the game crates' tests (`cargo test --profile gate --features dev-harness -p ob-game -p ob-game-dev`, run
+through the gate's `test_par.py`, 4 binaries or shards at a time, 6 test threads each, second PC), one run each, before
+948 s wall (load 4.4 at the start, 3.2 at the end) and after 819 s (3.2, 0.7): not slower, and both runs give 679
+passed, 1 failed, 31 ignored with the same failing test (`first_use::the_ray_traced_rows_are_ready_before_their_first_frame`,
+which fails on the second PC with or without the change). One pair only, so read it as "no slowdown", not as a 14% gain.
 
 ### What can move
 

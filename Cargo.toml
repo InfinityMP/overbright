@@ -215,6 +215,15 @@ lto = false
 codegen-units = 16
 incremental = true
 
+# The two game crates are one 55,000-line codegen-unit pool: with 16 units a body edit re-optimizes a sixteenth of it
+# (~41 CPU s); with 256 about 13 (docs/developing/game-crate-split.md, sub-step 5.0). Gate and tests only; the shipped
+# `profile.release` is untouched. (`dev` and `test` already default to 256 units.)
+[profile.gate.package.ob-game]
+codegen-units = 256
+
+[profile.gate.package.ob-game-dev]
+codegen-units = 256
+
 # naga 30.0.1 with one change: `@builtin(sample_mask)` is written as the array Vulkan asks for (gfx-rs/wgpu#7311;
 # third_party/naga/OVERBRIGHT.md). Drop it once a wgpu release writes it so.
 [patch.crates-io]
