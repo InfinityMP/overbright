@@ -385,7 +385,7 @@ struct Acts {
 
 /// Where free roam's reset key puts the car (`ob_world::explore::reset_in_free_roam`): the free-roam roads of the career
 /// `stage` and PathsFreeRoam.bin's kind-4 reset zones (0x5D9C00(point, 4, 0) in free roam, read once a run).
-pub(crate) fn reset_roads(data: &crate::state::GameData, stage: u32) -> ResetRoads {
+pub fn reset_roads(data: &crate::state::GameData, stage: u32) -> ResetRoads {
     let zones = data.caches.reset_zones.get_or_init(|| {
         let path = ob_core::game_fs::path(&data.root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
         ob_core::game_fs::read_route(&path).map(|d| ob_sim::ai::route::ResetZone::parse(&d)).unwrap_or_default()

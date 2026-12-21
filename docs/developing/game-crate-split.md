@@ -95,12 +95,15 @@ shots, saves).
    compile-time facade into a table of function pointers the `game` program fills when it is built with the
    harness), the tests' reach into private fields and `pub(crate)` items (3,121 `pub(crate)` lines outside `dev/`
    and `tests/`; the compiler's list decides which become `pub`), and the inline test modules of 67 shipped files,
-   which stay `ob-game`'s own unit tests (a second compile of `ob-game` with `cfg(test)`). Each of these is its own
+   which stay `ob-game`'s own unit tests (a second compile of `ob-game` with `cfg(test)`; step 4 moves them). Each of these is its own
    sub-step: (a) the hook table, gated on its own; (b) `dev/` out; (c) `tests/` out. Done ((b) and (c) as one step);
    see "Step 3a" and "Step 3b and 3c" below.
-4. **Game-free leaves**, each a small step that can go any time: `trials/net.rs` and `trials/config.rs` (the
+4. **`ob-game`'s own unit tests out, then game-free leaves.** (a) The inline test modules of the shipped files move to
+   `ob-game-dev` and `ob-game` has no test build, so a test build compiles it once. Done; see "Step 4" below.
+   (b) Game-free leaves, each a small step that can go any time: `trials/net.rs` and `trials/config.rs` (the
    verified-play client's thread and its settings, with `ob-online`), `input/pairs.rs`, `shell/probe.rs`,
-   `shell/oom.rs`, `career_glue/uniques.rs`, `sim/effects/` (the parts that do not name `Game`).
+   `shell/oom.rs`, `career_glue/uniques.rs`, `sim/effects/` (the parts that do not name `Game`). Not done yet (#1078):
+   they are about 1,500 lines together, so they save no build time; see "Step 4" for when they are worth a crate.
 5. **`Game` by its owners.** `state.rs` already groups `Game`'s state into owner structs with their own behaviour
    (`sim::SimSession`, `render::state::RenderState`, `shell::cadence::Pacing`, `loads::Loads`, `hud_glue::HudState`,
    `flow::RaceFlow`, `menus::FeState`, `shops::ShopState`, `garage::GarageFe` …). Each owner, with the methods that
@@ -316,7 +319,7 @@ What moved, unchanged apart from paths and visibility:
   (also `ob_game_dev` outside the feature), the paths in the scripts, docs and allow lists.
 
 The game's tests are `cargo test -p ob-game-dev --features dev-harness`; the shipped files' own inline tests (65
-files) stay `cargo test -p ob-game --features dev-harness`.
+files) stayed `cargo test -p ob-game --features dev-harness` until step 4.
 `ob-game`'s own test build installs no hook table: the one hook its tests drive through, `replay_controls` (the
 recorded runs of `enh/sim_stream.rs`), reads `DevState::replay_controls` itself there, as the harness's hook does;
 the command line's harness flags are parsed in `ob-game-dev`'s `tests::command`.
@@ -347,3 +350,56 @@ The gate's test step (`scripts/checks/gate.sh`, scope all, local slot): 719 s fo
 running the tests, not on building them, so the split does not show in it yet. One test more: `tests::command`
 (the harness flags' half of `shell::command`'s parse test); two binaries more: `ob-game-dev`'s library tests and its
 doc tests.
+
+## Step 4: `ob-game`'s own unit tests out
+
+What moved, unchanged apart from paths and visibility:
+
+- The inline `#[cfg(test)]` modules of 34 shipped files, `shell/clock_tests.rs` and `flow/race_setup.rs`'s map
+  tests with their helpers (`sprint_mod`, used by `tests/live_apply.rs` and `tests/saved_races.rs`; it was
+  `cfg(any(test, feature = "test-hooks"))`) → `crates/ob-game-dev/src/tests/unit/`, one module per file of `ob-game`
+  at the same path (`ob_game::enh::sim_stream`'s tests are `tests::unit::enh::sim_stream`), 4,300 lines in 37 files.
+  A test's name loses its old module name: `enh::sim_stream::tests::x` is `tests::unit::enh::sim_stream::x`,
+  `render::native::cover::cover_texel_tests::x` is `tests::unit::render::native::cover::x`. The same 711 tests run
+  before and after (`ob-game` 136 + `ob-game-dev` 575 before; `ob-game-dev` 711 after, names mapped one to one).
+- `use super::*` reads the tested module's items (`use ob_game::<path>::*`) and the crate root's (`use crate::*`); a
+  name the old parent imported privately is imported by the test file the same way; a name both globs bring is
+  imported by name. About 180 items, fields and modules of `ob-game` went from `pub(crate)` (or private) to `pub`,
+  each one a privacy error of the compiler's.
+- `ob-game` is `[lib] test = false` with no dev-dependencies: a test build compiles it once, as the library the
+  `game` program, the harness and the tests share. Its `cfg(test)` arms are gone: what was `cfg(any(test, feature =
+  "test-hooks"))` is `cfg(feature = "test-hooks")`, `dev_hooks::unit_tests` reads only the flag the tests' start sets,
+  the test binary's own `RADV_DEBUG=nodcc` constructor and the `replay_controls` fallback for its table-less test build
+  are gone (the moved tests run with the harness's table, as the other game tests do).
+- One assertion changed with its process: `shell::command`'s parse test asserted that `--shot` is unknown without the
+  harness's table; the test binary now has the table, so that case reads the game's own stub
+  (`dev_hooks::stubs::unknown_flag`) and `tests::command` parses the harness's flags as before.
+- The checks: nothing new to register (no new crate). `cargo test -p ob-game` runs no unit tests (only doc tests);
+  the scoped test run still names `ob-game` and, through its dependents, `ob-game-dev`.
+
+Build times, same commands as in "Step 3b and 3c" (`test` before: `-p ob-game -p ob-game-dev --lib`, after:
+`-p ob-game-dev --lib`), before on master 4cfe6bd34 and after on the branch, interleaved (master, branch, three rounds,
+each state built once untimed first and the file edited once untimed), median of 3; wall seconds, and in brackets the
+CPU seconds (user + system of cargo and the compilers). 1-minute load 5-8 (the first round 8-28):
+
+| file changed | loop before | loop after | test before | test after |
+|---|---:|---:|---:|---:|
+| `state.rs` (`Game`, ob-game) | 11.4 (27.8) | 11.3 (27.7) | 14.6 (51.4) | 14.6 (27.8) |
+| `dev/headless.rs` (harness) | 5.3 (23.8) | 4.8 (20.6) | 11.6 (62.5) | 11.0 (56.8) |
+| `tests/traffic.rs` (tests) | 0.2 | 0.2 | 8.6 (38.3) | 10.8 (56.8) |
+
+- An edit in `ob-game` costs half the CPU in the test build: `ob-game` is compiled once, not a second time with its
+  inline tests. On a machine with free cores the second compile ran beside the first, so the wall time hardly moves
+  (14.6 s either way); on a busy machine it is the difference step 3b and 3c measured (18.9 s before, 32.9 s after at
+  1-minute load 20-41).
+- An edit in a test costs about 2 s (18 CPU s) more: `ob-game-dev`'s test build holds the 4,300 lines that moved in.
+- The `game` binary (`loop`) is unchanged: the moved code was never in it.
+
+### When the leaves are worth a crate
+
+The game-free leaves of item 4 (b) are about 1,500 lines (`trials/net.rs` 261, `trials/config.rs` 93,
+`input/pairs.rs` 128, `shell/probe.rs` 118, `shell/oom.rs` 56, `career_glue/uniques.rs` 104, `sim/effects/` 748).
+Each new crate costs its registration in eight check lists and the docs, and saves nothing measurable: an edit in one
+of them rebuilds `ob-game` just as much as today (`ob-game` depends on them). They become worth it when a second user
+appears (Studio linking the verified-play client, `trials/`, without the game; the effects' table for a tool), or as
+part of step 5's owner crates (`sim/effects/` with `sim::SimSession`).

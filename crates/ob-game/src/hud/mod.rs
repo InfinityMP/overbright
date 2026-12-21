@@ -77,7 +77,7 @@ impl Game {
     /// its sounds posted at once ([`Game::hud_sounds_update`]) and its quads
     /// ([`Game::hud_layout`]). The game runs the update on the tick and the
     /// sounds with the tick's audio (docs/original/uncapped-fps.md "HUD on ticks").
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn hud(&mut self, now: f32) -> Vec<Quad> {
         self.hud_update(now);
         self.hud_sounds_update();
@@ -375,7 +375,7 @@ impl Game {
     /// The harness's overlay frame at `now` ms: `overlay_update`, the HUD's
     /// sounds posted at once and `overlay_layout` (what the window's frame
     /// did in one call before the HUD moved onto the tick).
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn overlay_quads(&mut self, now: f32) -> Vec<Quad> {
         self.overlay_update(now);
         self.hud_sounds_update();

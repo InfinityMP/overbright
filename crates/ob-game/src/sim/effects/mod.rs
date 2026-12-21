@@ -226,7 +226,7 @@ impl Effects {
     /// CARFX_NITRO intensity this update (`shop_scene::effects`; 0 none).
     /// The game steps through [`Effects::step_in_order`] (the drive's
     /// `order`); this native-order form is the harness's and the tests'.
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn step(
         &mut self,
         world: &ob_assets::world::World,
@@ -626,7 +626,7 @@ pub struct EffectsOrder {
 
 impl EffectsOrder {
     pub const NATIVE: EffectsOrder = EffectsOrder { emit_before_update: false, unblended_particles: false };
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub const BEFORE_FIXES: EffectsOrder = EffectsOrder { emit_before_update: true, unblended_particles: true };
 }
 

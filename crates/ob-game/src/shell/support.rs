@@ -34,7 +34,7 @@ pub(crate) fn key(code: KeyCode, pressed: bool, repeat: bool) {
 }
 
 /// Whether a key event is Ctrl+F8's first press.
-fn is_hotkey(code: KeyCode, pressed: bool, repeat: bool, ctrl: bool) -> bool {
+pub fn is_hotkey(code: KeyCode, pressed: bool, repeat: bool, ctrl: bool) -> bool {
     code == KeyCode::F8 && pressed && !repeat && ctrl
 }
 
@@ -69,19 +69,5 @@ fn support_hotkey() {
     });
     if let Err(e) = spawned {
         log::warn!("support file not started: {e}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_first_press_of_ctrl_f8_is_the_hotkey() {
-        assert!(is_hotkey(KeyCode::F8, true, false, true));
-        assert!(!is_hotkey(KeyCode::F8, true, false, false), "F8 alone");
-        assert!(!is_hotkey(KeyCode::F8, true, true, true), "a repeat");
-        assert!(!is_hotkey(KeyCode::F8, false, false, true), "a release");
-        assert!(!is_hotkey(KeyCode::F9, true, false, true));
     }
 }

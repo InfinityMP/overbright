@@ -8,10 +8,10 @@ use ob_world::world_loop::TickSide;
 use ob_world::{RoamCareer, TickReport, World};
 
 /// The game beside a world it has handed over (`Game::on_world`).
-pub(crate) struct GameSide<'a> {
-    pub(crate) game: &'a mut Game,
+pub struct GameSide<'a> {
+    pub game: &'a mut Game,
     /// The sound's part of each tick too (a mixer is open, with no device).
-    pub(crate) sound: bool,
+    pub sound: bool,
 }
 
 /// A world with nothing in it, standing in while its state is the game's.

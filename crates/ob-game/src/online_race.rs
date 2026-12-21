@@ -157,7 +157,7 @@ pub struct OnlinePlay {
     /// The player is in the lobby (#751): the room's race may also be loaded from the lobby's screens in the front end
     /// (`Game::online_lobby_screen`), not only from free roam. Set by `Game::online_lobby_enter` (the Game Room calls
     /// it when it opens, #749), cleared by `online_lobby_exit` and when the session ends. Off by default.
-    pub(crate) lobby: bool,
+    pub lobby: bool,
     /// The race being run was loaded from the lobby's screens: it ends back in the lobby (`online_after_race`), and it
     /// shows the Waiting panel while held.
     pub from_lobby: bool,
@@ -189,10 +189,10 @@ pub struct OnlinePlay {
     /// by the next race's load.
     pub takeover: Option<Takeover>,
     /// Tests: room events handed in on a given simulation tick, as if the connection had brought them then.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub test_events: Vec<(u64, NetEvent)>,
     /// Tests without a connection: this game's player id in the room.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub test_me: Option<u32>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
@@ -294,7 +294,7 @@ impl OnlinePlay {
     }
 
     /// The race is held on its grid until the go time is near.
-    pub(crate) fn holds_race(&self) -> bool {
+    pub fn holds_race(&self) -> bool {
         matches!(self.stage, Stage::Ready { .. } | Stage::Armed { .. })
     }
 }
@@ -397,7 +397,7 @@ impl Game {
     /// Once per simulation tick (`Game::update`): the connection's events in, the local car out at the server's
     /// rate, the sprint flow stepped. Not per drawn frame, so it is the same at any frame rate.
     pub(crate) fn online_net_tick(&mut self) {
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(feature = "test-hooks")]
         self.online_test_events();
         self.online_career_save_point();
         if self.online_play.net.is_none() {
@@ -1333,33 +1333,11 @@ pub fn results_title(lines: &[ResultLine]) -> &'static str {
 
 /// A drift score for the finish report: the style manager's total (what the offline results list shows), never
 /// negative (a wall hit can take the total below 0).
-pub(crate) fn drift_score(total: Option<i32>) -> u32 {
+pub fn drift_score(total: Option<i32>) -> u32 {
     total.unwrap_or(0).max(0) as u32
 }
 
 /// A race time as m:ss.cc.
-pub(crate) fn fmt_time(ms: u32) -> String {
+pub fn fmt_time(ms: u32) -> String {
     format!("{}:{:02}.{:02}", ms / 60_000, ms / 1000 % 60, ms / 10 % 100)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn times_read_as_minutes_seconds_hundredths() {
-        assert_eq!(fmt_time(62_340), "1:02.34");
-        assert_eq!(fmt_time(999), "0:00.99");
-    }
-
-    #[test]
-    fn a_drift_score_is_never_negative() {
-        assert_eq!((drift_score(Some(-30)), drift_score(Some(8400)), drift_score(None)), (0, 8400, 0));
-    }
-
-    #[test]
-    fn without_a_net_nothing_happens() {
-        let p = OnlinePlay::default();
-        assert!(p.net.is_none() && !p.holds_race() && p.stage == Stage::None);
-    }
 }

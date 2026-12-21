@@ -64,7 +64,7 @@ pub(crate) fn build(
 }
 
 /// Off (true) for a test comparing against the work done in place.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(feature = "test-hooks")]
 pub fn set_with_loads_off(off: bool) {
     OFF.store(off, std::sync::atomic::Ordering::Relaxed);
 }
@@ -85,7 +85,7 @@ pub struct CarsAhead {
 
 impl CarsAhead {
     /// Whether a renderer built ahead waits for the car `id`.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub fn has_ready(&self, id: u64) -> bool {
         self.ready.contains_key(&id)
     }
@@ -130,7 +130,7 @@ impl CarsAhead {
     }
 
     /// How many are built and waiting (for the tests).
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub fn ready_count(&self) -> usize {
         self.ready.len()
     }

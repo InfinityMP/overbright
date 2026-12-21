@@ -17,7 +17,7 @@ impl Game {
     /// tick clock's ticks stepped; how far the drawing is between the last
     /// two states (`draw_between`'s alpha). The harness and the tests call
     /// it; the window measures its frame in nanoseconds (`advance_ns`).
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn advance(&mut self, interval: f32) -> Result<f32> {
         self.streak_harness_form();
         let units = self.pacing.cadence.units_of_secs(interval);
@@ -26,7 +26,7 @@ impl Game {
 
     /// [`Game::advance`] for the window's measured frame, `ns`
     /// nanoseconds (counted into the tick clock's units exactly).
-    pub(crate) fn advance_ns(&mut self, ns: u64) -> Result<f32> {
+    pub fn advance_ns(&mut self, ns: u64) -> Result<f32> {
         // The light streaks' form for this frame, from measured work.
         self.streak_frame_begin(ns as f32 * 1e-9);
         let units = self.pacing.cadence.units_of_ns(ns);
@@ -335,7 +335,7 @@ pub(crate) type Interp = crate::render::snapshot::Snapshots;
 impl Game {
     /// One tick of `advance`'s catch-up loop, `dt` the tick clock's: the
     /// drawn state before it kept for the interpolation, then the step.
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn harness_tick(&mut self, dt: f32) -> Result<()> {
         self.advance_tick(dt)
     }

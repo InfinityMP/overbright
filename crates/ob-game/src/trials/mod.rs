@@ -7,7 +7,7 @@ mod flow;
 pub(crate) mod net;
 pub mod notice;
 pub mod start;
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(feature = "test-hooks")]
 pub use flow::board_cells;
 
 use net::Worker;

@@ -9,18 +9,18 @@ use ob_map::tools::map::sim::format::SimMode;
 use ob_verify::{RunFile, Start, WorldSource};
 
 /// A map mod's test races, re-simulated from their runs.
-#[cfg_attr(not(test), allow(dead_code, reason = "the game's tests use it now; Studio's and the game's verify commands come with #728"))]
-pub(crate) struct GameSource {
+#[allow(dead_code, reason = "the game's tests use it now; Studio's and the game's verify commands come with #728")]
+pub struct GameSource {
     /// The mod folder the run's race is in (a run names its race, not its mod).
-    pub(crate) folder: String,
+    pub folder: String,
 }
 
-#[cfg_attr(not(test), allow(dead_code, reason = "the game's tests use it now; Studio's and the game's verify commands come with #728"))]
+#[allow(dead_code, reason = "the game's tests use it now; Studio's and the game's verify commands come with #728")]
 impl GameSource {
     /// What this game is for the verifier: this build, and the gameplay data and settings the source re-simulates
     /// under, worded by the same functions the recorder writes a run's `data=` and `settings=` with
     /// (`Game::run_header`). A run recorded with another gameplay mod (or none, where this game has one) is refused.
-    pub(crate) fn here(&self) -> ob_verify::Here {
+    pub fn here(&self) -> ob_verify::Here {
         let kb_steer = options::Settings::load().enh.pad.kb_steer;
         ob_verify::Here::this_build(ob_assets::mod_packs::gameplay::data_hash(), &crate::enh::sim_stream::gameplay_settings(kb_steer))
     }

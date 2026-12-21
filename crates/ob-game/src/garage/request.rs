@@ -199,7 +199,7 @@ impl Game {
     /// UI_ProfileManager and its memory card screens, and the Quick
     /// Race's track select and options (the original under Wine,
     /// 2026-10-29: all of these show the showroom and its car).
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn garage_request(&mut self) -> Option<GarageRequest> {
         self.garage_update();
         self.garage_fe.request.clone()
@@ -968,7 +968,7 @@ pub enum GarageViewRequest {
 /// (0xE1FDE1D1 with +0x170) and UI_ChooseVinylLayer's 0x56AAD5 (the tick
 /// after 0xE1FDE1D1 with +0x15B), whose flags are not traced.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum GarageViewPhase {
+pub enum GarageViewPhase {
     Browser { package: &'static str, list: bool, sub: bool },
     VinylLayer,
     Other,

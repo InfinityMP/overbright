@@ -31,24 +31,8 @@ pub(crate) fn configure_surface(surface: &wgpu::Surface, device: &wgpu::Device, 
 pub(crate) const ACQUIRE_STALL_S: f32 = 0.25;
 
 /// The configure error [`configure_surface`] retries.
-pub(crate) fn surface_busy(error: &str) -> bool {
+pub fn surface_busy(error: &str) -> bool {
     error.contains("Failed to wait for GPU to come idle")
-}
-
-#[cfg(test)]
-mod configure_surface_tests {
-    /// The error wgpu-core 30 gives (ConfigureSurfaceError::GpuWaitTimeout,
-    /// as the default handler printed it at the crash) is retried; others
-    /// stay fatal.
-    #[test]
-    fn only_the_busy_error_is_retried() {
-        assert!(super::surface_busy(
-            "Validation Error\n\nCaused by:\n  In Surface::configure\n    Failed to wait for GPU to come idle before reconfiguring the Surface\n"
-        ));
-        assert!(!super::surface_busy(
-            "Validation Error\n\nCaused by:\n  In Surface::configure\n    `SurfaceOutput` must be dropped before a new `Surface` is made"
-        ));
-    }
 }
 
 pub struct WindowState {

@@ -5,7 +5,7 @@ use crate::*;
 
 pub(crate) mod engine;
 pub(crate) mod fe;
-pub(crate) mod mix;
+pub mod mix;
 pub(crate) mod music_context;
 pub(crate) mod soundfx;
 pub(crate) mod world;
@@ -154,7 +154,7 @@ pub struct Audio {
 /// 1/60 s, a SCENE tick 1/30 s (the tick clock hands a SCENE tick 60 or 61
 /// /1800 s, a RACE tick 29–31 /1800 s; the two never meet: 1/1800 s ticks
 /// ≥ 45 are a scene's). No time for a tick of no time (an update of dt 0).
-pub(crate) fn tick_units(dt: f32) -> i64 {
+pub fn tick_units(dt: f32) -> i64 {
     use ob_core::frame_clock::{RACE, SCENE};
     if dt <= 0.0 {
         0
@@ -168,7 +168,7 @@ pub(crate) fn tick_units(dt: f32) -> i64 {
 /// The mixer frames of a tick of `units` at `rate`, the remainder `rem`
 /// (UNITS × frames) carried: whole frames, their sum exact (48 kHz: 800 a
 /// RACE tick, 1600 a SCENE tick; 44.1 kHz: 735 / 1470).
-pub(crate) fn tick_frames(units: i64, rate: u32, rem: &mut i64) -> usize {
+pub fn tick_frames(units: i64, rate: u32, rem: &mut i64) -> usize {
     let t = units * i64::from(rate) + *rem;
     *rem = t % ob_core::frame_clock::UNITS;
     (t / ob_core::frame_clock::UNITS) as usize
@@ -183,7 +183,7 @@ impl Game {
     /// same list, [`Game::audio_sounds`], at the update's end.)
     pub(crate) fn audio_frame(&mut self, dt: f32) {
         self.audio_sounds(dt);
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(feature = "test-hooks")]
         if crate::dev_hooks::unit_tests() {
             self.dev.fe_heard.push(self.dev.fe_played.len());
         }
@@ -322,40 +322,11 @@ impl Game {
 pub(crate) type MusicState =
     ([u32; 3], ob_audio::audio::streams::MusicContext, Option<[i32; 4]>, Option<usize>, Option<usize>);
 
-#[cfg(test)]
-mod tick_clock_tests {
-    use super::{tick_frames, tick_units};
-
-    /// The audio tick clock: a tick is its real-time length in
-    /// mixer frames, whatever its game dt in the native pattern (RACE 30,
-    /// 29, 31 /1800 s; SCENE 60, 60, 60, 60, 61 /1800 s), and the frames
-    /// sum exactly at any mix rate.
-    #[test]
-    fn ticks_render_their_real_time_in_whole_frames() {
-        let race: Vec<f32> = [30u32, 29, 31].iter().map(|&t| t as f32 * (1.0 / 1800.0)).collect();
-        let scene: Vec<f32> = [60u32, 60, 60, 60, 61].iter().map(|&t| t as f32 * (1.0 / 1800.0)).collect();
-        let mut rem = 0;
-        for &dt in &race {
-            assert_eq!(tick_frames(tick_units(dt), 48000, &mut rem), 800);
-            assert_eq!(tick_frames(tick_units(dt), 44100, &mut rem), 735);
-        }
-        for &dt in &scene {
-            assert_eq!(tick_frames(tick_units(dt), 48000, &mut rem), 1600);
-        }
-        assert_eq!(tick_units(1.0 / 60.0), ob_core::frame_clock::RACE.period);
-        assert_eq!(tick_units(0.0), 0);
-        // 22.05 kHz: 367.5 a RACE tick, alternating 367 / 368, exact over two.
-        let mut rem = 0;
-        let n: Vec<usize> = (0..4).map(|_| tick_frames(tick_units(race[0]), 22050, &mut rem)).collect();
-        assert_eq!(n, [367, 368, 367, 368]);
-    }
-}
-
 impl Game {
     /// A verified session's rule: the sound part of every tick (its draws on the game's random numbers) runs
     /// whether a sound device plays or not, so a mixer with no device stands in where none is open (sound off, no
     /// device): nothing is heard, the shared sequence is the same. Off in single-player: nothing changes.
-    pub(crate) fn ensure_session_audio(&mut self) {
+    pub fn ensure_session_audio(&mut self) {
         if self.session_rules.needs_silent_mixer(self.audio.is_some()) {
             self.audio = Some(self.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000)));
         }

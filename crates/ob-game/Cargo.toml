@@ -8,7 +8,11 @@ publish = false
 
 # The game program, moved out of src/bin/game unchanged (docs/developing/game-crate-split.md, step 2). The `game`
 # program of the root package is its `main` and the Windows subsystem attribute. The developer harness and the game's
-# tests (dev/, tests/) are the crate ob-game-dev over this one (step 3); the inline tests of the shipped files stay here.
+# tests (dev/, tests/) are the crate ob-game-dev over this one (step 3), and so are the shipped files' own unit tests
+# (step 4): this crate has no test build, so a test build compiles it once.
+[lib]
+test = false
+
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
@@ -60,18 +64,9 @@ libc.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { version = "0.18", features = ["pulseaudio"] }
 
-[dev-dependencies]
-# The test kit (crates/ob-testkit, docs/developing/testing.md; tests/common/mod.rs binds it).
-ob-testkit = { path = "../ob-testkit" }
-# The game's verified-play tests (tests/trials_e2e.rs) run a real server with its run store; the game itself uses
-# ob-server without `store`.
-ob-server = { path = "../ob-server", default-features = false, features = ["store"] }
-# The online client's test hooks (the patient waits, the tests' discovery port): the game's own online tests use them.
-ob-online = { path = "../ob-online", features = ["test-hooks"] }
-
 [features]
-# The game package's `mimalloc` (on by default there) turns this on; on by default here too, so `cargo test -p ob-game`
-# runs with the game's allocator as the game's test binary did.
+# The game package's `mimalloc` (on by default there) turns this on; on by default here too, so the game's tests
+# (`cargo test -p ob-game-dev`) run with the game's allocator as the game's test binary did.
 default = ["mimalloc"]
 mimalloc = ["dep:mimalloc"]
 # VR through OpenXR (the game package's `vr`).

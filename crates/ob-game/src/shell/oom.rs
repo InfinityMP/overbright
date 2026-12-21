@@ -36,7 +36,7 @@ pub(crate) fn allocation_failed(size: usize) {
 
 /// The one line: what failed, the process's and the machine's memory, the
 /// screen and the load last recorded.
-fn summary(
+pub fn summary(
     size: usize,
     process: Option<crate::allocator::ProcessMemory>,
     machine_mb: (u64, u64),
@@ -53,20 +53,4 @@ fn summary(
         screen.as_deref().unwrap_or("none yet"),
         load.as_deref().unwrap_or("none yet")
     )
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_line_names_the_memory_and_the_screen() {
-        let m =
-            crate::allocator::ProcessMemory { resident: 3000 << 20, peak_resident: 3500 << 20, private: 2900 << 20 };
-        let line = super::summary(4194304, Some(m), (16_000, 120), Some("menu Parts".into()), None);
-        assert_eq!(
-            line,
-            "out of memory: an allocation of 4194304 bytes failed; the game: resident 3000 MB (peak 3500 MB), \
-             private 2900 MB; the machine: 16000 MB, 120 MB available; screen: menu Parts; last load: none yet"
-        );
-        assert!(super::summary(1, None, (0, 0), None, None).contains("the game: unknown; the machine: unknown"));
-    }
 }

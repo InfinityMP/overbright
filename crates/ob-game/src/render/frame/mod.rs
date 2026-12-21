@@ -4,7 +4,7 @@ use ob_world::player::Drive;
 pub mod cars;
 pub(crate) mod ghost;
 pub(crate) mod online;
-mod scene;
+pub mod scene;
 mod view;
 pub use cars::*;
 pub use scene::*;

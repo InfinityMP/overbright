@@ -1,6 +1,6 @@
 pub(crate) mod ahead;
 pub(crate) mod draw;
-pub(crate) mod request;
+pub mod request;
 pub(crate) mod rig;
 pub mod scene;
 pub mod snapshot;

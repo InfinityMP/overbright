@@ -30,14 +30,14 @@ pub struct Waits {
     event_screen: Option<Screen>,
     /// Tests: the lines kept here instead of the log, with the hooks on
     /// whatever the log does.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub captured: Option<Vec<String>>,
 }
 
 impl Waits {
     /// Whether the hooks work (`waits::enabled`).
     fn on(&self) -> bool {
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(feature = "test-hooks")]
         if self.captured.is_some() {
             return true;
         }
@@ -46,7 +46,7 @@ impl Waits {
 
     /// A line to the log (`waits::log`).
     fn emit(&mut self, line: String) {
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(feature = "test-hooks")]
         if let Some(c) = self.captured.as_mut() {
             c.push(line);
             return;
@@ -197,7 +197,7 @@ impl Game {
             // The cache folder's state read on a thread of its own: its
             // files' sizes may be cold on disk after a reboot.
             let dir = ob_core::cache::dir();
-            #[cfg(any(test, feature = "test-hooks"))]
+            #[cfg(feature = "test-hooks")]
             if self.loads.waits.captured.is_some() {
                 self.loads.waits.emit(format!("{line}; {}", waits::cache_state(dir.as_deref())));
                 return;

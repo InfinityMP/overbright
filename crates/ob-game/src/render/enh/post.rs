@@ -210,7 +210,7 @@ pub(crate) fn blur_and_dof(
 /// Neither the clone's motion blur (the Original tier) nor its depth of
 /// field this frame: [`blur_and_dof`] returns before anything is made or
 /// drawn (no pass, no allocation).
-pub(crate) fn blur_dof_idle(mode: ob_render::render::blur_dof::MotionMode, dof: bool) -> bool {
+pub fn blur_dof_idle(mode: ob_render::render::blur_dof::MotionMode, dof: bool) -> bool {
     mode == ob_render::render::blur_dof::MotionMode::Original && !dof
 }
 

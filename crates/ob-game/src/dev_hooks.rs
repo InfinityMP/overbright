@@ -24,7 +24,7 @@ pub static SHOT_RAIN_CLOCK: std::sync::atomic::AtomicU32 = std::sync::atomic::At
 pub(crate) const USAGE: &str = "usage: game [--no-boot] [--editor] [--language <name>] | (--map-mod <folder> | --map-file <path>) (--map-race <id> | --map-at x,y,z,heading) [--map-result <file>] [--looks-live <folder>] [--studio-link <folder>] [--map-car <name>] [--map-clock <seconds>] [--map-mem-cap <MiB>] [--simulate | --simulate-world] [--stream <file>|-] [--sim-seed N] [--sim-seconds S] | --check-game [game folder] | --set-root <game folder> | --verify-cache [track ...] | --prepare | --crash-test | --support-file [folder] | --version | --help";
 
 #[cfg_attr(feature = "dev-harness", allow(dead_code))]
-mod stubs {
+pub mod stubs {
     use crate::{Controls, Game};
     use glam::Vec2;
 
@@ -83,7 +83,7 @@ mod stubs {
     /// The game's own flags: --no-boot, --editor, --check-game, --set-root,
     /// --verify-cache, --crash-test; any other flag is unknown (`--language`
     /// and its value are taken out first, `cli::MapTest::strip`).
-    pub(crate) fn unknown_flag(args: &[String]) -> Option<&str> {
+    pub fn unknown_flag(args: &[String]) -> Option<&str> {
         const KNOWN: [&str; 7] =
             ["--no-boot", "--editor", "--check-game", "--set-root", "--verify-cache", "--crash-test", "--prepare"];
         args.iter().map(String::as_str).find(|a| a.starts_with('-') && !KNOWN.contains(a))
@@ -180,11 +180,6 @@ mod table {
     }
 
     pub(crate) fn replay_controls(game: &Game) -> Option<Controls> {
-        // This crate's own unit tests have no table: the harness's hook reads the same field.
-        #[cfg(test)]
-        if hooks().is_none() {
-            return game.dev.replay_controls;
-        }
         hooks().and_then(|h| (h.replay_controls)(game))
     }
 
@@ -260,17 +255,17 @@ pub struct DevState {
     #[cfg(feature = "dev-harness")]
     pub replay_controls: Option<crate::Controls>,
     /// The FE sound ids played (tests).
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub fe_played: Vec<u8>,
     /// `fe_played`'s length at each tick's sounds (`audio_frame`; tests:
     /// a sound played after it goes out with the next tick's).
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     pub fe_heard: Vec<usize>,
 }
 
-/// Whether this process is the game's unit tests: this crate's own test
-/// build, or a test binary over it that said so at its start
-/// (`test_isolation::unit_tests_start`, the `test-hooks` feature). The test
+/// Whether this process is the game's unit tests: a test binary over this
+/// crate that said so at its start (`test_isolation::unit_tests_start`, the
+/// `test-hooks` feature; this crate has no test build of its own). The test
 /// paths in the game's code (each test thread's sandbox, the tests'
 /// clipboard, the FE sounds' record) run only then, so a `game` program built
 /// beside the tests (one `cargo test` turns `test-hooks` on for every crate it
@@ -278,9 +273,9 @@ pub struct DevState {
 #[inline]
 pub fn unit_tests() -> bool {
     #[cfg(feature = "test-hooks")]
-    return cfg!(test) || UNIT_TESTS.load(std::sync::atomic::Ordering::Relaxed);
+    return UNIT_TESTS.load(std::sync::atomic::Ordering::Relaxed);
     #[cfg(not(feature = "test-hooks"))]
-    cfg!(test)
+    false
 }
 
 /// [`unit_tests`]: set by a test binary over this crate at its start.

@@ -20,7 +20,7 @@ use ob_map::tools::map::sim::format::{ACT_RESET, Input, Line};
 pub(crate) const MARK_KEY: KeyCode = KeyCode::F6;
 
 /// A run's inputs, by tick (the run's ticks count from 0, one after the other: `sim::complete`).
-pub(crate) struct Feed {
+pub struct Feed {
     inputs: Vec<Input>,
     /// The first tick the player drives (the feed ends there): the take-over tick, or the run's length.
     until: u64,
@@ -144,7 +144,7 @@ impl Game {
 
     /// Why the run at `path` is not re-simulated here, in words (None: it is, or the file does not read: the replay
     /// says that itself). The window's take-over shows such a run as a ghost instead.
-    pub(crate) fn replay_refusal(&self, path: &std::path::Path) -> Option<String> {
+    pub fn replay_refusal(&self, path: &std::path::Path) -> Option<String> {
         let text = std::fs::read_to_string(path).ok()?;
         let (_, header) = match Feed::read(&text, None) {
             Ok(r) => r,
@@ -184,7 +184,7 @@ impl Game {
 
     /// `--replay <run> --take-over <tick>`: the feed of the run up to the tick, and the run's header (its seed, which
     /// the test is started with).
-    pub(crate) fn start_feed(
+    pub fn start_feed(
         &mut self,
         path: &std::path::Path,
         take_over: u64,
@@ -208,7 +208,7 @@ impl Game {
     /// The window's take-over: the run's ticks before the take-over tick replayed now, before the window opens
     /// (as fast as they compute, with the run's sound on a mixer with no device), so the player starts at that
     /// tick's state; the window then opens its own sound.
-    pub(crate) fn feed_prefix(&mut self, header: &ob_map::tools::map::sim::format::Header) -> Result<()> {
+    pub fn feed_prefix(&mut self, header: &ob_map::tools::map::sim::format::Header) -> Result<()> {
         let quiet = self.audio.is_none();
         self.replay_sound(header);
         while self.feed.is_some() && self.recorder.is_some() {
@@ -227,7 +227,7 @@ const TICK_NS: u64 = 1_000_000_000 / 60;
 /// `--replay <run> --replay-fps <n> --stream <file>`: the run replayed headless at `n` frames a second into the
 /// file (the run's channels; its end word when every tick was replayed). The test is started as the run was: its
 /// seed, then the start-up's draws, then the test.
-pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()> {
+pub fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()> {
     let (Some(path), Some(fps), Some(out)) = (t.replay.as_ref(), t.replay_fps, t.stream_path()) else {
         anyhow::bail!("--replay-fps needs --replay <run> and --stream <file>");
     };

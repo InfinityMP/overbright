@@ -17,32 +17,11 @@ use crate::GarageViewPhase;
 ///   0x553500 sets +0x15B = 1 (0x553547), so its first tick returns the
 ///   view (0x56AAD5); its Back (0x911AB364) sets it again when
 ///   0x537D50(0x47FF4E7C, 0xDE6EFF34) returns 0 (0x56AA4B), on the way out.
-pub(crate) fn screen_base_view_returns(was: GarageViewPhase, is: GarageViewPhase) -> bool {
+pub fn screen_base_view_returns(was: GarageViewPhase, is: GarageViewPhase) -> bool {
     let on = |p: GarageViewPhase, name: &str| matches!(p, GarageViewPhase::Browser { package, .. } if package == name);
     let decal_left = on(was, "UI_DecalMain") && !on(is, "UI_DecalMain");
     let neon_entered = on(is, "UI_CustomNeonMain") && !on(was, "UI_CustomNeonMain");
     let neon_left = matches!(was, GarageViewPhase::Browser { package: "UI_CustomNeonMain", list: false, .. })
         && !on(is, "UI_CustomNeonMain");
     decal_left || neon_entered || neon_left
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn browser(package: &'static str, list: bool) -> GarageViewPhase {
-        GarageViewPhase::Browser { package, list, sub: false }
-    }
-
-    /// 0x5683C2 / 0x56B8D0, 0x553547 / 0x56AA4B / 0x56AAD5.
-    #[test]
-    fn decal_and_neon_screens_return_the_base_view() {
-        let other = GarageViewPhase::Other;
-        assert!(screen_base_view_returns(browser("UI_DecalMain", false), other), "UI_DecalMain left");
-        assert!(!screen_base_view_returns(browser("UI_DecalMain", true), browser("UI_DecalMain", false)), "a list closed");
-        assert!(screen_base_view_returns(browser("UI_ICEMAIN", false), browser("UI_CustomNeonMain", false)), "neon's first tick");
-        assert!(screen_base_view_returns(browser("UI_CustomNeonMain", false), browser("UI_ICEMAIN", false)), "neon's Back");
-        assert!(!screen_base_view_returns(browser("UI_CustomNeonMain", false), browser("UI_CustomNeonMain", true)));
-        assert!(!screen_base_view_returns(browser("UI_ICEMAIN", false), browser("UI_ICEMAIN", true)));
-    }
 }
