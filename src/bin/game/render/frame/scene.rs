@@ -532,9 +532,12 @@ impl WorldScene<'_, '_> {
             // Road Reflection Detail (custom value 7, 0x870CD4: 0x5CAB25 skips
             // view 4 at 0).
             road_reflections: game.settings.custom[7] != 0,
+            // Enhanced Reflections' plane: the road under the player, lowered to the lowest road
+            // ahead along the view, with the road's heights there (the receivers' slope).
             road_reflection_plane: (game.settings.custom[7] != 0 && opts.enhanced_reflections)
                 .then(|| d.world.road_height_below(ps.position + Vec3::Z * 0.5))
-                .flatten(),
+                .flatten()
+                .map(|ground| ob_render::render::RoadPlane::along(ps.position, ground, cam.forward(), |p| d.world.road_height_below(p))),
             sky: d.time_of_day.sky(),
             reversed: matches!(&*game.mode, Mode::Race(r) if r.reversed),
             headlight_pools: &pools,
