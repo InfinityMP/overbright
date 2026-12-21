@@ -164,8 +164,8 @@ const GOLDEN: &[(&str, &str)] = &[
 
 #[test]
 fn wire_format_is_unchanged() {
-    // Version 5 (0.14) appended messages and kept every layout here.
-    assert!((4..=5).contains(&PROTOCOL_VERSION));
+    // Versions 5 (0.14) and 6 (0.15) appended messages and kept every layout here.
+    assert!((4..=6).contains(&PROTOCOL_VERSION));
     assert_eq!(verified::VERIFIED_VERSION, 2);
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {

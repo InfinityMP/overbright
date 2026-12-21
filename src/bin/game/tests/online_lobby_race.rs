@@ -10,7 +10,7 @@ use crate::online_net::{Link, NetEvent, OnlineConfig, Role};
 use crate::online_race::Stage;
 use crate::*;
 use ob_net::JoinCode;
-use ob_net_proto::{FinishStatus, RaceMode, RaceSetup};
+use ob_net_proto::{FinishStatus, RaceMode, RaceSetup, RaceValue};
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
@@ -83,8 +83,13 @@ fn lobby_host(tag: &str) -> (Game, Bot, std::path::PathBuf) {
 }
 
 fn sprint(game: &mut Game) -> RaceSetup {
-    let track = game.quick_track_select(screens::QrMode::Sprint, 0.0).unwrap().tracks[0].number;
-    RaceSetup { mode: RaceMode::Sprint, track: u32::from(track), laps: 1, options: 0 }
+    setup_of(game, screens::QrMode::Sprint)
+}
+
+/// The first track Quick Race lists for `mode`, one lap.
+fn setup_of(game: &mut Game, mode: screens::QrMode) -> RaceSetup {
+    let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
+    RaceSetup { mode: crate::online_race::race_mode(mode).unwrap(), track: u32::from(track), laps: 1, options: 0 }
 }
 
 /// The host's own line of the results the bot received.
@@ -98,6 +103,10 @@ fn host_status(bot: &Bot) -> Option<FinishStatus> {
 /// A lobby race up to its held grid, by the lobby's own steps.
 fn lobby_race_loaded(game: &mut Game, bot: &mut Bot) {
     let setup = sprint(game);
+    lobby_race_loaded_as(game, bot, setup);
+}
+
+fn lobby_race_loaded_as(game: &mut Game, bot: &mut Bot, setup: RaceSetup) {
     lobby_start(game, bot, setup, &mut |g, b, secs, done| play_until(g, b, secs, |g, b| done(g, b)));
     assert!(game.online_play.from_lobby);
     // The Waiting panel is drawn over the held grid (a lobby race only).
@@ -235,6 +244,144 @@ fn outside_the_lobby_the_front_end_stays_busy() {
     assert!(!game.online_lobby_screen());
     play_until(&mut game, &mut bot, 0.5, |_, _| false);
     assert_eq!(game.online_play.stage, Stage::None);
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Drag and Drift (#753) start from the lobby as the free-roam race does, at 30, 60, 120 and 200 fps: the staging and
+/// start lights fall on the go time's tick, the race clock after it is the same at every rate.
+fn the_lobby_start_of(mode: screens::QrMode) {
+    let runs = start_runs(mode, &[(60, 0, false), (30, 0, true), (60, 0, true), (120, 0, true), (200, 0, true)]);
+    check_starts(mode, &runs);
+    for r in &runs[1..] {
+        let late = r.countdown_late_us.expect("the lobby's countdown was released");
+        assert!((-2_000..=16_667 + 2_000).contains(&late), "{} fps: countdown released {late} us after its end", r.fps);
+    }
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_lobby_drag_starts_as_the_free_roam_drag_at_30_60_120_and_200_fps() {
+    the_lobby_start_of(screens::QrMode::Drag);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_lobby_drift_starts_as_the_free_roam_drift_at_30_60_120_and_200_fps() {
+    the_lobby_start_of(screens::QrMode::Drift);
+}
+
+/// A lobby Drift: the host finishes with the score its own scoring worked out, the guest with a higher one; Event
+/// Results lists them in score order (highest first) with the Score column and the "not checked" mark's source (the
+/// results the room sent), and Continue goes to the LAN lobby.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_lobby_drift_race_ends_on_event_results_in_score_order() {
+    use ob_menus::frontend::screens::OnlineTime;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir) = lobby_host("drift");
+    let setup = setup_of(&mut game, screens::QrMode::Drift);
+    lobby_race_loaded_as(&mut game, &mut bot, setup);
+    bot.net.race_ready();
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running), "released");
+    let Stage::Running = game.online_play.stage else { unreachable!() };
+    // The server itself is running the race (the test steps the game faster than real time, so the game's own clock
+    // is ahead of the server's), and a second past the green, so the ceiling allows a believable score.
+    assert!(
+        play_until(&mut game, &mut bot, 60.0, |g, _| g
+            .online_play
+            .net
+            .as_ref()
+            .and_then(|n| n.room.as_ref())
+            .is_some_and(|r| matches!(r.race, ob_net_proto::RacePhase::Running { .. }))),
+        "the room's race is running"
+    );
+    play_until(&mut game, &mut bot, 1.5, |_, _| false);
+    {
+        let Mode::Race(r) = &mut game.mode else { panic!("racing") };
+        r.scoring.style.as_mut().expect("a style manager").total = 4321.0;
+    }
+    let t = if let Mode::Race(r) = &game.mode { r.timing.clock.max(1.0) } else { 1.0 };
+    assert!(game.online_race_finished(t).is_some());
+    assert_eq!(game.online_play.reported_score, Some(4321), "the game's own score is what it reports");
+    assert!(
+        matches!(game.mode, Mode::Race(_)),
+        "a lobby race waits on the room's results, never the offline post-race screens"
+    );
+    assert!(game.online_lobby_waits_for_results());
+    bot.net.finish_value(RaceValue::Score(10_000));
+    assert!(
+        play_until(&mut game, &mut bot, 20.0, |g, _| matches!(g.mode, Mode::Menu(Menu::LobbyResults(_)))),
+        "the room's results open Event Results: mode {}, notice {:?}",
+        game.input_tag(),
+        game.online_play.notice_text()
+    );
+    {
+        let Mode::Menu(Menu::LobbyResults(r)) = &game.mode else { unreachable!() };
+        let rows: Vec<_> = r.rows.iter().map(|r| (r.place, r.name.as_str(), r.time.clone())).collect();
+        assert_eq!(
+            rows,
+            vec![(Some(1), "Guest", OnlineTime::Score(10_000)), (Some(2), "Host", OnlineTime::Score(4321))],
+            "highest score first"
+        );
+        assert_eq!(r.player, Some(1), "the host's own row");
+    }
+    assert_eq!(host_status(&bot), Some(FinishStatus::Finished));
+    game.menu_key(Key::Accept).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))), "Continue: the LAN lobby");
+    assert!(game.online_play.net.is_none(), "out of the room");
+    crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(None));
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lobby Drag: the host's engine blows after the green (the original's racer status 8), the guest finishes; Event
+/// Results lists the guest first with its time and the host with no time, and Continue goes to the LAN lobby.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_lobby_drag_race_lists_a_blown_engine_as_did_not_finish_on_event_results() {
+    use ob_menus::frontend::screens::OnlineTime;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir) = lobby_host("drag");
+    let setup = setup_of(&mut game, screens::QrMode::Drag);
+    lobby_race_loaded_as(&mut game, &mut bot, setup);
+    bot.net.race_ready();
+    assert!(play_until(&mut game, &mut bot, 20.0, |g, _| matches!(g.online_play.stage, Stage::Armed { .. })));
+    let Stage::Armed { go_at_us, .. } = game.online_play.stage else { unreachable!() };
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
+    let clock = |g: &Game| if let Mode::Race(r) = &g.mode { r.timing.clock } else { f32::NAN };
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| clock(g) >= 0.5), "the green has passed");
+    let t = clock(&game);
+    {
+        let Mode::Race(r) = &mut game.mode else { unreachable!() };
+        r.racers.me.dropped = Some(8);
+        r.racers.me.finished = Some(t);
+    }
+    assert!(game.online_race_finished(t).is_some(), "the blown engine ends the race for the game");
+    assert!(matches!(game.mode, Mode::Race(_)), "a lobby race waits on the results");
+    // The guest finishes once a believable time has passed.
+    let min_ms = game.online_track_table().min_race_ms(&setup).expect("the track is known");
+    let bot_ms = min_ms.max(2_000) + 500;
+    assert!(play_until(&mut game, &mut bot, 90.0, |g, _| g.online_play.net.as_ref().unwrap().server_time_us()
+        >= go_at_us + u64::from(bot_ms) * 1000 + 1_500_000));
+    bot.net.finish(bot_ms);
+    assert!(
+        play_until(&mut game, &mut bot, 30.0, |g, _| matches!(g.mode, Mode::Menu(Menu::LobbyResults(_)))),
+        "the room's results open Event Results"
+    );
+    {
+        let Mode::Menu(Menu::LobbyResults(r)) = &game.mode else { unreachable!() };
+        let rows: Vec<_> = r.rows.iter().map(|r| (r.place, r.name.as_str(), r.time.clone())).collect();
+        assert_eq!(
+            rows,
+            vec![(Some(1), "Guest", OnlineTime::Time(bot_ms)), (Some(2), "Host", OnlineTime::NoTime)],
+            "the finisher first, the blown engine with no time"
+        );
+    }
+    assert_eq!(host_status(&bot), Some(FinishStatus::DidNotFinish));
+    game.menu_key(Key::Accept).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))), "Continue: the LAN lobby");
+    crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(None));
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);
 }

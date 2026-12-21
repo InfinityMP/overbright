@@ -32,6 +32,7 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--room-capacity N` | 8 | Most players in a room. 8 is also the highest: a race grid has eight slots, so the server refuses a larger value at start and a room never takes a ninth player (the joining game says "the room is full (8 players at most)"). `--max-players` counts all rooms together. |
 | `--countdown SECS` | 14 | Seconds from "everyone is ready" to the green. A game plays the sprint's start scene and countdown (about 11 s) before the green, so a value under about 12 starts the race late. Range 1 to 120. |
 | `--no-chat` | off | Offer no typed chat: the hello leaves the `CHAT` feature bit out and every chat line is refused. With chat on, a room's host can mute players; the server relays a line and keeps none ([room protocol, Chat](room-protocol.md#chat-version-4-the-chat-feature-bit)). |
+| `--no-challenges` | off | Offer no player challenges (protocol version 6, #778; a config switch too: `no-challenges`): the hello leaves the `CHALLENGES` feature bit out and every challenge is refused ([room protocol, Player challenges](room-protocol.md#player-challenges-version-6-the-challenges-feature-bit-778)). |
 | `--chat-ban FINGERPRINT` | none | Refuse chat from the key with this fingerprint (four groups of four hex digits, as the log writes it when the key tries to chat or is muted); repeat for more keys. The player can still race. A player with a new key is a new player. |
 | `--game-rooms` | off | Game rooms (protocol version 5, #762): hosts create lobby games on this server, each with a ten-character join code the server makes and resolves (nowhere else), and players see the server's list of games. Wrong codes lock an address out (5 within 10 minutes: 10 minutes), the whole server takes at most a burst of 20 wrong codes and then one every 2 seconds, an address holds at most 2 games, and a game's code ends when its room closes ([room protocol, Game rooms](room-protocol.md#game-rooms-version-5-the-game_rooms-feature-bit)). Without it the server offers no `GAME_ROOMS` feature bit. |
 | `--max-games N` | 16 | With `--game-rooms`: most rooms at once (game rooms and named rooms together). |
@@ -156,6 +157,12 @@ key wait and one key per connection. `crates/ob-operator/tests/time_trial.rs` bu
   **Let Player Back In** while somebody is removed (`Net::let_rejoin`).
 
 ## Verified-play server (`--verified`)
+
+A lobby or world server given `--store FILE` instead of `--verified` offers verified play on its own socket (#991,
+[running a lobby server](../running-a-lobby-server.md#challenges-and-rankings-on-the-same-address)): the endpoint
+also answers the ALPN `overbright-vp/1` (`ob_net::answer_verified_too`), and `server.rs` hands each such connection,
+after verified play's own admission (`VerifiedDoor::admit`), to `VerifiedServer::start_beside`'s thread; the lobby's
+handshake token is given back only then. Everything below holds for it too; `--game-dir` turns the trials on.
 
 `ob-server --verified --store FILE [--identity FILE] [--port N] [--bind ADDR] [--max-run BYTES] [--retain-days N]` runs a server for
 verified time trials (#689): players sign in with a key of their own and submit run files. With `--game-dir DIR` it

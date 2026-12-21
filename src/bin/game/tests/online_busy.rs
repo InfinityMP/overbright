@@ -6,6 +6,7 @@
 //! out of the load and tells the room (`SatOut`), so the host's note names it and the race does not wait for the
 //! guest's load time-out.
 
+use super::Wait;
 use super::online_e2e::{Bot, SERIAL, car_at};
 use crate::online_net::{Link, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::{Doing, Stage};
@@ -81,11 +82,12 @@ impl Room {
         s.config.traffic = traffic;
         s.config.countdown_us = 600_000;
         s.config.load_timeout_us = 3_000_000;
+        s.config = super::patient_cfg(std::mem::take(&mut s.config));
         let server = s.start().expect("server starts");
         let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
         let mut ann = Bot::join("Ann", &code, 0);
-        let end = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < end && ann.net.link != Link::Online {
+        let mut end = Wait::secs(10);
+        while !end.out() && ann.net.link != Link::Online {
             ann.pump(Some(&car_at(5.0)));
             std::thread::sleep(Duration::from_millis(8));
         }
@@ -160,8 +162,8 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
         });
         // The guest's game is not stepped while it joins: the offline run has no ticks there either. Its connection
         // is polled on its own (what a tick's `online_net_tick` does first).
-        let end = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
+        let mut end = Wait::secs(30);
+        while !end.out() && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
             let _ = game.online_play.net.as_mut().unwrap().poll();
             room.pump();
             std::thread::sleep(Duration::from_millis(8));
@@ -179,9 +181,9 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
     let mut bots = BotRace::default();
     let mut stuck = 0.0f32;
     let frame = 1.0 / hz as f32;
-    let end = Instant::now() + Duration::from_secs(600);
+    let mut end = Wait::secs(600);
     loop {
-        assert!(Instant::now() < end, "{hz} fps: the career race did not end in 10 minutes");
+        assert!(!end.out(), "{hz} fps: the career race did not end in 10 minutes");
         game.step_for_each(frame, |game, dt| {
             if let (Mode::Race(r), Some(d)) = (&mut game.mode, game.sim.drive.as_ref())
                 && r.timing.clock >= 0.0
@@ -221,13 +223,13 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
                 );
                 // The host's game sees it in the room state before it picks (the guest's message and the host's pick
                 // travel on different connections; the guest's game is not stepped while this waits).
-                let end = Instant::now() + Duration::from_secs(10);
+                let mut end = Wait::secs(10);
                 let shown = |room: &Room| {
                     room.ann.net.room.as_ref().is_some_and(|r| {
                         r.players.iter().any(|p| p.id == me && p.activity == Activity::CareerRace)
                     })
                 };
-                while Instant::now() < end && !shown(room) {
+                while !end.out() && !shown(room) {
                     room.pump();
                     std::thread::sleep(Duration::from_millis(4));
                 }
@@ -257,8 +259,8 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
     if let Some(room) = room {
         assert!(bots.picked, "{hz} fps: the host picked while the guest raced its career");
         // The room's race may still be finishing: its results, with the guest counted out.
-        let end = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < end && bots.results.is_none() {
+        let mut end = Wait::secs(30);
+        while !end.out() && bots.results.is_none() {
             let _ = game.online_play.net.as_mut().unwrap().poll();
             room.step(&mut bots);
             std::thread::sleep(Duration::from_millis(8));
@@ -326,8 +328,8 @@ fn a_career_sprint_with_a_room_attached_ends_as_offline_at_30_60_120_and_200_fps
 impl Room {
     /// Lets the guest's old connection go (its game was dropped) before the next run joins with the same name.
     pub(super) fn server_forget_guest(&mut self) {
-        let end = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < end && self.ann.net.player_count() != 2 {
+        let mut end = Wait::secs(20);
+        while !end.out() && self.ann.net.player_count() != 2 {
             self.pump();
             std::thread::sleep(Duration::from_millis(8));
         }

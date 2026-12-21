@@ -12,7 +12,8 @@
 #                           are the server's children, and another step of the same repo may own them): their CPU only
 #                           counts as progress, never toward the limit, so a hang is caught and a runaway compiler in
 #                           the server is not (the wasm32 build there is small; release_features is the one at risk).
-#                           A starved tree still gets CPU ticks and so counts as alive; a tree something stopped (SIGSTOP:
+#                           The tree is the command's session and every descendant of it, also those in sessions of their own
+#                           (a step that runs another guard.sh: selfcheck.sh's nested checks.sh). A starved tree still gets CPU ticks and so counts as alive; a tree something stopped (SIGSTOP:
 #                           the disk drain pauses compilers for up to 15 minutes) is paused, not hung. Its wall
 #                           time is unlimited.
 # The reason of a kill is printed to stderr (the step's log): "guard: …". Poll step GUARD_POLL seconds (default 5).
@@ -34,10 +35,13 @@ ticks() {
   awk -v sid="$pid" '{ f = $0; i = index(f, "("); j = 0; for (k = length(f); k > 0; k--) if (substr(f, k, 1) == ")") { j = k; break }
     pid_ = substr(f, 1, i - 2) + 0; comm = substr(f, i + 1, j - i - 1); sub(/^.*\) /, "", f); split(f, a, " ")   # a[1]=state a[2]=ppid a[4]=session a[12]=utime
     c = a[12] + a[13] + a[14] + a[15]; z_ = (a[1] == "T" || a[1] == "t")
-    cm[pid_] = comm; pp[pid_] = a[2]; tk[pid_] = c; zz[pid_] = z_
-    if (a[4] == sid) { t += c; if (z_) z = 1 } }
-    END { print t + 0, z + 0
-      for (q in pp) if (cm[pp[q]] == "sccache" && cm[q] != "sccache" && !(q in seen)) print q, tk[q], zz[q] }' < <(cat /proc/[0-9]*/stat 2> /dev/null)  # cat: a process that ends mid-scan is no error
+    cm[pid_] = comm; pp[pid_] = a[2]; tk[pid_] = c; zz[pid_] = z_; ss[pid_] = a[4] }
+    END { # the tree: the command session, and every descendant of the command (a step that runs its own guard.sh or setsid has the
+          # work in sessions of its own: selfcheck.sh runs checks.sh, whose cargo build is such a tree)
+      for (q in pp) { m = (ss[q] == sid); x = q; for (n = 0; !m && x > 1 && n < 64; n++) { if (x == sid) m = 1; x = pp[x] }
+        if (m) { t += tk[q]; if (zz[q]) z = 1 } }
+      print t + 0, z + 0
+      for (q in pp) if (cm[pp[q]] == "sccache" && cm[q] != "sccache") print q, tk[q], zz[q] }' < <(cat /proc/[0-9]*/stat 2> /dev/null)  # cat: a process that ends mid-scan is no error
 }
 declare -A prev; alive=0; mine=${GUARD_REPO:-$PWD}
 best=0 last_prog=$SECONDS last_out=-1

@@ -3337,12 +3337,12 @@ fn map_export_asks_before_derived_textures() {
     assert!(a.model.ask.is_none() && a.model.mods.results.is_empty(), "nothing exported");
     a.use_folder(std::path::PathBuf::from("/exports"));
     a.event(&Event::Activate("map_export_yes"));
-    assert_eq!(a.model.mods.results[0].1, "Exported: /exports/open-docks.zip");
+    assert_eq!(a.model.mods.results[0].1, format!("Exported: {}", std::path::Path::new("/exports").join("open-docks.zip").display()));
     // A mod without such textures exports straight away.
     a.model.mods.map_sel = Some("drift-park".into());
     a.use_folder(std::path::PathBuf::from("/exports"));
     assert!(a.model.ask.is_none());
-    assert_eq!(a.model.mods.results[0].1, "Exported: /exports/drift-park.zip");
+    assert_eq!(a.model.mods.results[0].1, format!("Exported: {}", std::path::Path::new("/exports").join("drift-park.zip").display()));
 }
 
 /// The own copy (`game_data`): offered after the game check with Make copy chosen, made in the background
@@ -4193,7 +4193,7 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     a.event(&Event::Activate("vp_export_0"));
     a.event(&Event::Activate("vp_export_yes"));
     a.rebuild(&fonts);
-    assert!(has(&a, "Key written to /data/player/overbright-key-3fa1-9c01-77de-4b10.key"), "{:?}", texts(&a));
+    assert!(has(&a, &format!("Key written to {}", std::path::Path::new("/data/player").join("overbright-key-3fa1-9c01-77de-4b10.key").display())), "{:?}", texts(&a));
     // Delete asks first too; confirmed, the key is gone and the pin stays.
     a.event(&Event::Activate("vp_delete_0"));
     a.rebuild(&fonts);

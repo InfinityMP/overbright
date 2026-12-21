@@ -24,6 +24,7 @@ pub(crate) mod headless;
 pub(crate) mod intro_replay;
 pub(crate) mod misc;
 pub(crate) mod teleport;
+pub(crate) mod traffic_tap;
 // The hooks the game's paths call (`crate::dev_hooks`).
 pub(crate) mod hooks;
 // The maintainer's private set (saves), read at run time.

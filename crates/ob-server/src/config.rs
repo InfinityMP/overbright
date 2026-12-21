@@ -33,6 +33,10 @@ pub const VALUE_KEYS: &[&str] = &[
     "chat-ban-file",
     "chat-burst",
     "chat-window-secs",
+    "world-chat-rate",
+    "report-log",
+    "report-url",
+    "report-lines",
     "tries-per-address",
     "lockout-minutes",
     "connections-per-address",
@@ -50,10 +54,18 @@ pub const VALUE_KEYS: &[&str] = &[
     "ban",
     "ban-file",
     "name-filter",
+    // Challenges and rankings on the same address (#991): verified play's store and its trial settings.
+    "store",
+    "max-run",
+    "retain-days",
+    "worker",
+    "workers",
+    "queue",
+    "daily-seed",
 ];
 
 /// The switches (an option with no value).
-pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "game-rooms", "world", "hub"];
+pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "no-challenges", "game-rooms", "world", "hub", "weak-sandbox"];
 
 /// True for a fingerprint as the logs and the operator kit write it: four groups of four hex digits (one rule for
 /// every list of keys, [`crate::trust::fingerprint_ok`]).
@@ -129,14 +141,31 @@ pub fn ban_list(text: &str) -> Result<Vec<String>, String> {
     Ok(m.bans)
 }
 
+/// The `--check-config` line for challenges and rankings (#991): off without a store; with one, where it is and whether
+/// the trials are on (they need the game data).
+pub fn verified_line(store: Option<&Path>, game_data: bool) -> String {
+    match store {
+        None => "challenges and rankings: off (give store = FILE to offer them on this address)".to_string(),
+        Some(f) if game_data => {
+            format!("challenges and rankings: on, store {}; time trials and the daily run: on", f.display())
+        }
+        Some(f) => format!(
+            "challenges and rankings: on, store {}; time trials and the daily run: off (they need game-dir)",
+            f.display()
+        ),
+    }
+}
+
 /// What a server started with these settings will do, in plain lines (`ob-server --check-config`).
 pub fn report(cfg: &ServerConfig, limits: &Limits, connections_per_address: usize) -> Vec<String> {
     let on = |b: bool| if b { "on" } else { "off" };
     let g = &cfg.game_limits;
     let mut v = vec![
         format!("players: at most {} at once, {} in a room", cfg.max_players, cfg.room_capacity),
-        format!("server-info query: {}; typed chat: {}", on(cfg.server_query), on(cfg.chat)),
+        format!("server-info query: {}; typed chat: {}; player challenges: {}", on(cfg.server_query), on(cfg.chat), on(cfg.challenges)),
         format!("chat: {} lines per {} s per player; {} key(s) banned from chat", cfg.chat_burst, cfg.chat_window_us / 1_000_000, cfg.chat_bans.len()),
+        format!("world chat: {} line(s) a second per instance", cfg.world_chat_per_sec),
+        cfg.reports.describe(),
         format!(
             "join code tries: {} per address ({} minute lockout), {} connections open per address, {} handshakes in a burst then {} a minute",
             limits.failures_per_address,
@@ -193,6 +222,13 @@ mod tests {
     }
 
     #[test]
+    fn no_challenges_is_a_config_switch() {
+        assert_eq!(args_from_config("no-challenges\n").unwrap(), ["--no-challenges"]);
+        assert_eq!(args_from_config("no-challenges = on\n").unwrap(), ["--no-challenges"]);
+        assert!(args_from_config("no-challenges = off\n").unwrap().is_empty());
+    }
+
+    #[test]
     fn config_mistakes_name_the_line() {
         assert!(args_from_config("port\n").unwrap_err().starts_with("line 1: 'port' needs a value"));
         assert!(args_from_config("\nprot = 1\n").unwrap_err().starts_with("line 2: unknown setting 'prot'"));
@@ -221,12 +257,24 @@ mod tests {
     }
 
     #[test]
+    fn the_report_says_whether_challenges_and_rankings_are_on() {
+        assert!(verified_line(None, true).starts_with("challenges and rankings: off"));
+        let on = verified_line(Some(Path::new("/var/lib/r.sqlite")), true);
+        assert!(on.contains("on, store /var/lib/r.sqlite") && on.ends_with("daily run: on"), "{on}");
+        assert!(verified_line(Some(Path::new("/r")), false).ends_with("off (they need game-dir)"));
+        // A config file may turn them on: the store and the trial settings are settings like any other.
+        let args = args_from_config("store = /r\nretain-days = 30\nweak-sandbox\n").unwrap();
+        assert_eq!(args, ["--store", "/r", "--retain-days", "30", "--weak-sandbox"]);
+    }
+
+    #[test]
     fn the_report_says_what_runs() {
         let mut cfg = ServerConfig::default();
         cfg.world = true;
         let lines = report(&cfg, &Limits::default(), 8);
         assert!(lines.iter().any(|l| l.starts_with("shared world: on, 64 players")));
         assert!(lines.iter().any(|l| l == "game rooms: off"));
+        assert!(lines.iter().any(|l| l == "chat reports: off (no chat line is kept)"));
         assert!(lines.iter().any(|l| l.contains("3 per address (10 minute lockout)")));
         assert!(lines.iter().any(|l| l == "moderation: 0 key(s) banned on the command line; name filter: off; world key wait: 10 s"));
     }

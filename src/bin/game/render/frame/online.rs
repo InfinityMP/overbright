@@ -25,12 +25,12 @@ pub(crate) fn queue(
         slots.clear();
         return false;
     };
-    slots.retain(|id, (model, _)| online.cars.get(id).and_then(|p| p.car.as_deref()) == Some(model.as_str()));
+    slots.retain(|id, (model, _)| online.cars.get(id).and_then(|p| p.drawn_with.as_deref()) == Some(model.as_str()));
     let vp = cam.view_projection_depth(aspect, opts.reversed_z);
     let mut any = false;
     for (id, car, remote) in online.drawn() {
         let state = &remote.state;
-        let model = remote.car.clone().unwrap_or_default();
+        let model = remote.drawn_with.clone().unwrap_or_default();
         let (_, cr) = slots.entry(id).or_insert_with(|| (model, CarRenderer::new(gpu, car, format, opts)));
         if let Some(env) = env {
             cr.set_world_environment(gpu, env);
@@ -116,7 +116,7 @@ pub(crate) fn render_still(
     let vp = cam.view_projection_depth(aspect, opts.reversed_z);
     for (id, car, remote) in online.drawn() {
         let state = &remote.state;
-        let model = remote.car.clone().unwrap_or_default();
+        let model = remote.drawn_with.clone().unwrap_or_default();
         let (_, cr) = slots.entry(id).or_insert_with(|| (model, CarRenderer::new(gpu, car, format, opts)));
         cr.set_world_environment(gpu, env);
         cr.set_lod(car_lod(cam, settings, state.position, LodDraw::InGame, opts));

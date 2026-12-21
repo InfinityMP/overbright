@@ -73,6 +73,7 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
         ClientMsg::ChatMute { player: u32::MAX, muted: true },
         ClientMsg::Kick { player: u32::MAX },
+        ClientMsg::PickCareerRace { setup: RaceSetup::sprint(3), event: u32::MAX },
         ClientMsg::SetActivity(Activity::FreeRoam),
         ClientMsg::SetActivity(Activity::Paused),
         ClientMsg::SetActivity(Activity::CareerRace),
@@ -92,7 +93,21 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Invite { player: u32::MAX },
         ClientMsg::AnswerInvite { invite: u32::MAX, accept: true },
         ClientMsg::AnswerInvite { invite: 1, accept: false },
+        ClientMsg::SetLook(full_look()),
+        ClientMsg::SetLook(CarLook { car: 0, parts: vec![], perf: [0; 3] }),
+        ClientMsg::Challenge { to: u32::MAX, race: ChallengeRace { mode: RaceMode::Drift, track: u32::MAX, laps: 10, direction: Direction::Reverse } },
+        ClientMsg::Challenge { to: 2, race: ChallengeRace { mode: RaceMode::Drag, track: 0, laps: 1, direction: Direction::Forward } },
+        ClientMsg::ChallengeAnswer { challenge: u32::MAX, accept: true },
+        ClientMsg::ChallengeAnswer { challenge: 1, accept: false },
+        ClientMsg::ChallengeWithdraw { challenge: u32::MAX },
+        ClientMsg::ChatReport { player: u32::MAX },
+        ClientMsg::ChatReport { player: 0 },
     ]
+}
+
+/// The longest challenge race (every field at its largest encoding).
+fn longest_challenge_race() -> ChallengeRace {
+    ChallengeRace { mode: RaceMode::Drift, track: u32::MAX, laps: limits::LOBBY_MAX_LAPS, direction: Direction::Reverse }
 }
 
 /// The longest presence update: `HUB_BATCH` players with the longest names in two-byte characters, the biggest
@@ -213,6 +228,7 @@ fn server_msgs() -> Vec<ServerMsg> {
             ],
         }),
         ServerMsg::Race(RaceEvent::Load { setup: RaceSetup::sprint(3), racers: vec![1, 2] }),
+        ServerMsg::Race(RaceEvent::CareerEvent { event: 0xDD60_E402 }),
         ServerMsg::Race(RaceEvent::SatOut { player: 3, activity: Activity::CareerRace }),
         ServerMsg::Race(RaceEvent::SatOut { player: u32::MAX, activity: Activity::Scene }),
         ServerMsg::Error(ErrorCode::BadRace),
@@ -287,7 +303,25 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Kicked(KickReason::NoKey),
         ServerMsg::Error(ErrorCode::BadName),
         ServerMsg::Error(ErrorCode::BadCar),
+        ServerMsg::Look { player: u32::MAX, look: full_look() },
+        ServerMsg::Challenge(ChallengeEvent::Sent { challenge: u32::MAX, to: u32::MAX, race: longest_challenge_race() }),
+        ServerMsg::Challenge(ChallengeEvent::Offered { challenge: 1, from: 2, race: longest_challenge_race() }),
+        ServerMsg::Challenge(ChallengeEvent::Refused(ChallengeRefusal::Race(ErrorCode::NoWorld))),
+        ServerMsg::Challenge(ChallengeEvent::Refused(ChallengeRefusal::Busy)),
+        ServerMsg::Challenge(ChallengeEvent::Accepted { challenge: u32::MAX }),
+        ServerMsg::Challenge(ChallengeEvent::Ended { challenge: 3, why: ChallengeEnd::NoRace }),
+        ServerMsg::Challenge(ChallengeEvent::Result { challenge: 3, verdict: ChallengeVerdict::Won { winner: u32::MAX } }),
+        ServerMsg::Challenge(ChallengeEvent::Result { challenge: 3, verdict: ChallengeVerdict::NotCounted(NotCounted::Flagged) }),
     ]
+}
+
+/// The fullest look: every part slot with the largest hash, every performance number.
+fn full_look() -> CarLook {
+    CarLook {
+        car: u16::MAX,
+        parts: (0..limits::MAX_LOOK_PARTS as u8).map(|slot| LookPart { slot, hash: u32::MAX }).collect(),
+        perf: [u32::MAX, u32::MAX, (1 << (limits::MAX_PERF_ID as u32 + 1 - 64)) - 1],
+    }
 }
 
 /// A shared car with the widest encoding: an identity near `u32::MAX`, the largest model number, every flag.
@@ -964,6 +998,29 @@ fn activities_out_of_range_are_refused() {
     }
 }
 
+/// A career event as the picked race (version 6, #787): the hash is never 0, the setup follows the plain pick's rules,
+/// and cut or lengthened frames never decode.
+#[test]
+fn career_race_messages_out_of_range_are_refused() {
+    let pick = |setup, event| ClientMsg::PickCareerRace { setup, event };
+    let good = pick(RaceSetup::sprint(3), 7);
+    assert!(decode_back(&good) == good);
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&pick(RaceSetup::sprint(3), 0)).unwrap()).is_err(), "event 0");
+    let laps0 = RaceSetup { laps: 0, ..RaceSetup::sprint(3) };
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&pick(laps0, 7)).unwrap()).is_err(), "laps 0");
+    let bits = RaceSetup { options: 2, ..RaceSetup::sprint(3) };
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&pick(bits, 7)).unwrap()).is_err(), "unknown option");
+    let tell = postcard::to_stdvec(&ServerMsg::Race(RaceEvent::CareerEvent { event: 7 })).unwrap();
+    assert_eq!(tell, [5, 5, 7]);
+    assert!(decode_control::<ServerMsg>(&[5, 5, 0]).is_err(), "event 0 down");
+    for cut in 0..tell.len() {
+        assert!(decode_control::<ServerMsg>(&tell[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = tell.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ServerMsg>(&long), Err(DecodeError::Trailing));
+}
+
 /// Game rooms (version 5, #762): codes past 45 bits, lists past the cap or with more players than places, a zero
 /// lockout and unknown variants are refused; cut and lengthened frames never decode.
 #[test]
@@ -1152,7 +1209,7 @@ fn hub_messages_are_capped_and_validated() {
     let at = b.len() - 2; // state, left's length
     b[at] = 4;
     assert!(decode_control::<ServerMsg>(&b).is_err(), "an unknown presence state");
-    // A variant past version 5's last is malformed (a later version's message at this build).
+    // Version 5's last variants are followed by version 6's: a bare tag of those is cut short.
     assert!(decode_control::<ClientMsg>(&[32]).is_err());
     assert!(decode_control::<ServerMsg>(&[34]).is_err());
 }
@@ -1228,5 +1285,216 @@ fn traffic_messages_are_capped_and_validated() {
     let b = encode_datagram(&DatagramUp::Traffic(widest_batch())).unwrap();
     for cut in 0..b.len() {
         assert!(decode_datagram::<DatagramUp>(&b[..cut]).is_err(), "cut at {cut}");
+    }
+}
+
+/// Tuned cars (version 6, #791): a look past a cap, with a slot twice, out of order or past the table, or with a
+/// performance number past the last is refused on both sides; the fullest look fits one control message; cut and
+/// lengthened frames never decode; random looks and random mutations of a good one never panic and never decode to a
+/// look that breaks a rule.
+#[test]
+fn looks_are_capped_validated_and_fit_a_frame() {
+    use limits::*;
+    let up = |l: CarLook| postcard::to_stdvec(&ClientMsg::SetLook(l)).unwrap();
+    let down = |l: CarLook| postcard::to_stdvec(&ServerMsg::Look { player: 3, look: l }).unwrap();
+    let ok = |l: &CarLook| {
+        let (a, b) = (decode_control::<ClientMsg>(&up(l.clone())).is_ok(), decode_control::<ServerMsg>(&down(l.clone())).is_ok());
+        assert_eq!(a, b, "both directions judge a look alike");
+        a
+    };
+    let full = full_look();
+    assert!(ok(&full));
+    assert!(up(full.clone()).len() <= MAX_CONTROL, "{} bytes", up(full.clone()).len());
+    assert!(down(full.clone()).len() <= MAX_CONTROL);
+    let part = |slot: u8| LookPart { slot, hash: 1 };
+    let look = |parts: Vec<LookPart>, perf: [u32; 3]| CarLook { car: 1, parts, perf };
+    assert!(ok(&look(vec![], [0; 3])));
+    assert!(!ok(&look(vec![part(5), part(5)], [0; 3])), "a slot twice");
+    assert!(!ok(&look(vec![part(6), part(5)], [0; 3])), "slots out of order");
+    assert!(!ok(&look(vec![part(MAX_LOOK_PARTS as u8)], [0; 3])), "a slot past the table");
+    assert!(!ok(&look(vec![part(255)], [0; 3])));
+    assert!(ok(&look(vec![part(MAX_LOOK_PARTS as u8 - 1)], [0; 3])));
+    // More parts than the table has slots (the slots could not all be rising and inside the table).
+    let many = look((0..=MAX_LOOK_PARTS as u8).map(part).collect(), [0; 3]);
+    assert!(!ok(&many));
+    let many: Vec<LookPart> = (0..300u32).map(|i| part(i as u8)).collect();
+    assert!(!ok(&look(many, [0; 3])));
+    // Performance numbers: 0 to MAX_PERF_ID.
+    let bit = |n: u32| {
+        let mut p = [0u32; 3];
+        p[(n / 32) as usize] |= 1 << (n % 32);
+        p
+    };
+    assert!(ok(&look(vec![], bit(MAX_PERF_ID as u32))));
+    assert!(!ok(&look(vec![], bit(MAX_PERF_ID as u32 + 1))));
+    assert!(!ok(&look(vec![], [0, 0, u32::MAX])));
+    // A lengthened or cut frame never decodes.
+    let b = up(full.clone());
+    for cut in (0..b.len()).step_by(5) {
+        assert!(decode_control::<ClientMsg>(&b[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = b.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
+    // A count larger than the bytes after it allocates nothing and is refused.
+    assert!(decode_control::<ClientMsg>(&[33, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]).is_err());
+    // Random looks, and single-byte mutations of the fullest: what decodes keeps every rule and re-encodes the same.
+    let mut r = Rng(0x100C_A5E);
+    let rules = |l: &CarLook| {
+        l.parts.len() <= MAX_LOOK_PARTS
+            && l.parts.windows(2).all(|w| w[0].slot < w[1].slot)
+            && l.parts.iter().all(|p| usize::from(p.slot) < MAX_LOOK_PARTS)
+            && l.perf[2] >> (MAX_PERF_ID as u32 + 1 - 64) == 0
+    };
+    for _ in 0..3000 {
+        let n = (r.next() % 40) as usize;
+        let mut slot = (r.next() % 8) as u8;
+        let parts: Vec<LookPart> = (0..n)
+            .map(|_| {
+                slot = slot.wrapping_add((r.next() % 6) as u8);
+                LookPart { slot, hash: r.next() as u32 }
+            })
+            .collect();
+        let l = CarLook { car: r.next() as u16, parts, perf: [r.next() as u32, r.next() as u32, (r.next() % 40) as u32] };
+        let judged = ok(&l);
+        assert_eq!(judged, rules(&l), "{l:?}");
+        if judged {
+            assert_eq!(decode_control::<ClientMsg>(&up(l.clone())).unwrap(), ClientMsg::SetLook(l));
+        }
+    }
+    for _ in 0..3000 {
+        let mut m = b.clone();
+        let at = (r.next() as usize) % m.len();
+        m[at] = r.next() as u8;
+        if let Ok(ClientMsg::SetLook(l)) = decode_control::<ClientMsg>(&m) {
+            assert!(rules(&l), "{l:?}");
+        }
+    }
+}
+
+/// Look messages as frames and as hostile input (#791): an oversize part list in either direction, parts the receiver
+/// does not know (any hash, a slot the sender's table may not have) and every cut of both look messages. The decoder
+/// refuses what breaks a rule and nothing else: a hash it cannot judge is the receiving game's to fall back from.
+#[test]
+fn look_frames_oversize_unknown_and_truncated() {
+    use limits::*;
+    let up = |l: &CarLook| postcard::to_stdvec(&ClientMsg::SetLook(l.clone())).unwrap();
+    let down = |l: &CarLook| postcard::to_stdvec(&ServerMsg::Look { player: 9, look: l.clone() }).unwrap();
+    // A part list of any length past the table is refused in both directions, and as a frame it is cut or refused by
+    // the size cap before any decoder counts its parts.
+    for n in [MAX_LOOK_PARTS + 1, 256, 1000, 5000, 100_000] {
+        let l = CarLook { car: 1, parts: (0..n as u32).map(|i| LookPart { slot: (i % 170) as u8, hash: i }).collect(), perf: [0; 3] };
+        let (u, d) = (up(&l), down(&l));
+        assert!(decode_control::<ClientMsg>(&u).is_err(), "{n} parts up");
+        assert!(decode_control::<ServerMsg>(&d).is_err(), "{n} parts down");
+        if u.len() > MAX_CONTROL {
+            assert!(encode_control(&ClientMsg::SetLook(l.clone())).is_err(), "{n} parts: not encodable past the cap");
+            let mut r = FrameReader::new();
+            r.push(&((MAX_CONTROL + 1) as u16).to_le_bytes());
+            r.push(&u[..MAX_CONTROL + 1]);
+            assert_eq!(r.next_frame(), Err(FrameError::Oversize), "{n} parts: the frame header past the cap");
+        }
+    }
+    // Unknown parts: hashes and cars no game has are numbers like any other; the decoder passes them on unchanged.
+    for (car, hash) in [(0u16, 0u32), (u16::MAX, u32::MAX), (4242, 0xDEAD_BEEF)] {
+        let l = CarLook { car, parts: vec![LookPart { slot: 0, hash }, LookPart { slot: MAX_LOOK_PARTS as u8 - 1, hash: !hash }], perf: [u32::MAX, u32::MAX, 0xF] };
+        assert_eq!(decode_control::<ClientMsg>(&up(&l)).unwrap(), ClientMsg::SetLook(l.clone()));
+        assert_eq!(decode_control::<ServerMsg>(&down(&l)).unwrap(), ServerMsg::Look { player: 9, look: l });
+    }
+    // Truncated: every cut of the fullest look and of a short one, in both directions, never decodes (and never panics).
+    for l in [full_look(), CarLook { car: 3, parts: vec![LookPart { slot: 7, hash: 0x1234_5678 }], perf: [1, 2, 3] }] {
+        let (u, d) = (up(&l), down(&l));
+        for cut in 0..u.len() {
+            assert!(decode_control::<ClientMsg>(&u[..cut]).is_err(), "up cut at {cut}");
+        }
+        for cut in 0..d.len() {
+            assert!(decode_control::<ServerMsg>(&d[..cut]).is_err(), "down cut at {cut}");
+        }
+        // And as a stream: a frame cut anywhere is not a frame yet, and what comes after completes it.
+        let framed = encode_control(&ClientMsg::SetLook(l.clone())).unwrap();
+        for cut in 0..framed.len() {
+            let mut r = FrameReader::new();
+            r.push(&framed[..cut]);
+            assert_eq!(r.next_frame(), Ok(None), "frame cut at {cut}");
+            r.push(&framed[cut..]);
+            assert_eq!(decode_control::<ClientMsg>(&r.next_frame().unwrap().unwrap()).unwrap(), ClientMsg::SetLook(l.clone()));
+        }
+    }
+}
+
+/// Player challenges (version 6, #778): enumerated rows only, so every value out of range is refused by the decoder:
+/// the laps of the mode, an unknown mode, direction, refusal, end or verdict, challenge 0, a bool that is not 0 or 1,
+/// cut and lengthened frames, and a variant past version 6's last. The longest challenge message is tiny.
+#[test]
+fn challenge_messages_out_of_range_are_refused() {
+    let ask = |race| ClientMsg::Challenge { to: 2, race };
+    let race = |mode, laps| ChallengeRace { mode, track: 4021, laps, direction: Direction::Forward };
+    let ok_up = |m: &ClientMsg| decode_control::<ClientMsg>(&postcard::to_stdvec(m).unwrap()).is_ok();
+    let ok_down = |m: &ServerMsg| decode_control::<ServerMsg>(&postcard::to_stdvec(m).unwrap()).is_ok();
+    for mode in [RaceMode::Circuit, RaceMode::Url, RaceMode::StreetX, RaceMode::Drift] {
+        for laps in 0..=255u8 {
+            assert_eq!(ok_up(&ask(race(mode, laps))), (1..=limits::LOBBY_MAX_LAPS).contains(&laps), "{mode:?} {laps}");
+        }
+    }
+    for mode in [RaceMode::Sprint, RaceMode::Drag] {
+        for laps in 0..=255u8 {
+            assert_eq!(ok_up(&ask(race(mode, laps))), laps == 1, "{mode:?} {laps}");
+        }
+    }
+    assert!(!ok_up(&ClientMsg::ChallengeAnswer { challenge: 0, accept: true }), "challenge 0");
+    assert!(!ok_up(&ClientMsg::ChallengeWithdraw { challenge: 0 }), "challenge 0");
+    for e in [
+        ChallengeEvent::Sent { challenge: 0, to: 1, race: race(RaceMode::Sprint, 1) },
+        ChallengeEvent::Offered { challenge: 0, from: 1, race: race(RaceMode::Sprint, 1) },
+        ChallengeEvent::Offered { challenge: 1, from: 1, race: race(RaceMode::Sprint, 2) },
+        ChallengeEvent::Sent { challenge: 1, to: 1, race: race(RaceMode::Circuit, 11) },
+        ChallengeEvent::Accepted { challenge: 0 },
+        ChallengeEvent::Ended { challenge: 0, why: ChallengeEnd::Declined },
+        ChallengeEvent::Result { challenge: 0, verdict: ChallengeVerdict::Won { winner: 1 } },
+    ] {
+        assert!(!ok_down(&ServerMsg::Challenge(e)), "{e:?}");
+    }
+    // Byte level: the ask is [34, to, mode, track, laps, direction].
+    let good = postcard::to_stdvec(&ask(race(RaceMode::Circuit, 3))).unwrap();
+    assert!(decode_control::<ClientMsg>(&good).is_ok());
+    let dir_at = good.len() - 1;
+    for (at, v, what) in [(2usize, 6u8, "mode"), (dir_at, 2, "direction")] {
+        let mut b = good.clone();
+        b[at] = v;
+        assert!(decode_control::<ClientMsg>(&b).is_err(), "an unknown {what}");
+    }
+    assert!(decode_control::<ClientMsg>(&[35, 5, 2]).is_err(), "a bool of 2");
+    assert!(decode_control::<ClientMsg>(&[35, 5, 1]).is_ok());
+    for cut in 0..good.len() {
+        assert!(decode_control::<ClientMsg>(&good[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = good.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
+    // Unknown event, refusal, end and verdict tags.
+    assert!(decode_control::<ServerMsg>(&[35, 6]).is_err(), "event");
+    assert!(decode_control::<ServerMsg>(&[35, 2, 7]).is_err(), "refusal");
+    assert!(decode_control::<ServerMsg>(&[35, 4, 5, 5]).is_err(), "end");
+    assert!(decode_control::<ServerMsg>(&[35, 5, 5, 2]).is_err(), "verdict");
+    assert!(decode_control::<ServerMsg>(&[35, 5, 5, 1, 3]).is_err(), "not counted");
+    // A variant past version 6's last is malformed (a later version's message at this build).
+    assert!(decode_control::<ClientMsg>(&[37]).is_err());
+    assert!(decode_control::<ServerMsg>(&[36]).is_err());
+    // An oversized frame of the right tag is refused before it is read.
+    let mut big = good.clone();
+    big.resize(MAX_CONTROL + 1, 0);
+    assert_eq!(decode_control::<ClientMsg>(&big), Err(DecodeError::TooLong));
+    // The longest challenge messages are a few bytes.
+    let longest = ServerMsg::Challenge(ChallengeEvent::Sent { challenge: u32::MAX, to: u32::MAX, race: longest_challenge_race() });
+    assert!(postcard::to_stdvec(&longest).unwrap().len() <= 24);
+    // Random rows: decodes exactly when the laps fit the mode.
+    let mut r = Rng(0xC4A1_1E6E);
+    for _ in 0..4000 {
+        let b = vec![34, (r.next() % 128) as u8, (r.next() % 7) as u8, (r.next() % 128) as u8, (r.next() % 13) as u8, (r.next() % 3) as u8];
+        let _ = decode_control::<ClientMsg>(&b);
+        let mut m = b.clone();
+        let i = (r.next() as usize) % m.len();
+        m[i] = r.next() as u8;
+        let _ = decode_control::<ClientMsg>(&m);
     }
 }

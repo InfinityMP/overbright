@@ -2,7 +2,7 @@
 //! notice dialogs, the attempt, the upload after the finish and the verdict. All built from the Quick Race strip and the
 //! game's dialog, so they look and navigate (pad, keyboard, mouse) like the rest of the menus.
 use super::net::{Done, Job};
-use super::{Board, Listing, Run, Trials, Wait, fmt_ms, start::Attempt};
+use super::{Board, Entry, Listing, Run, Trials, Wait, fmt_ms, start::Attempt};
 use crate::*;
 use ob_net_proto::verified::{Mark, RunState, TrialInfo};
 
@@ -19,9 +19,63 @@ impl Game {
         self.trials = super::config::Config::from_env().map(Trials::new);
     }
 
-    /// Whether Quick Race lists Time Trials.
+    /// Whether Quick Race lists Time Trials (not for the server the Online Main Menu opened, #780).
     pub(crate) fn trials_offered(&self) -> bool {
-        self.trials.is_some()
+        self.trials.as_ref().is_some_and(|t| !t.from_online)
+    }
+
+    /// The screen the trials' first strip goes back to: Quick Race's modes or the Online Main Menu.
+    pub(crate) fn trials_home(&self) -> MenuKind {
+        match self.trials.as_ref().map(|t| t.entry) {
+            Some(Entry::Challenges | Entry::Rankings) => MenuKind::OnlineMain,
+            _ => MenuKind::QrMode,
+        }
+    }
+
+    /// The strip that lists the server's trials: the Challenges' or the Rankings'.
+    fn trials_list_kind(&self) -> MenuKind {
+        if self.trials.as_ref().is_some_and(|t| t.entry == Entry::Rankings) { MenuKind::RankTrials } else { MenuKind::Trials }
+    }
+
+    /// Where a board's Back, and a failed board, go: the trial's choices, or the Rankings' strip.
+    fn trial_board_back(&self) -> MenuKind {
+        if self.trials.as_ref().is_some_and(|t| t.entry == Entry::Rankings) { MenuKind::RankTrials } else { MenuKind::TrialActions }
+    }
+
+    /// The Online Main Menu's Challenges and Rankings (#780): the trials of the server the player is on. The trials'
+    /// own client is set up for that server (its address, pinned key and the key the Online tab made), unless the
+    /// launcher's verified play already talks to it.
+    fn trials_online_entry(&mut self, entry: Entry) {
+        let Some(home) = self.fe.online_main.as_ref() else { return };
+        let Some(link) = home.link.as_ref() else { return };
+        let mut want = super::config::Config::for_link(link.addr, link.cert, &home.profile, link.key.clone());
+        // A client set up by a test keeps the waits it was given (the player's own never has any).
+        want.patience = self.trials.as_ref().and_then(|t| t.cfg.patience);
+        let same = self.trials.as_ref().is_some_and(|t| {
+            t.cfg == want || (!t.from_online && t.cfg.servers.first().is_some_and(|s| s.addr == link.addr))
+        });
+        if !same {
+            let mut t = Trials::new(want);
+            t.from_online = true;
+            self.trials = Some(t);
+        }
+        self.trials.as_mut().unwrap().entry = entry;
+        self.trials_open();
+    }
+
+    /// The first screen of the trials: the privacy notice before the first connection, then the list.
+    fn trials_open(&mut self) {
+        // The first time, the privacy notice stands before everything that talks to a server or touches a key.
+        if !self.trials.as_mut().unwrap().notice_agreed() {
+            self.trials_notice();
+            return;
+        }
+        let have = self.trials.as_ref().is_some_and(|t| t.listing.is_some());
+        if have {
+            self.mode = self.icon_menu(self.trials_list_kind());
+        } else {
+            self.trials_ask_list();
+        }
     }
 
     fn trial_title(&self, t: &TrialInfo) -> String {
@@ -64,17 +118,23 @@ impl Game {
 
     /// The strips, in the Quick Race mode screen's package.
     pub(crate) fn trials_menu(&self, kind: MenuKind) -> Mode {
-        let Some(tr) = self.trials.as_ref() else { return self.icon_menu(MenuKind::QrMode) };
+        let Some(tr) = self.trials.as_ref() else { return self.icon_menu(self.trials_home()) };
         let now = self.now();
         let picked = self.picked_trial();
         let title = picked.as_ref().map(|t| self.trial_title(t));
         let mut select = 0;
         let (options, extra) = match kind {
             MenuKind::Trials => {
-                let Some(l) = tr.listing.as_ref() else { return self.icon_menu(MenuKind::QrMode) };
+                let Some(l) = tr.listing.as_ref() else { return self.icon_menu(self.trials_home()) };
                 let texts: Vec<String> = l.trials.iter().map(|t| self.trial_title(t)).collect();
                 select = tr.picked.filter(|&i| i < texts.len()).unwrap_or(0);
                 screens::trial_strip(&texts, screens::TRIAL_ICON, Action::Trial)
+            }
+            MenuKind::RankTrials => {
+                let Some(l) = tr.listing.as_ref() else { return self.icon_menu(self.trials_home()) };
+                let texts: Vec<String> = l.trials.iter().map(|t| self.trial_title(t)).collect();
+                select = tr.picked.filter(|&i| i < texts.len()).unwrap_or(0);
+                screens::trial_strip(&texts, screens::RANKING_ICON, Action::RankTrial)
             }
             MenuKind::TrialActions => {
                 let texts = vec!["Race this trial".to_string(), "Board and ghosts".to_string()];
@@ -84,17 +144,25 @@ impl Game {
             }
             MenuKind::TrialCars => {
                 let (Some(l), Some(t)) = (tr.listing.as_ref(), picked.as_ref()) else {
-                    return self.icon_menu(MenuKind::QrMode);
+                    return self.icon_menu(self.trials_home());
                 };
                 let texts = self.trial_cars(l, t);
                 screens::trial_strip(&texts, screens::TRIAL_ICON, Action::TrialCar)
             }
-            _ => return self.icon_menu(MenuKind::QrMode),
+            _ => return self.icon_menu(self.trials_home()),
         };
         if options.is_empty() {
-            return self.icon_menu(MenuKind::QrMode);
+            return self.icon_menu(self.trials_home());
         }
-        let mut m = IconMenu::new(kind.package(), title.as_deref().filter(|_| kind != MenuKind::Trials), options, now);
+        // The screen's header: the picked trial for its choices and cars; from the Online Main Menu the strip of trials
+        // is headed with the item that opened it (Quick Race's own header would name the wrong screen).
+        let header = match kind {
+            MenuKind::Trials if tr.entry != Entry::QuickRace => Some("Challenges".to_string()),
+            MenuKind::RankTrials => Some(self.label(ob_menus::frontend::screens::RANKINGS_LABEL, "Rankings")),
+            MenuKind::Trials => None,
+            _ => title,
+        };
+        let mut m = IconMenu::new(kind.package(), header.as_deref(), options, now);
         m.extra = extra;
         m.selected = select.min(m.options.len() - 1);
         Mode::Menu(Menu::Icons(m, kind))
@@ -104,7 +172,7 @@ impl Game {
     /// selected, else the player's own.
     pub(crate) fn trial_board_mode(&self) -> Mode {
         let Some(tr) = self.trials.as_ref() else { return self.icon_menu(MenuKind::QrMode) };
-        let Some(b) = tr.board.as_ref() else { return self.icon_menu(MenuKind::TrialActions) };
+        let Some(b) = tr.board.as_ref() else { return self.icon_menu(self.trial_board_back()) };
         let title = self.picked_trial().map_or_else(String::new, |t| self.trial_title(&t));
         let rows = b.rows.iter().map(|r| board_cells(r, &b.me)).collect();
         let select = tr
@@ -112,14 +180,21 @@ impl Game {
             .and_then(|h| b.rows.iter().position(|r| r.run == h))
             .or_else(|| b.rows.iter().position(|r| r.key == b.me))
             .unwrap_or(0);
-        Mode::Menu(Menu::TrialBoard(screens::TrialBoard::new(title, rows, select, self.now())))
+        let board = screens::TrialBoard::new(title, rows, select, self.now());
+        // From the Online Main Menu's Rankings the board is the original's rankings screen, labelled as this server's.
+        let board = if tr.entry == Entry::Rankings {
+            board.rankings(ob_menus::frontend::online_text::get("boards.label").to_string())
+        } else {
+            board
+        };
+        Mode::Menu(Menu::TrialBoard(board))
     }
 
     /// A key on the board: Back to the trial's choices, Accept fetches the row's ghost.
     pub(crate) fn trial_board_key(&mut self, key: Key) -> Result<()> {
         let Mode::Menu(Menu::TrialBoard(b)) = &mut self.mode else { return Ok(()) };
         match b.key(key) {
-            Some(screens::BoardKey::Back) => self.mode = self.icon_menu(MenuKind::TrialActions),
+            Some(screens::BoardKey::Back) => self.mode = self.icon_menu(self.trial_board_back()),
             Some(screens::BoardKey::Pick(i)) => self.trials_action(Action::TrialRow(i)).map(|_| ())?,
             None => {}
         }
@@ -139,22 +214,31 @@ impl Game {
 
     /// The Time Trials entry and its screens: true when `action` was one of theirs (or Restart in a trial).
     pub(crate) fn trials_action(&mut self, action: Action) -> Result<bool> {
+        match action {
+            Action::OnlineChallenges => {
+                self.trials_online_entry(Entry::Challenges);
+                return Ok(true);
+            }
+            Action::OnlineRankings => {
+                self.trials_online_entry(Entry::Rankings);
+                return Ok(true);
+            }
+            _ => {}
+        }
         if self.trials.is_none() {
             return Ok(false);
         }
         match action {
             Action::TimeTrials => {
-                // The first time, the privacy notice stands before everything that talks to a server or touches a key.
-                if !self.trials.as_mut().unwrap().notice_agreed() {
-                    self.trials_notice();
-                    return Ok(true);
-                }
-                let have = self.trials.as_ref().is_some_and(|t| t.listing.is_some());
-                if have {
-                    self.mode = self.icon_menu(MenuKind::Trials);
-                } else {
-                    self.trials_ask_list();
-                }
+                self.trials.as_mut().unwrap().entry = Entry::QuickRace;
+                self.trials_open();
+            }
+            Action::RankTrial(i) => {
+                let t = self.trials.as_mut().unwrap();
+                t.picked = Some(i);
+                t.ghost = None;
+                t.board = None;
+                return self.trials_action(Action::TrialBoard);
             }
             Action::Trial(i) => {
                 let t = self.trials.as_mut().unwrap();
@@ -169,7 +253,7 @@ impl Game {
             }
             Action::TrialBoard => {
                 let Some(t) = self.picked_trial() else { return Ok(true) };
-                let back = self.icon_menu(MenuKind::TrialActions);
+                let back = self.icon_menu(self.trial_board_back());
                 self.mode = self.trial_wait("Asking the server for the board...", back);
                 let tr = self.trials.as_mut().unwrap();
                 tr.wait = Some(Wait::Board);
@@ -208,7 +292,7 @@ impl Game {
     }
 
     fn trials_ask_list(&mut self) {
-        let back = self.icon_menu(MenuKind::QrMode);
+        let back = self.icon_menu(self.trials_home());
         self.mode = self.trial_wait(WAIT_LIST, back);
         self.trials_ask_list_sent();
     }
@@ -273,11 +357,20 @@ impl Game {
                     t.wait = None;
                     if dialog {
                         let empty = t.listing.as_ref().is_none_or(|l| l.trials.is_empty());
+                        // From the Online Main Menu: the server the player is on has no challenges (#991).
+                        let online = t.entry != Entry::QuickRace;
                         self.mode = if empty {
-                            let back = self.icon_menu(MenuKind::QrMode);
-                            self.trial_dialog("This server offers no time trials.", back)
+                            let back = self.icon_menu(self.trials_home());
+                            self.trial_dialog(
+                                if online {
+                                    ob_menus::frontend::online_text::get("boards.none")
+                                } else {
+                                    "This server offers no time trials."
+                                },
+                                back,
+                            )
                         } else {
-                            self.icon_menu(MenuKind::Trials)
+                            self.icon_menu(self.trials_list_kind())
                         };
                     }
                 }
@@ -290,7 +383,7 @@ impl Game {
                     t.wait = None;
                     if dialog {
                         self.mode = if empty {
-                            let back = self.icon_menu(MenuKind::TrialActions);
+                            let back = self.icon_menu(self.trial_board_back());
                             self.trial_dialog("Nobody has a verified time on this trial yet.", back)
                         } else {
                             self.trial_board_mode()
@@ -366,7 +459,7 @@ impl Game {
                     t.submitting = false;
                     t.verdict = Some(format!("Your run could not be sent: {why}"));
                 } else if dialog {
-                    let back = self.icon_menu(if job == "list" { MenuKind::QrMode } else { MenuKind::TrialActions });
+                    let back = self.icon_menu(if job == "list" { self.trials_home() } else { self.trial_board_back() });
                     self.mode = self.trial_dialog(&why, back);
                 }
             }
@@ -375,6 +468,11 @@ impl Game {
 
     /// Starts the race `a` asks for, with its recording and the chosen ghost.
     fn trials_begin(&mut self, a: Attempt, feed: Option<std::sync::mpsc::Sender<ob_net::verified::Feed>>) -> Result<()> {
+        // Started from the Online Main Menu (game mode 8) the attempt is set up as Quick Race's is (the main menu's mode
+        // 2), so the run is the one the server re-simulates.
+        if self.trials.as_ref().is_some_and(|t| t.entry != Entry::QuickRace) {
+            self.race_flow.game_mode = 2;
+        }
         self.start_trial(&a)?;
         let dir = ob_core::platform::dirs::app().join("trials");
         std::fs::create_dir_all(&dir).context("the trials folder")?;
@@ -419,7 +517,9 @@ impl Game {
                     | MenuKind::Options
                     | MenuKind::Profile
                     | MenuKind::SavedRaces
+                    | MenuKind::OnlineMain
                     | MenuKind::Trials
+                    | MenuKind::RankTrials
                     | MenuKind::TrialActions
                     | MenuKind::TrialCars
             ),
@@ -460,6 +560,14 @@ impl Game {
             self.trials.as_mut().unwrap().last = None;
             self.session_rules = ob_world::SessionRules::OFF;
             self.ghost = None;
+            // A trial of the Online Main Menu's server ends there, not at the main menu (its state stayed).
+            if self.trials.as_ref().is_some_and(|t| t.entry != Entry::QuickRace)
+                && self.fe.online_main.is_some()
+                && matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main)))
+            {
+                self.race_flow.game_mode = 8;
+                self.mode = self.icon_menu(MenuKind::OnlineMain);
+            }
         }
     }
 

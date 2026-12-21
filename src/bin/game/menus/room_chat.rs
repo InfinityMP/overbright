@@ -14,6 +14,9 @@
 //!   into the box (`screens::chat_safe`): no control character, no `^`, at most 120 characters, 24 for a name.
 //! - **Keep chat log** (the launcher's Online page, off by default): with it on, each line shown (and each join and
 //!   leave) is appended to this session's file (`ob_net::chat_log`). With it off nothing is written and no folder made.
+//! - **Filter chat words** (the launcher's Online page, off by default, #761): the words of the player's own list
+//!   (`chat-words.txt` beside the online key, `ob_net::chat_filter`) are drawn as `*` in every player's line. Read on
+//!   this computer at the session's first line; nothing is sent.
 //! - **Off.** Without chat (the server runs `--no-chat`, or the feature bit is missing) the room has no chat area: the
 //!   package's "Chat Here" line is hidden and no key does anything for chat.
 
@@ -33,8 +36,16 @@ pub(crate) struct GameChat {
     /// The players the host muted, as the server last said.
     pub(crate) muted: Vec<u32>,
     log: Option<ob_net::chat_log::ChatLog>,
+    /// The player's own word list (#761), read at the session's first line when "Filter chat words" is on.
+    filter: Option<ob_net::chat_filter::WordFilter>,
     /// A room drawn with no session (the shots) shows chat as if the server offered it.
     pub(crate) shot: bool,
+    /// When the last player's line came in (the shared world's strip fades out after a while, #761).
+    pub(crate) last_line: Option<std::time::Instant>,
+    /// The server refused chat as off (an older server's shared world): the strip stays away for the session.
+    pub(crate) refused_off: bool,
+    /// The shared world's "press G" hint was shown this session.
+    pub(crate) hinted: bool,
 }
 
 fn unix_now() -> u64 {
@@ -71,9 +82,21 @@ impl Game {
         self.online_play.chat = GameChat { shot, ..GameChat::default() };
     }
 
-    /// One line into the box and, with the log on, into the file.
+    /// A player's words as this game shows them: with "Filter chat words" on, the list's words drawn as `*` (#761,
+    /// `ob_net::chat_filter`; on this computer only, nothing is sent).
+    pub(crate) fn chat_filtered(&mut self, text: &str) -> String {
+        let Some(settings) = self.online_play.settings.as_ref().filter(|s| s.chat_filter) else { return text.to_string() };
+        let path = ob_net::chat_filter::list_path(&settings.identity);
+        self.online_play.chat.filter.get_or_insert_with(|| ob_net::chat_filter::WordFilter::load(&path)).apply(text)
+    }
+
+    /// One line into the box and, with the log on, into the file (the log keeps what the box shows).
     pub(crate) fn lan_room_chat_line(&mut self, kind: ChatKind, who: &str, text: &str) {
-        let Some(line) = self.online_play.chat.chat.push(kind, who, text).cloned() else { return };
+        let text = if matches!(kind, ChatKind::Say | ChatKind::Mine) { self.chat_filtered(text) } else { text.to_string() };
+        let Some(line) = self.online_play.chat.chat.push(kind, who, &text).cloned() else { return };
+        if matches!(kind, ChatKind::Say | ChatKind::Mine) {
+            self.online_play.chat.last_line = Some(std::time::Instant::now());
+        }
         let Some(settings) = self.online_play.settings.as_ref().filter(|s| s.chat_log) else { return };
         if matches!(kind, ChatKind::Note) {
             return;
@@ -107,6 +130,9 @@ impl Game {
                 ChatIn::Join(name) => self.lan_room_chat_line(ChatKind::Join, "", &format!("{name} joined")),
                 ChatIn::Leave(name) => self.lan_room_chat_line(ChatKind::Leave, "", &format!("{name} left")),
                 ChatIn::Refused(why) => {
+                    if why == ChatRefusal::Off {
+                        self.online_play.chat.refused_off = true;
+                    }
                     let Some(text) = chat_refusal_words(why) else { continue };
                     self.lan_room_chat_line(ChatKind::Note, "", text);
                 }

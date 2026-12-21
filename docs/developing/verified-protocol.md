@@ -35,8 +35,11 @@ the golden vectors (the SHA-256 of every vector's name, length and bytes, in the
   the new digest (the old row stays) and gets new vectors. The test `the_spec_names_this_versions_digest` fails when
   the vectors changed and the version did not.
 - **The ALPN names the transport and the version of the layout together**: `overbright-vp/1` is version 1. A server
-  that serves verified play answers this ALPN only (a game's server and a meeting server do not answer it, and it
-  answers neither of theirs). A later version that changes the hello would take a new ALPN (`/2`); until then an
+  that serves verified play on its own answers this ALPN only (a meeting server does not answer it, and it answers
+  neither the game's nor the meeting server's). A lobby or world server started with a store (#991) answers it beside
+  the game's ALPNs on the same socket and tells the connections apart by the ALPN the handshake chose; a game's server
+  without one does not offer it, and the client reports the handshake's `no_application_protocol` alert as "This
+  server has no challenges" (`VpError::NotOffered`). A later version that changes the hello would take a new ALPN (`/2`); until then an
   older client reaches the hello and gets the refusal with the words to update.
 - A release that has shipped a version never changes its vectors. A change made before the first release of a
   version may extend the version (new variants at the end of the enums are covered by new vectors and a new digest
@@ -351,6 +354,16 @@ answer have their own version, independent of the network protocol's; both sides
   live tests run a stall meter (a thread that notes each wake 250 ms or more late) and accept a bot in time with the
   clock as verified only when the server said it fell *behind* by no more than the longest stall in its stream plus
   1.5 s of link; a stream that falls behind with no stall to explain it still fails.
+- Stalls and the game's own tests (`trials_e2e`, `server_boards`): a game and a server in one process also lose their
+  connections when the machine does not run the process for longer than QUIC's idle time (6 s) or the client's read wait
+  (8 s): the list never comes ("timed out waiting for the list", the dialog says "Could not connect") and a witnessed
+  stream is "not witnessed: the link to the server broke". Those tests give both ends minutes instead
+  (`tests::PATIENCE`: `VpConfig::quic_idle`, the server's sign-in and idle times, and the trials client's
+  `Config::patience`, which sets its waits and `ob_net::verified::connect_idle`'s QUIC idle time); the player's own
+  client never has a patience. Reproduce with SIGSTOP of the test process for 8 s while its connections are open
+  (about 1 s after it starts); `a_patient_connection_lives_through_a_stall_of_its_process` has the control. Not
+  covered: a stall longer than `WITNESS_STALL` (10 s) during a witnessed stream, and the world server's closing wait
+  (`online_world` tests).
 
 The lobby protocol and the shared world room are versions of the room protocol (`PROTOCOL_VERSION`), not of this one;
 this protocol changes its version only when a message layout changes (2: witnessed runs).

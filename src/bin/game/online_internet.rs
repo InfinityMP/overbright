@@ -211,7 +211,7 @@ impl Browse {
                 _ => {}
             }
         }
-        if self.state == BrowseState::Listing && self.started.elapsed() > Duration::from_millis(BROWSE_MS) {
+        if self.state == BrowseState::Listing && self.started.elapsed() > Duration::from_millis(BROWSE_MS) + test_credit() {
             self.finish(BrowseState::Failed(tx::get("internet.no_answer").to_string()));
         }
     }
@@ -294,4 +294,15 @@ mod tests {
         );
         assert!(!ServerAsk::Listed(1).hosts());
     }
+}
+
+/// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
+#[cfg(all(test, feature = "dev-harness"))]
+fn test_credit() -> Duration {
+    crate::tests::stall_credit()
+}
+
+#[cfg(not(all(test, feature = "dev-harness")))]
+fn test_credit() -> Duration {
+    Duration::ZERO
 }

@@ -2,7 +2,7 @@
 //! signature replayed on another connection refused, a duplicate run stored once, the size cap and the rate limits.
 
 use ob_net::player_key::{KeyStore, PlayerKey};
-use ob_net::verified::{VpConnection, VpError, connect};
+use ob_net::verified::{VpConnection, VpError, connect, connect_idle};
 use ob_net_proto::verified::*;
 use ob_server::run_store::RunStore;
 use ob_server::verified::{VerifiedHandle, VerifiedServer, VpConfig};
@@ -316,5 +316,27 @@ fn a_refusal_reaches_a_player_on_a_line_that_drops_it() {
         tokio::time::sleep(Duration::from_millis(1600).saturating_sub(t0.elapsed())).await;
         c.send(&VpUp::SignIn { key: victim.public(), name: "Eve".into(), sig }).await.unwrap();
         assert_eq!(c.recv().await.unwrap(), VpDown::Refused(VpRefusal::BadSignature));
+    });
+}
+
+/// A test that runs a client and the server in one process on a machine that may not run it for a few seconds (a loaded
+/// gate) gives both ends a long QUIC idle time (`VpConfig::quic_idle`, `connect_idle`): the connection lives through the
+/// stall. The control, an ordinary connection to the same server, is closed by it, so the stall is what is survived.
+#[test]
+fn a_patient_connection_lives_through_a_stall_of_its_process() {
+    let long = Duration::from_secs(60);
+    let h = start(VpConfig { quic_idle: long, ..relaxed() });
+    rt().block_on(async {
+        let (ka, kb) = (PlayerKey::generate().unwrap(), PlayerKey::generate().unwrap());
+        let mut patient = connect_idle(h.local_addr(), Some(h.fingerprint()), None, long, long).await.expect("connects");
+        let mut plain = open(&h).await;
+        patient.sign_in(&ka, "Ann").await.unwrap();
+        plain.sign_in(&kb, "Bob").await.unwrap();
+        // Nothing of this process runs for longer than the ordinary idle time: no keep-alive goes out.
+        std::thread::sleep(ob_net::IDLE_TIMEOUT + Duration::from_secs(2));
+        let q = patient.run_status(&[7; 32]).await;
+        assert!(q.is_ok(), "the patient connection survived the stall: {q:?}");
+        assert!(plain.run_status(&[7; 32]).await.is_err(), "an ordinary connection does not (the stall is real)");
+        patient.close().await;
     });
 }

@@ -54,6 +54,14 @@ impl Game {
             }
             // The Online Main Menu: Quit Game turns into Logoff in game mode 8 with the network up (0x54E6F0).
             Menu::Icons(m, MenuKind::OnlineMain) => (screens::help_mask("UI_OLMAIN").map(|m| (m & !1) | 2), m.opened),
+            // The strips of Challenges and Rankings (#780) are the Online Main Menu's server's: in game mode 8 with the network
+            // up the original's bar has no Quit Game (0x54E6F0 turns it into Logoff, which only the Online Main Menu
+            // takes here), so the bar is Back and Continue (the offline Time Trials strips keep the QR bar's Quit Game).
+            Menu::Icons(m, kind @ (MenuKind::Trials | MenuKind::RankTrials | MenuKind::TrialActions | MenuKind::TrialCars))
+                if self.trials.as_ref().is_some_and(|t| t.from_online) =>
+            {
+                (screens::help_mask(kind.package()).map(|m| m & !1), m.opened)
+            }
             Menu::Icons(m, kind) => (screens::help_mask(kind.package()), m.opened),
             Menu::QuickRace(qr) => (screens::help_mask("UI_QRTrackSelect"), qr.opened),
             Menu::QrOptions(o) => (screens::help_mask("UI_QRModeOptions"), o.opened),
@@ -110,6 +118,8 @@ impl Game {
             // Logoff under Wine. The connect dialog hides the bar; the
             // lost-connection notice leaves it (Wine).
             // The Time Trials board: Back and Continue (the ghost); no Quit Game, no Host button (the list's 0x404).
+            // The server's Rankings board has no ghost to pick: Back alone (#780).
+            Menu::TrialBoard(b) if b.look == screens::BoardLook::Rankings => (Some(0x400), b.opened),
             Menu::TrialBoard(b) => (Some(0x404), b.opened),
             Menu::InfinityList(l) => (Some(0x404), l.opened),
             Menu::EaLogin(l, None) => (screens::help_mask("UI_OLEALogin").map(|m| (m & !1) | 2), l.opened),

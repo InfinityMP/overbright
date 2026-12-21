@@ -68,6 +68,13 @@ pub fn asset_files(language: &str) -> Vec<String> {
 const TRACK_MAPS_FAILED: usize = 16;
 
 impl Assets {
+    /// The small italic font the overlays and online texts draw with: the font whose name has `tt21i` (the original's
+    /// CONDUITMDITC_TT21I, found by name hash, FE_FindFont 0x51BD70). When several match (a mod pack's font), the one
+    /// with the lowest key: the same in every run (inferred; the game's own data has exactly one).
+    pub fn tt21i_font(&self) -> Option<&Font> {
+        self.fonts.iter().filter(|(_, f)| f.name.contains("tt21i")).min_by_key(|(k, _)| **k).map(|(_, f)| f)
+    }
+
     /// Loads the front end for the game's text language
     /// ([`crate::game_assets::text_language`]).
     pub fn load(root: &Path) -> Result<Assets> {

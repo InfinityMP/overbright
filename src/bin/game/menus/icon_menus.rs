@@ -70,6 +70,11 @@ impl Game {
                 } else if self.online_play.picking {
                     // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X, Drag).
                     options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
+                    // The host's open career events (#787), after the modes; with none the strip is as it was.
+                    // Not while picking a challenge's race (#779): that is a plain race for one player.
+                    if self.online_play.challenges.picking_for.is_none() && !self.online_career_list().is_empty() {
+                        options.push(screens::ONLINE_CAREER_OPTION);
+                    }
                 } else {
                     if !self.saved_races().is_empty() {
                         options.push(screens::SAVED_RACES_OPTION);
@@ -82,8 +87,11 @@ impl Game {
                 (None, options)
             }
             MenuKind::SavedRaces => return self.saved_races_menu(),
+            MenuKind::OnlineCareer => return self.online_career_menu(),
             MenuKind::RemovedPlayers => return self.removed_players_menu(),
-            MenuKind::Trials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
+            MenuKind::ChallengePlayers => return self.challenge_players_menu(),
+            MenuKind::ReportPlayers => return self.report_players_menu(),
+            MenuKind::Trials | MenuKind::RankTrials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
             MenuKind::Infinity => return self.infinity_menu(),
             MenuKind::OnlineMain => (None, self.online_main_menu()),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
@@ -178,16 +186,21 @@ impl Game {
             // when the clone's writer sets the byte (**inferred** setter).
             MenuKind::ExplorePause => {
                 let garage = self.profile.as_ref().is_some_and(|p| p.won(&self.game_data.career, career::DDAY_EVENT_B));
-                let mut options = screens::explore_pause_menu_online(
+                let mut v = screens::explore_pause_menu_online(
                         self.profile.is_some() && !self.race_flow.quick_free_run,
                         garage,
                         self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
                         self.online_play.net.as_ref().is_some_and(|n| !n.barred().is_empty()),
+                        self.challenge_offered(),
                     );
                 if self.infinity.is_some() {
-                    options.insert(options.len().saturating_sub(1), screens::INFINITY_OPTION);
+                    v.insert(v.len().saturating_sub(1), screens::INFINITY_OPTION);
                 }
-                (None, options)
+                // Report Player (#761): last, only when the server takes reports and somebody else is here.
+                if self.report_offered() {
+                    v.push(screens::report_option());
+                }
+                (None, v)
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY
             // (the first is taken on the green light's frame).

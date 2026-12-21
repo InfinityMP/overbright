@@ -131,7 +131,7 @@ impl Game {
                 .net
                 .as_ref()
                 .map(|n| (n.link.clone(), n.me.is_some() && n.world.is_some_and(|w| w.settled)));
-            let waited = v.asked.elapsed() > ENTER_WAIT;
+            let waited = v.asked.elapsed() > ENTER_WAIT + test_credit();
             match link {
                 // Cancel answered the entering dialog: the Online Main Menu is back, the entry is dropped.
                 _ if matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::OnlineMain))) => {
@@ -224,4 +224,15 @@ impl Game {
             ob_world::traffic::shared::drop_shared(t);
         }
     }
+}
+
+/// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
+#[cfg(all(test, feature = "dev-harness"))]
+fn test_credit() -> Duration {
+    crate::tests::stall_credit()
+}
+
+#[cfg(not(all(test, feature = "dev-harness")))]
+fn test_credit() -> Duration {
+    Duration::ZERO
 }

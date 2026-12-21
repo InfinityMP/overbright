@@ -3,6 +3,7 @@
 //! race that sits the race out); the original's Event Results is filled from them, and Continue leaves the room for the
 //! LAN tab, the same at 30, 60, 120 and 200 fps. The race itself (#751) is not needed: the bots report their ends.
 
+use super::Wait;
 use super::online_e2e::{Bot, SERIAL, car_at};
 use crate::menus::lobby_results::{SatOutLine, result_rows};
 use crate::online_net::{Link, NetEvent, ResultLine};
@@ -17,11 +18,12 @@ fn room_results() -> (Vec<ResultLine>, Vec<SatOutLine>, Option<u32>) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 300_000;
     s.config.load_timeout_us = 3_000_000;
+    s.config = super::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     let mut ann = Bot::join("Ann", &code, 0);
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end && ann.net.link != Link::Online {
+    let mut end = Wait::secs(10);
+    while !end.out() && ann.net.link != Link::Online {
         ann.pump(Some(&car_at(5.0)));
         std::thread::sleep(Duration::from_millis(8));
     }
@@ -31,8 +33,8 @@ fn room_results() -> (Vec<ResultLine>, Vec<SatOutLine>, Option<u32>) {
     let mut picked = false;
     let mut ready = [false; 2];
     let mut ended = false;
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end {
+    let mut end = Wait::secs(20);
+    while !end.out() {
         ann.pump(Some(&car_at(5.0)));
         bo.pump(Some(&car_at(9.0)));
         // Cid is in a career race all along (#767): the server leaves it out of the load.
@@ -204,8 +206,8 @@ fn continue_lands_on_the_lan_lobby_with_online_on() {
     let p = OnlinePrefs { on: true, name: "Ann".into(), address: "127.0.0.1".into(), ..Default::default() };
     game.online_play.settings = Some(p.settings(&identity_file(&dir)));
     game.online_session_start(ob_net::session::Room::Host).expect("hosts");
-    let end = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.is_host())
+    let mut end = Wait::secs(10);
+    while !end.out() && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.is_host())
     {
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));

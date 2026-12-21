@@ -2,6 +2,7 @@
 //! and opens nothing; online on, the tab asks the network once; a game created in one game is listed in another, which
 //! joins it from the list and by its code; no joiner's name is listed; every control answers the keyboard, the pad and
 //! the mouse.
+use super::Wait;
 use super::online_e2e::SERIAL;
 use crate::menus::lan_lobby::TEST_DISCOVERY;
 use crate::menus::lan_online::LanPage;
@@ -70,9 +71,9 @@ fn dialog(game: &Game) -> &crate::menus::lan_online::LanOnline {
 
 /// Steps the game (real time passes, so the network threads run) until `done` or 8 s.
 fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
-    let end = Instant::now() + Duration::from_secs(8);
+    let mut end = Wait::secs(8);
     while !done(game) {
-        assert!(Instant::now() < end, "timed out waiting for {what}");
+        assert!(!end.out(), "timed out waiting for {what}");
         game.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -237,7 +238,7 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     for _ in 0..3 {
         key(&mut guest, Key::Right);
     }
-    assert_eq!(lobby(&guest).focus, LobbyFocus::Button(3));
+    assert_eq!(lobby(&guest).panel.focus, LobbyFocus::Button(3));
     key(&mut guest, Key::Accept); // Join code
     assert_eq!(dialog(&guest).page, LanPage::Code);
     assert!(dialog(&guest).target.is_none());
@@ -347,10 +348,10 @@ fn every_lobby_control_answers_keyboard_pad_and_mouse() {
     fill(&mut game);
     // Keyboard: the arrows move along the buttons and into the list.
     game.key(KeyCode::ArrowRight, &mut || {}).unwrap();
-    assert_eq!(lobby(&game).focus, LobbyFocus::Button(1));
+    assert_eq!(lobby(&game).panel.focus, LobbyFocus::Button(1));
     game.key(KeyCode::ArrowDown, &mut || {}).unwrap();
     game.key(KeyCode::ArrowDown, &mut || {}).unwrap();
-    assert_eq!((lobby(&game).focus, lobby(&game).selected), (LobbyFocus::List, 1));
+    assert_eq!((lobby(&game).panel.focus, lobby(&game).panel.selected), (LobbyFocus::List, 1));
     game.key(KeyCode::Enter, &mut || {}).unwrap();
     assert_eq!(dialog(&game).target.as_ref().map(|t| t.1.as_str()), Some("Two"), "Enter on a row: its join code box");
     game.key(KeyCode::Escape, &mut || {}).unwrap();
@@ -360,7 +361,7 @@ fn every_lobby_control_answers_keyboard_pad_and_mouse() {
     press(&mut game, Btn::Right);
     press(&mut game, Btn::Right);
     press(&mut game, Btn::Right);
-    assert_eq!(lobby(&game).focus, LobbyFocus::Button(3));
+    assert_eq!(lobby(&game).panel.focus, LobbyFocus::Button(3));
     press(&mut game, Btn::South);
     assert!(
         matches!(game.mode, Mode::Menu(Menu::LanOnline(_))) && dialog(&game).target.is_none(),
@@ -376,7 +377,7 @@ fn every_lobby_control_answers_keyboard_pad_and_mouse() {
     fill(&mut game);
     for (i, &b) in LOBBY_BUTTONS.iter().enumerate() {
         mouse(&mut game, centre(b), false);
-        assert_eq!(lobby(&game).focus, LobbyFocus::Button(i), "the mouse over button {i}");
+        assert_eq!(lobby(&game).panel.focus, LobbyFocus::Button(i), "the mouse over button {i}");
     }
     mouse(&mut game, centre(LOBBY_BUTTONS[2]), true);
     assert!(lobby(&game).searching, "a click on Refresh");
@@ -388,7 +389,7 @@ fn every_lobby_control_answers_keyboard_pad_and_mouse() {
     // A row: the move selects it, a click on the selected row joins it.
     fill(&mut game);
     mouse(&mut game, centre(lobby_field("text", 1)), false);
-    assert_eq!((lobby(&game).focus, lobby(&game).selected), (LobbyFocus::List, 1));
+    assert_eq!((lobby(&game).panel.focus, lobby(&game).panel.selected), (LobbyFocus::List, 1));
     mouse(&mut game, centre(lobby_field("text", 1)), true);
     assert_eq!(dialog(&game).target.as_ref().map(|t| t.1.as_str()), Some("Two"), "a click on the selected row");
     assert!(game.online_play.net.is_none());

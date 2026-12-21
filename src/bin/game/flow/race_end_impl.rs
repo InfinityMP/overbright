@@ -19,23 +19,7 @@ impl Game {
         let Some(r) = self.race_flow.result.take() else { return };
         let Some(event) = self.game_data.career.events.get(r.event).cloned() else { return };
         let Some(p) = self.profile.as_mut() else { return };
-        if r.won {
-            let stage = p.stage;
-            // Without the payout gate 0x513430 does not run at all: no
-            // points and no race counted (+0xE4).
-            p.win_paid(&self.game_data.career, &self.game_data.root, &event, r.time, r.pays.then_some(r.reward));
-            // The stage end's 0x528330: Rachel names the new stage 15 s of
-            // driving later.
-            if p.stage > stage {
-                p.hints.stage_up(p.stage);
-            }
-        } else {
-            p.lost(&event);
-        }
-        // Won (0x541430 → 0x54152D) or lost (0x528510 → 0x528553):
-        // 0x5242D0 tells Rachel's hints.
-        let stage_final = self.game_data.career.stages.get(event.stage as usize).is_some_and(|d| d.final_event == event.unlock);
-        p.hints.race_over(event.unlock, r.won, event.category == career::Category::Scripted, event.stage, stage_final);
+        p.settle(&self.game_data.career, &self.game_data.root, &event, &r);
         let _ = p.commit();
     }
 
@@ -140,26 +124,20 @@ impl Game {
         // The rewards (0x4A4240): the bank is 0x532E60 (the
         // event's purse, or a sponsor race's sponsor's), reputation
         // the winning margin's points (0x513FE0 → table 0x7F7AC8).
+        // The race's end (0x54CA70) is `Profile::race_end`, the same
+        // path an online race that counts for the career takes (#788).
         let bank = self.profile.as_ref().map_or(event.reward, |p| p.race_bank(&self.game_data.career, &event));
         let reward = career::race_reward(&event, margin, bank);
-        // The race's end (0x54CA70): a win is filed in its
-        // stage record (0x513390) at once; the win or loss
-        // handler waits for the post-race exit (0x54C950,
-        // `RaceResult`). An event already won when the race
-        // began (0x532EB0: +0xD28) has none; one started from
-        // the World Map's list (0x5325F0: +0xD27) does not pay.
         let mut pays = false;
         self.race_flow.result = None;
         if !race.quick
             && let Some(p) = self.profile.as_mut()
-            && !p.completed.contains(&event.index)
         {
-            if won {
-                p.filed.insert(event.index);
+            if let Some(r) = p.race_end(&self.game_data.career, &event, won, margin, event_time, self.race_flow.map_start) {
+                pays = r.pays;
+                self.race_flow.result = Some(r);
+                let _ = p.commit();
             }
-            pays = !self.race_flow.map_start;
-            self.race_flow.result = Some(RaceResult { event: event.index, won, time: event_time, reward, pays });
-            let _ = p.commit();
         }
         // The post-race chain (0x4F3EA0): the results, then in
         // career after a win that pays (0x5287B0(0), 0x500DB0,
@@ -391,9 +369,6 @@ fn winning_margin(
         if next > 0.0 { (best / next - 1.0) * 100.0 } else { 100.0 }
     } else {
         let first = runs[order[0]].2.finished.unwrap_or(0.0);
-        match order.get(1).and_then(|&i| runs[i].2.finished) {
-            Some(second) if second > 0.0 => (1.0 - first / second) * 100.0,
-            _ => 100.0,
-        }
+        career::time_margin(first, order.get(1).and_then(|&i| runs[i].2.finished))
     }
 }

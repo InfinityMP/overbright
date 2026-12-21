@@ -12,6 +12,7 @@
 //! connection still open (it did not wait for the network to give up). A cut connection ends in the game with a note
 //! (the reason) and the player plays on offline. With and without Durable Saves.
 
+use super::Wait;
 use super::online_busy::Room;
 use super::online_career::{Cut, Fault, Lobby, Opts, Run, STALL, segment_with};
 use super::online_e2e::SERIAL;
@@ -114,6 +115,8 @@ fn check(hz: u32, durable: bool, off: &Run, on: &Run, plan: &[Fault]) {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn the_save_is_the_offline_one_when_the_connection_is_killed_or_stalls_at_each_worst_moment() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // A stalled wire is detected by the connection's own idle time: the product's, not the patience of other tests.
+    let _real = super::real_timing();
     for (hz, durable) in [(30u32, false), (120, true)] {
         let t = Instant::now();
         let (off, _) = segment_with(hz, None, Opts { durable: Some(durable), ..Default::default() });
@@ -228,8 +231,8 @@ fn the_opt_ins_held_off_online_come_back_when_the_connection_ends() {
         connection_file: None,
         pass: None,
     });
-    let end = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
+    let mut end = Wait::secs(30);
+    while !end.out() && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
         tick(&mut game);
         room.pump();
         std::thread::sleep(Duration::from_millis(8));
@@ -240,8 +243,8 @@ fn the_opt_ins_held_off_online_come_back_when_the_connection_ends() {
     let Room { server, ann, cid, .. } = room;
     server.stop();
     drop((ann, cid));
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))) {
+    let mut end = Wait::secs(20);
+    while !end.out() && !game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))) {
         tick(&mut game);
         std::thread::sleep(Duration::from_millis(8));
     }

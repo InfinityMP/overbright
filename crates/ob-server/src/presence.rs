@@ -250,6 +250,22 @@ impl Hub {
                 self.send(c, ServerMsg::Chat { player: id, text: text.clone() });
             }
         }
+        // Kept for a Report only when the operator takes reports (#761).
+        if let Some(key) = key {
+            self.report_note(id, key, crate::report::HUB_PLACE, &text, now);
+        }
+    }
+
+    /// The lobby number of the member on connection `cid` while it is in the lobby screen (not in a game or the world).
+    pub(crate) fn hub_viewer_id(&self, cid: ConnId) -> Option<u32> {
+        let m = self.hubs.members.get(&cid)?;
+        self.conns.get(&cid).is_some_and(|c| c.stage == Stage::Greeted).then_some(m.id)
+    }
+
+    /// The connection of lobby member `id` while it is in the lobby screen.
+    pub(crate) fn hub_viewer_conn(&self, id: u32) -> Option<ConnId> {
+        let cid = *self.hubs.by_id.get(&id)?;
+        self.hub_viewer_id(cid).map(|_| cid)
     }
 
     /// `Leave` from a member in the lobby: out of the presence list (its open invites end).

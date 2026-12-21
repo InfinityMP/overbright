@@ -1538,6 +1538,11 @@ pub trait Env {
     fn reveal(&self, path: &Path) {
         ob_menus::diag::support::reveal(path)
     }
+    /// Opens the player's chat word list (#761) in the system's editor, writing a new one with its notes first when
+    /// there is none. Returns the file. Nothing is written or opened by the test stand-ins.
+    fn open_chat_words(&self) -> Result<PathBuf, String> {
+        Err("no chat word list here".into())
+    }
     /// Overbright's own packs, in the loader's order.
     fn own_packs(&self) -> Vec<OwnPack>;
     /// Keeps the own packs' order and on / off (`order.txt`).
@@ -2449,6 +2454,17 @@ impl Env for RealEnv {
 
     fn open_folder(&self, dir: &Path) -> Result<(), String> {
         super::run::open_folder(dir)
+    }
+
+    fn open_chat_words(&self) -> Result<PathBuf, String> {
+        let path = ob_net::chat_filter::list_path(&super::online::identity_file(&super::dirs::data_dir()));
+        if !path.exists() {
+            if let Some(d) = path.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, ob_net::chat_filter::NEW_LIST).map_err(|e| e.to_string())?;
+        }
+        super::run::open_folder(&path).map(|()| path)
     }
 
     /// None under the Infinity Launcher, which updates the game itself: the check knows upstream's releases only, and

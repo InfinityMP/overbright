@@ -27,6 +27,10 @@ name = "config"
 required-features = ["store"]
 
 [[test]]
+name = "one_server"
+required-features = ["store"]
+
+[[test]]
 name = "kit"
 required-features = ["store"]
 

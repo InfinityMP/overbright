@@ -329,6 +329,16 @@ impl AttemptGuard {
         CodeStatus { code: g.code, renewals: g.renewals, failed_tries: g.failed_total }
     }
 
+    /// Gives back the handshake [`Self::allow_handshake`] took from `ip` (up to the burst), for a connection that turned
+    /// out to be another service's and was charged to that service's own limit (verified play on a lobby server's
+    /// socket, #991). Only after that service admitted it: the address's handshakes stay held to the two limits.
+    pub fn refund_handshake(&self, ip: IpAddr) {
+        let burst = self.limits.handshake_burst as f64;
+        if let Some(e) = self.state().handshakes.get_mut(&ip) {
+            e.0 = (e.0 + 1.0).min(burst);
+        }
+    }
+
     /// Whether `ip` may start another handshake now (a token bucket per address). Called before anything else is
     /// done for a new connection.
     pub fn allow_handshake(&self, ip: IpAddr) -> bool {

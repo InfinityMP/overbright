@@ -77,8 +77,8 @@ const GOLDEN: &[(&str, &str)] = &[
 
 #[test]
 fn handover_wire_format_is_unchanged() {
-    // Versions 4 (the lobby) and 5 (game rooms, the shared world) kept these layouts: the handover messages are unchanged.
-    assert!((3..=5).contains(&PROTOCOL_VERSION));
+    // Versions 4 (the lobby), 5 (game rooms, the shared world) and 6 (0.15: career events, tuned cars, player challenges) kept these layouts: the handover messages are unchanged.
+    assert!((3..=6).contains(&PROTOCOL_VERSION));
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
         for (n, b) in &v {

@@ -15,6 +15,16 @@ use ob_net_proto::verified::{BoardRow, CarClass, TrialInfo};
 use start::Attempt;
 use std::path::PathBuf;
 
+/// Where the player opened the server's trials: Quick Race's Time Trials entry (the launcher's verified play), the
+/// Online Main Menu's Challenges (#780) or its Rankings. It decides where Back goes and how a board looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Entry {
+    #[default]
+    QuickRace,
+    Challenges,
+    Rankings,
+}
+
 /// What the server listed.
 pub(crate) struct Listing {
     pub(crate) trials: Vec<TrialInfo>,
@@ -48,6 +58,11 @@ pub(crate) struct Run {
 
 pub(crate) struct Trials {
     pub(crate) cfg: config::Config,
+    /// Where the trials were opened from.
+    pub(crate) entry: Entry,
+    /// The server is the one of the Online Main Menu (not the launcher's verified-play list): Quick Race does not
+    /// offer Time Trials for it.
+    pub(crate) from_online: bool,
     /// Started with the first job: nothing runs before the player opens Time Trials.
     pub(crate) worker: Option<Worker>,
     pub(crate) listing: Option<Listing>,
@@ -80,6 +95,8 @@ impl Trials {
     pub(crate) fn new(cfg: config::Config) -> Trials {
         Trials {
             cfg,
+            entry: Entry::QuickRace,
+            from_online: false,
             worker: None,
             listing: None,
             wait: None,

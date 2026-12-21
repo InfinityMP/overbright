@@ -495,6 +495,7 @@ impl Game {
                 Menu::Engage { .. } => "Engage".to_string(),
                 Menu::ShopEngage { .. } => "ShopEngage".to_string(),
                 Menu::Challenge { .. } => "Challenge".to_string(),
+                Menu::PlayerChallenge { .. } => "PlayerChallenge".to_string(),
                 Menu::Parts { .. } => "Parts".to_string(),
                 Menu::Paint { .. } => "Paint".to_string(),
                 Menu::ChooseHud { .. } => "ChooseHud".to_string(),

@@ -19,6 +19,12 @@ operator is responsible for what is kept. This page is the other half: **what yo
 | The **ban list** (key, date, your note) | the store (`banned`) | keeping a banned key out | until you lift it |
 | The client's **IP address** | the log only, on a refusal line; not in the store | finding floods and abuse | as long as you keep logs (suggested 7 days) |
 
+A lobby or world server (`ob-server --world`, `--hub`, game rooms) with **chat reports** on (`report-log` or
+`report-url`, [Chat reports](running-a-lobby-server.md#chat-reports)) also holds each chatting key's last few chat
+lines in memory for ten minutes after its last line, and writes a report (the reported key, its fingerprint and those
+lines) only when a player presses Report. Add the report file to your data map and your notice if you turn them on;
+with reports off no chat line is held.
+
 What the server does not hold: names, e-mail addresses, accounts, game files, other files from the player's PC, a
 device id. A run file carries the recorded driving and the build that recorded it, nothing about the player's PC.
 

@@ -18,7 +18,7 @@
 use crate::menus::lan_online::{LanOnline, LanPage};
 use crate::*;
 use ob_menus::frontend::online_text as tx;
-use ob_menus::frontend::screens::{LanLobby, LobbyAction, LobbyMode, LobbyRow};
+use ob_menus::frontend::screens::{LanLobby, LobbyAction, LobbyMode, LobbyRow, QuickChoice, lan_quick_choice};
 use ob_net::discovery::FoundGame;
 use ob_net_proto::{Access, LobbySetup, RaceMode};
 
@@ -275,6 +275,7 @@ impl Game {
             LobbyAction::JoinCode => {
                 self.lan_lobby_dialog(lobby, LanPage::Code, now);
             }
+            LobbyAction::QuickMatch => self.lan_quick_match(lobby, now),
             LobbyAction::Join(None) => {
                 if let Some(l) = self.lan_lobby_mut() {
                     l.notice = Some(tx::get("lobby.pick_row").to_string());
@@ -292,6 +293,59 @@ impl Game {
             }
         }
         Ok(())
+    }
+
+    /// Quick match on the LAN tab (#777): the best game found ([`lan_quick_choice`], the Server Lobby's rules), else a new
+    /// one with the usual settings (the last choice's mode and rows, else a Circuit; the player's own Quick Race record for
+    /// the track and laps; named after the player). A game of the lobby server is joined by its number; a game on this
+    /// network asks for its join code first (the code's secret is what proves the host: the announcement carries none).
+    /// A new game is hosted on this network, as Create Game's default. The search must have finished.
+    pub(crate) fn lan_quick_match(&mut self, lobby: LanLobby, now: f32) {
+        if lobby.searching {
+            if let Some(l) = self.lan_lobby_mut() {
+                l.notice = Some(tx::get("lobby.quick_wait").to_string());
+            }
+            return;
+        }
+        let last = self.online_play.quick_last;
+        match lan_quick_choice(&lobby.rows, last.map(|l| l.0)) {
+            QuickChoice::Join(i) => {
+                let row = lobby.rows[i as usize].clone();
+                match (row.game, row.addr) {
+                    (Some(number), _) => {
+                        self.online_play.quick_note = Some(tx::fill("hub.quick_join", &[("name", &row.name)]));
+                        self.lan_server_go(Box::new(lobby), crate::online_internet::ServerAsk::Listed(number), now);
+                    }
+                    (None, addr) => {
+                        let o = self.lan_lobby_dialog(lobby, LanPage::Code, now);
+                        o.target = addr.map(|a| (a, row.name));
+                    }
+                }
+            }
+            QuickChoice::Create => {
+                let (mode, rows) = last.unwrap_or((LobbyMode::Circuit, Default::default()));
+                let mut name = self.lan_create_default_name();
+                if name.is_empty() {
+                    name = tx::get("hub.quick_name").to_string();
+                }
+                match self.lan_create_setup_named(name, mode.qr_mode(), rows) {
+                    Ok(setup) => {
+                        self.online_play.quick_last = Some((mode, rows));
+                        let mut o = LanOnline::new(now, LanPage::Choose);
+                        o.lobby = Some(Box::new(lobby));
+                        o.create = true;
+                        o.setup = Some(setup);
+                        self.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
+                        self.lan_online_host();
+                    }
+                    Err(why) => {
+                        let words = tx::fill("hub.quick_failed", &[("why", &why)]);
+                        let back = self.lobby_screen(Box::new(lobby), now);
+                        self.mode = self.lan_create_refused(&words, back);
+                    }
+                }
+            }
+        }
     }
 
     /// The help bar's mask and opening time for the lobby: record 0x7F8DF8's 0x4401 is Back, Quit Game and EA

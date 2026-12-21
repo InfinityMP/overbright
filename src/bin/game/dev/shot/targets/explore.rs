@@ -46,9 +46,19 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("explore", explore),
     Target::name("race", explore),
     Target::name("online_roam", online_roam),
+    Target::name("online_look", online_look),
     Target::name("online_tags", online_tags),
     Target::name("online_world_note", online_world_note),
     Target::name("online_results", online_results),
+    Target::name("online_world_chat", online_world_chat),
+    Target::name("online_world_chat_typing", online_world_chat),
+    Target::name("online_results_career", online_results),
+    Target::name("online_challenge", online_challenge),
+    Target::name("online_challenge_decline", online_challenge),
+    Target::name("online_challenge_drag", online_challenge),
+    Target::name("online_challenge_players", online_challenge_players),
+    Target::name("online_report_players", online_report_players),
+    Target::name("online_report_ask", online_report_players),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
     Target::name("hood", explore),
@@ -1219,10 +1229,56 @@ pub(super) fn online_roam(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let own = d.car.car_type.name.clone();
     let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(2).collect();
     anyhow::ensure!(cars.len() == 2, "two other car types");
-    game.online.shot_feed(&cars, &[], origin, fwd, side, 2.0);
+    game.online.shot_feed(&cars, &[], &[], origin, fwd, side, 2.0);
     let root = game.game_data.root.clone();
-    game.online.load_models_now(&root);
+    game.online.load_models_now(&root, &game.game_data.parts, &game.game_data.career.packages);
     anyhow::ensure!(game.online.drawn().count() == 2, "both remote cars drawn");
+    Ok(mode)
+}
+
+/// `online_look` (#791): free roam with the player's tuned car (a spoiler, a hood, rims and a decal, a vinyl in a colour)
+/// and the same car as another player's game draws it from the look that came over the wire, side by side.
+/// `NFSU2_LOOK_AS` says how the other car is made: `wire` (default: the look encoded as the sender does, sent through
+/// the protocol's own encoder and decoder, checked against this game's part table, built and drawn by the remote
+/// car path), `direct` (the same fit built locally by `Car::load_tuned` and put in place of that model: the local
+/// build of the same look), `stock` (no look: the stock car, to show the check can tell). The other car drives
+/// beside the player's, a few metres ahead.
+pub(super) fn online_look(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    install_fit_list(game, "0xC,0x9,0x1D,0x79");
+    install_shot_vinyl(game);
+    // A paint that is not the car's stock one (the player's car is a blue 206 in this shot).
+    let car = game.profile.as_ref().map(|p| p.car.clone()).unwrap_or_default();
+    let paint = game.game_data.parts.parts_for(&car, 0x3F).into_iter().map(|p| p.hash).nth(7);
+    if let (Some(p), Some(h)) = (game.profile.as_mut(), paint) {
+        p.installed.insert(0x3F, h);
+    }
+    let mode = explore(game, cx)?;
+    let d = game.sim.drive.as_ref().context("the drive")?;
+    let (origin, fwd, side) = (d.state.position, d.state.orientation * Vec3::X, d.state.orientation * Vec3::Y);
+    let own = d.car.car_type.name.clone();
+    let how = std::env::var("NFSU2_LOOK_AS").unwrap_or_else(|_| "wire".into());
+    // What the sender makes of its car, over the protocol as a server would carry it.
+    let idx = game.local_car_index();
+    let sent = game.local_look(idx).context("the player's look")?;
+    anyhow::ensure!(!sent.parts.is_empty(), "the shot's car is tuned");
+    let bytes = ob_net_proto::codec::encode_control(&ob_net_proto::ServerMsg::Look { player: 2, look: sent })?;
+    let ob_net_proto::ServerMsg::Look { look, .. } = ob_net_proto::codec::decode_control(&bytes[2..])? else { anyhow::bail!("a look") };
+    let looks = [(how != "stock").then(|| crate::online_look::to_feed(&look))];
+    // The bot's lane runs 10 m/s and the interpolator draws it about 0.4 s behind the stream: starting 5 m back puts it
+    // a few metres ahead of the player's car and 3 m to the side, in the chase camera's view.
+    game.online.shot_feed(&[own.clone()], &looks, &[], origin - fwd * 5.0, fwd, side, 2.0);
+    let root = game.game_data.root.clone();
+    game.online.load_models_now(&root, &game.game_data.parts, &game.game_data.career.packages);
+    if how == "direct" {
+        // The same fit built locally, as `drive_in` builds the player's car, in place of the received one.
+        let (name, installed, perf) = game.player_car();
+        let perf = game.with_uniques(&perf);
+        let key = game.online.cars.values().find_map(|c| c.want.clone()).context("the other car's model")?;
+        let car = Car::load_tuned(&root, &name, &installed, &game.game_data.career.packages, &|id| perf.contains(&id), None)?;
+        game.online.models.insert(key, Some(Arc::new(car)));
+        game.online.settle();
+    }
+    anyhow::ensure!(game.online.drawn().count() == 1, "the other player's car drawn");
     Ok(mode)
 }
 
@@ -1238,9 +1294,9 @@ pub(super) fn online_tags(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(4).collect();
     anyhow::ensure!(cars.len() == 4, "four other car types");
     let doing = [Activity::CareerRace, Activity::Paused, Activity::Shop, Activity::Scene];
-    game.online.shot_feed(&cars, &doing, origin, fwd, side, 2.0);
+    game.online.shot_feed(&cars, &[], &doing, origin, fwd, side, 2.0);
     let root = game.game_data.root.clone();
-    game.online.load_models_now(&root);
+    game.online.load_models_now(&root, &game.game_data.parts, &game.game_data.career.packages);
     anyhow::ensure!(game.online.drawn().count() == 2, "the career racer's and the paused player's cars drawn, no other");
     anyhow::ensure!(game.online.labelled().count() == 4, "all four names");
     let tags: Vec<_> = game.online.cars.values().filter_map(|c| c.tag).collect();
@@ -1273,5 +1329,93 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         ],
         std::time::Instant::now(),
     ));
+    // #788: the line a race that counted for the career adds under the results.
+    if cx.screen == "online_results_career" {
+        game.online_play.career_note = Some("Counted for your career: won - $1200 and 300 reputation".into());
+    }
     Ok(mode)
+}
+
+/// `online_world_chat` (#761): free roam in a shared world with its chat strip under the online text: three players'
+/// lines (one long enough to wrap, one with a word of the player's filter drawn as `*`) and a note.
+/// `online_world_chat_typing`: the same with the typing line open.
+pub(super) fn online_world_chat(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::ChatKind;
+    let mode = online_roam(game, cx)?;
+    game.mode = Mode::Explore;
+    game.online_play.chat.shot = true;
+    game.world_chat_shot_line(ChatKind::Say, "Night Rider", "anyone up for a sprint from the bridge?");
+    game.world_chat_shot_line(ChatKind::Mine, "Ann", "sure, meet at the gas station on Ocean Blvd");
+    game.world_chat_shot_line(
+        ChatKind::Say,
+        "Apex",
+        "on my way, the traffic near the stadium is heavy tonight so give me a minute or two, and **** that bus",
+    );
+    game.world_chat_shot_line(ChatKind::Note, "", "Slow down: wait a moment before the next line");
+    if cx.screen == "online_world_chat_typing" {
+        game.online_play.chat.chat.focused = true;
+        for ch in "be there in 2".chars() {
+            let _ = game.online_play.chat.chat.field.type_char(ch);
+        }
+    }
+    anyhow::ensure!(!game.world_chat_rows().is_empty(), "the strip is shown");
+    Ok(mode)
+}
+
+/// `online_challenge` (#779): a player challenge offered over free roam with the other players' cars: the original's
+/// UI_OL_Challenge with the race's rows (a two-lap circuit; `_drag` a drag, its laps "N/A", reversed) and Accept focused
+/// (`_decline`: Decline).
+pub(super) fn online_challenge(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let _ = online_roam(game, cx)?;
+    let drag = cx.screen == "online_challenge_drag";
+    let mode = if drag { screens::QrMode::Drag } else { screens::QrMode::Circuit };
+    let qr = game.quick_track_select(mode, 0.0).context("no track")?;
+    let number = qr.tracks.first().context("a track")?.number;
+    let track = game.game_data.career.tracks.get(&number).context("the track")?;
+    let name = ob_menus::frontend::quick_race::track_name(&game.game_data.assets, &game.game_data.career, track.number, false);
+    let kind = crate::online_race::race_mode(mode).context("an online mode")?;
+    let rows = screens::ChallengeRows {
+        mode: crate::online_challenge::mode_label(kind),
+        track: name,
+        laps: kind.lapped().then_some(2),
+        reverse: drag,
+    };
+    // Opened 440 ms before the shot: the focused button's HIGHLIGHT pulse (1200 ms, from transparent) is at full.
+    let mut p = screens::PlayerChallenge::new(1, 2, "Night Rider".into(), rows, -440.0);
+    if cx.screen == "online_challenge_decline" {
+        p.focus = (false, -440.0);
+    }
+    Ok(Mode::Menu(Menu::PlayerChallenge(p, Box::new(Mode::Explore))))
+}
+
+/// `online_challenge_players` (#779): the pause menu's Challenge: the players of the room, nearest first, in the Quick
+/// Race mode strip's package as the removed players' strip.
+pub(super) fn online_challenge_players(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let _ = online_roam(game, cx)?;
+    let names = ["Night Rider".to_string(), "Apex".to_string()];
+    let (options, extra) = screens::challenge_players_menu(&names);
+    let title = game.label(screens::CHALLENGE_LABEL, "Challenge");
+    let mut m = IconMenu::new(MenuKind::ChallengePlayers.package(), Some(&title), options, 0.0);
+    m.extra = extra;
+    Ok(Mode::Menu(Menu::Icons(m, MenuKind::ChallengePlayers)))
+}
+
+/// `online_report_players` (#761): the pause menu's Report Player in a shared world: the players here, nearest first, in
+/// the strip the challenge list uses. `online_report_ask`: the Report question over it, Cancel focused.
+pub(super) fn online_report_players(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let _ = online_roam(game, cx)?;
+    let names = ["Night Rider".to_string(), "Apex".to_string()];
+    let (options, extra) = screens::report_players_menu(&names);
+    let title = ob_menus::frontend::online_text::get("report.row").to_string();
+    let mut m = IconMenu::new(MenuKind::ReportPlayers.package(), Some(&title), options, 0.0);
+    m.extra = extra;
+    let strip = Mode::Menu(Menu::Icons(m, MenuKind::ReportPlayers));
+    if cx.screen != "online_report_ask" {
+        return Ok(strip);
+    }
+    game.online_report_ask(2, "Night Rider", crate::online_report::ReportVia::Session, strip);
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+        d.opened = -440.0;
+    }
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }

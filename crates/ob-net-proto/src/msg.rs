@@ -81,6 +81,29 @@ pub struct Profile {
     pub color: u32,
 }
 
+/// One fitted part of a [`CarLook`]: the part slot of the game's own part table and the part's hash in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LookPart {
+    pub slot: u8,
+    pub hash: u32,
+}
+
+/// How a player's tuned car looks (version 6, [`features::CAR_LOOK`](crate::features::CAR_LOOK), #791): the car number
+/// of its profile and what is fitted on it, as numbers of the game's own tables. A receiver builds the car from its
+/// own game files with the game's own car assembly; a part it does not know falls back to the stock part. No file,
+/// picture or model is ever sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarLook {
+    /// The car number of the sender's [`Profile::car`] this look is for (a look of another car is not applied).
+    pub car: u16,
+    /// The fitted parts that are not the stock ones (body kit, paint, vinyls and their colours, decals, rims, ...),
+    /// by slot, in rising slot order, each slot once, at most [`limits::MAX_LOOK_PARTS`].
+    pub parts: Vec<LookPart>,
+    /// The fitted performance part numbers (0 to [`limits::MAX_PERF_ID`]) as a bit set: number `n` is bit `n % 32` of
+    /// word `n / 32`. The visible ones among them (engine bay, brakes, camber) show on the car.
+    pub perf: [u32; 3],
+}
+
 /// Proof that this client held a slot before, to take it back after a dropped connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resume {
@@ -271,6 +294,35 @@ pub enum ClientMsg {
     /// Accept or decline an invite ([`ServerMsg::Invited`]) by its number (version 5, hub). Accepting joins the game as
     /// [`ClientMsg::JoinGame`] does (also a code game: the invite is the admission), from the Server Lobby only.
     AnswerInvite { invite: u32, accept: bool },
+    /// The host picks a race that is a career event of its own career (version 6, #787): `setup` is what everybody
+    /// loads, exactly as [`ClientMsg::PickRace`], and `event` is the career event's hash (the event's `unlock` in the
+    /// game's career table, never 0). The server relays it to the room as [`RaceEvent::CareerEvent`] right after the
+    /// load; it does nothing else with it. Each game works out for itself whether the event is open in its own save.
+    PickCareerRace { setup: RaceSetup, event: u32 },
+    /// The tuned car this player drives looks like this (version 6, [`features::CAR_LOOK`](crate::features::CAR_LOOK),
+    /// #791). Sent when the look changes (the newest at most about once a second) and once after every join; the look
+    /// is for the car of the sender's profile (a look of another car is dropped). The server keeps the newest, tells
+    /// the others ([`ServerMsg::Look`]) and a joiner gets every look in the room. Its own allowance: past it the newest
+    /// look waits and goes out when the allowance has a message again.
+    SetLook(CarLook),
+    // Version 6 (0.15), player challenges (#778): a block of its own, after the tuned cars'.
+    /// Challenge another player of this room or world instance to a race (version 6,
+    /// [`features::CHALLENGES`](crate::features::CHALLENGES), #778): enumerated rows only, no text. The server passes
+    /// it on ([`ChallengeEvent::Offered`] to `to`, [`ChallengeEvent::Sent`] back) or refuses it
+    /// ([`ChallengeEvent::Refused`]).
+    Challenge { to: u32, race: ChallengeRace },
+    /// The challenged player's answer to [`ChallengeEvent::Offered`] (version 6): accept starts the two-player race,
+    /// decline ends the challenge. It names no player: only the challenged player can answer its own offer.
+    ChallengeAnswer { challenge: u32, accept: bool },
+    /// The challenger takes its open challenge back before it is answered (version 6).
+    ChallengeWithdraw { challenge: u32 },
+    // Version 6 (0.15), chat reports (#761): a block of its own, after the challenges'.
+    /// Report a player's chat to the server's operator (version 6, [`features::REPORT`](crate::features::REPORT),
+    /// #761): `player` is its number in this room, world instance or the Server Lobby. Sent only when the player
+    /// confirmed it. The server sends that player's key and its own copy of the player's last few lines to the place
+    /// its operator configured; nothing comes from the reporter but the number. Never answered: a report the server
+    /// refuses (reports off, no proven key, not together, too many) is dropped without a word.
+    ChatReport { player: u32 },
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
@@ -684,6 +736,12 @@ pub enum RaceEvent {
         player: u32,
         activity: Activity,
     },
+    /// The race just loaded is a career event of the host's (version 6, #787): its hash, sent to the whole room right
+    /// after the [`Load`](RaceEvent::Load) of a [`ClientMsg::PickCareerRace`] and before any [`SatOut`](RaceEvent::SatOut).
+    /// A race picked with [`ClientMsg::PickRace`] or from the lobby has none.
+    CareerEvent {
+        event: u32,
+    },
 }
 
 /// Server to client, on the control stream.
@@ -790,6 +848,121 @@ pub enum ServerMsg {
     /// A join from the Server Lobby (a game, the world, an invite's) or the lobby's own entry was refused (version 5,
     /// hub): unlike [`ServerMsg::Refused`] the connection stays, in the lobby where it was.
     HubRefused(RefuseReason),
+    /// The tuned car another player of the room drives (version 6, [`features::CAR_LOOK`](crate::features::CAR_LOOK),
+    /// #791), to the room's players that take the feature, not to its sender: when it changes and to a joiner for each
+    /// player that has said one. `player` is the sender's number. A player without a look is drawn as the stock car.
+    Look { player: u32, look: CarLook },
+    // Version 6 (0.15), player challenges (#778): a block of its own, after the tuned cars'.
+    /// A player challenge's step (version 6, [`features::CHALLENGES`](crate::features::CHALLENGES), #778).
+    Challenge(ChallengeEvent),
+}
+
+/// Which way a challenge race runs (version 6, #778).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Direction {
+    #[default]
+    Forward,
+    /// The track the other way (tracks that run both ways).
+    Reverse,
+}
+
+/// The race a player challenge offers (version 6, #778): the rows of the original's challenge popup, each one
+/// enumerated (race mode, track number, laps, direction) and nothing the other side could fill with text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChallengeRace {
+    pub mode: RaceMode,
+    /// The game's own track id; a receiver refuses one its data does not have.
+    pub track: u32,
+    /// 1 to [`limits::LOBBY_MAX_LAPS`](crate::limits::LOBBY_MAX_LAPS) for the lapped modes, 1 for the others.
+    pub laps: u8,
+    pub direction: Direction,
+}
+
+impl ChallengeRace {
+    /// The race the two players load.
+    pub fn setup(&self) -> RaceSetup {
+        let options = match self.direction {
+            Direction::Forward => 0,
+            Direction::Reverse => race_options::REVERSE,
+        };
+        RaceSetup { mode: self.mode, track: self.track, laps: self.laps, options }
+    }
+}
+
+/// What happens to a player challenge (version 6, #778). Players are named by their numbers in the room state or
+/// the world updates; a challenge by the number the server gave it (from 1, never 0, not reused while the server
+/// runs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChallengeEvent {
+    /// To the challenger: its challenge went out, under this number.
+    Sent { challenge: u32, to: u32, race: ChallengeRace },
+    /// To the challenged player: a challenge to answer ([`ClientMsg::ChallengeAnswer`]) before it expires.
+    Offered { challenge: u32, from: u32, race: ChallengeRace },
+    /// To the challenger: its challenge was not passed on, and why.
+    Refused(ChallengeRefusal),
+    /// To both: the challenged player accepted; the race's load ([`RaceEvent::Load`]) follows, to the two of them only.
+    Accepted { challenge: u32 },
+    /// To both (or the one still here): the challenge is over without a race, or its race ended before a result.
+    Ended { challenge: u32, why: ChallengeEnd },
+    /// To both, after the race's results ([`RaceEvent::Results`]): whether the result counts, and who won.
+    Result { challenge: u32, verdict: ChallengeVerdict },
+}
+
+/// Why the server did not pass a challenge on (version 6, #778). Nothing changes for anybody.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChallengeRefusal {
+    /// Challenges are not on: the server does not offer them, or this player's or the other one's join did not take
+    /// them.
+    Off,
+    /// No player of this number in the sender's room or world instance.
+    NoSuchPlayer,
+    /// A player cannot challenge itself.
+    Yourself,
+    /// The other player is busy: not in free roam or its pause, in a race, or in another challenge.
+    Busy,
+    /// The sender is in a race or already has an open challenge (sent or offered).
+    Pending,
+    /// Challenges faster than the server takes them.
+    TooFast,
+    /// The race is not one this server can run (the track, the mode, the laps, the direction).
+    Race(ErrorCode),
+}
+
+/// How a challenge ended without a result (version 6, #778).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChallengeEnd {
+    /// The challenged player declined.
+    Declined,
+    /// The challenger took it back.
+    Withdrawn,
+    /// Nobody answered in time.
+    Expired,
+    /// The other player left the room or the world.
+    Left,
+    /// The race could not start (a player was busy when it was accepted, or nobody loaded it).
+    NoRace,
+}
+
+/// Whether a challenge race's result counts (version 6, #778). It counts only when the server saw both cars race:
+/// poses from each racer while the race ran, enough of them over long enough and far enough (the server's
+/// `challenge_seen_*` settings), checked by its plausibility watch, and no flagged result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChallengeVerdict {
+    /// The result counts: this player won.
+    Won { winner: u32 },
+    /// The result does not count.
+    NotCounted(NotCounted),
+}
+
+/// Why a challenge race's result does not count (version 6, #778).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NotCounted {
+    /// The server did not see both cars race.
+    NotSeen,
+    /// Neither racer finished.
+    NoFinish,
+    /// The server doubted a racer's positions or finish.
+    Flagged,
 }
 
 /// How a room or world shares its traffic (version 5, #864), the operator's or host's setting.

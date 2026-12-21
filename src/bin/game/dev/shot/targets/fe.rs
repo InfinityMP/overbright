@@ -11,6 +11,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("customize", customize),
     Target::name("qrmode", qrmode),
     Target::name("qrsaved", qrsaved),
+    Target::name("online_career_modes", online_career),
+    Target::name("online_career_list", online_career),
     Target::name("trial_list", trial_list),
     Target::name("infinity_home", infinity),
     Target::name("infinity_lobbies", infinity),
@@ -20,6 +22,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("infinity_record", infinity),
     Target::name("trial_board", trial_board),
     Target::name("trial_board_long", trial_board_long),
+    Target::name("challenges_list", challenges_list),
+    Target::name("rankings_list", rankings_list),
+    Target::name("rankings_board", rankings_board),
+    Target::name("rankings_board_long", rankings_board_long),
+    Target::name("rankings_board_empty", rankings_board_empty),
     Target::name("trial_verdict", trial_verdict),
     Target::name("trial_notice", trial_notice),
     Target::name("trial_notice_kept", trial_notice),
@@ -40,6 +47,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lobby_results_client", lobby_results),
     Target::name("lobby_results_full", lobby_results),
     Target::name("lobby_results_eight", lobby_results),
+    Target::name("lobby_results_drift", lobby_results),
     Target::name("controls", controls),
     Target::name("controls_capture", controls_capture),
     Target::name("controls_pad", controls_pad),
@@ -86,6 +94,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_lobby_empty", lan_lobby),
     Target::name("lan_lobby_list", lan_lobby),
     Target::name("lan_lobby_join", lan_lobby),
+    Target::name("lan_lobby_quick", lan_lobby),
     Target::name("lan_lobby_code", lan_lobby),
     Target::name("servers_empty", servers),
     Target::name("servers_list", servers),
@@ -110,6 +119,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("server_lobby_friend_gone", server_lobby),
     Target::name("server_lobby_friend_full", server_lobby),
     Target::name("server_lobby_friend_locked", server_lobby),
+    Target::name("server_lobby_report", server_lobby),
     Target::name("lan_create_name", lan_create),
     Target::name("lan_create_name_keys", lan_create),
     Target::name("lan_create_mode", lan_create),
@@ -119,8 +129,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_lobby_connecting", lan_lobby),
     Target::name("lan_room_code", lan_room),
     Target::name("lan_create_refused", lan_create),
+    Target::name("lan_create_track_drag", lan_create),
+    Target::name("lan_create_options_drag", lan_create),
     Target::name("lan_room_host", lan_room),
     Target::name("lan_room_host_ready", lan_room),
+    Target::name("lan_room_host_drift", lan_room),
     Target::name("lan_room_guest", lan_room),
     Target::name("lan_room_guest_ready", lan_room),
     Target::name("lan_room_full", lan_room),
@@ -136,6 +149,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_room_guest_options", lan_room),
     Target::name("lan_room_countdown", lan_room),
     Target::name("lan_room_kicked", lan_room),
+    Target::name("lan_room_report_options", lan_room),
+    Target::name("lan_room_report", lan_room),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -172,6 +187,26 @@ pub(super) fn profile(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 
 pub(super) fn customize(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.icon_menu(MenuKind::CustomizeCategory))
+}
+
+/// The host's Online Race picker with career events (#787): a made-up career in stage 1 with every one of its events
+/// open. `online_career_modes` is the mode strip with its Career entry, `online_career_list` the host's open events.
+pub(super) fn online_career(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let mut p = career::Profile::new("SHOT");
+    p.stage = 1;
+    p.open = game.game_data.career.events.iter().filter(|e| e.stage <= 1).map(|e| e.unlock).collect();
+    game.profile = Some(p);
+    game.online_play.picking = true;
+    anyhow::ensure!(!game.online_career_list().is_empty(), "no career event can be raced online");
+    if cx.screen == "online_career_list" {
+        return Ok(game.online_career_menu());
+    }
+    // The strip with its Career entry (the last one) selected.
+    let mut mode = game.icon_menu(MenuKind::QrMode);
+    if let Mode::Menu(Menu::Icons(m, _)) = &mut mode {
+        m.selected = m.options.len() - 1;
+    }
+    Ok(mode)
 }
 
 pub(super) fn qrmode(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
@@ -273,6 +308,11 @@ pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         time_ms: ms,
         flagged: false,
     };
+    let score_line = |player: u32, name: &str, car: Option<u16>, place: u8, score: u32| ResultLine {
+        value: Some(RaceValue::Score(score)),
+        time_ms: None,
+        ..line(player, name, car, place, FinishStatus::Finished, None)
+    };
     let rx8 = car("RX8");
     let (lines, sat_out, me) = match cx.screen {
         // Every ending on the six rows: a disconnected racer, one with no finish, one out of time, one that sat out.
@@ -294,6 +334,16 @@ pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 .chain([line(0, "NAME", rx8, 7, FinishStatus::Finished, Some(69_990))])
                 .collect(),
             vec![SatOutLine { name: "Mia".into(), car: car("COROLLA"), activity: Activity::Shop }],
+            0,
+        ),
+        // A Drift (#753): the room's order is by score, highest first, shown in the Score column.
+        "lobby_results_drift" => (
+            vec![
+                score_line(1, "Night Rider", car("SKYLINE"), 1, 54_017),
+                score_line(0, "NAME", rx8, 2, 31_880),
+                score_line(2, "Apex", car("350Z"), 3, 12_405),
+            ],
+            Vec::new(),
             0,
         ),
         // The original's frames: two RX-8s in a drag race, both out with blown engines; the protocol carries no reason,
@@ -388,7 +438,7 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use ob_menus::frontend::text_entry::{TextField, TextRules};
     let at = shot_ms();
     let mut s = Servers::new(0.0, Vec::new());
-    s.focus_since = lit_dialog_opened(at);
+    s.panel.focus_since = lit_dialog_opened(at);
     if cx.screen != "servers_empty" && cx.screen != "servers_add" && cx.screen != "servers_add_keys" && cx.screen != "servers_add_refused" {
         let row = |a: &str, name: Option<&str>, players: Option<(u16, u16)>, ping: Option<u32>, mark: Mark| ServerRow {
             addr: a.into(),
@@ -404,8 +454,8 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             row("[2001:db8::10]:27040", None, None, None, Mark::NoAnswer("No answer".into())),
             row("192.0.2.44:27041", None, None, None, Mark::Unknown),
         ]);
-        s.focus = ServersFocus::List;
-        s.selected = 1;
+        s.panel.focus = ServersFocus::List;
+        s.panel.selected = 1;
     }
     let mode = Mode::Menu(Menu::Servers(Box::new(s.clone())));
     Ok(match cx.screen {
@@ -456,7 +506,7 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let modes = [LobbyMode::Circuit, LobbyMode::Sprint, LobbyMode::Drag, LobbyMode::Drift, LobbyMode::StreetX];
     let tracks = ["Resort Loop", "Bayview Run", "Beacon Hill", "City Center", "Airport Strip"];
     let chat = screen.starts_with("server_lobby_chat");
-    let dialogs = ["server_lobby_invite_dialog", "server_lobby_invite_ask", "server_lobby_invite_gone", "server_lobby_friend_gone", "server_lobby_friend_full", "server_lobby_friend_locked"];
+    let dialogs = ["server_lobby_invite_dialog", "server_lobby_invite_ask", "server_lobby_invite_gone", "server_lobby_friend_gone", "server_lobby_friend_full", "server_lobby_friend_locked", "server_lobby_report"];
     if chat || dialogs.contains(&screen) || screen == "server_lobby_invited" {
         // The lobby page with a few players and lobbies, the chat box (#774) on.
         s.games = (0..3)
@@ -524,6 +574,8 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             "server_lobby_invite_gone" => ob_menus::frontend::online_text::get("invite.gone").to_string(),
             "server_lobby_friend_gone" => ob_menus::frontend::online_text::fill("friend.gone", &[("name", "Juno")]),
             "server_lobby_friend_full" => ob_menus::frontend::online_text::fill("friend.full", &[("name", "Juno")]),
+            // #761: the Report question over the players page, Cancel focused.
+            "server_lobby_report" => crate::online_report::report_words("Vex"),
             _ => ob_menus::frontend::online_text::fill("friend.locked", &[("name", "Juno")]),
         };
         let back = Mode::Menu(Menu::ServerLobby(Box::new(hub.clone())));
@@ -532,12 +584,13 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         let buttons: Vec<&str> = match screen {
             "server_lobby_invite_dialog" => vec![tx("invite.accept"), tx("invite.decline")],
             "server_lobby_invite_ask" => vec![tx("invite.make"), tx("invite.cancel")],
+            "server_lobby_report" => vec![tx("report.send"), tx("report.cancel")],
             _ => vec![ok.as_str()],
         };
         let d = Dialog::new(screens::dialog_package(&game.game_data.assets, &words), &words, &buttons, lit_dialog_opened(at));
         let outcomes = if buttons.len() == 2 { vec![back, Mode::Menu(Menu::ServerLobby(Box::new(hub)))] } else { vec![back] };
         let m = crate::menus::dialogs::dialog_over(Mode::Menu(Menu::Dialog(d, outcomes)), false, None);
-        return Ok(if screen == "server_lobby_invite_dialog" { crate::menus::dialogs::focus_no(m) } else { m });
+        return Ok(if matches!(screen, "server_lobby_invite_dialog" | "server_lobby_report") { crate::menus::dialogs::focus_no(m) } else { m });
     }
     if matches!(screen, "server_lobby_list" | "server_lobby_players") {
         s.games = (0..20)
@@ -587,7 +640,7 @@ pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 
 /// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with
 /// an open, a racing and a code game and a row selected (`lan_lobby_list`), the join code box for a picked game over it
-/// (`lan_lobby_join`) and the Join code box (`lan_lobby_code`). The games are made up: no socket opens.
+/// (`lan_lobby_join`), the Join code box (`lan_lobby_code`) and Join Game as Quick match, nothing chosen (`lan_lobby_quick`, #777). The games are made up: no socket opens.
 pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let at = shot_ms();
     let lobby = lan_lobby_shot(game, cx.screen, at);
@@ -603,7 +656,7 @@ pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             use crate::menus::lan_online::{LanOnline, LanPage};
             let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Code);
             if cx.screen == "lan_lobby_join" {
-                let row = &lobby.rows[lobby.selected];
+                let row = &lobby.rows[lobby.panel.selected];
                 l.target = row.addr.map(|a| (a, row.name.clone()));
             }
             l.field.paste("K7Q2-9XMB-RT47");
@@ -642,10 +695,22 @@ pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     if cx.screen == "lan_create_mode" {
         return Ok(game.icon_menu(MenuKind::QrMode));
     }
-    if cx.screen == "lan_create_track" {
-        let mut qr = game.quick_track_select(screens::QrMode::Sprint, 0.0).context("no sprint track")?;
+    if matches!(cx.screen, "lan_create_track" | "lan_create_track_drag") {
+        let mode = if cx.screen == "lan_create_track_drag" { screens::QrMode::Drag } else { screens::QrMode::Sprint };
+        let mut qr = game.quick_track_select(mode, 0.0).context("no track for the mode")?;
         qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
         return Ok(Mode::Menu(Menu::QuickRace(qr)));
+    }
+    if cx.screen == "lan_create_options_drag" {
+        // Race Mode Options of a Drag: no Laps row, Access and Maximum Players as for every lobby game.
+        let t = game.quick_track_select(screens::QrMode::Drag, 0.0).context("no drag track")?.tracks[0].number;
+        game.settings.qr[ob_menus::frontend::quick_race::race_type(screens::QrMode::Drag)].track = t;
+        let mut options = game.lan_create_options(screens::QrMode::Drag, 0.0);
+        if let Mode::Menu(Menu::QrOptions(o)) = &mut options {
+            o.opened = lit_dialog_opened(at);
+            o.moved = o.opened;
+        }
+        return Ok(options);
     }
     let mut qr = game.quick_track_select(screens::QrMode::Circuit, 0.0).context("no circuit track")?;
     qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
@@ -716,13 +781,22 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         })
         .collect();
     let track = {
+        #[allow(clippy::disallowed_methods, reason = "sorted right after")]
         let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().filter(|&t| game.game_data.career.tracks[&t].reversible).collect();
         t.sort_unstable();
         t.first().copied().unwrap_or(0)
     };
     let setup = LobbySetup {
         name: "Bayview Night".into(),
-        race: RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 },
+        race: if cx.screen == "lan_room_host_drift" {
+            // The lowest-numbered drift track: the tracks sit in a HashMap, whose order changes from run to run.
+            #[allow(clippy::disallowed_methods, reason = "min over every match: order-free")]
+            let drift = game.game_data.career.tracks.values().filter(|t| !t.hidden && t.runs_race_type(3));
+            let t = drift.map(|t| t.number).min().unwrap_or(track);
+            RaceSetup { mode: RaceMode::Drift, track: u32::from(t), laps: 1, options: 0 }
+        } else {
+            RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 }
+        },
         max_players: if full { 8 } else { 4 },
         access: Access::Open,
     };
@@ -734,6 +808,8 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         game.online_play.lobby_countdown = Some(c);
     }
     game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
+    // #761: a server that takes reports (the guest's options end with Report Player).
+    game.online_play.report_shot = matches!(cx.screen, "lan_room_report_options" | "lan_room_report");
     if cx.screen == "lan_room_code" {
         // A game made on a lobby server shows the code the server made (#764).
         game.online_play.room_shot_code = Some("7K2QM-X94DF".into());
@@ -744,7 +820,7 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         "lan_room_host" => RoomFocus::Row(0),
         "lan_room_guest" => RoomFocus::Row(1),
         "lan_room_full" => RoomFocus::Row(7),
-        "lan_room_host_options" => RoomFocus::Row(1),
+        "lan_room_host_options" | "lan_room_report_options" | "lan_room_report" => RoomFocus::Row(1),
         "lan_room_own_options" | "lan_room_guest_options" => RoomFocus::Row(0),
         _ => RoomFocus::Button,
     };
@@ -785,6 +861,24 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
                 && let Some(o) = r.options.as_mut()
             {
+                o.since = lit_dialog_opened(at);
+            }
+        }
+        "lan_room_report_options" | "lan_room_report" => {
+            // The host's options on the guest's row, Report Player focused; then (`lan_room_report`) its question.
+            game.menu_key(Key::Accept)?;
+            game.menu_key(Key::Up)?;
+            if cx.screen == "lan_room_report" {
+                let Mode::Menu(Menu::LanRoom(r)) = &game.mode else { anyhow::bail!("the room") };
+                let back = Mode::Menu(Menu::LanRoom(r.clone()));
+                game.online_report_ask(11, "Guest", crate::online_report::ReportVia::Session, back);
+                if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                    d.opened = lit_dialog_opened(at);
+                }
+            } else if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
+                && let Some(o) = r.options.as_mut()
+            {
+                anyhow::ensure!(o.items.last() == Some(&ob_menus::frontend::screens::RoomOption::Report), "Report is listed");
                 o.since = lit_dialog_opened(at);
             }
         }
@@ -850,7 +944,7 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
     use ob_net::discovery::{FoundGame, LanGame, LanPhase};
     use ob_net_proto::{Access, RaceMode};
     let mut l = screens::LanLobby::new(0.0);
-    l.focus_since = lit_dialog_opened(at);
+    l.panel.focus_since = lit_dialog_opened(at);
     if screen == "lan_lobby" {
         return l;
     }
@@ -861,6 +955,7 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
         return l;
     }
     let tracks: Vec<u32> = {
+        #[allow(clippy::disallowed_methods, reason = "sorted right after")]
         let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().collect();
         t.sort_unstable();
         t.into_iter().map(u32::from).collect()
@@ -882,9 +977,13 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
         ]
     };
     l.found(game.lan_lobby_rows(&found));
-    if screen != "lan_lobby_empty" {
-        l.focus = screens::LobbyFocus::List;
-        l.selected = 2.min(l.rows.len().saturating_sub(1));
+    if screen == "lan_lobby_quick" {
+        // Join Game with no game chosen yet: the button reads Quick match (#777).
+        l.panel.focus = screens::LobbyFocus::Button(1);
+    } else if screen != "lan_lobby_empty" {
+        l.panel.focus = screens::LobbyFocus::List;
+        l.panel.visited = true;
+        l.panel.selected = 2.min(l.rows.len().saturating_sub(1));
     }
     l
 }
@@ -1245,6 +1344,8 @@ fn trials_sample(game: &mut Game) {
         servers: vec![Server { addr: "127.0.0.1:27030".parse().unwrap(), cert: None }],
         keys: std::env::temp_dir().join("ob-shot-keys"),
         name: "Ann".into(),
+        key: None,
+        patience: None,
     });
     t.listing = Some(Listing {
         trials: vec![mk(4014, false, 2, true), mk(4701, false, 3, false), mk(4701, true, 3, false), mk(4705, false, 2, false)],
@@ -1352,6 +1453,72 @@ pub(super) fn trial_board(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
         b.opened = 0.0;
     }
     Ok(m)
+}
+
+/// The Online Main Menu's server (a made-up one, as `onlinemain`'s) with the trials' sample answer, opened from `entry`.
+fn online_trials_sample(game: &mut Game, cx: &ShotCtx, entry: crate::trials::Entry) -> Result<()> {
+    trials_sample(game);
+    // The menu the Online Main shot builds, then its state stays for the trials' Back.
+    let _ = onlinemain(game, cx)?;
+    let t = game.trials.as_mut().unwrap();
+    t.entry = entry;
+    t.from_online = true;
+    Ok(())
+}
+
+/// Challenges: the server's trials, the daily run first, reached from the Online Main Menu.
+pub(super) fn challenges_list(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Challenges)?;
+    Ok(game.icon_menu(MenuKind::Trials))
+}
+
+/// Rankings: the same trials as a strip, each opening its board.
+pub(super) fn rankings_list(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    Ok(game.icon_menu(MenuKind::RankTrials))
+}
+
+/// A server board in the original's rankings screen, the player's own row selected.
+pub(super) fn rankings_board(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    let mut m = game.trial_board_mode();
+    // Opened at the shot's clock zero, so the highlight has run when the frame is taken.
+    if let Mode::Menu(Menu::TrialBoard(b)) = &mut m {
+        b.opened = 0.0;
+    }
+    Ok(m)
+}
+
+/// A board longer than the ten rows the screen shows: the player's own row (12th) selected, the title naming the rows up.
+pub(super) fn rankings_board_long(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_net_proto::verified::{BoardRow, Mark};
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    let b = game.trials.as_mut().and_then(|t| t.board.as_mut()).unwrap();
+    b.rows = (0..14u32)
+        .map(|i| BoardRow {
+            place: i + 1,
+            name: if i == 11 { "Ann".into() } else { format!("Racer{}", i + 1) },
+            key: [if i == 11 { 7 } else { 20 + i as u8 }; 8],
+            ms: 47_000 + 700 * u64::from(i),
+            mark: if i % 3 == 0 { Mark::Witnessed } else { Mark::Verified },
+            run: [i as u8; 32],
+        })
+        .collect();
+    let mut m = game.trial_board_mode();
+    if let Mode::Menu(Menu::TrialBoard(b)) = &mut m {
+        b.opened = 0.0;
+    }
+    Ok(m)
+}
+
+/// A board nobody is on yet: the dialog over the Rankings strip.
+pub(super) fn rankings_board_empty(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    online_trials_sample(game, cx, crate::trials::Entry::Rankings)?;
+    game.trials.as_mut().and_then(|t| t.board.as_mut()).unwrap().rows.clear();
+    let text = "Nobody has a verified time on this trial yet.";
+    let ok = game.label(0x0639, "OK");
+    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], lit_dialog_opened(shot_ms()));
+    Ok(dialog_over(Mode::Menu(Menu::Dialog(d, vec![game.icon_menu(MenuKind::RankTrials)])), true, None))
 }
 
 /// The verdict dialog over the Quick Race strip.

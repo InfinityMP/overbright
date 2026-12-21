@@ -8,7 +8,11 @@
 //!   player's own chat allowance has a line left. Otherwise the sender alone hears why ([`ServerMsg::ChatRefused`]).
 //! - Mutes are the host's and hold the player's number and its key, so a muted player that comes back under the same
 //!   key stays muted. The room's chat players see the mute list ([`ServerMsg::ChatMuted`]).
-//! - Nothing of a line is kept or logged: it is relayed and forgotten.
+//! - Nothing of a line is logged. It is relayed and forgotten, unless the operator turned chat reports on (#761,
+//!   `report.rs`): then each key's own last few lines are kept in memory for a while, for a Report.
+//! - **The shared world** (#761): typed chat reaches every player of the instance that has chat. It has no host, so
+//!   nobody mutes for the instance (each game hides a player's lines for itself); operator bans hold as in a room, and
+//!   the instance's own allowance (`ServerConfig::world_chat_per_sec`) caps what a crowd can send together.
 
 use crate::hub::{ConnId, Hub};
 use ob_net_proto::limits::MAX_MUTED;
@@ -128,7 +132,49 @@ impl Hub {
         if let Some(why) = why {
             return self.send(cid, ServerMsg::ChatRefused(why));
         }
+        if let Some(key) = self.chat_key_of(pid) {
+            self.report_note(pid, key, room, &text, now);
+        }
         for c in self.chat_conns(room) {
+            self.send(c, ServerMsg::Chat { player: pid, text: text.clone() });
+        }
+    }
+
+    /// [`ClientMsg::Chat`] in a shared world instance (#761): the room's rules without a host's mutes, and the
+    /// instance's own allowance after the player's.
+    pub(crate) fn world_chat(&mut self, cid: ConnId, pid: u32, key: &str, text: String, now: u64) {
+        let per_sec = f64::from(self.cfg.world_chat_per_sec.max(1));
+        let why = if !self.chat_on(pid) {
+            Some(ChatRefusal::Off)
+        } else if let Some(k) = self.chat_key_of(pid) {
+            let instance_ok = self
+                .rooms
+                .get_mut(key)
+                .map(|r| r.chat.get_or_insert_with(|| crate::hub::Bucket::new(per_sec * 4.0, per_sec, now)).peek(now))
+                .unwrap_or(false);
+            if self.banned(&k) {
+                log::info!("chat: a banned key ({}) tried to chat in the world", ob_net::player_key::fingerprint_of(&k));
+                Some(ChatRefusal::Banned)
+            } else if !instance_ok {
+                Some(ChatRefusal::TooFast)
+            } else if !self.players.get_mut(&pid).is_some_and(|p| p.chat.take(now)) {
+                Some(ChatRefusal::TooFast)
+            } else {
+                None
+            }
+        } else {
+            Some(ChatRefusal::NoKey)
+        };
+        if let Some(why) = why {
+            return self.send(cid, ServerMsg::ChatRefused(why));
+        }
+        if let Some(b) = self.rooms.get_mut(key).and_then(|r| r.chat.as_mut()) {
+            b.take(now);
+        }
+        if let Some(k) = self.chat_key_of(pid) {
+            self.report_note(pid, k, key, &text, now);
+        }
+        for c in self.chat_conns(key) {
             self.send(c, ServerMsg::Chat { player: pid, text: text.clone() });
         }
     }

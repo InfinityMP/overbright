@@ -540,7 +540,7 @@ fn guest_part2(game: &mut Game, run: &mut Run, code: &str) -> Result<()> {
 
 fn join_row(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<()> {
     // Down into the list (its first row is selected on a fresh list), onto the row.
-    anyhow::ensure!(lobby(game).is_some_and(|l| l.selected == 0), "lan-lobby: the list's selection moved");
+    anyhow::ensure!(lobby(game).is_some_and(|l| l.panel.selected == 0), "lan-lobby: the list's selection moved");
     game.menu_key(Key::Down)?;
     for _ in 0..at {
         game.menu_key(Key::Down)?;

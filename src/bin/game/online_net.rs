@@ -16,7 +16,7 @@
 
 use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
-    Activity, Reach, ReachKind, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
+    Activity, CarLook, Reach, ReachKind, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
     RefuseReason, RoomState, ServerMsg, SharedCar, TrafficBatch, TrafficRole,
 };
 use ob_presence::{Feed, FeedSender, Lights, PoseSample};
@@ -364,6 +364,10 @@ pub(crate) enum NetEvent {
         lines: Vec<ResultLine>,
     },
     Aborted,
+    /// The race just loaded is a career event of the host's (#787): its hash.
+    CareerEvent {
+        event: u32,
+    },
     /// Another player of the room sits the picked race out because it is busy (#767): its name and what it is doing.
     SatOut {
         name: String,
@@ -373,10 +377,21 @@ pub(crate) enum NetEvent {
     },
     /// The server turned a request down (words for the player).
     Notice(String),
+    /// The host is gone and the room is being carried on without it (#719, #720). `goodbye`: the host's own server said
+    /// it was stopping; otherwise it only went quiet or the link closed, which this game's own link failing looks like too.
+    HostLeft {
+        goodbye: bool,
+    },
+    /// The takeover worked (#719): this game is back in the room, as its new host (`hosting`) or at the successor's.
+    CarriedOn {
+        hosting: bool,
+    },
     Closed(String),
     /// The host took this player out of the room (#750): the connection is over, as for [`NetEvent::Closed`], and the
     /// game says so with the original's own words ("The host has removed you from the game.").
     Kicked,
+    /// A player challenge's step (#778, #779): checked here (a player named is one of the room, or this game).
+    Challenge(ob_net_proto::ChallengeEvent),
 }
 
 /// A chat line from the connection, cleaned again here whatever the server checked (#757): only characters the native font
@@ -538,6 +553,14 @@ pub(crate) struct Net {
     /// What this game last told the room it is doing ([`ClientMsg::SetActivity`], #767), and the tick it did; `None`
     /// until it says it on this connection (a join or a new host forgets it).
     activity_told: Option<(Activity, u32)>,
+    /// The look this game last told the room ([`ClientMsg::SetLook`], #791) and the tick it did; `None` until it says
+    /// it on this connection (a join or a new host forgets it).
+    look_told: Option<(CarLook, u32)>,
+    /// The tick the game last looked at its own car's look.
+    look_checked: Option<u32>,
+    /// The look every other player last said, by player, and the look the feed was last given for each.
+    looks: HashMap<u32, CarLook>,
+    looks_fed: HashMap<u32, Option<ob_presence::Look>>,
     out: Vec<NetEvent>,
     /// What the room's chat box has not taken yet (#757).
     chat_in: Vec<ChatIn>,
@@ -577,6 +600,8 @@ pub(crate) struct Net {
     traffic: bool,
     /// The connection is in the server's shared world (#771), not a room: its players come as `ServerMsg::World`.
     pub(crate) world: Option<WorldSeen>,
+    /// The race loaded or run is this accepted player challenge's (#779), not the room's.
+    challenge_race: Option<u32>,
 }
 
 /// Shared traffic (#864) as the connection hands it to the game: the group role last told, cars handed to this game
@@ -644,6 +669,10 @@ pub(crate) const KICKED_WORDS: &str = "The host has removed you from the game.";
 
 /// The fewest simulation ticks between two activity messages (#767): a quarter of a second of the 1/60 s step.
 pub(crate) const ACTIVITY_TICKS: u32 = 15;
+/// The tuned car's look is looked at this often (ticks, a quarter second) and sent at most this often (a second): a
+/// shop that flips parts quickly costs at most one message a second, the newest look (#791).
+pub(crate) const LOOK_CHECK_TICKS: u32 = 15;
+pub(crate) const LOOK_SEND_TICKS: u32 = 60;
 
 impl Net {
     /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
@@ -704,6 +733,10 @@ impl Net {
                 // (a reachable successor, its key's fingerprint held by every player, the meeting server's token).
                 let gate = cfg.pass.as_ref().map(|p| p.gate.clone());
                 s.config = ServerConfig { tracks, prepare_handover: true, gate, ..ServerConfig::default() };
+                #[cfg(all(test, feature = "dev-harness"))]
+                {
+                    s.config = crate::tests::patient_cfg(s.config);
+                }
                 // The local network's questions (#744, #747): on the discovery port (tests: one of their own).
                 s.discovery = Some(crate::menus::lan_lobby::discovery_port());
                 // Tests host on any free port (0): unless the test named a discovery port of its own, their LAN discovery
@@ -881,7 +914,14 @@ impl Net {
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
         // Typed chat (#756) is asked for; the room's chat box (#757) is on only when the server offers it too.
-        let mut opts = ClientOptions { build, chat: true, traffic, ..ClientOptions::default() };
+        // Player challenges (#778) too: this game has their popup (#779); the server's rules decide the rest.
+        let mut opts = ClientOptions {
+            build,
+            chat: true,
+            traffic,
+            challenges: true,
+            ..ClientOptions::default()
+        };
         // What the others are told about taking this game as their host if the host left (#719). The host's own game is
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
@@ -898,6 +938,13 @@ impl Net {
                 _ => Some(Reach::unreachable()),
             }
         };
+        // The developer harness's no-successor check (#790): this game offers itself to nobody, so a room of the host and
+        // this game alone has no successor (a dev-harness build only).
+        #[cfg(feature = "dev-harness")]
+        if std::env::var("OB_ONLINE_UNREACHABLE").is_ok_and(|v| v.trim() == "1") {
+            opts.reach = Some(Reach::unreachable());
+            standby = None;
+        }
         if meet.is_some() {
             // Direct, punch and relay each get their own time inside; a slow link that keeps progressing gets as long as
             // the server's join cap, a host that does not answer is given up on sooner (QUIC's idle timeout).
@@ -966,6 +1013,10 @@ impl Net {
             epoch: 0,
             last_sent: None,
             activity_told: None,
+            look_told: None,
+            look_checked: None,
+            looks: HashMap::new(),
+            looks_fed: HashMap::new(),
             ticks: 0,
             out: Vec::new(),
             chat_in: Vec::new(),
@@ -985,6 +1036,7 @@ impl Net {
             traffic_in: TrafficInbox::default(),
             traffic,
             world,
+            challenge_race: None,
         };
         Ok((net, rx))
     }
@@ -1093,6 +1145,16 @@ impl Net {
         self.client.chat(typed)
     }
 
+    /// The server's operator takes chat reports from this game (#761): the server offers `REPORT` and this game took it.
+    pub(crate) fn reports_on(&self) -> bool {
+        self.live() && self.client.reports_on()
+    }
+
+    /// Reports a player of the room or world instance to the server's operator (only after the player confirmed it).
+    pub(crate) fn report(&self, player: u32) -> bool {
+        self.reports_on() && self.client.report(player)
+    }
+
     /// The host mutes or unmutes a player's chat for the whole room (the server checks it is the host).
     pub(crate) fn chat_mute(&self, player: u32, muted: bool) -> bool {
         self.client.chat_mute(player, muted)
@@ -1194,6 +1256,57 @@ impl Net {
         format!("Online: {}", self.conn_status().summary())
     }
 
+    /// Gives the feed player `id`'s look when it is for the car the feed was told (a look of another car is no look),
+    /// once for each change (#791).
+    fn feed_look(&mut self, id: u32) {
+        let car = self.told.get(&id).map(|t| t.1);
+        let look = self.looks.get(&id).filter(|l| Some(l.car) == car).map(crate::online_look::to_feed);
+        if self.told.contains_key(&id) && self.looks_fed.get(&id) != Some(&look) {
+            self.feed.send(Feed::Look { id, look: look.clone() });
+            self.looks_fed.insert(id, look);
+        }
+    }
+
+    /// Whether the game should look at its own car's look now (every [`LOOK_CHECK_TICKS`] ticks, so it is the same
+    /// at any frame rate), and whether the server takes looks at all.
+    pub(crate) fn look_check_due(&mut self) -> bool {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() || self.client.features() & ob_net_proto::features::CAR_LOOK == 0 {
+            return false;
+        }
+        let due = self.look_checked.is_none_or(|at| self.ticks.wrapping_sub(at) >= LOOK_CHECK_TICKS);
+        if due {
+            self.look_checked = Some(self.ticks);
+        }
+        due
+    }
+
+    /// This player's tuned car looks like this (#791): the room is told when it changed, the newest look at most every
+    /// [`LOOK_SEND_TICKS`] ticks, and once after every join. The look is for the car of the profile the room holds,
+    /// so the car goes first (`set_car`) when it changed.
+    pub(crate) fn set_look(&mut self, look: CarLook) {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() || self.client.features() & ob_net_proto::features::CAR_LOOK == 0 {
+            return;
+        }
+        if look.car != self.profile.car {
+            return;
+        }
+        let due = match &self.look_told {
+            None => true,
+            Some((told, _)) if *told == look => false,
+            Some((_, at)) => self.ticks.wrapping_sub(*at) >= LOOK_SEND_TICKS,
+        };
+        if due {
+            self.client.send(ClientMsg::SetLook(look.clone()));
+            self.look_told = Some((look, self.ticks));
+        }
+    }
+
+    /// The look this game last told the room (tests).
+    #[cfg(test)]
+    pub(crate) fn look_told(&self) -> Option<&CarLook> {
+        self.look_told.as_ref().map(|t| &t.0)
+    }
+
     /// The car this player drives changed: the room is told (the others load its model).
     pub(crate) fn set_car(&mut self, car: u16) {
         if self.profile.car != car {
@@ -1205,6 +1318,11 @@ impl Net {
     /// The host picks the race everybody loads.
     pub(crate) fn pick_race(&self, setup: RaceSetup) {
         self.client.pick_race(setup);
+    }
+
+    /// The host picks a race that is one of its career events (#787): everybody loads `setup` and hears the event.
+    pub(crate) fn pick_career_race(&self, setup: RaceSetup, event: u32) {
+        self.client.pick_career_race(setup, event);
     }
 
     /// This player marks itself ready or not ready for the staged race (the Game Room's Ready, #749).
@@ -1314,7 +1432,7 @@ impl Net {
                 ClientEvent::Connected => {}
                 ClientEvent::Msg(ServerMsg::Kicked(KickReason::ServerClosing)) if self.can_carry_on() => {
                     // The host is stopping (it handed over first): carry on without it instead of closing.
-                    self.begin_failover();
+                    self.begin_failover(true);
                 }
                 ClientEvent::Msg(m) => self.on_msg(m),
                 ClientEvent::Pose { player, pose, .. } => self.on_pose(player, &pose),
@@ -1328,7 +1446,7 @@ impl Net {
                 }
                 ClientEvent::Closed(why) => {
                     if self.can_carry_on() {
-                        self.begin_failover();
+                        self.begin_failover(false);
                     } else if !matches!(self.link, Link::Closed(_)) {
                         self.link = Link::Closed(why.clone());
                         self.forget_all();
@@ -1357,12 +1475,17 @@ impl Net {
     /// The host's server went quiet (about two seconds without a word, a pose or a clock answer: a killed game or a
     /// pulled cable): the others carry on without it.
     fn watch_host(&mut self) {
+        #[cfg(all(test, feature = "dev-harness"))]
+        if crate::tests::just_stalled() {
+            return;
+        }
         if matches!(self.link, Link::Online) && self.client.silent_for() >= HOST_SILENT && self.can_carry_on() {
-            self.begin_failover();
+            self.begin_failover(false);
         }
     }
 
-    fn begin_failover(&mut self) {
+    /// `goodbye`: the host's server said it was stopping (`KickReason::ServerClosing`), so it is surely the host that left.
+    fn begin_failover(&mut self, goodbye: bool) {
         let state = self.client.handover_state();
         let (Some(me), Some(info)) = (self.client.resume(), state.successor.clone()) else { return };
         let successor = self.name_of(info.player);
@@ -1379,6 +1502,10 @@ impl Net {
             gate: self.gate.clone(),
             ..ServerConfig::default()
         };
+        #[cfg(all(test, feature = "dev-harness"))]
+        {
+            server.config = crate::tests::patient_cfg(server.config);
+        }
         // Tests: the successor's LAN discovery answers on any free port, not the fixed one other test runs on this
         // machine would meet. The shipped game's successor answers on 27021 like any host.
         #[cfg(test)]
@@ -1409,6 +1536,7 @@ impl Net {
         self.client.close();
         self.link = Link::Connecting;
         self.out.push(NetEvent::Notice("The host left. Carrying on without them...".to_string()));
+        self.out.push(NetEvent::HostLeft { goodbye });
         self.failover = Some(Failover { rx, successor, me: me.player });
     }
 
@@ -1431,15 +1559,19 @@ impl Net {
                 self.server = Some((server, ip));
                 self.standby = None;
                 self.out.push(NetEvent::Notice(format!("The host left. You are hosting now. Code: {}", self.code.clone().unwrap_or_default())));
+                self.out.push(NetEvent::CarriedOn { hosting: true });
                 let _ = f.me;
                 self.activity_told = None;
+                self.look_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
             Ok(Outcome::Joined { client, events }) => {
                 self.client = client;
                 self.out.push(NetEvent::Notice(format!("The host left. {} is hosting now.", f.successor)));
+                self.out.push(NetEvent::CarriedOn { hosting: false });
                 self.activity_told = None;
+                self.look_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
@@ -1490,6 +1622,8 @@ impl Net {
         for (id, _) in self.told.drain() {
             self.feed.send(Feed::Gone { id });
         }
+        self.looks.clear();
+        self.looks_fed.clear();
         self.clocks.clear();
         self.seen.clear();
     }
@@ -1512,6 +1646,7 @@ impl Net {
                 }
                 // A new room (or a new host after a failover) knows nothing of what this player is doing.
                 self.activity_told = None;
+                self.look_told = None;
             }
             ServerMsg::Refused(r) => {
                 let why = match r {
@@ -1573,6 +1708,13 @@ impl Net {
                 }
             }
             ServerMsg::Room(rs) => self.on_room(rs),
+            ServerMsg::Look { player, look } => {
+                // A server tells a look only for players of the room: a list past a room's size is not a room's.
+                if Some(player) != self.me && (self.looks.contains_key(&player) || self.looks.len() < 4 * ob_net_proto::limits::MAX_ROOM_PLAYERS) {
+                    self.looks.insert(player, look);
+                    self.feed_look(player);
+                }
+            }
             ServerMsg::Said { .. } => {}
             ServerMsg::Race(ev) => self.on_race(ev),
             // The handover (#718) is kept by the connection (`ob_net::Client::successor`); the game uses it when the
@@ -1688,6 +1830,9 @@ impl Net {
                 self.link = Link::Closed(words.clone());
                 self.out.push(NetEvent::Closed(words));
             }
+            // Player challenges (version 6, #778, #779): a step naming a player this game does not have in its room is
+            // dropped (the server names only room players; a late one after a leave says nothing new).
+            ServerMsg::Challenge(ev) => self.on_challenge(ev),
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1761,6 +1906,8 @@ impl Net {
         for id in gone {
             self.told.remove(&id);
             self.clocks.remove(&id);
+            self.looks.remove(&id);
+            self.looks_fed.remove(&id);
             self.feed.send(Feed::Gone { id });
         }
         for (id, (name, car)) in seen {
@@ -1773,12 +1920,16 @@ impl Net {
                 self.feed.send(Feed::Car { id, car: n.clone() });
             }
             self.told.insert(id, (name.to_string(), car));
+            // The feed's car took the look back: say it again for this car.
+            self.looks_fed.remove(&id);
+            self.feed_look(id);
         }
         self.phase = rs.race;
         // A game that loaded the race and was not told the go time (the countdown message was with the host that left)
         // learns it from the room's phase (#720).
         if let RacePhase::Countdown { go_at_us, .. } | RacePhase::Running { go_at_us, .. } = rs.race {
-            if self.ready_sent.get() && self.go_told != Some(go_at_us) {
+            // A challenge race (#779) is not the room's: its go time comes only with its own countdown.
+            if self.ready_sent.get() && self.go_told != Some(go_at_us) && self.challenge_race.is_none() {
                 self.go_told = Some(go_at_us);
                 self.out.push(NetEvent::Go { go_at_us });
             }
@@ -1800,10 +1951,11 @@ impl Net {
             self.clocks.remove(&id);
         }
         for p in u.players {
+            self.names.insert(p.id, p.profile.name.clone());
+            // This game's own player: its name for its own chat lines (#761), never a car in the feed.
             if Some(p.id) == me {
                 continue;
             }
-            self.names.insert(p.id, p.profile.name.clone());
             let was = self.told.get(&p.id);
             if was.is_some_and(|w| w.0 == p.profile.name && w.1 == p.profile.car) {
                 continue;
@@ -1820,6 +1972,84 @@ impl Net {
         self.ready_sent.set(false);
         self.finish_sent.set(None);
         self.go_told = None;
+        self.challenge_race = None;
+    }
+
+    /// A player challenge's step from the server (#779). `Accepted` marks the race that follows as the challenge's: the
+    /// room's own race phase is then not this game's (its go time comes only from the challenge's countdown).
+    fn on_challenge(&mut self, ev: ob_net_proto::ChallengeEvent) {
+        use ob_net_proto::{ChallengeEvent as E, ChallengeVerdict as V};
+        // A player of this game's room, or of its world instance (a world session has no room: the instance's updates
+        // are the list, #771).
+        let known = |id: u32| {
+            Some(id) == self.me
+                || self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == id))
+                || self.world.is_some() && self.told.contains_key(&id)
+        };
+        let ok = match ev {
+            E::Sent { to, .. } => known(to),
+            E::Offered { from, .. } => known(from) && Some(from) != self.me,
+            E::Result { verdict: V::Won { winner }, .. } => known(winner) || self.names.contains_key(&winner),
+            _ => true,
+        };
+        if !ok {
+            return;
+        }
+        match ev {
+            E::Accepted { challenge } => self.challenge_race = Some(challenge),
+            E::Ended { challenge, .. } if self.challenge_race == Some(challenge) => self.challenge_race = None,
+            _ => {}
+        }
+        self.out.push(NetEvent::Challenge(ev));
+    }
+
+    /// The server takes player challenges from this game (it offers the feature and the join took it).
+    pub(crate) fn challenges_on(&self) -> bool {
+        self.live() && self.client.features() & ob_net_proto::features::CHALLENGES != 0
+    }
+
+    /// The other players of the room or of the world instance this game can challenge (or report): everybody but this
+    /// game, as the room lists them, or, in the shared world (which has no room, #771), the players the instance's
+    /// updates told this game of.
+    pub(crate) fn challengeable(&self) -> Vec<u32> {
+        if self.world.is_some() {
+            let mut ids: Vec<u32> = self.told.keys().copied().collect();
+            ids.sort_unstable();
+            return ids;
+        }
+        let me = self.me;
+        self.room.as_ref().map(|r| r.players.iter().map(|p| p.id).filter(|&id| Some(id) != me).collect()).unwrap_or_default()
+    }
+
+    /// Challenges `to` to `race` (#778). The room is told this game is in free roam first: the server's busy test
+    /// reads the last activity it was told, and the screens the race was picked on are busy.
+    pub(crate) fn challenge(&mut self, to: u32, race: ob_net_proto::ChallengeRace) {
+        self.set_activity_now(Activity::FreeRoam);
+        self.client.send(ClientMsg::Challenge { to, race });
+    }
+
+    /// The answer to an offered challenge. An accept tells the room this game is free first, for the same reason.
+    pub(crate) fn answer_challenge(&mut self, challenge: u32, accept: bool) {
+        if accept {
+            self.set_activity_now(Activity::FreeRoam);
+        }
+        self.client.send(ClientMsg::ChallengeAnswer { challenge, accept });
+    }
+
+    /// Takes this game's open challenge back.
+    pub(crate) fn withdraw_challenge(&self, challenge: u32) {
+        self.client.send(ClientMsg::ChallengeWithdraw { challenge });
+    }
+
+    /// Tells the room the activity now, whatever the pacing of [`Net::set_activity`].
+    fn set_activity_now(&mut self, a: Activity) {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() {
+            return;
+        }
+        if self.activity_told.map(|t| t.0) != Some(a) {
+            self.client.send(ClientMsg::SetActivity(a));
+            self.activity_told = Some((a, self.ticks));
+        }
     }
 
     fn on_race(&mut self, ev: RaceEvent) {
@@ -1839,6 +2069,7 @@ impl Net {
                 self.race_over();
                 self.out.push(NetEvent::Aborted);
             }
+            RaceEvent::CareerEvent { event } => self.out.push(NetEvent::CareerEvent { event }),
             // A busy player sits the race out (#767). Untrusted: only a player of the room state, never this game
             // itself (its own note comes from its own check of the load), and the name is the room state's.
             RaceEvent::SatOut { player, activity } => {

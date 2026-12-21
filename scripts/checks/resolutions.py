@@ -54,10 +54,18 @@ KNOWN = {
     ("1080x1920", "stretched", "pause"): "flat",
     ("1080x1920", "stretched", "online_tags"): "flat",
     ("1080x1920", "stretched", "online_world_note"): "flat",
+    ("1080x1920", "stretched", "online_world_chat"): "flat",
+    ("1080x1920", "stretched", "online_results_career"): "flat",
+    ("1080x1920", "stretched", "online_challenge"): "flat",
+    ("1080x1920", "stretched", "online_report_ask"): "flat",
     ("1080x1920", "stretched", "hdr_calibration_pause"): "flat",
     # The calibration page's help line quotes the HDR pass's cost at the shot's own size ("+0.56 ms at
     # 1600x1200"), so its text differs from the 640x480 reference's (no layout change).
     ("1600x1200", "stretched", "hdr_calibration_pause"): "resind",
+    # The long board (ten rows of small text and edges) at 2.5x the smallest size: the downscale compare sees only
+    # resampling of the text's edges (the difference image holds outlines and nothing else); the layout matches.
+    ("1600x1200", "stretched", "rankings_board_long"): "resind",
+    ("1600x1200", "wide", "rankings_board_long"): "resind",
     ("1600x1200", "wide", "hdr_calibration_pause"): "resind",
 }
 
@@ -73,12 +81,19 @@ SCREENS = {
     "car_select": ("qrcars", "fe"),
     "trial_list": ("trial_list", "fe"),
     "trial_board": ("trial_board", "fe"),
+    "challenges_list": ("challenges_list", "fe"),
+    "rankings_list": ("rankings_list", "fe"),
+    "rankings_board": ("rankings_board", "fe"),
+    "rankings_board_long": ("rankings_board_long", "fe"),
+    "rankings_board_empty": ("rankings_board_empty", "fe"),
     "trial_verdict": ("trial_verdict", "fe"),
     "trial_notice": ("trial_notice", "fe"),
     "trial_notice_kept": ("trial_notice_kept", "fe"),
     "name_entry": ("mc_name", "fe"),
     "name_entry_keys": ("mc_name_keys", "fe"),
     "name_entry_keys_lower": ("mc_name_keys_lower", "fe"),
+    "online_career_modes": ("online_career_modes", "fe"),
+    "online_career_list": ("online_career_list", "fe"),
     "lan_online_choose": ("lan_online_choose", "fe"),
     "lan_online_code": ("lan_online_code", "fe"),
     "lan_online_code_keys": ("lan_online_code_keys", "fe"),
@@ -95,6 +110,7 @@ SCREENS = {
     "lan_lobby_empty": ("lan_lobby_empty", "fe"),
     "lan_lobby_list": ("lan_lobby_list", "fe"),
     "lan_lobby_join": ("lan_lobby_join", "fe"),
+    "lan_lobby_quick": ("lan_lobby_quick", "fe"),
     "lan_lobby_code": ("lan_lobby_code", "fe"),
     "servers_empty": ("servers_empty", "fe"),
     "servers_list": ("servers_list", "fe"),
@@ -119,6 +135,7 @@ SCREENS = {
     "server_lobby_friend_gone": ("server_lobby_friend_gone", "fe"),
     "server_lobby_friend_full": ("server_lobby_friend_full", "fe"),
     "server_lobby_friend_locked": ("server_lobby_friend_locked", "fe"),
+    "server_lobby_report": ("server_lobby_report", "fe"),
     "lan_create_name": ("lan_create_name", "fe"),
     "lan_create_name_keys": ("lan_create_name_keys", "fe"),
     "lan_create_mode": ("lan_create_mode", "fe"),
@@ -128,6 +145,10 @@ SCREENS = {
     "lan_lobby_connecting": ("lan_lobby_connecting", "fe"),
     "lan_room_code": ("lan_room_code", "fe"),
     "lan_create_refused": ("lan_create_refused", "fe"),
+    "lan_create_track_drag": ("lan_create_track_drag", "fe"),
+    "lan_create_options_drag": ("lan_create_options_drag", "fe"),
+    "lan_room_host_drift": ("lan_room_host_drift", "fe"),
+    "lobby_results_drift": ("lobby_results_drift", "fe"),
     "lan_room_host": ("lan_room_host", "fe"),
     "lan_room_host_ready": ("lan_room_host_ready", "fe"),
     "lan_room_guest": ("lan_room_guest", "fe"),
@@ -145,6 +166,8 @@ SCREENS = {
     "lan_room_guest_options": ("lan_room_guest_options", "fe"),
     "lan_room_countdown": ("lan_room_countdown", "fe"),
     "lan_room_kicked": ("lan_room_kicked", "fe"),
+    "lan_room_report_options": ("lan_room_report_options", "fe"),
+    "lan_room_report": ("lan_room_report", "fe"),
     "online_main": ("onlinemain", "fe"),
     "online_main_logoff": ("onlinemain_logoff", "fe"),
     "online_main_lost": ("onlinemain_lost", "fe"),
@@ -163,6 +186,12 @@ SCREENS = {
     "freeroam_hud": ("explore", "game"),
     "online_tags": ("online_tags", "game"),
     "online_world_note": ("online_world_note", "game"),
+    "online_world_chat": ("online_world_chat_typing", "game"),
+    "online_results_career": ("online_results_career", "game"),
+    "online_challenge": ("online_challenge", "game"),
+    "online_challenge_players": ("online_challenge_players", "fe"),
+    "online_report_players": ("online_report_players", "fe"),
+    "online_report_ask": ("online_report_ask", "fe"),
     "pause": ("pause", "game"),
     "loading": ("loading", "pillar"),
     "dialog": ("dialog", "fe"),
@@ -182,7 +211,7 @@ SCREEN_ENV = {
 }
 HDR_SCREENS = set(SCREEN_ENV)
 HDR_RE = re.compile(r"^hdr pattern: (none|px ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+))$", re.M)
-HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note"}
+HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_world_chat", "online_results_career"}
 # Options the settings offer for the display: Aspect Ratio (Wide = the clone's default, Stretched = the
 # original's behaviour) and, for the HUD, HUD Layout Full Width (Enhancements).
 OPTIONS = {

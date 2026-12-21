@@ -187,6 +187,7 @@ impl Game {
                     Menu::Engage(_)
                         | Menu::ShopEngage(_)
                         | Menu::Challenge(_)
+                        | Menu::PlayerChallenge(..)
                         | Menu::Showcase(_)
                         | Menu::Results(..)
                         | Menu::Stats(_)

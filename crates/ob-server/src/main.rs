@@ -25,6 +25,10 @@
 //! re-simulated by the locked-down `ob-verify-worker` (`--worker`, beside this program by default; `--workers N` at
 //! once, `--queue N` waiting), boards and ghosts.
 //!
+//! A lobby or world server given `--store FILE` (without `--verified`) offers the same on its own address (#991): the
+//! socket also answers verified play, with the same certificate, its own limits and its own thread; `--game-dir` then
+//! also turns the trials on. Without `--store` it answers the game's protocol only.
+//!
 //! Prints the codes players enter, and a new one when five wrong tries renewed it. Nothing is stored except the
 //! identity file, when `--identity` is given (it and a `FILE.secret` beside it keep the codes the same across restarts;
 //! a renewed code is written there). Stop with Ctrl-C.
@@ -78,7 +82,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--world-chat-rate N] [--report-log FILE] [--report-url URL] [--report-lines N] [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges] [--store FILE [verified-play options]]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -108,6 +112,7 @@ fn usage() -> ! {
          --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)\n  \
          --no-chat          offer no typed chat in the rooms\n  \
+         --no-challenges    offer no player challenges (version 6)\n  \
          --chat-ban FP      refuse chat from the key with this fingerprint (as the log writes it); repeat for more\n  \
          --game-rooms       hosts create lobby games here, each with a join code this server makes and resolves,\n                     and players see the server's list of games (protocol version 5)\n  \
          --max-games N      with --game-rooms: most rooms at once (default 16)\n  \
@@ -127,6 +132,8 @@ fn usage() -> ! {
          --check-config     read the settings, say what would run, and stop\n  \
          --chat-ban-file F  the ban list: one key fingerprint a line, # comments\n  \
          --chat-burst N, --chat-window-secs N  chat lines a player may send per window (default 4 per 8 s)\n  \
+         --world-chat-rate N  chat lines one world instance relays per second, all players together (default 2)\n  \
+         --report-log FILE, --report-url URL, --report-lines N  where a player's Report goes (off unless set; docs/running-a-lobby-server.md)\n  \
          --tries-per-address N, --lockout-minutes N  join code tries one address may have (default 3), lockout (default 10)\n  \
          --connections-per-address N, --handshake-burst N, --handshakes-per-minute N  (defaults 8, 8, 12)\n  \
          --game-code-misses N, --game-lockout-minutes N  with --game-rooms (defaults 5, 10)\n  \
@@ -291,6 +298,7 @@ fn main() {
                 cfg.accept_builds.push(b);
             }
             "--reset-notice-file" => cfg.reset_notice_file = Some(val().into()),
+            "--no-challenges" => cfg.challenges = false,
             "--game-rooms" => cfg.game_rooms = true,
             "--max-games" => cfg.max_rooms = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--rooms-per-address" => cfg.game_limits.per_addr = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
@@ -354,6 +362,19 @@ fn main() {
             },
             "--chat-burst" => cfg.chat_burst = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--chat-window-secs" => cfg.chat_window_us = val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(1_000_000),
+            "--world-chat-rate" => cfg.world_chat_per_sec = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--report-log" => cfg.reports.log = Some(val().into()),
+            "--report-url" => match ob_server::report::ReportUrl::parse(&val()) {
+                Ok(u) => cfg.reports.url = Some(u),
+                Err(e) => {
+                    eprintln!("ob-server: {e}");
+                    std::process::exit(2);
+                }
+            },
+            "--report-lines" => {
+                cfg.reports.lines =
+                    val().parse().ok().filter(|n| (1..=ob_server::report::MAX_LINES).contains(n)).unwrap_or_else(|| usage())
+            }
             "--tries-per-address" => limits.failures_per_address = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--lockout-minutes" => {
                 limits.address_memory = std::time::Duration::from_secs(val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(60))
@@ -412,7 +433,13 @@ fn main() {
         run_verified(SocketAddr::new(bind, port), identity, &store, max_run, retain_days, game_dir.as_deref(), trial_opts);
         return;
     }
-    if store.is_some() || max_run.is_some() || retain_days.is_some() || trial_opts != TrialOpts::default() {
+    // A lobby or world server with `--store` also offers verified play on its own address (#991): challenges and
+    // rankings, with time trials and the daily run when `--game-dir` is given too.
+    let beside = store.is_some() && !rendezvous && !relay;
+    if !beside && (store.is_some() || max_run.is_some() || retain_days.is_some() || trial_opts != TrialOpts::default()) {
+        usage()
+    }
+    if beside && game_dir.is_none() && trial_opts != TrialOpts::default() {
         usage()
     }
     if rendezvous || relay {
@@ -447,6 +474,7 @@ fn main() {
         for line in ob_server::config::report(&cfg, &limits, connections_per_address.unwrap_or(8)) {
             println!("{line}");
         }
+        println!("{}", ob_server::config::verified_line(store.as_deref(), game_dir.is_some()));
         println!("config: ok");
         return;
     }
@@ -479,6 +507,34 @@ fn main() {
             }
         }
     }
+    // Verified play beside the lobby (#991): the same certificate, so the players' keys are bound to the one they see.
+    let verified = store.as_deref().filter(|_| beside).map(|store| {
+        let identity = server.identity.get_or_insert_with(|| {
+            ob_net::ServerIdentity::generate().unwrap_or_else(|e| {
+                eprintln!("ob-server: {e}");
+                std::process::exit(1);
+            })
+        });
+        let mut vs = ob_server::verified::VerifiedServer::new(SocketAddr::new(bind, port));
+        vs.identity = Some(identity.clone());
+        let mut db = open_store(&mut vs, store, max_run, retain_days);
+        if let Some(dir) = &game_dir {
+            vs.trials = Some(trials(dir, &mut db, std::mem::take(&mut trial_opts), false));
+        } else {
+            println!("challenges and rankings: runs are kept, no trials are offered (give --game-dir to offer time trials)");
+        }
+        let retain = vs.config.retain_days;
+        match vs.start_beside(db) {
+            Ok((h, door)) => {
+                server.verified = Some(door);
+                (h, retain)
+            }
+            Err(e) => {
+                eprintln!("ob-server: could not start verified play: {e}");
+                std::process::exit(1);
+            }
+        }
+    });
     let handle = match server.start() {
         Ok(h) => h,
         Err(e) => {
@@ -486,6 +542,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if let (Some((_, retain)), Some(store)) = (&verified, &store) {
+        println!("challenges and rankings: on, on this address (verified play: the same certificate, the same port)");
+        print_store(store, *retain);
+    }
     let ip = advertise.unwrap_or(if bind.is_unspecified() { IpAddr::V4(Ipv4Addr::LOCALHOST) } else { bind });
     println!("ob-server listening on {}", handle.local_addr());
     println!("join code: {}", handle.join_code(ip).to_text());
@@ -543,6 +603,9 @@ fn main() {
     });
     println!("stopping");
     handle.stop();
+    if let Some((v, _)) = verified {
+        v.stop();
+    }
 }
 
 async fn wait_for_stop() {
@@ -639,10 +702,12 @@ fn parse_seed(s: &str) -> Option<[u8; 32]> {
 }
 
 /// The trials of a verified-play server with game data: the catalog from the operator's copy, the verify worker pool.
+/// `report`: print what was found in the copy (a lobby server beside it has printed that already).
 fn trials(
     dir: &std::path::Path,
     db: &mut ob_server::run_store::RunStore,
     o: TrialOpts,
+    report: bool,
 ) -> ob_server::verified::Trials {
     use ob_verify_worker::pool::{Pool, PoolConfig, WorkerCommand, WorkerLimits};
     let data = match ob_server::operator::read_copy(dir) {
@@ -652,8 +717,10 @@ fn trials(
             std::process::exit(1);
         }
     };
-    for line in ob_server::operator::prepared_report(&data) {
-        println!("{line}");
+    if report {
+        for line in ob_server::operator::prepared_report(&data) {
+            println!("{line}");
+        }
     }
     let seed = match o.seed {
         Some(s) => db.set_daily_seed(&s).map(|_| s),
@@ -704,6 +771,41 @@ fn trials(
     }
 }
 
+/// The verified-play store, opened with the run limits (the first start says what is kept and whose duty it is).
+fn open_store(
+    vs: &mut ob_server::verified::VerifiedServer,
+    store: &std::path::Path,
+    max_run: Option<u32>,
+    retain_days: Option<u32>,
+) -> ob_server::run_store::RunStore {
+    if let Some(n) = max_run {
+        vs.config.max_run = n;
+    }
+    if let Some(n) = retain_days {
+        vs.config.retain_days = n;
+    }
+    let first_start = !store.exists();
+    let db = match ob_server::run_store::RunStore::open(store, vs.config.store) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("ob-server: {}: {e}", store.display());
+            std::process::exit(1);
+        }
+    };
+    if first_start {
+        print!("{}", ob_server::kit::first_run_text(store, vs.config.retain_days));
+    }
+    db
+}
+
+fn print_store(store: &std::path::Path, retain_days: u32) {
+    println!("store: {} (players, runs and results; no addresses)", store.display());
+    match retain_days {
+        0 => println!("retention: off (nothing is deleted unless you delete it)"),
+        n => println!("retention: players not seen for {n} days are deleted with their runs"),
+    }
+}
+
 /// The verified-play server: prints its address and certificate fingerprint, runs until stopped.
 fn run_verified(
     bind: SocketAddr,
@@ -715,12 +817,6 @@ fn run_verified(
     trial_opts: TrialOpts,
 ) {
     let mut vs = ob_server::verified::VerifiedServer::new(bind);
-    if let Some(n) = max_run {
-        vs.config.max_run = n;
-    }
-    if let Some(n) = retain_days {
-        vs.config.retain_days = n;
-    }
     match identity {
         Some(p) => match ob_net::ServerIdentity::load_or_create(&p) {
             Ok(i) => vs.identity = Some(i),
@@ -731,19 +827,9 @@ fn run_verified(
         },
         None => println!("(no --identity: a new certificate each start, so every player gets a new key each start)"),
     }
-    let first_start = !store.exists();
-    let mut db = match ob_server::run_store::RunStore::open(store, vs.config.store) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("ob-server: {}: {e}", store.display());
-            std::process::exit(1);
-        }
-    };
-    if first_start {
-        print!("{}", ob_server::kit::first_run_text(store, vs.config.retain_days));
-    }
+    let mut db = open_store(&mut vs, store, max_run, retain_days);
     match game_dir {
-        Some(dir) => vs.trials = Some(trials(dir, &mut db, trial_opts)),
+        Some(dir) => vs.trials = Some(trials(dir, &mut db, trial_opts, true)),
         None => {
             if trial_opts != TrialOpts::default() {
                 usage()
@@ -762,11 +848,7 @@ fn run_verified(
     println!("ob-server verified-play server listening on {}", handle.local_addr());
     // In groups of four, as the launcher shows it, so a player can compare it by eye.
     println!("certificate fingerprint: {}", ob_net::grouped_hex(&handle.fingerprint()));
-    println!("store: {} (players, runs and results; no addresses)", store.display());
-    match vs_retain {
-        0 => println!("retention: off (nothing is deleted unless you delete it)"),
-        n => println!("retention: players not seen for {n} days are deleted with their runs"),
-    }
+    print_store(store, vs_retain);
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
     rt.block_on(wait_for_stop());
     println!("stopping");

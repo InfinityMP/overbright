@@ -20,10 +20,13 @@ is `crates/ob-net/src/pake.rs`.
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 | 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
+| 6 | 0.15 | `overbright/1` | sha256:c21d01eb210d4e94be0492604055452f8b655f944d4152f011dbc6046e910933 |
 
-Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762),
-the shared world room (#759), the Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
-their bytes: `version_4_vectors_are_byte_identical` checks their digest against the version 4 row.
+Version 5 is 0.14's (released): game rooms on a server (#762), the shared world room (#759), shared traffic (#864), the
+Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits.
+Version 6 is 0.15's: its blocks are appended after version 5's in the order they landed (a career event as the picked
+race, #787; tuned cars, #791; player challenges, #778; chat reports, #761). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
+`version_5_vectors_are_byte_identical` check their digests against their rows.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
 the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
@@ -59,9 +62,16 @@ and its bytes, in the test's order).
 | `WORLD` | 8 | version 5: the server runs a shared world (#759, below) |
 | `TRAFFIC` | 16 | version 5: shared traffic in free roam (#864, below) |
 | `HUB` | 32 | version 5: the Server Lobby: presence, the pushed list of lobby games and invites (#772, below) |
+| `CAR_LOOK` | 64 | version 6: each player says how its tuned car looks and the room is told (#791) |
+| `CHALLENGES` | 128 | version 6: players challenge each other to two-player races (#778, below) |
+| `REPORT` | 256 | version 6: the server's operator takes chat reports (#761, "Chat reports" below) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD` and `TRAFFIC`; each feature's change
-sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`,
+`CAR_LOOK`, `CHALLENGES` and `REPORT`; each feature's change sets its bit. A server offers `REPORT` only when its
+operator named a place for reports (`report-log` or `report-url`) and chat is on; a client takes it whenever it is
+offered (it only shows Report). A server offers `CHALLENGES` unless its operator turns
+it off (`ServerConfig::challenges`, `ob-server --no-challenges`); a client takes it only when its game asks
+(`ClientOptions::challenges`, off by default; the game asks since its challenge popup, #779). A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
 `ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
 game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
 with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
@@ -118,10 +128,43 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
   code's exchange and the server-info query carry the version too and say the same.
 
+### What changed in version 6 (0.15)
+
+- `ClientMsg::PickCareerRace { setup, event }` (32) and `RaceEvent::CareerEvent { event }` (5), appended; every version 4
+  and 5 message keeps its bytes (`RaceSetup` has the same layout). Rules: "Career events" below.
+- Tuned cars (#791), after the career event's: `ClientMsg::SetLook(CarLook)` (33), `ServerMsg::Look { player, look }`
+  (34); the types `CarLook` and `LookPart`; the limits `MAX_LOOK_PARTS` and `MAX_PERF_ID`; the feature bit `CAR_LOOK`
+  (64). Rules: "Tuned cars" below.
+- Player challenges (#778), after the tuned cars': `ClientMsg::Challenge { to, race }` (34), `ChallengeAnswer {
+  challenge, accept }` (35), `ChallengeWithdraw { challenge }` (36); `ServerMsg::Challenge(ChallengeEvent)` (35); the types `ChallengeRace`, `Direction`,
+  `ChallengeEvent`, `ChallengeRefusal`, `ChallengeEnd`, `ChallengeVerdict`, `NotCounted`; the feature bit
+  `CHALLENGES` (128). All appended after version 5's last variants; every version 5 message keeps its bytes. Rules:
+  "Player challenges" below.
+- Chat reports (#761), after the challenges': `ClientMsg::ChatReport { player }` (37) and the feature bit `REPORT`
+  (256). Never answered. Rules: "Chat reports" below.
+- A version 5 build (0.14) is refused at the hello with the version refusal every version keeps: "This game is older
+  than the server (online version 5 here, 6 there): update Overbright to play with it."; this build at a version 5
+  server says "The server is older than this game (online version 5 there, 6 here): ...".
+
+### Numbers reserved for version 6
+
+Branches built on other masters pick "the next free" numbers and collide when they land. These numbers are held for
+changes that have not landed yet; a change takes exactly its reserved numbers, and nothing else may use them
+(`reserved_numbers_are_free` in `tests/room_spec.rs` checks that no variant or feature bit of this build is one of
+them; when a change lands, its rows leave this table and its numbers move to the list above).
+
+| Reserved | Number | For |
+|---|---|---|
+
+None at present: every reserved number has landed.
+
 ## Transport and framing
 
 - QUIC with TLS 1.3, ALPN `overbright/1`. A joiner with a room code proves the code's secret first (`pake.rs`); a
   joiner with a long code pins the host's certificate.
+- A server with challenges and rankings (#991, `store`) also offers the verified-play ALPN `overbright-vp/1` on the
+  same socket; such a connection never reaches the room ([verified-protocol.md](verified-protocol.md)). No message
+  or feature bit of this protocol is involved.
 - One **bidirectional stream**, opened by the client, carries the control messages both ways as **frames**: a `u16`
   little-endian length, then that many bytes of one message. A frame announcing more than `MAX_CONTROL` bytes ends the
   stream; the header is not counted in the cap.
@@ -181,6 +224,8 @@ constants.
 | `MAX_TRAFFIC_GROUP` | 32 | players one traffic group lists (version 5) |
 | `MAX_TRAFFIC_HELD` | 16 | cars of a group held by members (version 5) |
 | `HUB_BATCH` | 32 | players one Server Lobby presence update names, new or changed and left each (version 5) |
+| `MAX_LOOK_PARTS` | 170 | parts in one car look (the part slots, 0 to 0xA9; version 6) |
+| `MAX_PERF_ID` | 67 | the highest performance part number of a car look (0x43; version 6) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -292,6 +337,23 @@ A host's race pick never pulls a player out of what it is doing: only players in
   out) or a load its game does not answer (counted out after the load time-out, as before). It cannot make anybody
   else sit out. A game shows a `SatOut` note only for a player in its room state, with the words of a known activity.
 
+## Career events as the picked race (version 6, #787)
+
+The host's pick can be a career event of its own career. `PickCareerRace { setup, event }` is `PickRace` with the event's
+hash (the `unlock` hash of the game's career event, never 0; a zero is malformed). The server runs it exactly as a plain
+pick (host only, no race running, the same checks of `setup`) and, right after the `Load` and before any `SatOut`, sends
+the whole room `RaceEvent::CareerEvent { event }`. A plain pick and a lobby start send none.
+
+- **The server keeps nothing of it.** It is not in the room state, in `RaceCarry` or in the results, so a host that leaves
+  takes it with it (a counted race surviving a host's leaving is #790). It is the host's word: a game uses it only to
+  say what the race is for its own career, never to change a result.
+- **Each game decides for itself.** A game looks the hash up in its own career data and compares the event's record with
+  `setup` (mode, track, laps, direction). Same record and open in its own save (or won on a stage the World Map lists)
+  and the player's setting "Online races count for my career" on: "Counts for your career". Anything else, a modded
+  career whose record differs included: "Plain online race". A race that counts is applied by the game alone from the
+  room's `Results` (#788): its place among the finishers without the `flagged` ones goes through the career's own
+  post-race path; nothing new travels on the wire for it.
+
 ## The local network's questions (port 27021)
 
 Not part of the room protocol's stream: plain UDP datagrams on `DISCOVERY_PORT` (27021), answered by a server that
@@ -329,7 +391,10 @@ is a different format on a different port; the two never answer each other.
 
 ## Chat (version 4, the `CHAT` feature bit)
 
-Typed chat in a room. Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
+Typed chat in a room, and in a shared world instance (#761: the same messages, unchanged; a world has no host, so
+`ChatMute` there is `Error(InWorld)`, and the instance has an allowance of its own, `world_chat_per_sec`, past which
+a line is `ChatRefused(TooFast)`). A server that keeps lines for operator reports (#761, `report.rs`) takes a player's
+Report as `ChatReport` (version 6, "Chat reports" below). Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
 code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size, mutes or bans.
 
 - **Both sides.** Chat is used only when the server's hello and the player's join both have `CHAT`. A player without it
@@ -373,6 +438,45 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
   characters); join and leave lines come from the room state's player list; the host's mute is `ChatMute`, a guest's
   mute is a local hide. The optional chat log is `ob_net::chat_log` (the launcher's "Keep chat log",
   `OVERBRIGHT_ONLINE_CHAT_LOG=on`): created at the first line, nothing at all when off.
+
+## Tuned cars (version 6, the `CAR_LOOK` feature bit, #791)
+
+How a player's tuned car looks, so the others draw it as built and not as a stock car. The server holds and relays
+numbers; it reads no game file. The server's part is `crates/ob-server/src/look.rs`, its tests
+`crates/ob-server/tests/look.rs`; the decoder's checks are in `validate.rs` (`CarLook`), fuzzed by
+`looks_are_capped_validated_and_fit_a_frame` in `tests/fuzz.rs`; the game's side is `src/bin/game/online_look.rs`.
+
+- **The look.** `CarLook { car, parts, perf }`: `car` the car number of the sender's profile the look is for; `parts` the
+  fitted parts that are not the stock ones, each `LookPart { slot, hash }` (the slot of the game's part table, 0 to
+  0xA9, and the part's hash in it: body kit, paint, vinyls and their colours, decals, rims, neon and the rest), in
+  rising slot order, each slot once, at most `MAX_LOOK_PARTS`; `perf` the fitted performance part numbers 0 to
+  `MAX_PERF_ID` as a bit set (number `n` is bit `n % 32` of word `n / 32`), of which the engine bay, the brakes and the
+  camber show on the car. Nothing else: no file, picture, model or name. The fullest look is 6 bytes a part and 13 bytes
+  more: well inside `MAX_CONTROL` (the fuzz test measures it).
+- **Both sides.** Used only when the server's hello and the player's join both have `CAR_LOOK`; a player without it
+  neither sends nor hears looks (a `SetLook` from it is ignored). The decoder refuses a look with a slot twice, out of
+  order or past the table, more than `MAX_LOOK_PARTS` parts, or a performance number past `MAX_PERF_ID`: a strike
+  for a sender, a failed message for a receiver, so the server and the game never see one.
+- **What the server does.** `SetLook(look)` from a player in a room: dropped when `look.car` is not the car of the
+  player's profile (the profile and the look go in order on one stream, so a game that changes cars sends the profile
+  first); a repeat of the held look makes nothing; else the server keeps it and tells every other player of the room
+  that has the feature `Look { player, look }`, never the sender. A joiner gets one `Look` for each other player that
+  has said one (after the room state). `SetProfile` with another car clears the player's held look. The server keeps
+  looks in memory only, with the player, and forgets them when it leaves.
+- **Rate.** Each player has an allowance of its own (`look_burst` 3 per `look_window_us` 10 s). Past it the server keeps
+  the newest look and sends it when the allowance has a message again (each tick), so a player flipping parts in a
+  shop costs the room at most three looks in a burst and one every 3.3 s; no error is sent, the sender did nothing
+  wrong. The game itself looks at its car a quarter second apart (15 ticks) and sends the newest look at most once a
+  second (60 ticks), and once after every join, so it is the same at any frame rate.
+- **What the receiving game does.** It keeps a look only for the car of that player's profile (a `Look` of another car
+  is not shown) and builds the car from its own game files, with the same `Car::load_tuned` that builds the local car:
+  each part the game's part table has for that car in that slot is fitted, anything else (an unknown number, a part of
+  another slot, a part of an add-on pack, a slot the table does not have) is the stock part, and the rest of the look
+  still applies. The sender leaves its own add-on parts out. A car whose look is loading is drawn as before until
+  the new one is ready. A player without a look is the stock car as before.
+- **Trust.** The look is the player's claim about its own car: a wrong one can only make that player's car look odd
+  on the others' screens. It cannot name a file, make a game load one, or reach past the part table, and a flood of
+  looks is held by the allowance and by the game's one-model-at-a-time loading.
 
 ## Game rooms (version 5, the `GAME_ROOMS` feature bit)
 
@@ -590,6 +694,89 @@ The server's own lobby: who is on the server and what each is doing, the lobby g
   the schema check covers the new messages.
 - **Privacy.** The server logs a member's number when it enters, never its address; a code is never in an invite.
 
+## Player challenges (version 6, the `CHALLENGES` feature bit, #778)
+
+A player challenges another player of its room (a host's room or a game room) or of its world instance to a
+two-player race; the other one sees the original's challenge popup (#779) and accepts or declines. Code:
+`crates/ob-server/src/challenge.rs`; tests: `crates/ob-server/tests/challenge.rs` (the Hub), the vectors below and
+`challenge_messages_out_of_range_are_refused` in `tests/fuzz.rs`.
+
+- **No text.** `ChallengeRace { mode, track, laps, direction }`: the rows of the popup, each enumerated. `mode` is a
+  `RaceMode`, `track` the game's own track number (a receiver refuses one its data does not have), `laps` 1 to 10
+  for the lapped modes (Circuit, URL, Street X, Drift) and exactly 1 for Sprint and Drag (the decoder refuses
+  anything else), `direction` `Forward` or `Reverse`. Players are named by their numbers in the room state or the
+  world updates; nothing the other side types reaches a screen.
+- **Both sides.** Used only when the server offers `CHALLENGES` and both players' joins took it; else
+  `Refused(Off)`, to the sender only.
+- **The ask.** `Challenge { to, race }`. The server takes it from the player's lobby allowance (`TooFast` past it: each
+  ask makes a popup for somebody else) and refuses it, to the sender only, when `to` is the sender (`Yourself`), not in
+  the sender's room or instance (`NoSuchPlayer`), the sender is busy (`Pending`: not in free roam or its pause, in a
+  race, or with a challenge open, sent or offered), the other one is busy (`Busy`, the same test), or the race is not
+  one the server's track data runs (`Race(TrackNotInstalled | TrackNotForMode | BadRace)`, as a staged race is
+  checked). Else the challenge gets a number (from 1, counting up, never 0, not reused while the server runs) and the
+  sender gets `Sent { challenge, to, race }`, the other one `Offered { challenge, from, race }`.
+- **The answer.** `ChallengeAnswer { challenge, accept }` from the challenged player only (it names no player; an
+  answer to another player's challenge or to one that is over is dropped: its end was sent). Decline:
+  `Ended { challenge, Declined }` to both. Accept: when both are still free and together, `Accepted { challenge }`
+  to both, then the race's `RaceEvent::Load { setup, racers }` to the two of them only (the setup is the race's mode,
+  track and laps, with `race_options::REVERSE` for `Reverse`); else `Ended { challenge, NoRace }`.
+- **The end of an open challenge.** `ChallengeWithdraw { challenge }` from the challenger: `Ended { Withdrawn }` to
+  both. No answer within `challenge_expiry_us` (20 s): `Ended { Expired }` to both, on the server's first tick at or
+  after it. A player that leaves or drops: `Ended { Left }` to the other one.
+- **The race.** An accepted challenge runs as a race of its own beside the room's or the world's free roam (two at once
+  in one world instance too): the room's race flow for the two of them only (`RaceReady`, the server's
+  `Countdown { go_at_us }`, `FinishReport` and `DidNotFinish` with the same checks a room race has, the load time-out,
+  the stragglers' time-out, `Results`), sent to the two only. A racer's `RaceReady`, `FinishReport` and
+  `DidNotFinish` go to its challenge race, in a world too. A challenge racer is not loaded into its room's race (it
+  sits it out as `Racing`) and cannot be challenged. Nobody loading it, or both leaving before the green, ends it
+  with `RaceEvent::Aborted` and `Ended { NoRace }`.
+- **The result rule: the server must have seen both cars race.** After the results both get `Result { challenge,
+  verdict }`. The verdict is `Won { winner }` (the first finisher of the results) only when the server saw both cars
+  race: from each racer, while the race ran and before its own race ended, at least `challenge_seen_poses` (30) poses
+  taken by the pose rate limit, from the first to the last of them at least `challenge_seen_us` (5 s, or half of the
+  racer's own race when that was shorter: a drag), and at least `challenge_seen_m` (100 m) of positions the
+  plausibility watch checked (`plausible.rs`: speed, jumps and resets are held against the server's own clock).
+  Else `NotCounted(NotSeen)`. With both seen: `NotCounted(Flagged)` when the watch or the finish check doubted a racer
+  (a forged finish is also `Error(BadFinish)` and a strike, as in a room), `NotCounted(NoFinish)` when nobody
+  finished. A racer that left, sent no poses or stood still was not seen, whoever finished.
+- **Any frame rate.** Every time the rule reads is the server's own clock; a game paces its poses to the server's
+  rate (`pose_hz`) whatever its frame rate and releases the start and its finish on its fixed 1/60 s step, so the same
+  race gives the same results and verdict at 30, 60, 120 and 200 fps (`the_verdict_is_the_same_at_any_frame_rate`).
+- **Trust.** The server decides everything: the ask's rules, the expiry, who races, the times, the verdict. A client
+  can only refuse its own challenges or race badly; it cannot answer for another player, start a race for others, or
+  make a result count without the server seeing both cars.
+- **The game (#779).** The pause menu's Challenge (free roam, the feature taken, somebody else in the room, no race and
+  no challenge open) lists the room's players nearest first; the race is picked on the Online Race screens and goes
+  out as `Challenge` (the game says `SetActivity(FreeRoam)` first: the busy test reads the last activity told). The
+  other side shows the original's UI_OL_Challenge over free roam or its pause (counted as `Paused`, so an accepted
+  race can be loaded) and answers with its Accept / Decline / Back; a game that cannot race the offer (busy, in the
+  lobby's screens, without the track or the mode) declines it at once. An open challenge is withdrawn when its sender
+  goes somewhere busy. The accepted race runs the online race flow of `online_race.rs` (load, held start released on
+  a 1/60 s tick, results) and ends in free roam, with the verdict as a note. A room race's phase never gives a
+  challenge racer its go time (`Net`'s `challenge_race`). Code: `src/bin/game/online_challenge.rs`,
+  `crates/ob-menus/src/frontend/screens/player_challenge.rs`.
+- **Online off** is native: no socket, nothing of this reachable.
+
+## Chat reports (version 6, the `REPORT` feature bit, #761)
+
+A player reports another player's chat to the server's operator. Code: `crates/ob-server/src/report.rs`; tests:
+`crates/ob-server/tests/report_e2e.rs` (over QUIC: a pressed Report reaches the operator once, no Report sends nothing),
+`crates/ob-server/tests/chat_extras.rs` (the Hub's rules), the vectors below and the fuzz lists. What a report holds and
+where it goes: docs/playing/online.md "What Report sends" and docs/running-a-lobby-server.md "Chat reports".
+
+- **Offered only when reports are on.** A server offers `REPORT` only when its operator named a place for reports
+  (`report-log`, `report-url`) and chat is on; a game shows Report only when the server's hello has the bit. A game
+  hosting a room keeps no reports and never offers it.
+- **The message.** `ChatReport { player }`: the player's number in the reporter's room, world instance or Server Lobby.
+  Nothing else: the reported key and lines come from the server's own copy of what it relayed, never from the
+  reporter. Valid from a room, a world instance and the Server Lobby.
+- **Never answered.** Reports off, no proven key on the reporter's connection, the player not here (and not heard here
+  lately), the reporter itself, a key reported again within ten minutes, past the reporter's or the server's allowance:
+  the report is dropped without a message, so a reporter learns nothing about the checks.
+- **The game asks first.** A game sends it only after the player confirmed a dialog saying what is sent; Cancel sends
+  nothing.
+- **Online off** is native: no socket, nothing of this reachable.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
@@ -678,10 +865,24 @@ game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four game
   until it rests), and gives it back when it has rested (below 0.5 m/s for
   2 s) or is 150 m behind: `TrafficGive { epoch, cars }` with its state; the server hands it to the owner in
   `TrafficCars`, and the owner puts it back on a lane where it is. A second take of a held car changes nothing.
+- **One car, one runner.** A game runs each car at most once and lists it at most once in a send; the server refuses a
+  batch that names a car twice. A member's take is its own until the server answers: a role that lists the car under
+  it confirms it, one that lists it under another member hands it to that one (the game draws it from its sends again),
+  and one that lists it under nobody was sent before the server had the take, so the game keeps running it. A car the
+  game runs is never drawn from the network as well, and a car a member does not hold any more is drawn again. A taken
+  car keeps a lane (its way's, else the other way's, else the nearest road with traffic lanes) so it stays one of the
+  traffic's cars; with no lane anywhere it is not taken. A game that hands a car on (gives it back, or the owner whose
+  car a member took) draws it from the states it sent of it, at their wire times, until the next runner's come: the
+  samples every other game of the group has, so it is drawn the same in every game.
 - **The owner leaving, a merge.** When the owner leaves or its group splits or merges, the new owner gets
   `TrafficCars { epoch, cars }` with every car the server last saw of the group, and takes them over where it draws
-  them: on the nearest lane its way at its speed, or rolling when no lane fits. A game that becomes alone takes over
+  them: on the nearest lane its way at its speed, or rolling when it was hit or no lane runs its way (a rolling car
+  keeps a lane for its membership, as a taken one, so the new owner sends it on). A game that becomes alone takes over
   every car it drew. Nothing pops: the cars are already in its world.
+- **Joining.** A game that ran its own traffic (alone, or the owner of another group) and becomes a member hands the
+  owner its placed cars within the despawn distance (250 m) of the group's players, nearest first, at most
+  `TRAFFIC_GIVE`; its other cars are parked, as the original's placer drops a car no human is near (0x417BB0 →
+  0x5F0FC0, below). So a game put far from its traffic, or a late joiner, never hands over cars far from the group.
 - **A late joiner** near a group is told its role at the next look and gets the cars near it at the next send.
 - **Modes.** The server's `ServerConfig::traffic`: `Shared` (default), `Ghost` (the cars are shared but a player's car
   goes through them; nobody takes a car), `Local` (every player runs its own traffic, as offline; nobody is grouped).
@@ -691,6 +892,30 @@ game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four game
   held car twice, or with group 0 and members, held cars or an owner, or a `Local` role with a group.
 - **Offline** nothing of this runs: a world whose traffic was never shared has no shared state, and its traffic is the
   original's to the bit (the test city's and the parity's checks).
+- **Native basis (the original's placer with more than one human).** Traced in the original's disassembly and
+  cross-checked in Ghidra's decompiler and caller list; the one-human case is also read in memory (career free roam).
+  - *Which cars count.* Each frame the world update 0x609CF0 copies the positions of the first `+0x14` cars of the
+    world list (the human racers; the AI racers and the traffic come after them) into six slots at world `+0x80 +
+    0x10·i` (race coordinates at `+0xE0 + 4·i`) and fills the unused slots with 9999999 (0x4B18967F). In career free
+    roam the list's `+0x14` is 1: one human, and the encounter racers are not measured from.
+  - *Keeping a car.* 0x417BB0 → 0x410DE0 → 0x409840 asks 0x5F0FC0 for the least 2D distance from the car to those
+    slots and lets the car stay under 250 m (0x78429C; only while the race status 0x890118 is 4). 0x5F0FC0 always
+    measures slots 0 and 1 (a second human counts in every mode); slots 2–3 only when the online/LAN flags
+    (0x89CF69, 0x8669F4, 0x866A14) are set and `+0x14` ≥ 3, and slots 4–5 when `+0x14` ≥ 5. So the original places
+    around every human car, up to six, and never around an AI opponent. In coordinate races 0x409890 → 0x5F12B0
+    measures race coordinates from the same slots, with the same flags.
+  - *Placing a car.* Each try (0x42F800) picks one human racer at random (0x5EA4F0 over the human count 0x8900BC,
+    the car from 0x8900B4) and places ahead of that car. The pass (0x42F910) draws a spacing for each human in turn
+    (0x418240 in a loop over 0x8900BC). The placement gate 0x418110 → 0x409840 turns down a point within 250 m of
+    any human.
+  - *What the shared traffic does.* A group's owner treats the other members as more human racers in the same way:
+    it keeps a car near any of them (`think.rs`, the `peers` test), draws the human a try places for over 1 + the
+    members (`placer_try_draws`), draws a spacing per member, and turns down a point within the despawn distance of
+    any of them. With one player, or in a race, `peers` is empty and the path is the original's. Differences with
+    several players: a group can hold up to 32 players (`MAX_TRAFFIC_GROUP`), while the original measures at most six
+    slots; the other members' places are their network poses 0.2 s back (`DRAW_DELAY_S`), not live ones; and each
+    member's jam test uses its own speed (**inferred**: the original's 0x4112A0 reads the player's). A game with
+    two to six players in a group places, keeps and turns down cars by the original's rules.
 
 ## Messages and vectors
 
@@ -903,3 +1128,58 @@ Version 5 (trust and moderation, #760), after the Server Lobby's vectors:
 | `kicked-no-key` | 2 | `0708` |
 | `error-bad-name` | 2 | `0613` |
 | `error-bad-car` | 2 | `0614` |
+
+Version 6 (a career event as the picked race), after version 5's vectors in the digest's order:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-pick-career-race` | 11 | `2001b51f030182c883eb0d` |
+| `down-race-career-event` | 7 | `050582c883eb0d` |
+
+Version 6 (tuned cars, #791), after the career event's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-set-look` | 16 | `21ac02020ccdf8acd1013f8101050008` |
+| `up-set-look-stock` | 6 | `210700000000` |
+| `down-look` | 18 | `22ac02ac02020ccdf8acd1013f8101050008` |
+
+Version 6 (player challenges, #778), after the tuned cars' vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-hello-v6` | 5 | `0006026f62` |
+| `down-hello-v6` | 9 | `0006c096b1021e8001` |
+| `refused-version-v6` | 3 | `020006` |
+| `up-challenge` | 8 | `22ac0201b51f0301` |
+| `up-challenge-drag` | 6 | `220204070100` |
+| `up-challenge-accept` | 3 | `230501` |
+| `up-challenge-decline` | 3 | `230500` |
+| `up-challenge-withdraw` | 2 | `2405` |
+| `down-challenge-sent` | 10 | `230005ac0201b51f0301` |
+| `down-challenge-offered` | 9 | `2301050201b51f0301` |
+| `down-challenge-accepted` | 3 | `230305` |
+| `challenge-result-won` | 6 | `23050500ac02` |
+| `challenge-refused-off` | 3 | `230200` |
+| `challenge-refused-no-such-player` | 3 | `230201` |
+| `challenge-refused-yourself` | 3 | `230202` |
+| `challenge-refused-busy` | 3 | `230203` |
+| `challenge-refused-pending` | 3 | `230204` |
+| `challenge-refused-too-fast` | 3 | `230205` |
+| `challenge-refused-race` | 4 | `2302060d` |
+| `challenge-ended-declined` | 4 | `23040500` |
+| `challenge-ended-withdrawn` | 4 | `23040501` |
+| `challenge-ended-expired` | 4 | `23040502` |
+| `challenge-ended-left` | 4 | `23040503` |
+| `challenge-ended-no-race` | 4 | `23040504` |
+| `challenge-result-not-seen` | 5 | `2305050100` |
+| `challenge-result-no-finish` | 5 | `2305050101` |
+| `challenge-result-flagged` | 5 | `2305050102` |
+
+Version 6 (chat reports, #761), after the challenges' vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `down-hello-report` | 9 | `0006c096b1021e8202` |
+| `up-chat-report` | 3 | `25ac02` |
+| `up-chat-report-zero` | 2 | `2500` |

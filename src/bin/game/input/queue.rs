@@ -190,6 +190,11 @@ impl Game {
             return;
         }
         ob_settings::pad::extras::set_prompt(None);
+        // The shared world's chat strip (#761): G opens its typing line; while open every key is text and none
+        // reaches the car (nothing is held for it).
+        if self.world_chat_key(code, text, repeat) {
+            return;
+        }
         // The Game Room's chat box (#757): Tab focuses it, typed text goes into its line while it has the focus (the
         // letters' own key events must not act on the room), Ctrl+V pastes with On-Screen Keys and Paste on, Page Up /
         // Down scroll the history.

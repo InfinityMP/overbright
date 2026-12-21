@@ -229,8 +229,18 @@ pub struct ServerConfig {
     /// Chat lines a player may send per `chat_window_us` (its own allowance, beside the lobby's).
     pub chat_burst: u32,
     pub chat_window_us: u64,
+    /// Tuned-car looks ([`ClientMsg::SetLook`], #791) a player may send per `look_window_us` (its own allowance): each
+    /// one is told to the whole room, so a player flipping parts in a shop cannot flood the others. Past it the
+    /// newest look waits for the allowance.
+    pub look_burst: u32,
+    pub look_window_us: u64,
     /// Keys the operator banned from chat, by fingerprint (`ob_net::player_key::fingerprint_of`).
     pub chat_bans: Vec<String>,
+    /// Typed chat lines one shared world instance relays per second, whoever sends them (#761): a world has many more
+    /// players than a room, so the instance holds a burst of four seconds' worth and refuses the rest as `TooFast`.
+    pub world_chat_per_sec: u32,
+    /// Reports to the operator (#761, `report.rs`): off unless the operator names a file or an address.
+    pub reports: crate::report::ReportConfig,
     /// Game rooms (version 5, #762, [`features::GAME_ROOMS`]): hosts create lobby games here with a join code this
     /// server makes and resolves, and the server lists its games. Off by default (a game that hosts runs its one room);
     /// `ob-server --game-rooms` turns it on.
@@ -255,6 +265,13 @@ pub struct ServerConfig {
     /// playing gets here. 0: off (the default; a game that hosts keeps its players however quiet). `ob-server` runs
     /// with 60 s.
     pub idle_timeout_us: u64,
+    /// How long the server waits for a connection it closes to take the last bytes (a kick notice, a refusal) before it
+    /// closes it hard. Tests that run the server and its clients in one process on a loaded machine give it seconds.
+    pub close_wait_us: u64,
+    /// How long the server lets a closing connection's reader take what it was sent after the connection has
+    /// acknowledged it, before it closes the connection (an acknowledged stream is lost when the close arrives before the
+    /// reader has taken it). 0 (the default): at once. Tests with both ends in one process give it a moment.
+    pub close_linger_us: u64,
     /// Run the shared world (#759, [`features::WORLD`]): free roam with no host, in instances. A game that hosts has
     /// none (default off); `ob-server --world` runs one.
     pub world: bool,
@@ -307,6 +324,21 @@ pub struct ServerConfig {
     /// The operator's ban file (`ob-server --ban-file`, #760, `trust::Moderation`): read at the start and again
     /// within a few seconds of every change. A file that does not read keeps the last list in force.
     pub ban_file: Option<std::path::PathBuf>,
+    /// Player challenges (version 6, #778, [`features::CHALLENGES`]): a player challenges another of its room or world
+    /// instance to a two-player race. Default on (a game that hosts takes them too); `ob-server --no-challenges` turns
+    /// it off.
+    pub challenges: bool,
+    /// How long a challenge waits for its answer before it expires. Default 20 s.
+    pub challenge_expiry_us: u64,
+    /// A challenge race's result counts only when the server saw both cars race: from each racer, while the race ran,
+    /// at least this many poses (taken by the pose rate limit, so the same at any frame rate; default 30, one second
+    /// at the default pose rate) ...
+    pub challenge_seen_poses: u32,
+    /// ... over at least this long (from the first to the last of them; default 5 s, or the racer's whole race when it
+    /// was shorter, a drag) ...
+    pub challenge_seen_us: u64,
+    /// ... covering at least this many metres of checked positions (default 100).
+    pub challenge_seen_m: f32,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -349,6 +381,10 @@ impl ServerConfig {
         if !self.chat {
             bits &= !features::CHAT;
         }
+        // Report only where the operator named a place for reports, and only with chat to report (#761).
+        if !self.chat || !self.reports.on() {
+            bits &= !features::REPORT;
+        }
         if !self.server_query {
             bits &= !features::SERVER_QUERY;
         }
@@ -360,6 +396,9 @@ impl ServerConfig {
         }
         if !self.hub {
             bits &= !features::HUB;
+        }
+        if !self.challenges {
+            bits &= !features::CHALLENGES;
         }
         bits
     }
@@ -434,13 +473,19 @@ impl Default for ServerConfig {
             chat: true,
             chat_burst: 4,
             chat_window_us: 8_000_000,
+            look_burst: 3,
+            look_window_us: 10_000_000,
             chat_bans: Vec::new(),
+            world_chat_per_sec: 2,
+            reports: crate::report::ReportConfig::default(),
             game_rooms: false,
             game_limits: crate::games::GameLimits::default(),
             player_bytes_per_sec: 8 * 1024,
             player_burst_bytes: 16 * 1024,
             max_message: MAX_CONTROL,
             idle_timeout_us: 0,
+            close_wait_us: 500_000,
+            close_linger_us: 0,
             world: false,
             world_capacity: 64,
             world_instances: 4,
@@ -459,6 +504,11 @@ impl Default for ServerConfig {
             world_bar_us: 600_000_000,
             world_reset_burst: 10,
             ban_file: None,
+            challenges: true,
+            challenge_expiry_us: 20_000_000,
+            challenge_seen_poses: 30,
+            challenge_seen_us: 5_000_000,
+            challenge_seen_m: 100.0,
         }
     }
 }
@@ -585,6 +635,12 @@ pub(crate) struct Player {
     pub watch: crate::plausible::Watch,
     /// Resets it may still make in the shared world.
     pub resets: Bucket,
+    /// The tuned car it said it drives ([`ClientMsg::SetLook`], #791), for the car of its profile.
+    pub look: Option<CarLook>,
+    /// Looks it may still send.
+    pub look_allow: Bucket,
+    /// A newer look waits for the allowance before it goes out.
+    pub look_unsent: bool,
 }
 
 /// The handover a room has prepared (#718).
@@ -622,6 +678,8 @@ pub(crate) struct Room {
     pub world: Option<u16>,
     /// A world instance's interest management (#770); unused in a room.
     pub(crate) interest: crate::interest::Interest,
+    /// A world instance's typed chat allowance (#761, `ServerConfig::world_chat_per_sec`), made at its first line.
+    pub(crate) chat: Option<Bucket>,
 }
 
 impl Room {
@@ -638,6 +696,7 @@ impl Room {
             muted: Vec::new(),
             world: None,
             interest: Default::default(),
+            chat: None,
         }
     }
 }
@@ -686,6 +745,10 @@ pub struct Hub {
     pub(crate) hubs: crate::presence::HubState,
     /// Bans, kicks and bars (#760, `trust.rs`).
     pub(crate) moderation: crate::trust::Mod,
+    /// Chat reports to the operator (#761, `report.rs`).
+    pub(crate) reports: crate::report::Reports,
+    /// Player challenges (version 6, `challenge.rs`).
+    pub(crate) challenges: crate::challenge::Challenges,
     out: Vec<Out>,
 }
 
@@ -720,6 +783,8 @@ impl Hub {
             traffic: Default::default(),
             traffic_now: 0,
             hubs: crate::presence::HubState::new(),
+            reports: crate::report::Reports::new(),
+            challenges: crate::challenge::Challenges::default(),
             out: Vec::new(),
         }
     }
@@ -866,6 +931,8 @@ impl Hub {
         let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
         let lobby = Bucket::new(c.lobby_burst as f64, c.lobby_burst as f64 * 1e6 / c.lobby_window_us.max(1) as f64, now);
         let chat = Bucket::new(c.chat_burst as f64, c.chat_burst as f64 * 1e6 / c.chat_window_us.max(1) as f64, now);
+        let look_allow =
+            Bucket::new(c.look_burst as f64, c.look_burst as f64 * 1e6 / c.look_window_us.max(1) as f64, now);
         Player {
             id,
             conn: cid,
@@ -887,6 +954,9 @@ impl Hub {
             since_us: now,
             watch: crate::plausible::Watch::default(),
             resets: Bucket::new(f64::from(c.world_reset_burst), f64::from(c.world_reset_burst) / 60.0, now),
+            look: None,
+            look_allow,
+            look_unsent: false,
         }
     }
 
@@ -942,11 +1012,14 @@ impl Hub {
         self.reservations.retain(|_, r| r.until_us > now);
         self.trust_tick(now);
         self.flush_activities(now);
+        self.flush_looks(now);
         self.release_countdowns(now);
         self.advance_races(now);
+        self.challenge_tick(now);
         self.carry_tick(now);
         self.traffic_tick(now);
         self.hub_tick(now);
+        self.reports.tick(now);
     }
 
     /// Closes everything politely.
@@ -1161,6 +1234,12 @@ impl Hub {
             // Chat in the Server Lobby (#774): the lobby's own channel; a member's mute is its own, never the server's.
             (Stage::Greeted, ClientMsg::Chat { text }) => self.hub_chat(cid, text, now),
             (Stage::Greeted, ClientMsg::ChatKey(proof)) => self.hub_chat_key(cid, proof, now),
+            // A chat report (#761, report.rs): from a room, a world instance or the Server Lobby alike. Never answered:
+            // a refused report is dropped without a word, so a reporter learns nothing from it.
+            (Stage::Greeted | Stage::Joined(_), ClientMsg::ChatReport { player }) => {
+                let outcome = self.report_chat(cid, player, now);
+                log::debug!("conn {cid}: chat report: {outcome:?}");
+            }
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
             (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
         }
@@ -1289,6 +1368,7 @@ impl Hub {
         self.send(cid, ServerMsg::Joined { player: id, token });
         self.send_room(&room);
         self.chat_joined(&room, id);
+        self.look_joined(&room, id);
         self.handover_joined(&room, id, cid);
     }
 
@@ -1346,7 +1426,8 @@ impl Hub {
             | ClientMsg::JoinWorld { .. }
             | ClientMsg::EnterHub { .. }
             | ClientMsg::Invite { .. }
-            | ClientMsg::AnswerInvite { .. } => unreachable!("handled by the stage match"),
+            | ClientMsg::AnswerInvite { .. }
+            | ClientMsg::ChatReport { .. } => unreachable!("handled by the stage match"),
             ClientMsg::Leave => {
                 self.remove_player(pid, now, false);
                 if let Some(c) = self.conns.get_mut(&cid) {
@@ -1357,6 +1438,16 @@ impl Hub {
             // Shared traffic (#864), in a room or a world instance alike.
             ClientMsg::TrafficTake { car, .. } => self.traffic_take(pid, car, now),
             ClientMsg::TrafficGive { cars, .. } => self.traffic_give(pid, cars, now),
+            // Player challenges (version 6, challenge.rs): in a room and in the world alike, and the race messages of
+            // a player in a challenge race go to that race.
+            m @ (ClientMsg::Challenge { .. } | ClientMsg::ChallengeAnswer { .. } | ClientMsg::ChallengeWithdraw { .. }) => {
+                self.challenge_msg(cid, pid, &room, m, now)
+            }
+            m @ (ClientMsg::RaceReady | ClientMsg::FinishReport(_) | ClientMsg::DidNotFinish)
+                if self.challenges.racing(pid).is_some() =>
+            {
+                self.challenge_race_msg(cid, pid, m, now)
+            }
             m if self.rooms.get(&room).is_some_and(|r| r.world.is_some()) => self.world_msg(cid, pid, &room, m, now),
             ClientMsg::WorldList => self.world_list(cid),
             ClientMsg::SetProfile(profile) => {
@@ -1374,6 +1465,11 @@ impl Hub {
                     return self.send(cid, ServerMsg::Error(e));
                 }
                 if let Some(p) = self.players.get_mut(&pid) {
+                    // A look is for one car: another car has none until its game says (#791).
+                    if p.look.as_ref().is_some_and(|l| l.car != profile.car) {
+                        p.look = None;
+                        p.look_unsent = false;
+                    }
                     p.profile = profile;
                 }
                 self.send_room(&room);
@@ -1387,7 +1483,8 @@ impl Hub {
                     self.send(cid, ServerMsg::Error(ErrorCode::SayTooFast));
                 }
             }
-            ClientMsg::PickRace(setup) => self.pick_race(cid, pid, &room, setup, now),
+            ClientMsg::PickRace(setup) => self.pick_race(cid, pid, &room, setup, None, now),
+            ClientMsg::PickCareerRace { setup, event } => self.pick_race(cid, pid, &room, setup, Some(event), now),
             ClientMsg::RaceReady => self.race_ready(cid, pid, &room, now),
             ClientMsg::FinishReport(value) => self.finish_report(cid, pid, &room, value, now),
             ClientMsg::DidNotFinish => self.did_not_finish(cid, pid, &room, now),
@@ -1403,6 +1500,7 @@ impl Hub {
             ClientMsg::ChatKey(proof) => self.chat_key(cid, pid, &room, proof, now),
             ClientMsg::ChatMute { player, muted } => self.chat_mute(cid, pid, &room, player, muted, now),
             ClientMsg::SetActivity(a) => self.set_activity(cid, pid, &room, a, now),
+            ClientMsg::SetLook(look) => self.set_look(pid, &room, look, now),
             ClientMsg::Kick { player } => self.host_kick(cid, pid, &room, player, now),
         }
     }
@@ -1437,6 +1535,7 @@ impl Hub {
         }
         let room = p.room;
         self.traffic_gone(pid, now);
+        self.challenge_player_gone(pid, now);
         self.player_left_race(&room, pid, now);
         let Some(r) = self.rooms.get_mut(&room) else { return };
         r.players.retain(|&x| x != pid);

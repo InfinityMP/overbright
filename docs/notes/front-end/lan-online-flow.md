@@ -156,8 +156,10 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   per profile), then UI_PC_LAN as the name box with its title "Game name" (the original's string 0xFD820BF3; the field
   0x5B9D88B9 starts with the online name, its cursor image 0x557FE993 hidden for a "_" caret), then the Quick Race mode
   strip, track list and options with the LAN titles the frames show: "Race Mode Select" (0x47B276EF), "Track Select"
-  (0x766A0EDF), "Race Mode Options" (0x245448DB). Changed, by the issue's spec: the strip offers Circuit, Sprint, URL and
-  Street X (Drag and Drift come with #753; the original also lists Underground Racing League and Outrun); the options are
+  (0x766A0EDF), "Race Mode Options" (0x245448DB). Changed, by the issue's spec: the strip offers Circuit, Sprint, Drag, Drift,
+  Street X and URL, in the original's order (#753; the original's strip also lists Outrun, which no online race here runs;
+  **inferred**: a Drag or Drift lobby game uses the same Track Select and options as Quick Race's Drag and Drift, with no
+  Laps row for Drag, as the original shows); the options are
   **Access** (Open / Join Code, one row for the original's three password rows: the code's secret is made by the game),
   Track Direction and Laps as Quick Race has them, and **Maximum Players** (2 to 8, 4 first, as frame 10); Collision
   Detection, Car Performance Restrictions and Race Breaker are left out (an online race has none of them). Continue
@@ -257,6 +259,32 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   history (four rows, speaker in the lime of the room's labels, newest at the bottom) and the typing line in the place
   of "Chat Here"; with chat off the "Chat Here" string is hidden (no chat UI). Text is the protocol's (#756): native-font
   characters only, no `^`.
+
+### 6b. Challenge popup (`UI_OL_Challenge.fng`, #779)
+
+- **Traced**: the package (name 0x7902DC) is screen record 0x7F8F64, factory 0x4D6940 → class 0x4BE2C0 (vtable
+  0x794F9C). The constructor labels 0xDA473D2F "Accept" (0x4F876B6F), 0xDA473D30 "Block" (0x308DB484), 0xDA473D31
+  "Decline" (0x2C119933) and calls 0x4A2680, which reads the challenge's game record (GAMEMODE, RANKED, MAXPLYS, COLLON,
+  CCLASS, RBRKR, TRKHASH, TRKDIR, NUMLAPS, PASSWORD, OTRPTS, OTRTIME), writes the challenger's name to `CHALLENGE_NAME`
+  (0xCC8D0942) under "Challenged by:" (0x1637406A, string 0xA329D7BA), the labels 0x7248670A..0E (Race Mode, Game
+  Type, Maximum Players, Collision Detection, Car Performance Restrictions) and the values 0x0CA49D8B..92 (the mode by
+  GAMEMODE: 0 Circuit, 1 Sprint, 2 Drag, 3 Drift, 4 URL Race, 8 Outrun, 10 Street X; Ranked / Unranked; "%d"; On / Off;
+  Evenly Matched / None; On / Off; the track's name; the laps "%d"). Rows 7 and 8 keep the package's "Track Name:" /
+  "Number of Laps:" except for an Outrun (points and time). TRKDIR is read but not shown. The message 0x57AD6797 is the
+  game-room warning (0xD157C200 unranked, 0xA53035DD ranked). Layout from the package: eight label / value rows with a
+  band each, the three buttons at the bottom (Accept left, Block middle, Decline right), each button with a backing
+  group (0x9E072202..04) and HIGHLIGHT / UNHIGHLIGHT scripts. Not observed under Wine (the original needs EA's online
+  service to receive a challenge).
+- **Overbright** (#779, `screens::PlayerChallenge`): shown over free roam or its pause when another player of the room
+  challenges this one (`ChallengeEvent::Offered`, #778). Only enumerated rows: Race Mode, Track Name, Number of Laps
+  ("N/A" for Sprint and Drag, as the Game Room) and Track Direction ("Track Direction" + ":" , Forward / Reverse) on rows
+  1 to 4; rows 5 to 8 with their bands, Block with its backing, and the game-room message are hidden (no block list, no
+  game room is entered). Accept / Decline answer; Back declines. **Inferred**: the four rows moved to the top (the
+  original shows the track and laps on rows 7 and 8), Accept focused first, and the HIGHLIGHT / UNHIGHLIGHT scripts run
+  on the focused / other button (the handler's focus code is not traced). The challenger's side: the pause menu's
+  "Challenge" (the string 0x6945BB41, PC_OL_Lobby's button; last, after Quit, so the native items keep their places
+  and a career with a room attached steps the same as offline), a strip of the room's players nearest first in UI_QRModeSelect
+  (as the removed players' strip), then the Online Race screens.
 
 ### 7. Race start (`UI_OLPreRaceStart.fng`)
 
@@ -384,6 +412,16 @@ counters and the headers (`panel_quads` with a `PanelView`). Nothing in it is sp
   then `EnterHub`), and is dropped for Create lobby, Join and the room, which use the lobby server's existing game flow
   (`lan_create_open`, `lan_server_go`) over a `LanLobby` that carries the hub screen (`LanLobby::hub`) so Back and the
   room's end return to it. Free roam (#771) is not on the screen yet.
+
+- **#777, Quick match on the LAN tab** (inferred): Join Game with no game chosen is **Quick match**
+  (`LobbyAction::QuickMatch`; the label reads "Quick match" until the focus has been in the list, as in the Server Lobby).
+  `lan_quick_choice` maps the found games onto the Server Lobby's `quick_choice` (#776): free slot, not locked, not
+  started, the last choice's mode; fullest first, then the one found first (a found game has no age). A game of the lobby
+  server is joined by its number; a game on this network opens its join code box (the announcement carries no secret, so
+  the code cannot be skipped); with none that fits a game is made with Create Game's defaults (the player's name, the last
+  choice's mode and rows, else a Circuit; four players) and hosted on this network. While the search runs it says so.
+  The Game Room keeps the original's PC_OL_GameRoom (issue #6: its native look) with its own chat box (#757, word filter
+  #761); the LAN lobby has no chat, since a network announcement has no channel to other players.
 
 ## Server Lobby (#774): chat, invitations and friends
 

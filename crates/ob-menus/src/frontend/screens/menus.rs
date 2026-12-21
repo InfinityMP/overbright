@@ -105,6 +105,35 @@ pub const TIME_TRIALS_OPTION: IconOption =
 pub const INFINITY_OPTION: IconOption =
     opt(fe_ids::QR_MODE_FREE_RUN_ICON, crate::frontend::options::INFINITY, Action::Infinity);
 
+/// The Online Main Menu's server boards (#780): "Challenges" (the daily run and the time trials of the server, in
+/// the Time Trials strips' icon) and "Rankings" (the original's own word, its icon the race stats').
+pub fn server_boards_options() -> [IconOption; 2] {
+    [
+        opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::CHALLENGES, Action::OnlineChallenges),
+        opt(fe_ids::RACE_STATS_ICON, RANKINGS_LABEL, Action::OnlineRankings),
+    ]
+}
+
+/// "Rankings" in the language file (0x8106D26A; UI_OLMAIN's own item of the online menu).
+pub const RANKINGS_LABEL: u32 = 0x8106_D26A;
+
+/// Clone extra (#787): the entry the host's Online Race mode strip gets after its modes while the host has an open career
+/// event that can be raced online. Circuit's icon.
+pub const ONLINE_CAREER_OPTION: IconOption =
+    opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::ONLINE_CAREER, Action::OnlineCareer);
+
+/// The strip of the host's career events (#787): one entry per event, titled with `names[i]`, with the icon of the
+/// Quick Race mode it is raced as.
+pub fn online_career_menu(names: &[String], modes: &[QrMode]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let (options, extra) = saved_races_menu(names, modes);
+    let options = options
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| IconOption { action: Action::OnlineCareerEvent(i), label: crate::frontend::options::ONLINE_CAREER_EVENT, ..o })
+        .collect();
+    (options, extra)
+}
+
 /// A strip of the time trials' screens (clone extra): one entry per text, each titled with it (as the saved-race strip
 /// titles its entries), with `action(i)` for the ith.
 pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
@@ -115,6 +144,9 @@ pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action
 
 /// The icons the time trials' strips use.
 pub const TRIAL_ICON: u32 = fe_ids::QR_MODE_CIRCUIT_ICON;
+
+/// The icon of the Rankings strip (#780).
+pub const RANKING_ICON: u32 = fe_ids::RACE_STATS_ICON;
 
 /// The strip of saved races (clone extra): one entry per preset, each titled with the preset's name (the strip's title
 /// text is set per entry, as the sponsor screens set theirs) and showing its mode's Quick Race icon.
@@ -202,8 +234,10 @@ pub fn explore_pause_menu(career: bool, garage: bool) -> Vec<IconOption> {
 }
 
 /// [`explore_pause_menu`] with the host's "Online Race" item before Quit when `online`, and "Let Player Back In" after
-/// it while the server holds removed players (`removed`) (never otherwise: the native list is unchanged).
-pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, removed: bool) -> Vec<IconOption> {
+/// it while the server holds removed players (`removed`) (never otherwise: the native list is unchanged). `challenge`
+/// (#779, any player of a session whose server takes player challenges, with somebody to challenge): "Challenge" (the
+/// original's string 0x6945BB41, PC_OL_Lobby's) after Quit, so every item of the native list keeps its place.
+pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, removed: bool, challenge: bool) -> Vec<IconOption> {
     let mut v = explore_pause_menu(career, garage);
     if online {
         let at = v.len().saturating_sub(1);
@@ -211,6 +245,9 @@ pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, remov
         if removed {
             v.insert(at + 1, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::LET_BACK_IN, Action::LetBackIn));
         }
+    }
+    if challenge {
+        v.push(opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, CHALLENGE_LABEL, Action::Challenge));
     }
     v
 }
@@ -225,6 +262,34 @@ pub fn shared_world_options(career: bool) -> Vec<IconOption> {
     }
     v.push(opt(fe_ids::QR_MODE_FREE_RUN_ICON, fe_ids::QR_MODE_FREE_RUN_LABEL, Action::EnterWorld(false)));
     v
+}
+
+/// "Challenge" in the original's strings (PC_OL_Lobby's button, 0x6945BB41).
+pub const CHALLENGE_LABEL: u32 = 0x6945_BB41;
+
+/// The strip of players to challenge (#779): one entry per name, nearest first, titled with the name as the removed
+/// players' strip is.
+pub fn challenge_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let options = (0..names.len())
+        .map(|i| opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, CHALLENGE_LABEL, Action::ChallengePlayer(i)))
+        .collect();
+    let extra = names.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
+}
+
+/// The pause menu's "Report Player" (#761): after every other item, so the native list and the online items keep their
+/// places. Listed only when the server takes reports and somebody else is here.
+pub fn report_option() -> IconOption {
+    opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::REPORT_PLAYER, Action::Report)
+}
+
+/// The strip of players to report (#761): one entry per name, titled with the name as the challenge strip is.
+pub fn report_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let options = (0..names.len())
+        .map(|i| opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::REPORTED_PLAYER, Action::ReportPlayer(i)))
+        .collect();
+    let extra = names.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
 }
 
 /// The strip of removed players (the host's way to let one back in): one entry per name, titled with the name (as

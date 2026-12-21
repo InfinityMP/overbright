@@ -17,6 +17,11 @@ writes no online files and the game plays exactly as without this feature. It is
   restart), their car appears at the new place at once instead of sliding across the map.
 - Your own career races look and sound as offline: while you race one, the other players, their names and their
   minimap dots are not shown. They are back as soon as you are in free roam again.
+- Your own career, in the shared free roam: your save, money, cars and progress stay on your computer and the
+  game plays them as offline. An online race can count for your career if you switch that on
+  ([Your career online](#your-career-online)).
+- Your tuned car as you built it, seen by the others ([What others can see](#what-others-can-see)).
+- A **challenge** to one other player, from the pause menu in free roam ([Challenge a player](#challenge-a-player-from-the-pause-menu)).
 - A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
   picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
@@ -57,9 +62,79 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 
 Your player name, your car and your IP address are visible to the host and to anyone in the same lobby. A server or rendezvous host also sees your address. The Overbright project runs no server.
 
-What you say in a room's chat is visible to everyone in the room and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)).
+**Your tuned car.** In a room (a game you host, a game on the LAN tab or on a server's lobby) the others see your car as you built it: the body kit, paint, vinyls, decals, rims and the other fitted looks are sent as numbers of the game's own part list (never a file or a picture), and each player's game builds your car from its own files. A part another game does not have (one from a mod pack, say) shows as the stock part there, and your own add-on parts are not sent at all. A look is sent when your car changes, at most about once a second; the server keeps it in memory only, for as long as you are in the room. In a server's **shared world** no look is passed on: the others see your car as the stock car of its model.
+
+What you say in a room's chat (or in a server's shared world or its Server Lobby) is visible to everyone there and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)), or the server's operator takes reports: then the server keeps each player's own last few lines for ten minutes, so that a Report can send them (see [What Report sends](#what-report-sends)).
 
 The game shows this once for each profile, before the first time you host or join from the LAN tab, and the launcher's Online page carries a short hint next to the switch. With **Online play** off (the default) the notice is never shown and nothing about it is stored; the game opens no connection.
+
+## Your career online
+
+Online play never takes your career away from your computer. You play your own career, with your own save, money,
+cars and progress, in the shared free roam, and the game plays it as it does offline.
+
+**What stays as offline**
+
+- A career event, a shop, the garage or a scene you start while online runs on your computer alone. The others see only
+  a tag under your name (**Career race**, **In a shop**, **In a scene**, **Paused**), your car is not drawn in a shop or a
+  scene, and during your own career race they are not drawn for you. A career race is the same race with or without a
+  room attached.
+- A player who is busy with any of these is never pulled into somebody's online race: that game sits it out and joins
+  the next one from free roam.
+- Online never writes, locks or waits for your save. The save is written on your computer the way the game writes it
+  offline, whatever the connection does.
+- With **Online play** off (the default) none of this exists: the game opens no connection and plays and saves as it does without the online feature.
+
+**When an online race counts for your career**
+
+An online race counts for your career only when **all** of these hold:
+
+- you switched **Online races count for my career** on (the launcher's Online page; **off by default**);
+- you have a career loaded, and
+- the host picked the race with the **Career** entry of the Online Race strip, and that event is open in *your* own
+  save (or you won it and its stage is one your World Map lists, which replays it).
+
+The loading line says which it is: **Counts for your career** or **Plain online race**. A plain race changes nothing in
+your save. A race the host picked from the ordinary modes, a lobby game from the lobby, and a challenge are always plain
+races. More under [A career event in an online race](#a-career-event-in-an-online-race).
+
+**Which events**
+
+The host's Career entry lists the host's open career events of the modes that race online: Sprint, Circuit, URL,
+Street X, Drag and Drift. A stage's final event (its story rivals and scenes), the last race, tournaments and scripted
+events stay solo and are never listed. Outrun has no online race, so no Outrun event is listed either.
+
+**What a counted race does to your career**
+
+- It pays out as the same event raced offline: the game runs its own post-race path with **your place among the human
+  finishers**. A win pays the event's purse (or your sponsor's), gives the reputation of the winning margin, counts the
+  event as won and goes on to whatever a win opens (stage progress, sponsor goals, messages). Second or last counts as the
+  offline loss, and so does a car that blew its engine or was totaled. An event you already won pays nothing again, as
+  offline.
+- **A check on the results.** The server's checks ([Fair play](#fair-play)) come first: a finisher it flagged does not
+  count, so a flagged finish ahead of you does not push you back to second; if *your* own result is flagged, nothing is
+  applied.
+- **Only humans rank.** The place is among the people in the room. If you finish and nobody else has a counted finish
+  (they quit, ran out of time or were flagged), you are first. How a Drift event differs is under
+  [Drift](#a-drift-event-online-has-no-computer-rivals).
+- After a win, once you are back in free roam, the game's own save point runs (your autosave, or the save question).
+  A line under the results says what was counted, for example "Counted for your career: won - $1200 and 300
+  reputation". The race's track records and race totals stay those of an online race, and the career's after-race scenes
+  do not play.
+- **Nothing is applied** when the race gives no result for you: the host cancelled it, you quit it, or it ran out of time
+  before you finished. Your save is then exactly as it was.
+- **If the host leaves** in the middle of a counted race and another player's game takes the room over, the race goes on
+  and its results count as they would have. With nobody to take over, nobody's career is changed.
+  ([When the host leaves](#when-the-host-leaves).)
+- The save stays the game's own save. The check for it compares the saved fields after a counted race with those after
+  the same event raced offline (purse, reputation, stage, completed events, sponsor wins, races entered): they are
+  equal for a win, a second place, a last place and a car that blew its engine. Only the race's records and totals
+  differ: an online race does not add its time to them.
+
+**Not part of this**
+
+A server-side career or shared money does not exist: your money, cars and upgrades are never sent anywhere. The server
+and the other players know your name, your car and its look, and what you are doing.
 
 ## Host a game
 
@@ -96,8 +171,66 @@ The game shows this once for each profile, before the first time you host or joi
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
    mode (Sprint, Circuit, Street X, URL, Drag or Drift), then the track; for a lapped mode (Drift too, on its laps
    tracks) or a track that runs both ways a last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
+    With a career loaded, the strip has one more entry, **Career**: the events that are open in your own career
+   (the stage's World Map list), of the modes that race online. Sprint, Circuit, URL, Street X, Drag and Drift events are listed; a stage's final
+   event, the last race, tournaments and scripted events stay solo and never appear. The
+   event gives the track, the laps and the direction. See [A career event in an online race](#a-career-event-in-an-online-race).
 11. A player the server removed for flagged results (see [Fair play](#fair-play)) can be let back in: the host's
    pause menu has **Let Player Back In** while somebody is removed.
+
+### A career event in an online race
+
+When the host picks a **Career** event, every game loads that race as an ordinary online race, and each player works out
+what it is for their own career. The loading line under the status says which:
+
+- **Counts for your career**: your **Online races count for my career** setting is on, you have a career loaded, and the
+  event is open in your own save (or you won it and its stage is one your World Map lists, which replays it).
+- **Plain online race**: anything else (the setting is off, no career, the event is locked for you, or your own career
+  has a different record of that event, for example a modded career with other laps or another track).
+
+**Online races count for my career** is on the launcher's Online page, **off by default**. Without a career, or with
+the setting off, nothing about your career changes whatever the host picks.
+
+What a counted race does to your career, and when nothing is applied, is under [Your career online](#your-career-online).
+The host's pick is the host's word: it only decides which race everybody loads and what the line says.
+
+## Challenge a player from the pause menu
+
+You can challenge one other player of your room, game or shared world to a two-player race, from free roam, without a
+host picking anything for everybody.
+
+1. In free roam, open the pause menu: **Challenge** is its **last** item, after Quit, so the original's items keep their
+   places. It is there only when **Online play** is on, the host's game or the server offers challenges, somebody else is
+   in your room or world, and you are not in a race or already waiting on a challenge. With Online play off the pause menu
+   is the original's.
+2. Pick the player. They are listed nearest first.
+3. Pick the race on the **Online Race** screens: the mode (Sprint, Circuit, URL, Street X, Drag or Drift), the track, and
+   where the race has them the laps and the direction. The track must be one the server can run for that mode.
+4. The other player's game shows the original's **challenge popup** over their free roam (or its pause menu): who
+   challenged them and the race, as four rows: **Race Mode**, **Track Name**, **Number of Laps** (N/A for Sprint and Drag)
+   and **Track Direction**, with **Accept** and **Decline** (Back declines). Nothing the challenger typed reaches the other
+   screen: the rows are picked from lists. A game that cannot race it (busy, in a menu of the lobby, or without that track
+   or mode) declines at once and says why.
+5. On **Accept** both games load the race, the start scene and countdown run, and the two of you race alone on the track
+   (no computer rivals, no traffic, no other players). Afterwards both are back in free roam with the results.
+
+What else to know:
+
+- **A challenge waits 20 seconds** for its answer (the server's time, not a setting you can change); then it ends for both,
+  with a note. It is taken back at once if you go somewhere you cannot race from (a career race, a shop, a scene or a
+  menu). One challenge at a time: you cannot be challenged while you have one open or are racing one, and a player who is
+  busy gets a note ("X is busy"). The server limits how fast you can ask ("Too many challenges: wait a moment").
+- **Who wins is the server's word, and only when it saw both cars race.** After the results a line says "You won the
+  challenge", "Name won the challenge" or **why it was not counted**: "the server did not see both cars race", "nobody
+  finished" or "a result was doubted" (the checks of [Fair play](#fair-play)). The server counts a race as seen when it
+  took enough positions from each car while the race ran: at least 30, spread over at least 5 seconds (or half of that
+  car's own race when it was shorter, as a Drag run can be), covering at least 100 m.
+- **A challenge is a plain race.** It pays nothing, awards nothing and never changes your career or your save.
+- A server's operator can turn challenges off (`--no-challenges`, or `no-challenges` in the server's config file; [running a lobby server](../running-a-lobby-server.md#player-challenges-and-tuned-cars)); the
+  pause menu then has no **Challenge** item. Challenges need online version 6, so a game on an older release cannot join
+  such a room at all ([Good to know](#good-to-know)).
+- It starts, counts down and ends the same at 30, 60, 120 and 200 fps: the start and the results are released on the
+  game's 1/60 s steps.
 
 ## Join a game
 
@@ -131,12 +264,13 @@ the LAN tab is the original's, and the game opens no connection.
    list never shows who is in a game, only how many. Opening the tab asks your network once; **Refresh** asks again.
 3. The buttons along the top: **Create Game** sets up a game and hosts it, then shows the code to give out. Its screens
    are the original game's own: the **Game name** box (it starts with the name you go by online; type another if you
-   like), **Race Mode Select** (Circuit, Sprint, URL or Street X), **Track Select** (only the tracks your game has that
+   like), **Race Mode Select** (Circuit, Sprint, Drag, Drift, Street X or URL, in the original's order), **Track Select** (only the tracks your game has that
    run that mode, as in Quick Race) and **Race Mode Options**: **Access** (Open, or Join Code: the list shows a lock and
    players need your join code), Track Direction and Laps where the race has them, and **Maximum Players** (2 to 8, 4 at
    first). **Continue** hosts the game; something your game cannot run (a track it lacks, a track that does not run the
    mode) is refused with a message saying why, and nothing starts. **Back** goes one screen back each time, from the
-   name box to the lobby. The track, laps and direction you pick are kept as your Quick Race choices for that mode.
+   name box to the lobby. A Drag game has no laps, and a Drift game is ranked by score (results are marked "score not
+   checked", as in a Drift race from free roam). The track, laps and direction you pick are kept as your Quick Race choices for that mode.
    **Join Game** (or **Select** on a game in the list) asks for that game's join code: type or paste it (with Settings →
    Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a pad's Select for the
    on-screen keys; off, typing only, as in the profile name box), then **Join**. **Join code** asks for a code without
@@ -252,6 +386,14 @@ the page says so in the server's words when it does not.
   one of the LAN tab ([The Game Room](#the-game-room)): cars, Ready, chat, the host's Start Race, the race and its results.
   Back from any of these, and the end of a race, lead back here. Players on the server see you as "in a game" and "racing"
   meanwhile.
+- **Quick match** joins a lobby for you, or makes one. It looks at the lobbies the server listed: one with a free slot,
+  not locked, not already racing, and (once you have made or joined a lobby) of the same mode as your last choice. Of those
+  it takes the fullest one, then the oldest. With none it creates a lobby with your usual settings: the mode and rows of
+  your last lobby, your own Quick Race choices for the track and laps, and the name you go by online. The status line
+  says which it did ("Quick match: joining ..." or "making ..."); Cancel there leaves. If the server refuses (it is full,
+  you ask too fast, the lobby filled meanwhile) a message says so over the lobby. It chooses from the list your game
+  already holds, not by connection time: the list carries one answer time for the whole server, so ping cannot tell two
+  lobbies apart.
 - **Free roam** enters the shared world ([below](#the-shared-world)); you are then listed as in the world.
 - **Back** returns to the Online Main Menu. The connection lives only while the lobby's screens are up (**choice**).
 
@@ -271,6 +413,15 @@ keeps running, with the other players' cars and, when the server shares it, the 
 no shared world, it is full, your name or car is not allowed there, or your key is banned) its reason is shown over
 the Online Main Menu and nothing is loaded. **Quit to Main Menu** from the pause menu takes you back to the Online
 Main Menu of the same server.
+
+**Chat in the shared world.** When the server offers chat, a note says "Press G to chat with the players here." The
+players' lines show under the online text at the top left and fade 15 seconds after the last one. **G** opens the
+typing line ("Say:"): every key is then a letter and your car's keys are let go (the car rolls on with no input),
+**Enter** sends, **Esc** closes the line (the text stays), **Backspace** erases, **Page Up / Page Down** scroll. A pad
+keeps driving all along; typing in the world needs the keyboard for now. If you bound G to a control in the game's
+Controls, G stays that control and the world has no chat key. The server limits each player to four lines in eight
+seconds and the whole world instance to a few lines a second; there is no host to mute anybody, but the operator's
+chat bans hold. The same cleaning and your own word filter apply as in a room's chat.
 
 If the connection to the server is lost while you drive, you keep driving from where you are, offline, and a note
 says the connection was lost. The other players' cars and the traffic cars another game was running go; your own
@@ -331,7 +482,40 @@ font can draw: no control characters, no `^`, 120 characters to a line, 24 to a 
   the session unless you switch on **Keep chat log** in the launcher's Online page (off by default): the game then
   writes each line, join and leave of the session into one text file on your computer
   (`chat-logs/chat-<time>.txt` beside your online identity file). With it off the game writes no file and makes no
-  folder. The server keeps no line: it relays it and forgets it.
+  folder. The server relays a line and forgets it, unless its operator takes reports (below).
+- **Filter chat words** (the launcher's Online page, off by default): the words of a list you edit are drawn as `***`
+  in every chat line you see, the chat log included. **Edit word list** opens the list (`chat-words.txt` beside your
+  online identity file): one word per line, `#` for notes; `word*` also hides longer words that start with it, and
+  `*word*` hides it anywhere inside a word. Case, accents, signs or spaces between the letters (`b.a.d`, `b a d`),
+  repeated letters and stand-ins like `4` for `a` or `$` for `s` are seen through. The list stays on your computer;
+  nothing is sent and nobody else sees it. It is read when a session's first line comes, so a change counts from the
+  next session.
+
+#### What Report sends
+
+Some servers let players report another player's chat to the server's operator. When you press **Report** on a
+player, the server (not your game) sends the operator:
+
+- that player's **key** (the anonymous key its game proved for the connection, and its short fingerprint), and
+- that player's **last few lines** (five unless the operator chose another number, at most 20), as the server relayed
+  them, with how many seconds before the report each was said, and the time of the report.
+
+Nothing else: not your name, your key or your address, not the player's name or address, not where you were, not
+anybody else's lines. The words come from the server's own copy, so a report cannot put words in anybody's mouth. A
+report goes only to the place the operator set for it (a file on the server, or a program on the operator's own
+machine or network) and only when somebody presses Report. A server whose operator set no such place keeps no chat
+line at all and sends nothing. Reports are limited (each player may report a key once, and only a few keys in ten
+minutes; the whole server writes at most 20 a minute), and the game's "Report sent" line only says it was handed to the server, not that a report was written.
+
+Where Report is, only on a server whose operator takes reports (elsewhere none of it shows):
+
+- **Game Room**: select another player's row; the player options end with **Report Player**.
+- **Server Lobby**: on the Players page, select another player's row (Accept, a click, or the pad's select button).
+- **Shared world**: the pause menu's last item, **Report Player**, lists the players here, nearest first.
+
+Each opens one question that says exactly this: the player's key and their last few chat lines go to the server's
+operator, nothing else. **Report** sends it (the chat says "Report sent to the server's operator."); **Cancel**
+(focused first) or Back sends nothing. You cannot report yourself.
 
 The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
 button or opens a row's options (Back closes them); the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and
@@ -491,6 +675,12 @@ changes:
   for it until then.
 - The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
 - Players removed for flagged results by the old host are not barred any more at the new one.
+- A race that counts for your career still counts: the new host's results go through your career as any other
+  results do. One exception: if your game is the one that took over and nobody else came back to it (the old host
+  only went quiet, which looks the same as your own connection failing), the results are of a room of your own and
+  count for nothing; a line says so. If the old host said it was leaving, or somebody is back with you, they count.
+- With nobody to take over, the race is over for everybody still in it: each game is back in free roam where the race
+  was picked, and nothing is counted for anybody's career.
 
 **Your career save is never at risk.** Whatever happens to the connection (the host leaves, the server stops, your
 network drops or stalls) while you are in free roam, a career race, a shop or an autosave, your game stays where you
@@ -658,6 +848,23 @@ dropped marks the run as not verifiable. **Keyboard Steering** and the hydraulic
 a trial will not start with either on (the game says so). The server's view of a run is its own re-drive, so the time on
 the board is the server's, never the one the game showed.
 
+### Challenges and Rankings in the Online tab
+
+With Online play on, a server you entered from the Online tab that keeps verified runs ([running a server](../running-a-server.md))
+also shows two items on the **Online Main Menu** strip, before Options: **Challenges** and **Rankings**. They are the
+same trials, runs and boards as above, reached from the server you are on, with the key and the profile name the Online
+tab already made for it (the first use shows the same privacy notice).
+
+- **Challenges** lists that server's trials, the daily run first: the Time Trials screens above (Race this trial, Board
+  and ghosts). Back returns here, and so does Quit from a trial.
+- **Rankings** lists the same trials as a strip; picking one opens its board in the original's Rankings screen: the rank,
+  the name, the time and how the server checked the run (**verified** or **witnessed**), ten rows at a time with the
+  scroll bar for more, your own row in the menus' highlight colour. The line under the table says **"This server only,
+  not verified worldwide"**: a board is that server's own, and another server has its own. Back returns to the strip.
+- Quick Race's own Time Trials entry stays the launcher's verified-play list; the Online tab's server does not add one.
+
+With Online play off the Online tab is the original's and neither item exists.
+
 ### What verified and witnessed do not prove
 
 - **Verified** means: the server drove your recorded controls again on its own copy of the game and got the same run
@@ -707,8 +914,8 @@ game; how it works is in [Running ob-server, Trust model](../developing/ob-serve
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol (0.14 speaks version 5; 0.13 spoke 4); a game with
-  another one is refused with a message that says which side is older and needs the update.
+- All players need a release with the same online protocol (0.15 speaks version 6, 0.14 spoke 5, 0.13 spoke 4); a game
+  with another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
   the meeting server's relay, still encrypted end to end; with **Relay as a last resort** off they cannot join.
@@ -731,16 +938,36 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
   time. A score under the ceiling is taken as reported, which is what **score not checked** says. Play Drift with
   people you would trust with a time too.
 
+### A Drift event online has no computer rivals
+
+A **Drift** career event online counts like any other counted race, but it is ranked differently from the same event
+offline, and you should know before you count on it:
+
+- Offline, a Drift event is placed against the computer's rivals' drift scores (and on a downhill track against fixed
+  score targets). Online there are **only the people in the room**: no computer rival is loaded and nobody is "beaten"
+  that was not there.
+- The place is by score, highest first, among the human finishers that the server did not flag. The winning margin that
+  sets the reputation comes from the first two of those scores, as the offline event takes it from its first two.
+- So a score that wins offline can come second online, and a score that would lose offline can win online, because the
+  field is different. With two players, whoever scores more takes the event. Alone at the line you are first.
+- The game's own drift scoring is the same in both and runs on the game's 1/60 s step. As for every Drift race, the server
+  cannot check a score beyond a ceiling ([What is checked](#drift-online)): play counted Drift events with people you
+  would trust with a time too.
+
+A **Drag** career event is one run ranked by time, like the other timed events.
+
 ## What is not there yet (#616)
 
 - Outrun races online are not planned yet: #616.
-- Your career online, with your own car and progress in the shared free roam: #739.
-- Quick match: #738.
+- On the LAN tab's list (the games on your own network) every game asks for its join code, open or not. Quick match
+  and a chat panel on that list: #777.
+- Nothing counts for your career in a server's shared world or in a challenge: only a race the host of a room picked
+  with the **Career** entry can count ([Your career online](#your-career-online)).
 - More than eight players in a race: a race grid has eight slots. The shared world holds many more players than that
   (64 unless its operator sets another number, measured with 256: #793).
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
-  ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
-  not verified.
+  ones comes later (#616). The trials, the daily run, boards and ghosts of the server you entered are in the Online tab
+  ([Challenges and Rankings](#challenges-and-rankings-in-the-online-tab)). Free-roam runs are not verified.
 - No collisions between players, no spectating, no voice chat, no shared traffic outside a server's shared world
   and no PCP or IPv6 port opening: #616.
 
@@ -801,6 +1028,18 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
   `each_activity_is_tagged_hidden_in_shops_and_scenes_and_nobody_shows_in_the_own_race`,
   `a_jump_reaches_the_other_player_as_a_snap_never_a_glide` (loopback) and the #784 equivalence test, which also
   counts remote draws in the career race (zero) and in free roam. Shot: `online_tags` (in the resolution matrix).
+- Tuned cars (#791): `online_look.rs` turns the car the game builds for the player (`player_car`: the parts by slot and
+  the fitted performance parts) into a `CarLook` (`encode`; add-on parts and slots past the table are left out) and a
+  received look into a `Fit` (`fit_of`: parts the part table has for that car and slot, the stock part for the rest). `Net::set_look` sends
+  it (checked every 15 ticks, sent at most every 60) and `feed_look` hands the others' to `ob_presence`
+  (`Feed::Look`). `online_presence` builds each remote car with `Car::load_tuned` from the fit (`resolve_looks`,
+  `load_model`), keeps models by the car's name and a hash of the fit, and draws the previous model until the new one
+  has loaded (`settle`). Protocol: [the room protocol](../developing/room-protocol.md#tuned-cars-version-6-the-car_look-feature-bit-791).
+  Tests: `crates/ob-server/tests/look.rs`, `looks_are_capped_validated_and_fit_a_frame` (ob-net-proto fuzz),
+  the game's `a_look_reaches_the_other_players_feed_for_its_car_only` (loopback),
+  `an_unknown_or_add_on_part_falls_back_to_the_stock_part` and `the_car_built_from_a_look_is_the_car_built_locally`.
+  Shot and image check: `online_look` and `scripts/checks/online_look_shot.sh` (the same tuned car drawn from the wire,
+  from a local build and as a stock car; the first two must be the same picture).
 - Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
   `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
   `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,
