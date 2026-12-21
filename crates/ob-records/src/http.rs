@@ -2,8 +2,10 @@
 use crate::store::{Board, Store, Taken};
 use axum::Json;
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use crate::flood::{Flood, Verdict, out_message};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use ob_infinity::http::Http;
@@ -11,6 +13,7 @@ use ob_infinity::records::{Batch, MAX_EVENT_BYTES, MAX_EVENTS, MODES};
 use ob_infinity::token::Keyring;
 use serde_json::json;
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -27,6 +30,7 @@ pub struct App {
     /// This server's public address: what the tokens are for.
     url: String,
     buckets: Mutex<HashMap<String, (f64, Instant)>>,
+    flood: Arc<Flood>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -49,12 +53,19 @@ impl From<rusqlite::Error> for No {
 }
 
 impl App {
+    /// With the flood rule watching ([`crate::flood::Mode::Watch`]).
     pub fn new(store: Store, url: &str, identity: &str) -> Arc<App> {
+        App::with_flood(store, url, identity, Flood::new(Default::default()))
+    }
+
+    /// `flood`: the rule, shared with the meeting server.
+    pub fn with_flood(store: Store, url: &str, identity: &str, flood: Arc<Flood>) -> Arc<App> {
         Arc::new(App {
             store: Mutex::new(store),
             keys: Keyring::new(identity),
             url: url.trim().trim_end_matches('/').into(),
             buckets: Mutex::default(),
+            flood,
         })
     }
 
@@ -113,6 +124,7 @@ impl App {
             .route("/v1/boards/month", get(month))
             .route("/v1/boards/{mode}/{track}", get(board))
             .route("/v1/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
+            .layer(axum::middleware::from_fn_with_state(self.clone(), counted))
             .with_state(self)
     }
 }
@@ -126,8 +138,46 @@ pub fn serve(
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     rt.block_on(async {
         l.set_nonblocking(true)?;
-        axum::serve(tokio::net::TcpListener::from_std(l)?, app.router()).with_graceful_shutdown(stop).await
+        let service = app.router().into_make_service_with_connect_info::<SocketAddr>();
+        axum::serve(tokio::net::TcpListener::from_std(l)?, service).with_graceful_shutdown(stop).await
     })
+}
+
+/// The player's address: the connection's, or behind the operator's proxy on this machine, the last address its
+/// `X-Forwarded-For` names (the one the proxy itself saw). `None`: a local request that names none.
+fn address(peer: Option<SocketAddr>, h: &HeaderMap) -> Option<IpAddr> {
+    let peer = peer?.ip().to_canonical();
+    if !peer.is_loopback() {
+        return Some(peer);
+    }
+    let forwarded = h.get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+    let last = forwarded.rsplit(',').map(str::trim).find(|s| !s.is_empty());
+    let real = || h.get("x-real-ip").and_then(|v| v.to_str().ok()).map(str::trim);
+    last.or_else(real).and_then(|s| s.parse::<IpAddr>().ok()).map(|a| a.to_canonical())
+}
+
+/// The flood rule (`crate::flood`), for every request: counted against the player signed in, else the address.
+async fn counted(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
+    let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
+    let addr = address(peer, req.headers());
+    let path = req.uri().path();
+    let kind = match path {
+        "/v1/events" => "events",
+        "/v1/health" => "health",
+        "/v1/boards/month" => "month",
+        _ if path.starts_with("/v1/boards/") => "board",
+        _ if path.starts_with("/v1/players/") => "player",
+        _ => "other",
+    };
+    let name = app.who(req.headers()).ok();
+    match app.flood.request(name.as_deref(), addr, kind) {
+        Verdict::Pass => next.run(req).await,
+        Verdict::Refuse => ([(header::RETRY_AFTER, "1")], No(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED")).into_response(),
+        Verdict::Out { secs } => {
+            let body = json!({"error": {"code": "FLOODING", "message": out_message(secs), "retry_after": secs}});
+            (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, secs.to_string())], Json(body)).into_response()
+        }
+    }
 }
 
 /// The store's work, off the threads that serve connections.

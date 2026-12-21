@@ -350,12 +350,28 @@ pub struct Registration {
     pub conn: quinn::Connection,
 }
 
+/// The close code a meeting server ends a connection with when its operator's rule put the player out; the close
+/// reason holds the words for the player (why, and for how long).
+pub const CLOSED_BY_OPERATOR: u32 = 3;
+
+/// The operator's words, when the meeting server ended `conn` with [`CLOSED_BY_OPERATOR`].
+pub fn operator_words(conn: &quinn::Connection) -> Option<String> {
+    match conn.close_reason()? {
+        quinn::ConnectionError::ApplicationClosed(c) if c.error_code == quinn::VarInt::from_u32(CLOSED_BY_OPERATOR) => {
+            let words = String::from_utf8_lossy(&c.reason).chars().filter(|c| !c.is_control()).take(200).collect();
+            Some(words).filter(|w: &String| !w.is_empty())
+        }
+        _ => None,
+    }
+}
+
 async fn exchange(conn: &quinn::Connection, req: &Request, timeout: Duration) -> Result<Response, RvError> {
+    let fail = |e: &dyn std::fmt::Display| NetError::Connect(operator_words(conn).unwrap_or_else(|| e.to_string()));
     let io = async {
-        let (mut send, mut recv) = conn.open_bi().await.map_err(|e| NetError::Connect(e.to_string()))?;
-        send.write_all(&req.encode()).await.map_err(|e| NetError::Connect(e.to_string()))?;
-        send.finish().map_err(|e| NetError::Connect(e.to_string()))?;
-        recv.read_to_end(MAX_MESSAGE).await.map_err(|e| NetError::Connect(e.to_string()))
+        let (mut send, mut recv) = conn.open_bi().await.map_err(|e| fail(&e))?;
+        send.write_all(&req.encode()).await.map_err(|e| fail(&e))?;
+        send.finish().map_err(|e| fail(&e))?;
+        recv.read_to_end(MAX_MESSAGE).await.map_err(|e| fail(&e))
     };
     let bytes = match tokio::time::timeout(timeout, io).await {
         Ok(r) => r?,

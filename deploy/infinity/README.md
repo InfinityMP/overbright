@@ -8,6 +8,8 @@ How it works is in [docs/developing/infinity.md](../../docs/developing/infinity.
 2. **Identity Provider**: add the line of `identity-game.toml`. Until then friends see the id, `overbright`, not the name.
 3. **The server**: build `ob-records`, install it with `ob-records.service`, put a TLS proxy in front of
    `127.0.0.1:7300`, and open its meeting server's UDP port (27021) in the firewall. Back up with `ob-records backup`.
+   The proxy must pass the player's address in `X-Forwarded-For` for the flood rule (`--flood`, or
+   `OVERBRIGHT_FLOOD=off|watch|enforce`; `watch` when unset; docs/developing/infinity.md, "Flooding").
 4. **Privacy**: `privacy.md` is a draft for the network's privacy text. The owner approves it before records are kept.
 5. **A release** of this fork, made on GitHub by its tag (docs/developing/infinity.md, "Releases"), since the Launcher
    installs a published package with its size and SHA-256.

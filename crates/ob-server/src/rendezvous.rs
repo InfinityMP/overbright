@@ -282,6 +282,27 @@ impl Registry {
     }
 }
 
+/// What a [`RvGate`] says about one request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RvGateSays {
+    Pass,
+    /// Refuse this request (as rate limited).
+    Refuse,
+    /// The player is out: end the connection with these words.
+    Out(String),
+}
+
+/// An operator's rule outside the meeting server that sees every request (`ob-records`' flood rule): each request
+/// after the address is proven (QUIC's retry; for the relay, its cookie), and whether an address is out.
+pub trait RvGate: Send + Sync {
+    fn request(&self, ip: IpAddr, kind: &'static str) -> RvGateSays;
+    /// The words to end `ip`'s connections with while it is out.
+    fn out(&self, ip: IpAddr) -> Option<String>;
+}
+
+/// The close code of a connection ended by the [`RvGate`] (the client shows its words).
+const GATE_CLOSED: u32 = ob_net::rendezvous::CLOSED_BY_OPERATOR;
+
 /// How to start a meeting server.
 pub struct Rendezvous {
     pub bind: SocketAddr,
@@ -293,11 +314,13 @@ pub struct Rendezvous {
     /// Also forward the packets of players that cannot reach their host (on this server's port; `ob-server --relay`).
     /// `None`: no relay (the default).
     pub relay: Option<crate::relay::RelayConfig>,
+    /// `None`: no rule but the limits above (the default).
+    pub gate: Option<Arc<dyn RvGate>>,
 }
 
 impl Rendezvous {
     pub fn new(bind: SocketAddr) -> Self {
-        Self { bind, identity: None, config: RvConfig::default(), link: None, relay: None }
+        Self { bind, identity: None, config: RvConfig::default(), link: None, relay: None, gate: None }
     }
 
     pub fn start(self) -> Result<RendezvousHandle, crate::ServerError> {
@@ -310,6 +333,7 @@ impl Rendezvous {
             hosts: Mutex::default(),
             relay: Mutex::new(crate::relay::RelayState::new(self.relay.unwrap_or_default())),
             origin: std::time::Instant::now(),
+            gate: self.gate,
         });
         let relay_on = self.relay.is_some();
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -345,6 +369,7 @@ struct Shared {
     hosts: Mutex<HashMap<u64, quinn::Connection>>,
     relay: Mutex<crate::relay::RelayState>,
     origin: std::time::Instant,
+    gate: Option<Arc<dyn RvGate>>,
 }
 
 /// The relay's packets, from the socket layer into the rules (the registry is locked first, as everywhere).
@@ -352,6 +377,16 @@ struct RelayBridge(Arc<Shared>);
 
 impl ob_net::relay::RelayService for RelayBridge {
     fn handle(&self, from: SocketAddr, data: &[u8]) -> Vec<(SocketAddr, Vec<u8>)> {
+        if let Some(g) = &self.0.gate {
+            // Control messages from a proven address are requests; the forwarded game has its byte budget instead,
+            // and stops while its address is out.
+            let ip = from.ip().to_canonical();
+            let proven = self.0.relay.lock().unwrap_or_else(|e| e.into_inner()).is_proven_control(from, data);
+            let pass = if proven { g.request(ip, "relay") == RvGateSays::Pass } else { g.out(ip).is_none() };
+            if !pass {
+                return Vec::new();
+            }
+        }
         let now = self.0.now();
         let mut reg = self.0.reg();
         let mut relay = self.0.relay.lock().unwrap_or_else(|e| e.into_inner());
@@ -445,7 +480,21 @@ async fn serve(ep: quinn::Endpoint, sh: Arc<Shared>, cfg: RvConfig, mut stop: to
                     sh.reg().allow_connect(ip, now)
                 };
                 if !ok {
+                    if let Some(g) = &sh.gate {
+                        g.request(ip.to_canonical(), "refused connection");
+                    }
                     incoming.refuse();
+                    continue;
+                }
+                // A player who is out is told why, then let go (the connection limit above still holds for them).
+                if let Some(why) = sh.gate.as_ref().and_then(|g| g.out(ip.to_canonical())) {
+                    let timeout = cfg.request_timeout;
+                    tokio::spawn(async move {
+                        let Ok(connecting) = incoming.accept() else { return };
+                        if let Ok(Ok(conn)) = tokio::time::timeout(timeout, connecting).await {
+                            conn.close(GATE_CLOSED.into(), why.as_bytes());
+                        }
+                    });
                     continue;
                 }
                 open.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -487,7 +536,30 @@ async fn connection(incoming: quinn::Incoming, id: u64, sh: Arc<Shared>, cfg: Rv
             return;
         }
     };
-    let (reply, registered) = match Request::decode(&bytes) {
+    let request = Request::decode(&bytes);
+    if let Some(g) = &sh.gate {
+        let kind = match &request {
+            None => "malformed",
+            Some(Request::Lookup(_)) => "lookup",
+            Some(Request::Meet(_)) => "meet",
+            Some(Request::Register(_)) => "register",
+        };
+        match g.request(from.ip().to_canonical(), kind) {
+            RvGateSays::Pass => {}
+            RvGateSays::Refuse => {
+                let _ = send.write_all(&Response::Refused(Refusal::RateLimited).encode()).await;
+                let _ = send.finish();
+                let _ = tokio::time::timeout(Duration::from_millis(500), send.stopped()).await;
+                conn.close(0u32.into(), b"");
+                return;
+            }
+            RvGateSays::Out(why) => {
+                conn.close(GATE_CLOSED.into(), why.as_bytes());
+                return;
+            }
+        }
+    }
+    let (reply, registered) = match request {
         None => (Response::Refused(Refusal::Malformed), false),
         Some(Request::Lookup(room)) => {
             let now = sh.now();
@@ -557,6 +629,10 @@ async fn connection(incoming: quinn::Incoming, id: u64, sh: Arc<Shared>, cfg: Rv
         tokio::select! {
             _ = conn.closed() => break,
             _ = check.tick() => {
+                if let Some(why) = sh.gate.as_ref().and_then(|g| g.out(from.ip().to_canonical())) {
+                    conn.close(GATE_CLOSED.into(), why.as_bytes());
+                    break;
+                }
                 let now = sh.now();
                 let mut r = sh.reg();
                 r.expire(now);

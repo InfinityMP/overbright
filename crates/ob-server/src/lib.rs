@@ -55,6 +55,6 @@ pub use hub::{
 };
 pub use query::{QueryLimiter, QueryLimits, QueryState};
 pub use relay::{RelayConfig, RelayState, RelayStats};
-pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
+pub use rendezvous::{RvGate, RvGateSays, Registry, Rendezvous, RendezvousHandle, RvConfig};
 pub use trust::{CarRules, CarTable, Moderation, fingerprint_ok as trust_fingerprint_ok, parse_name_filter};
 pub use server::{RvStatus, Server, ServerError, ServerHandle};

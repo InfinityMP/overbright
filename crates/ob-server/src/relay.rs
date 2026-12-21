@@ -165,6 +165,16 @@ impl RelayState {
         Msg::Refused(why)
     }
 
+    /// Whether `data` is a control request (a channel's open, a host's hello) carrying `from`'s cookie: a request from
+    /// an address that is proven to be the sender's, which a rule outside may count against it.
+    pub fn is_proven_control(&self, from: SocketAddr, data: &[u8]) -> bool {
+        let from = canonical(from);
+        match Msg::decode(data) {
+            Some(Msg::Open { cookie, .. } | Msg::HostHello { cookie, .. }) => cookie == cookie_for(&self.key, from),
+            _ => false,
+        }
+    }
+
     /// Serves one datagram from `from`: the packets to send.
     pub fn handle(&mut self, reg: &mut Registry, from: SocketAddr, data: &[u8], now_us: u64) -> Out {
         let from = canonical(from);

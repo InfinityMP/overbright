@@ -86,6 +86,44 @@ from it, and the rankings are views over those. So a ranking can be changed late
   That is not proof against a changed game: Time Trials' verified runs ([ob-server](ob-server.md)) are, these are not.
 - No addresses are stored.
 
+### Flooding
+
+Infinity's rule for every game server (`crates/ob-records/src/flood.rs`). Every request a player makes comes out of one
+token bucket: HTTP requests, the meeting server's requests (and its refused connections), and the relay's control
+messages from an address its cookie proved. The bucket holds 300 and refills at 10 a second. A player signed in counts
+by name; anybody else by address, and an address a player was signed in from in the last 10 minutes counts as that
+player. The relayed game is not counted: each relay channel keeps its own byte budget.
+
+A player is flooding when the bucket has stayed empty for 30 s (a pause long enough to refill 10 starts the clock
+again). The episode ends when the bucket is back above 150. Normal play averages 1 or 2 requests a second, with bursts
+of 10 to 17 and about 70 in the second after connecting.
+
+`--flood MODE` or `OVERBRIGHT_FLOOD=MODE` (the flag wins):
+
+- `watch` (the default): log only, refuse nothing.
+- `enforce`: requests over the budget are refused (HTTP 429 `RATE_LIMITED`, the meeting server's `RateLimited`).
+  When the flooding is sustained the player is out: their meeting server connections end with the words of
+  `out_message` (why, and for how long; the game shows them), the relay stops forwarding for their addresses, and
+  requests are refused (HTTP 429 `FLOODING` with `message` and `Retry-After`) for 10 minutes on strike 1, an hour on
+  strike 2 and a day from strike 3 on (for staff to look at). Strikes count within a day and are kept in memory only.
+- `off`: nothing is counted.
+
+The log lines, one per episode:
+
+```
+flooding (watch only): would kick player=NAME address=IP seconds=30 calls=N rate=R/s busiest=KIND:N,KIND:N,KIND:N
+flooding: kicked player=NAME address=IP seconds=30 calls=N rate=R/s busiest=… strike=1 out=600s
+flooding ended: player=NAME address=IP seconds=S calls=N rate=R/s busiest=…
+```
+
+`player=-` is a player not signed in. `seconds`, `calls`, `rate` and `busiest` count from when the bucket ran empty.
+The kinds are `events`, `board`, `month`, `player`, `health` (HTTP), `lookup`, `meet`, `register`, `malformed`,
+`refused connection` (the meeting server) and `relay`.
+
+Behind the TLS proxy every HTTP request comes from `127.0.0.1`: the proxy must add the player's address to
+`X-Forwarded-For` (Caddy and nginx's usual `proxy_add_x_forwarded_for` do), and the last address there is the one
+counted. A local request that names none is counted only by its player's name.
+
 ### Looking after it
 
 ```

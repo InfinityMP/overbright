@@ -1,10 +1,11 @@
 //! `ob-records`: the server of docs/developing/infinity.md as a program.
+use ob_records::flood::{Flood, Mode};
 use ob_records::{App, store::Store};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 const USAGE: &str = "usage: ob-records --db FILE --url URL [--bind ADDR:PORT] [--identity URL]
-                  [--meeting ADDR:PORT [--meeting-identity FILE] [--relay]]
+                  [--meeting ADDR:PORT [--meeting-identity FILE] [--relay]] [--flood off|watch|enforce]
        ob-records export NAME --db FILE     everything kept of a player, as JSON
        ob-records delete NAME --db FILE     forget a player
        ob-records backup TO --db FILE       a copy of the database, also while the server runs
@@ -15,7 +16,9 @@ const USAGE: &str = "usage: ob-records --db FILE --url URL [--bind ADDR:PORT] [-
   --identity URL           the Identity Provider whose accounts play here (default: Infinity's)
   --meeting ADDR:PORT      also run the meeting server lobbies are found through, on this UDP port
   --meeting-identity FILE  keep its certificate in FILE (made if missing)
-  --relay                  the meeting server also relays for players who cannot reach their host directly";
+  --relay                  the meeting server also relays for players who cannot reach their host directly
+  --flood MODE             players who flood the server: watch (the default) logs them, enforce kicks them, off
+                           ignores them; also OVERBRIGHT_FLOOD=MODE (the flag wins)";
 
 fn fail(why: impl std::fmt::Display) -> ! {
     eprintln!("ob-records: {why}");
@@ -37,6 +40,7 @@ struct Args {
     meeting: Option<SocketAddr>,
     meeting_identity: Option<PathBuf>,
     relay: bool,
+    flood: Option<Mode>,
 }
 
 fn args() -> Args {
@@ -53,6 +57,7 @@ fn args() -> Args {
             "--meeting" => a.meeting = Some(val().parse().unwrap_or_else(|_| usage())),
             "--meeting-identity" => a.meeting_identity = Some(val().into()),
             "--relay" => a.relay = true,
+            "--flood" => a.flood = Some(val().parse().unwrap_or_else(|_| usage())),
             _ => usage(),
         }
     }
@@ -84,9 +89,20 @@ fn main() {
     if a.meeting.is_none() && (a.relay || a.meeting_identity.is_some()) {
         usage()
     }
+    let mode = match (a.flood, std::env::var("OVERBRIGHT_FLOOD")) {
+        (Some(m), _) => m,
+        (None, Ok(v)) => v.parse().unwrap_or_else(|_| fail(format!("OVERBRIGHT_FLOOD={v}: not off, watch or enforce"))),
+        (None, Err(_)) => Mode::default(),
+    };
+    let flood = Flood::new(mode);
+    flood.watch();
+    log::info!("flooding rule: {mode}");
     let meeting = a.meeting.map(|at| {
         let mut rv = ob_server::Rendezvous::new(at);
         rv.relay = a.relay.then(ob_server::RelayConfig::default);
+        if mode != Mode::Off {
+            rv.gate = Some(flood.clone());
+        }
         rv.identity =
             a.meeting_identity.map(|f| ob_net::ServerIdentity::load_or_create(&f).unwrap_or_else(|e| fail(e)));
         let h = rv.start().unwrap_or_else(|e| fail(format!("meeting server: {e}")));
@@ -94,7 +110,7 @@ fn main() {
         h
     });
     let identity = a.identity.unwrap_or_else(|| ob_infinity::IDENTITY.into());
-    let app = App::new(store, &url, &identity);
+    let app = App::with_flood(store, &url, &identity, flood);
     app.watch_keys(&identity);
     let bind = a.bind.unwrap_or(SocketAddr::from(([127, 0, 0, 1], 7300)));
     let l = std::net::TcpListener::bind(bind).unwrap_or_else(|e| fail(format!("{bind}: {e}")));

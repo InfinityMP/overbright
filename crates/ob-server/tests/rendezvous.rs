@@ -287,3 +287,45 @@ fn a_game_server_does_not_answer_the_meeting_protocol_and_a_meeting_server_no_ga
     h.stop();
     rv.stop();
 }
+
+/// A rule outside the meeting server (`ob-records`' flood rule) that puts everybody out when told to.
+#[derive(Default)]
+struct Toy {
+    out: std::sync::atomic::AtomicBool,
+    seen: std::sync::Mutex<Vec<&'static str>>,
+}
+
+impl ob_server::RvGate for Toy {
+    fn request(&self, _: IpAddr, kind: &'static str) -> ob_server::RvGateSays {
+        self.seen.lock().unwrap().push(kind);
+        match self.out(LO) {
+            Some(why) => ob_server::RvGateSays::Out(why),
+            None => ob_server::RvGateSays::Pass,
+        }
+    }
+    fn out(&self, _: IpAddr) -> Option<String> {
+        self.out.load(std::sync::atomic::Ordering::Relaxed).then(|| "Removed for flooding: back in 10 minutes.".into())
+    }
+}
+
+#[test]
+fn the_gate_counts_every_request_and_ends_the_connections_of_a_player_who_is_out() {
+    let toy = std::sync::Arc::new(Toy::default());
+    let mut r = Rendezvous::new(SocketAddr::new(LO, 0));
+    r.config = relaxed();
+    r.gate = Some(toy.clone());
+    let rv = r.start().unwrap();
+    let h = host(&[rv.local_addr()], None);
+    let (room, _) = registered(&h);
+    assert!(look(rv.local_addr(), room).unwrap().is_some());
+    assert_eq!(*toy.seen.lock().unwrap(), ["register", "lookup"]);
+    toy.out.store(true, std::sync::atomic::Ordering::Relaxed);
+    // The host's registration ends; a lookup is ended with the words.
+    let end = Instant::now() + Duration::from_secs(5);
+    while matches!(h.rendezvous_status(), RvStatus::Registered { .. }) && rv.registrations() > 0 {
+        assert!(Instant::now() < end, "the host stays registered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let e = look(rv.local_addr(), room).unwrap_err().to_string();
+    assert!(e.contains("Removed for flooding"), "{e}");
+}

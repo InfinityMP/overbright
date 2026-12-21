@@ -11,6 +11,8 @@ Group=overbright
 ExecStart=/usr/local/bin/ob-records --db /var/lib/overbright/records.db --url https://overbright.infinitymp.dev \
     --bind 127.0.0.1:7300 --meeting 0.0.0.0:27021 --meeting-identity /var/lib/overbright/meeting.id --relay
 Environment=RUST_LOG=info
+# Players who flood the server: watch logs them, enforce kicks them, off ignores them (docs/developing/infinity.md).
+Environment=OVERBRIGHT_FLOOD=watch
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
