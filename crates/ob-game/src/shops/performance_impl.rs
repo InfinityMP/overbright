@@ -22,7 +22,7 @@ impl Game {
     /// UI_ChoosePerformanceCategory (screen 0x559C40 → 0x556C90; options
     /// 0x530500, each added by 0x530410): locked until one of its levels
     /// unlocks.
-    pub(crate) fn perf_category_menu(&self, selected: usize) -> Mode {
+    pub fn perf_category_menu(&self, selected: usize) -> Mode {
         let mut options: Vec<screens::IconOption> = ob_assets::performance::CATEGORIES
             .iter()
             .map(|&(category, icon, label)| {
@@ -77,7 +77,7 @@ impl Game {
         if self.shop.visit == Some(MEGALOW) { 3 } else { 4 }
     }
 
-    pub(crate) fn perf_package_menu(&self, selected: usize) -> Mode {
+    pub fn perf_package_menu(&self, selected: usize) -> Mode {
         const ROWS: [u32; 4] = [0xFB71_7AA7, 0xFB71_7AA8, 0xFB71_7AA9, 0xFB71_7AAA];
         const PRICES: [u32; 4] = [0x2AF3_1879, 0x2AF3_187A, 0x2AF3_187B, 0x2AF3_187C];
         const ICONS: [u32; 4] = [0x8C69_E4B6, 0x8C69_E4B7, 0x8C69_E4B8, 0x8C69_E4B9];
@@ -238,7 +238,7 @@ impl Game {
     }
 
     /// The performance parts fitted to the career car.
-    pub(crate) fn perf_fitted(&self) -> std::collections::BTreeSet<u8> {
+    pub fn perf_fitted(&self) -> std::collections::BTreeSet<u8> {
         self.profile.as_ref().map(|p| p.perf.clone()).unwrap_or_default()
     }
 
@@ -252,13 +252,13 @@ impl Game {
 
     /// The dyno results' bars (0x5103D0): the shops' ratings of the car as
     /// fitted.
-    pub(crate) fn dyno_ratings(&self) -> [f32; 3] {
+    pub fn dyno_ratings(&self) -> [f32; 3] {
         let r = self.perf_ratings(&self.perf_fitted());
         [r.acceleration, r.top_speed, r.handling]
     }
 
     /// The shops' three ratings for the career car with these parts.
-    pub(crate) fn perf_ratings(&self, fitted: &std::collections::BTreeSet<u8>) -> ob_assets::performance::Ratings {
+    pub fn perf_ratings(&self, fitted: &std::collections::BTreeSet<u8>) -> ob_assets::performance::Ratings {
         self.perf_record(fitted).map(|r| ob_assets::performance::ratings(&r, &self.game_data.career.stat_ranges)).unwrap_or_default()
     }
 
@@ -291,7 +291,7 @@ impl Game {
     /// its level is unlocked in the shop (0x52A0A0 with 0x50F0D0's flags
     /// 6: 0x5155A0); the peaks of the car as it is (a copy, 0x413440) and
     /// with the highlighted part fitted (0x5213E0).
-    pub(crate) fn perf_parts_list(&self, selected: usize) -> screens::PerfParts {
+    pub fn perf_parts_list(&self, selected: usize) -> screens::PerfParts {
         let category = self.shop.perf_category;
         let fitted = self.perf_fitted();
         let owned = |id: u8| self.profile.as_ref().is_some_and(|p| p.perf_owned.contains(&id));
@@ -346,7 +346,7 @@ impl Game {
     /// bank is short (0xD1AC60BE); a bought one asks to fit it
     /// (0xF5AC2B2A / 0xF1BD1A8A). "Worse" (0x521C20): the first fitted
     /// part it stands in for is of a higher package level.
-    pub(crate) fn perf_part_accept(&mut self) -> Mode {
+    pub fn perf_part_accept(&mut self) -> Mode {
         let menu = std::mem::replace(&mut self.mode, Mode::Explore);
         let Some(row) = self.shop.perf_parts.as_ref().and_then(|l| l.row()).cloned() else { return menu };
         let worse = self.perf_worse(row.id);
@@ -481,7 +481,7 @@ impl Game {
     // prov: inferred game.brand_select
     /// [`options::BrandSelect`]. **Inferred**: a package without any
     /// branded part buys at once too.
-    pub(crate) fn brand_select(&self, pending: PerfPending, now: f32) -> Option<options::BrandSelect> {
+    pub fn brand_select(&self, pending: PerfPending, now: f32) -> Option<options::BrandSelect> {
         let packages = &self.game_data.career.packages;
         let (parts, single): (Vec<&ob_assets::performance::PerfPart>, bool) = match pending {
             PerfPending::Part(id, true) => {
@@ -503,7 +503,7 @@ impl Game {
     /// Individual Parts and the parts list's first row; Wine, a part and a
     /// package); else straight from the question, the screen kept as it
     /// was (Wine: the bought unbranded part's row stays highlighted).
-    pub(crate) fn perf_confirm(&mut self, pending: PerfPending, from_brand: bool) -> Mode {
+    pub fn perf_confirm(&mut self, pending: PerfPending, from_brand: bool) -> Mode {
         let packages = self.game_data.career.packages.clone();
         let category = self.shop.perf_category;
         let price = match pending {

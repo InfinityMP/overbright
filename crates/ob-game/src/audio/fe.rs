@@ -117,8 +117,10 @@ impl Game {
         if self.platform.mouse_state.mute {
             return;
         }
-        #[cfg(test)]
-        self.dev.fe_played.push(id);
+        #[cfg(any(test, feature = "test-hooks"))]
+        if crate::dev_hooks::unit_tests() {
+            self.dev.fe_played.push(id);
+        }
         if debug_env().audio_debug {
             eprintln!("audio: FE sound {id}");
         }
@@ -147,7 +149,7 @@ impl Game {
     /// screens whose handler is traced (`audio::fe_rules`, sound round 7):
     /// `Some(None)` when it plays nothing, `None` for the screens still
     /// on the control-kind rule.
-    pub(crate) fn native_menu_sound(&self, key: Key) -> Option<Option<u8>> {
+    pub fn native_menu_sound(&self, key: Key) -> Option<Option<u8>> {
         use ob_audio::audio::fe_rules as r;
         let Mode::Menu(menu) = &self.mode else { return None };
         let now = self.now();

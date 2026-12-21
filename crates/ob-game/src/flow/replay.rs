@@ -4,7 +4,7 @@ impl Game {
     /// The race is over: on to `next`, keeping the race for its replay
     /// (without a recording, its rivals' cars alone, for a Restart or the
     /// Next Race that races the field again: `keep_raced_rivals`).
-    pub(crate) fn keep_replay(&mut self, next: Mode) {
+    pub fn keep_replay(&mut self, next: Mode) {
         if let Mode::Race(race) = std::mem::replace(&mut self.mode, next) {
             if race.replay.recording.is_some() {
                 self.sim.replay = Some(race);

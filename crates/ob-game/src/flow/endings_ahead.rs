@@ -11,7 +11,7 @@ use crate::*;
 
 /// What the ending's load reads, for each of the four scenes.
 #[derive(Default)]
-pub(crate) struct Endings {
+pub struct Endings {
     pub(crate) table: Option<ob_sim::shop_scene::IntroTable>,
     pub(crate) cameras: Option<Vec<ob_formats::formats::camera_data::CameraGroup>>,
     /// By the scene's number (1..=4): the scene and its characters

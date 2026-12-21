@@ -13,9 +13,9 @@ pub(crate) type RaceResult = ob_menus::frontend::career::RaceOutcome;
 /// UI_PostRaceReward's values (0x4A4240): reputation (the event's purse,
 /// 0x532E60) and bank (the winning-margin bonus, 0x5330E0).
 #[derive(Clone)]
-pub(crate) struct Reward {
-    pub(crate) reputation: u32,
-    pub(crate) bank: u32,
-    pub(crate) name: String,
-    pub(crate) opened: f32,
+pub struct Reward {
+    pub reputation: u32,
+    pub bank: u32,
+    pub name: String,
+    pub opened: f32,
 }

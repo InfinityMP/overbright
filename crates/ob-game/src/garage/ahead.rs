@@ -14,7 +14,7 @@
 use crate::*;
 
 /// The scene being made, and what it is made for.
-pub(crate) struct GarageAhead {
+pub struct GarageAhead {
     platform: String,
     car: GarageCarKey,
     job: std::thread::JoinHandle<Option<(GarageScene, Car)>>,
@@ -23,7 +23,7 @@ pub(crate) struct GarageAhead {
 impl GarageAhead {
     /// The scene is made (or its making ended).
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn is_done(&self) -> bool {
+    pub fn is_done(&self) -> bool {
         self.job.is_finished()
     }
 }

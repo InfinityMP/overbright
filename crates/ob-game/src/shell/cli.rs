@@ -171,60 +171,60 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
 /// `enabled.txt`), skips the boot screens and menus, lets go of the loaded
 /// career save (nothing is saved), and ends when the race ends or on Esc.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct MapTest {
+pub struct MapTest {
     /// The mod's folder under `<data>/maps` (with `--map-file`: the name
     /// the run knows the file's mod by, `store::folder_of_file`).
-    pub(crate) folder: String,
+    pub folder: String,
     /// `--map-file`: the mod is read from this file instead of the folder
     /// (the editor's run copy of unsaved changes).
-    pub(crate) file: Option<std::path::PathBuf>,
+    pub file: Option<std::path::PathBuf>,
     /// The custom race to race, straight onto its grid.
-    pub(crate) race: Option<String>,
+    pub race: Option<String>,
     /// Free roam from this spot (world x, y, z; heading in degrees around
     /// +z from +x, the map mod format's convention).
-    pub(crate) at: Option<(Vec3, f32)>,
+    pub at: Option<(Vec3, f32)>,
     /// Where the run's result line is written.
-    pub(crate) result: Option<std::path::PathBuf>,
+    pub result: Option<std::path::PathBuf>,
     /// `--simulate` (with `--map-race`) or `--simulate-world` (with
     /// `--map-at`): the run headless, streamed (`enh::sim_stream`).
-    pub(crate) simulate: Option<crate::enh::sim_stream::SimRun>,
+    pub simulate: Option<crate::enh::sim_stream::SimRun>,
     /// `--looks-live <folder>`: Studio Looks' live textures, the mod's
     /// `<folder>/world` and `<folder>/car`, before every other pack and
     /// watched whatever Reload Packs When Changed says
     /// (docs/modding/studio-looks.md). A test run's only.
-    pub(crate) looks: Option<std::path::PathBuf>,
+    pub looks: Option<std::path::PathBuf>,
     /// `--studio-link <folder>`: Studio's link to this window run
     /// (`tools::map::link`): it takes commands (apply the mod again, start
     /// over) between frames and says it is alive. A window test run's only.
-    pub(crate) link: Option<std::path::PathBuf>,
+    pub link: Option<std::path::PathBuf>,
     /// `--map-car <name>`: the car of the run (else the save's or the first
     /// Quick Race car).
-    pub(crate) car: Option<String>,
+    pub car: Option<String>,
     /// The player's car as the run being replayed raced it (its header's `garage=`): started in place of the profile's.
-    pub(crate) garage: Option<ob_map::tools::map::sim::portable::Garage>,
+    pub garage: Option<ob_map::tools::map::sim::portable::Garage>,
     /// `--map-clock <seconds>`: the world clock the run starts at (sets the
     /// time of day and the weather as the game's cycle has them then).
-    pub(crate) clock: Option<f32>,
+    pub clock: Option<f32>,
     /// `--map-mem-cap <MiB>`: the run stops itself (and says so over the link) when its resident memory passes this
     /// (Linux; elsewhere not measured). Studio starts its runs with one.
-    pub(crate) mem_cap: Option<u64>,
+    pub mem_cap: Option<u64>,
     /// `--record <file>`: the window run writes its run file there as it is driven (`enh::sim_stream`).
-    pub(crate) record: Option<std::path::PathBuf>,
+    pub record: Option<std::path::PathBuf>,
     /// `--ghost <file>`: a recorded run shown as a see-through car in the window run (`enh::ghost`); off unless asked.
-    pub(crate) ghost: Option<std::path::PathBuf>,
+    pub ghost: Option<std::path::PathBuf>,
     /// `--run-channels drive,hash`: the run file's opt-in channels (a simulation's or a recording's).
-    pub(crate) channels: ob_world::stream::Channels,
+    pub channels: ob_world::stream::Channels,
     /// `--telemetry <port>`: each tick's channels as a JSON line over UDP to this machine's port (a local address
     /// only; off unless asked, and the run is the same with it on).
-    pub(crate) telemetry: Option<std::net::SocketAddr>,
+    pub telemetry: Option<std::net::SocketAddr>,
     /// `--replay <file>`: a recorded run's inputs drive the player's car (`enh::replay`); off unless asked.
-    pub(crate) replay: Option<std::path::PathBuf>,
+    pub replay: Option<std::path::PathBuf>,
     /// `--replay-fps <n>`: the replay headless at `n` frames a second, its run file written to `--stream <file>`.
-    pub(crate) replay_fps: Option<f32>,
+    pub replay_fps: Option<f32>,
     /// `--take-over <tick>`: the window's run from that tick of the replayed run, the player driving from there.
-    pub(crate) take_over: Option<u64>,
+    pub take_over: Option<u64>,
     /// The headless replay's run file (`--stream`).
-    pub(crate) replay_stream: Option<String>,
+    pub replay_stream: Option<String>,
 }
 
 impl MapTest {

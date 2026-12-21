@@ -12,7 +12,7 @@
 # ck_private_file REL    a private-set file's path ($OB_PRIVATE, else this checkout), or nothing and status 1.
 # ck_private_here REPO   true when that tree's build holds the private set: the rule of build.rs's `ob_private`
 #                ($OB_PRIVATE names a folder, or REPO/tests/fixtures/native_saves exists). A step that skips
-#                for lack of the set (crates/ob-game/src/dev/private.rs, exit status 3) is then a failure, not a skip.
+#                for lack of the set (crates/ob-game-dev/src/dev/private.rs, exit status 3) is then a failure, not a skip.
 # ck_data_tests LOG REPO  the data-test rule on a cargo test log (below).
 # ck_fast_open NAME NEED_MB   a RAM-backed folder for a run's short-lived outputs (scratch data folders, the game's asset cache,
 #                a Wine prefix: never results, logs or build outputs). Off unless CK_FAST_TMP names a folder on a RAM

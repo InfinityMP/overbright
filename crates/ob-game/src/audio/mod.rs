@@ -25,11 +25,11 @@ pub(crate) struct ImpactLive {
 
 /// The output stream, the FE banks, and the engine entry whose recording
 /// is loaded.
-pub(crate) struct Audio {
-    pub(crate) mixer: Mixer,
+pub struct Audio {
+    pub mixer: Mixer,
     /// SFXObj_Speech's fields f0 / f1 (+4 / +8, 0x4751A0): a line plays
     /// in the front end / in game.
-    pub(crate) speech_fields: [i32; 2],
+    pub speech_fields: [i32; 2],
     /// The FE sound banks' events (`fe::FeEvents`).
     pub(crate) fe: ob_audio::audio::fe::FeEvents,
     /// SFXObj_FEHUD's slots this frame (mix map section 0, class 6;
@@ -39,18 +39,18 @@ pub(crate) struct Audio {
     /// `stitch::CommonStitches`).
     pub(crate) part_stitches: ob_audio::audio::stitch::CommonStitches,
     /// The engine entry, its volume chain and the accel GIN's minimum rpm.
-    pub(crate) engine: Option<(usize, ob_audio::audio::hybrid::HybridMotor, f32)>,
+    pub engine: Option<(usize, ob_audio::audio::hybrid::HybridMotor, f32)>,
     /// The recordings a mod pack assigns to the driven car (accel, decel; none: the entry's own), loaded with
     /// [`Self::engine`] (`ob_assets::engine_sounds`).
-    pub(crate) engine_assigned: Option<(String, Option<String>)>,
+    pub engine_assigned: Option<(String, Option<String>)>,
     /// The own-music opt-in and the play mode last handed to the streams (`enh.own_music`, `stream_sounds`).
     pub(crate) own_music: Option<(bool, bool)>,
     /// This retained car context has used scripted audio (not the current gate).
-    pub(crate) scripted_engine: bool,
-    pub(crate) scripted_pattern: ob_audio::audio::scripted::Pattern,
+    pub scripted_engine: bool,
+    pub scripted_pattern: ob_audio::audio::scripted::Pattern,
     /// The race rivals' sound contexts' patterns (index = rival), scripted
     /// during a race start scene (0x47C490).
-    pub(crate) ai_patterns: Vec<ob_audio::audio::scripted::Pattern>,
+    pub ai_patterns: Vec<ob_audio::audio::scripted::Pattern>,
     collision: Option<ob_audio::audio::collision::CollisionSounds>,
     /// Impacts waiting for their collision object's first mix pass (their
     /// start volume is the mix's level of their kind at their point; see
@@ -65,18 +65,18 @@ pub(crate) struct Audio {
     /// The collision manager's playing objects (`collision::Pool`).
     impact_pool: ob_audio::audio::collision::Pool,
     /// The player car's nitrous and shift sounds.
-    pub(crate) car_sfx: ob_audio::audio::carfx::PlayerSfx,
+    pub car_sfx: ob_audio::audio::carfx::PlayerSfx,
     /// The mix map (0x486920: the file index it was loaded for), the
     /// player's Physics view slew, and this frame's player slots.
     mix: Option<(usize, ob_audio::audio::mixmap::Mix)>,
     /// The race kind whose mix map failed to load (`load_mix`).
     mix_failed: ob_core::failed_load::FailedLoads<usize>,
     mix_slew: i32,
-    pub(crate) levels: ob_audio::audio::mixmap::Levels,
+    pub levels: ob_audio::audio::mixmap::Levels,
     /// Section 0's EA Trax and score levels this frame (the music
     /// object's +0xCC and SFXObj_Ambience +0xD0, vtable +0x38(slot)):
     /// [EA Trax slot 0, slot 1, score slot 0, slot 1].
-    pub(crate) music_levels: Option<[i32; 4]>,
+    pub music_levels: Option<[i32; 4]>,
     /// The music's state last given to the support file
     /// (`stream_sounds`): volumes' bits, context, mix levels, song, score event.
     pub(crate) music_state: Option<MusicState>,
@@ -100,14 +100,14 @@ pub(crate) struct Audio {
     /// camera that started this frame (0x5A0117 → 0x486130).
     pub(crate) soundfx: SoundFxGate,
     /// The player's road noise, wind and bottom-out; the other cars.
-    pub(crate) env: ob_audio::audio::roadwind::EnvSfx,
-    pub(crate) others: ob_audio::audio::traffic::OtherCars,
+    pub env: ob_audio::audio::roadwind::EnvSfx,
+    pub others: ob_audio::audio::traffic::OtherCars,
     /// The collision objects' FX_Scrape (`audio::scrape`).
     pub(crate) scrapes: ob_audio::audio::scrape::Scrapes,
     /// CARSFX_Hydraulics (the player's car object 8).
     hydraulics: ob_audio::audio::hydraulics::HydraulicsSfx,
     /// CARSFX_DriveBy's zone whooshes (`audio::driveby`).
-    pub(crate) driveby: ob_audio::audio::driveby::DriveBy,
+    pub driveby: ob_audio::audio::driveby::DriveBy,
     /// The minimap GPS text element's +0x35 (0x4C8410): the GPS was in
     /// state 3 (found) at its last update.
     gps_found: bool,
@@ -121,10 +121,10 @@ pub(crate) struct Audio {
     /// from the opening), and whether it played.
     dialog_ready: Option<(f32, Option<f32>, bool)>,
     /// SDATA/sdat.viv's speech and EA Trax music (`audio::streams`).
-    pub(crate) streams: ob_audio::audio::streams::Streams,
+    pub streams: ob_audio::audio::streams::Streams,
     /// SFXObj_Reverb / SFXCTL_Tunnel's reverb levels (`audio::reverb`)
     /// and the preset whose graph the mixer holds (None outside a drive).
-    pub(crate) reverb: ob_audio::audio::reverb::ReverbCtl,
+    pub reverb: ob_audio::audio::reverb::ReverbCtl,
     reverb_loaded: Option<usize>,
     /// The rate the loaded FX graph was built for.
     fx_rate: u32,
@@ -140,11 +140,11 @@ pub(crate) struct Audio {
     /// The audio's tick clock ([`Game::audio_tick_begin`]): mixer frames
     /// in all ticks so far, those of the tick running, and the part of a
     /// frame left over ([`ob_core::frame_clock::UNITS`] × frames).
-    pub(crate) tick_frames: (u64, usize, i64),
+    pub tick_frames: (u64, usize, i64),
     /// `Game::step` runs this tick: its `audio_frame` posts the tick's
     /// sounds after the update (a headless capture's own pass in `update`
     /// stands aside then).
-    pub(crate) stepping: bool,
+    pub stepping: bool,
     /// The sound's own generator under a verified session's rules ([`Game::sound_rng`]; made at its first draw,
     /// never with the rules off).
     pub(crate) session_rng: Option<ob_core::game_rng::GameRng>,
@@ -183,8 +183,10 @@ impl Game {
     /// same list, [`Game::audio_sounds`], at the update's end.)
     pub(crate) fn audio_frame(&mut self, dt: f32) {
         self.audio_sounds(dt);
-        #[cfg(test)]
-        self.dev.fe_heard.push(self.dev.fe_played.len());
+        #[cfg(any(test, feature = "test-hooks"))]
+        if crate::dev_hooks::unit_tests() {
+            self.dev.fe_heard.push(self.dev.fe_played.len());
+        }
         // A headless capture renders the tick's frames now, after its
         // sounds (`dev_hooks`).
         dev_hooks::audio_tick_end(self);
@@ -195,7 +197,7 @@ impl Game {
 
     /// The tick's sounds ([`Game::audio_frame`]'s list; a headless
     /// capture driven by `update` alone runs it too).
-    pub(crate) fn audio_sounds(&mut self, dt: f32) {
+    pub fn audio_sounds(&mut self, dt: f32) {
         self.speech_start();
         // The audio objects' Rand_Int / Rand_Float (turbo, stitch layers,
         // stereo, horns, bottom-out; EA Trax's pick) draw on the game's
@@ -249,12 +251,12 @@ impl Game {
     /// The mixer frames of the tick running ([`Game::audio_tick_begin`]; a
     /// headless capture renders them).
     #[cfg_attr(not(feature = "dev-harness"), allow(dead_code))]
-    pub(crate) fn audio_tick_frames(&self) -> usize {
+    pub fn audio_tick_frames(&self) -> usize {
         self.audio.as_ref().map_or(0, |a| a.tick_frames.1)
     }
 
     /// The game's sounds on `mixer` (the device's, or an offline one).
-    pub(crate) fn new_audio(&self, mixer: Mixer) -> Audio {
+    pub fn new_audio(&self, mixer: Mixer) -> Audio {
         let mut streams = ob_audio::audio::streams::Streams::new(&self.game_data.root);
         // An offline mix (the harness's captures) decodes the lines inline,
         // so a line plays from the tick that asked for it.

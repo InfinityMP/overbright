@@ -4,7 +4,7 @@ impl Game {
     /// The particle effects while driving (frozen under a pause, as the
     /// game's 0x492E10 runs in the world update).
     /// `settings`: the tick's (`Pacing::tick_settings`, docs/developing/frame-settings.md).
-    pub(crate) fn particle_effects(&mut self, dt: f32, settings: &crate::sim::TickSettings) {
+    pub fn particle_effects(&mut self, dt: f32, settings: &crate::sim::TickSettings) {
         let (Some(d), Some(v)) = (self.sim.drive.as_mut(), self.sim.view.as_mut()) else { return };
         let mut cars = vec![Some((&d.car, &d.state))];
         match &self.mode {

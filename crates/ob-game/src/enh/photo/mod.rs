@@ -15,7 +15,7 @@ mod capture;
 mod ui;
 
 /// Photo mode's state (`Game::photo`).
-pub(crate) struct Photo {
+pub struct Photo {
     pub rig: Rig,
     pub look: Look,
     /// The settings strip's selected row.
@@ -55,13 +55,13 @@ impl Swapped {
 }
 
 /// The car's centre the rig turns about.
-pub(crate) fn car_centre(d: &Drive) -> Vec3 {
+pub fn car_centre(d: &Drive) -> Vec3 {
     d.state.position + d.state.orientation * Vec3::new(0.0, 0.0, 0.5)
 }
 
 impl Game {
     /// The pause menu's "Photo Mode": the rig from the game's camera.
-    pub(crate) fn photo_open(&mut self) {
+    pub fn photo_open(&mut self) {
         let Some(d) = self.sim.drive.as_ref() else { return };
         let aspect = self.platform.window.as_ref().map_or(4.0 / 3.0, |w| w.config.width as f32 / w.config.height.max(1) as f32);
         let rig = Rig::from_camera(&d.camera, car_centre(d), aspect);
@@ -95,7 +95,7 @@ impl Game {
 
     /// A key while photo mode is up (pressed; the held ones are read by
     /// [`Game::photo_tick`]).
-    pub(crate) fn photo_key(&mut self, code: KeyCode) -> Result<()> {
+    pub fn photo_key(&mut self, code: KeyCode) -> Result<()> {
         let Some(p) = self.photo.as_mut() else { return Ok(()) };
         let row = Row::ALL[p.selected];
         match code {
@@ -197,7 +197,7 @@ impl Game {
     /// The camera photo mode draws from: the rig held by the radius and
     /// the world's collision.
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn photo_camera(&self) -> Option<ob_render::render::Camera> {
+    pub fn photo_camera(&self) -> Option<ob_render::render::Camera> {
         self.photo_camera_with(None)
     }
 

@@ -23,9 +23,11 @@ export NFSU2_ROOT="/path/to/Need for Speed Underground 2"
 cargo test --release --features dev-harness
 ```
 
-The game binary's tests and the integration tests that use the harness's
-library aids (`required-features` in Cargo.toml) need the `dev-harness`
-feature; without it `cargo test` runs the library's tests only.
+The game's tests (the crate `ob-game-dev`, with the developer harness) and the
+integration tests that use the harness's library aids (`required-features` in
+Cargo.toml) need the `dev-harness` feature; without it `cargo test` runs the
+library's tests only. On their own: `cargo test --release -p ob-game-dev
+--features dev-harness`.
 
 Without the game, the summary line of each test binary counts the data tests
 as `ignored`, and each one is listed with the reason:
@@ -259,7 +261,7 @@ so there every private test is ignored with its reason. A test never `include_by
 or `include_str!` a private file: the public tree would not compile.
 
 The developer harness reads the maintainer's saves the same way at run time
-(`crates/ob-game/src/dev/private.rs`: `$OB_PRIVATE`, else the repository). A step
+(`crates/ob-game-dev/src/dev/private.rs`: `$OB_PRIVATE`, else the repository). A step
 that needs one and does not find it prints
 `SKIP: <step>: needs the maintainer's private set (OB_PRIVATE)`: the
 selftest's resumes of the original's own saves are skipped and the selftest

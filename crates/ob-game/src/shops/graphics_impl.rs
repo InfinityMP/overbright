@@ -5,7 +5,7 @@ impl Game {
     /// slot's own when None), in it on `selected` when given. A slot's
     /// paints are those of its finish (0x5449D0 with the finish as the
     /// brand) that the shop lists (stock, owned or unlocked).
-    pub(crate) fn paint_shop(&self, slot: usize, finish: Option<u32>, selected: Option<usize>) -> Mode {
+    pub fn paint_shop(&self, slot: usize, finish: Option<u32>, selected: Option<usize>) -> Mode {
         self.paint_shop_in(None, slot, finish, selected)
     }
 
@@ -70,7 +70,7 @@ impl Game {
 
     /// The graphics shop's Total Cost in a career: the setup's cost
     /// (0x521540); none outside one.
-    pub(crate) fn graphics_total(&self) -> Option<i32> {
+    pub fn graphics_total(&self) -> Option<i32> {
         // Shown only in a career (0x850078 = 1 at 0x546E92 / 0x5484AD /
         // 0x54FB17): main-menu Customize hides it (0x545470).
         if self.profile.as_ref()?.scratch {
@@ -80,7 +80,7 @@ impl Game {
     }
 
     /// The career car's part in a slot by hash.
-    pub(crate) fn car_part(&self, slot: u8, hash: u32) -> Option<&ob_formats::formats::part_data::Part> {
+    pub fn car_part(&self, slot: u8, hash: u32) -> Option<&ob_formats::formats::part_data::Part> {
         let car = &self.profile.as_ref()?.car;
         self.game_data.parts.find(car, slot as usize, Some(hash), None)
     }
@@ -91,12 +91,12 @@ impl Game {
         self.car_part(slot, hash).map_or(0, |p| self.game_data.career.costs.price(self.game_data.parts.category(slot as usize, p), p.level))
     }
 
-    pub(crate) fn part_attr(&self, slot: u8, hash: u32, key: u32) -> Option<u32> {
+    pub fn part_attr(&self, slot: u8, hash: u32, key: u32) -> Option<u32> {
         self.car_part(slot, hash).and_then(|p| self.game_data.parts.attribute(p, key))
     }
 
     /// A unique vinyl: NUMCOLOURS 0x40 (0x50EE90).
-    pub(crate) fn unique_vinyl(&self, hash: u32) -> bool {
+    pub fn unique_vinyl(&self, hash: u32) -> bool {
         self.part_attr(0x40, hash, graphics::NUMCOLOURS) == Some(graphics::UNIQUE_COLOURS)
     }
 
@@ -115,18 +115,18 @@ impl Game {
     }
 
     /// A unique vinyl on the car (0x50EF10).
-    pub(crate) fn fitted_unique(&self) -> bool {
+    pub fn fitted_unique(&self) -> bool {
         graphics::VINYL_LAYERS.iter().any(|&l| self.fitted(l).is_some_and(|h| self.unique_vinyl(h)))
     }
 
     /// A unique vinyl in the setup (0x521590).
-    pub(crate) fn setup_unique(&self) -> bool {
+    pub fn setup_unique(&self) -> bool {
         self.shop.setup.items.iter().any(|&(s, h)| (0x40..=0x43).contains(&s) && h != 0 && self.unique_vinyl(h))
     }
 
     /// Whether the layer has a vinyl to change or remove (0x563110: one
     /// fitted the setup does not touch, or one in the setup).
-    pub(crate) fn layer_has_vinyl(&self, layer: u8) -> bool {
+    pub fn layer_has_vinyl(&self, layer: u8) -> bool {
         match self.shop.setup.get(layer) {
             Some(h) => h != 0,
             None => self.fitted(layer).is_some(),
@@ -175,7 +175,7 @@ impl Game {
     /// unlock-all byte 0x838464 (game mode 8's 0x534120 not ported). The
     /// list opens on the slot's decal when listed (0x51F7B0), else on No
     /// Decal.
-    pub(crate) fn decal_list(&self, slot: u8) -> Vec<&ob_formats::formats::part_data::Part> {
+    pub fn decal_list(&self, slot: u8) -> Vec<&ob_formats::formats::part_data::Part> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         if !(0x61..0x99).contains(&slot) {
             return self.slot_parts(slot, false);
@@ -205,7 +205,7 @@ impl Game {
     /// UI_ChoosePaintCategory (0x548210): Paint, Vinyls, Decals (in a
     /// career locked while no decal is open, 0x529F10), then "Purchase
     /// Setup" in a career, else "Install Setup" (icon 0x911A4EDE).
-    pub(crate) fn graphics_menu(&self, selected: usize) -> Mode {
+    pub fn graphics_menu(&self, selected: usize) -> Mode {
         let career = self.career_shop();
         let decals = if self.decals_unlocked() { Action::Decals } else { Action::Unavailable };
         let options = vec![
@@ -248,7 +248,7 @@ impl Game {
     /// is on or in the setup. "Reorder Layers" and its trigger arrows
     /// (0xD999B6E7, 0xCF6F0439, 0xABA93D3F) show on a layer with a vinyl
     /// (0x5535E0).
-    pub(crate) fn vinyl_layer_menu(&self, selected: usize) -> Mode {
+    pub fn vinyl_layer_menu(&self, selected: usize) -> Mode {
         let unique = self.setup_unique() || self.fitted_unique();
         let mut hide_option = Vec::new();
         let options = graphics::VINYL_LAYERS
@@ -295,7 +295,7 @@ impl Game {
     /// (0x53A4C0 with +0x1D7) and the group strip's seed (0x546040:
     /// 0x50EFD0, else 0x521860). Wine (the finished-career save, main-menu Customize): Tear Set
     /// item 3 bought, item 1 put in the setup, the layer reopened on item 3.
-    pub(crate) fn vinyl_list_current(&self, layer: u8) -> Option<u32> {
+    pub fn vinyl_list_current(&self, layer: u8) -> Option<u32> {
         self.fitted(layer).filter(|&h| h != 0).or_else(|| self.shop.setup.get(layer).filter(|&h| h != 0))
     }
 
@@ -304,7 +304,7 @@ impl Game {
     /// slot-0x40 vinyls of its kind that the shop lists (locked without
     /// any); it opens on the layer's vinyl's group. Titled "Graphics Shop"
     /// (0xB6AAECF7); the price is 0x514280's for the layer.
-    pub(crate) fn vinyl_browser(&self, layer: u8, category: Option<usize>, part: Option<usize>) -> Mode {
+    pub fn vinyl_browser(&self, layer: u8, category: Option<usize>, part: Option<usize>) -> Mode {
         let current = self.vinyl_list_current(layer);
         let listed = self.slot_parts(0x40, false);
         let categories: Vec<screens::BrowserCategory> = graphics::VINYL_GROUPS
@@ -361,7 +361,7 @@ impl Game {
     /// With one colour UI_Paint's setup enters its slot at once (0x563C79:
     /// mode 1, the vinyl 0x839BB8's NUMREMAPCOLOURS below 2 → 0x548640,
     /// 0x55CC60): the swatches open on the slot's colour.
-    pub(crate) fn vinyl_colours(&self, colour: usize) -> Mode {
+    pub fn vinyl_colours(&self, colour: usize) -> Mode {
         let n =
             self.shop.vinyl.and_then(|h| self.part_attr(0x40, h, graphics::NUMREMAPCOLOURS)).unwrap_or(1).clamp(1, 4) as u8;
         let mut mode = self.paint_shop_in(Some((self.shop.vinyl_layer, n)), colour.min(n as usize - 1), None, None);
@@ -380,7 +380,7 @@ impl Game {
     /// put in the setup (part 0: 0x560260 leaves its setup loop) — the car's
     /// (0x610300 on 0x8392C0); "No Decal" when neither (0x51F7B0 finds
     /// nothing: the head).
-    pub(crate) fn decal_list_current(&self, slot: u8) -> Option<u32> {
+    pub fn decal_list_current(&self, slot: u8) -> Option<u32> {
         self.shop.setup.get(slot).filter(|&h| h != 0).or_else(|| self.fitted(slot).filter(|&h| h != 0))
     }
 
@@ -388,7 +388,7 @@ impl Game {
     /// a decal slot's decals ("No Decal" 0x2B5ABCF4, then the slot's
     /// decals) list through UI_DecalsOverlay (0x546F50; the name is the
     /// decal's LANGUAGEHASH, else its name; the price 0x514280's).
-    pub(crate) fn decal_shop(&self, node: u32, category: usize, part: Option<usize>) -> Mode {
+    pub fn decal_shop(&self, node: u32, category: usize, part: Option<usize>) -> Mode {
         use screens::{BrowserCategory, CategoryAction};
         let wide = self.fitted(6).and_then(|h| self.car_part(6, h)).is_some_and(|p| p.level != 0);
         let profile = self.profile.as_ref();

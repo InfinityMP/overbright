@@ -4,7 +4,7 @@ impl Game {
     /// The milestones whose covers the career has earned, magazines or
     /// DVDs (0x523F70: the reward records of kind 1 / 3 or 2 / 4 marked
     /// reached), in record order.
-    pub(crate) fn earned_covers(&self, dvd: bool) -> Vec<usize> {
+    pub fn earned_covers(&self, dvd: bool) -> Vec<usize> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         self.game_data.career
             .milestones
@@ -21,7 +21,7 @@ impl Game {
     /// `<cover>_TITLE`; the title "Magazines" / "DVD covers", "mag name"
     /// the title again and "mag body" `<cover>_BODY` (how it was earned),
     /// the select button "View Magazine" / "View DVD". MagThumb shows the cover's logo.
-    pub(crate) fn covers_menu(&self, dvd: bool, selected: usize) -> Mode {
+    pub fn covers_menu(&self, dvd: bool, selected: usize) -> Mode {
         use ob_formats::formats::hash::bin_hash_from;
         let icon = if dvd { screens::DVD_ICON } else { screens::MAGAZINE_ICON };
         let view = self.label(if dvd { 0xBB09_5CA1 } else { 0x2465_36EF }, "");
@@ -63,9 +63,9 @@ impl Game {
 /// The showcase (Show Off) and the magazine cover shots (were `Game`
 /// fields). Every field starts empty (`Default`).
 #[derive(Default)]
-pub(crate) struct Showcase {
+pub struct Showcase {
     /// MAGAZINES_SHOWCASE.BIN's camera set (0x499EC0 → 0x838574).
-    pub(crate) cameras: Option<ob_formats::formats::magazine_data::Showcase>,
+    pub cameras: Option<ob_formats::formats::magazine_data::Showcase>,
     /// The player car's hood, trunk and doors (0x61F830 on its render info
     /// +0x554), which Show Off moves.
     pub(crate) parts: ob_assets::part_anim::Channels,
@@ -74,8 +74,8 @@ pub(crate) struct Showcase {
     pub(crate) shut: [bool; 3],
     /// The career car posed for UI_MagazineView's shot, its renderer and
     /// the shot's texture.
-    pub(crate) cover_car: Option<CoverShot>,
+    pub cover_car: Option<CoverShot>,
     /// A loaded cover picture (512² RGBA) waiting to be bound under
     /// `CoverView::shot()` (`Game::open_cover`).
-    pub(crate) cover_picture: Option<Vec<u8>>,
+    pub cover_picture: Option<Vec<u8>>,
 }

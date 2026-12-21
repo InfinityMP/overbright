@@ -34,14 +34,14 @@ const KEYS: [KeyCode; 6] = [
 
 /// A key event for the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Edge {
+pub enum Edge {
     Press { repeat: bool },
     Release,
 }
 
 impl Edge {
     /// The queue's event of `code`; `text` what a press typed.
-    pub(crate) fn event(self, code: KeyCode, text: Option<String>) -> InputEvent {
+    pub fn event(self, code: KeyCode, text: Option<String>) -> InputEvent {
         match self {
             Edge::Press { repeat } => InputEvent::KeyDown { code, text, repeat },
             Edge::Release => InputEvent::KeyUp(code),
@@ -51,7 +51,7 @@ impl Edge {
 
 /// Which of the pair keys are down, and which source speaks for Shift.
 #[derive(Clone, Debug)]
-pub(crate) struct Pairs {
+pub struct Pairs {
     /// Windows' rules; elsewhere every event passes as it is.
     windows: bool,
     down: [bool; 6],
@@ -68,12 +68,12 @@ impl Default for Pairs {
 }
 
 impl Pairs {
-    pub(crate) fn new(windows: bool) -> Pairs {
+    pub fn new(windows: bool) -> Pairs {
         Pairs { windows, down: [false; 6], raw: false, unanswered: 0 }
     }
 
     /// A key event of the window: what it is for the game, if anything.
-    pub(crate) fn window(&mut self, code: KeyCode, edge: Edge) -> Option<Edge> {
+    pub fn window(&mut self, code: KeyCode, edge: Edge) -> Option<Edge> {
         let Some(i) = KEYS.iter().position(|&k| k == code).filter(|_| self.windows) else {
             return Some(edge);
         };
@@ -98,7 +98,7 @@ impl Pairs {
 
     /// A raw keyboard event (it tells no repeats): what it is for the
     /// game, if anything (the Shift keys' on Windows).
-    pub(crate) fn raw(&mut self, code: KeyCode, pressed: bool) -> Option<Edge> {
+    pub fn raw(&mut self, code: KeyCode, pressed: bool) -> Option<Edge> {
         if !self.windows {
             return None;
         }

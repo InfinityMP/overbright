@@ -6,7 +6,7 @@ use ob_map::tools::map::sim::format::ACT_CAMERA;
 
 impl Game {
     /// A key pressed (`exit` ends the game: Back on the main menu).
-    pub(crate) fn key(&mut self, code: KeyCode, exit: &mut dyn FnMut()) -> Result<()> {
+    pub fn key(&mut self, code: KeyCode, exit: &mut dyn FnMut()) -> Result<()> {
         let key = match code {
             KeyCode::ArrowLeft => Some(Key::Left),
             KeyCode::ArrowRight => Some(Key::Right),
@@ -126,7 +126,7 @@ impl Game {
     /// `key` the FE key it gives, `acts` the Controls rows it is bound to
     /// (a controller's: the actions its record maps the input to,
     /// `pad_frame`).
-    pub(crate) fn dispatch(
+    pub fn dispatch(
         &mut self,
         code: Option<KeyCode>,
         key: Option<Key>,

@@ -46,7 +46,7 @@ const KICKED: u32 = 0x7D16_2708;
 impl Game {
     /// The room opens over the lobby it was entered from (a session has just started): the lobby's screens count as
     /// free roam for the room from now on (#751), and the car is set to a stock car.
-    pub(crate) fn lan_room_open(&mut self, lobby: Box<screens::LanLobby>, now: f32) {
+    pub fn lan_room_open(&mut self, lobby: Box<screens::LanLobby>, now: f32) {
         self.online_play.kicked = false;
         self.lan_room_stock_car();
         self.online_lobby_enter();
@@ -85,7 +85,7 @@ impl Game {
     }
 
     /// What the room shows now, from the room's state (a shot's fixed room when no session is up).
-    pub(crate) fn lan_room_view(&self) -> RoomView {
+    pub fn lan_room_view(&self) -> RoomView {
         match self.online_play.net.as_ref() {
             Some(n) => {
                 let mut view = match n.room.as_ref() {
@@ -111,7 +111,7 @@ impl Game {
     }
 
     /// The room's view of a room state, for the player `me`.
-    pub(crate) fn lan_room_view_of(&self, room: &ob_net_proto::RoomState, me: Option<u32>) -> RoomView {
+    pub fn lan_room_view_of(&self, room: &ob_net_proto::RoomState, me: Option<u32>) -> RoomView {
         let assets = &self.game_data.assets;
         let host = me == Some(room.host);
         let mut view = RoomView { host, ..RoomView::default() };
@@ -220,7 +220,7 @@ impl Game {
 
     /// Once per front-end tick on the room: a confirmed leave ends the session; a session that ended by itself
     /// returns to the lobby with its reason.
-    pub(crate) fn lan_room_tick(&mut self) {
+    pub fn lan_room_tick(&mut self) {
         let Mode::Menu(Menu::LanRoom(r)) = &self.mode else { return };
         let (leaving, lobby) = (r.leaving, r.lobby.clone());
         // A connection that ended (the kick's Removed, a server that stopped) ends the session as no connection does.
@@ -276,7 +276,7 @@ impl Game {
 
     /// 0x4D2984: the kicked game's one-button dialog (OK) with the original's words, over `back` (the lobby).
     /// The lobby stays drawn under it (**inferred**: the original shows it over the room, then leaves for the lobby).
-    pub(crate) fn lan_room_kicked_dialog(&self, back: Mode) -> Mode {
+    pub fn lan_room_kicked_dialog(&self, back: Mode) -> Mode {
         let text = self.label(KICKED, ob_online::net::KICKED_WORDS);
         let mut mode = self.lan_create_refused(&text, back);
         if let Mode::Menu(Menu::Dialog(d, outcomes)) = &mut mode

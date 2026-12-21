@@ -13,7 +13,7 @@ use ob_menus::frontend::text_entry::{Pressed, TextField, TextRules};
 use ob_net::session::Room;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LanPage {
+pub enum LanPage {
     /// Host Game or Join Game.
     Choose,
     /// The join code box.
@@ -33,39 +33,39 @@ pub(crate) enum LanPage {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct LanOnline {
-    pub(crate) opened: f32,
-    pub(crate) page: LanPage,
+pub struct LanOnline {
+    pub opened: f32,
+    pub page: LanPage,
     /// The focused button.
     pub(crate) selected: usize,
     /// The join code page's focus is on the box (typing), not a button.
     pub(crate) in_box: bool,
-    pub(crate) field: TextField,
+    pub field: TextField,
     /// Why the last action did not start, or what to know.
-    pub(crate) notice: Option<String>,
+    pub notice: Option<String>,
     /// The action the first-use notice holds back: Host Game, or Join with the code typed.
-    pub(crate) pending: Option<Room>,
+    pub pending: Option<Room>,
     /// The lobby this dialog stands over (#747; None: the original's server list, the #745 entry), and where Back
     /// returns.
-    pub(crate) lobby: Option<Box<screens::LanLobby>>,
+    pub lobby: Option<Box<screens::LanLobby>>,
     /// The lobby game Join Game picked: where its host answered from, and its name. The code typed proves the host.
-    pub(crate) target: Option<(std::net::SocketAddr, String)>,
+    pub target: Option<(std::net::SocketAddr, String)>,
     /// Create Game asked for this host: its lobby game is set up once the room names this game the host.
-    pub(crate) create: bool,
+    pub create: bool,
     /// The lobby game Create Game's screens set up (#748); None: the lobby's default game.
-    pub(crate) setup: Option<ob_net_proto::LobbySetup>,
+    pub setup: Option<ob_net_proto::LobbySetup>,
     /// The Servers list this box or question stands over (#766).
-    pub(crate) servers: Option<Box<screens::Servers>>,
+    pub servers: Option<Box<screens::Servers>>,
     /// The server game the first-use notice holds back (#764), started on Continue.
     pub(crate) pending_server: Option<ob_online::internet::ServerAsk>,
     /// The server game being made (not joined) while the status dialog is up: its failure says no game was made elsewhere.
     pub(crate) server_create: bool,
     /// The server game is a Quick match's (#776): its failure says so.
-    pub(crate) quick: bool,
+    pub quick: bool,
 }
 
 impl LanOnline {
-    pub(crate) fn new(now: f32, page: LanPage) -> LanOnline {
+    pub fn new(now: f32, page: LanPage) -> LanOnline {
         LanOnline {
             opened: now,
             page,
@@ -88,13 +88,13 @@ impl LanOnline {
 
 impl Game {
     /// Accept on the LAN tab with online play on: the actions, or the session already held.
-    pub(crate) fn lan_online_open(&mut self, now: f32) -> Mode {
+    pub fn lan_online_open(&mut self, now: f32) -> Mode {
         let held = self.online_session_view().is_some() || self.online_play.net.is_some();
         Mode::Menu(Menu::LanOnline(Box::new(LanOnline::new(now, if held { LanPage::InGame } else { LanPage::Choose }))))
     }
 
     /// The first-use notice is due: online is on and this profile has not confirmed it (no profile loaded: once a run).
-    pub(crate) fn lan_notice_due(&self) -> bool {
+    pub fn lan_notice_due(&self) -> bool {
         if !self.online_on() || self.online_play.notice_seen {
             return false;
         }
@@ -192,7 +192,7 @@ impl Game {
     }
 
     /// The dialog a page shows.
-    pub(crate) fn lan_online_dialog(&self, l: &LanOnline, now: f32) -> Dialog {
+    pub fn lan_online_dialog(&self, l: &LanOnline, now: f32) -> Dialog {
         let (text, buttons): (String, Vec<&str>) = match l.page {
             LanPage::Choose => (
                 l.notice.clone().unwrap_or_else(|| tx::get("dialog.choose").into()),
@@ -433,7 +433,7 @@ impl Game {
     }
 
     /// Typed text and Backspace on the join code page (any keyboard; the box's rules drop what it does not take).
-    pub(crate) fn lan_online_type(&mut self, backspace: bool, text: Option<&str>) {
+    pub fn lan_online_type(&mut self, backspace: bool, text: Option<&str>) {
         let Some(l) = self.lan_online_mut() else { return };
         let name = matches!(l.page, LanPage::Name | LanPage::Address);
         if (l.page != LanPage::Code || !l.in_box) && !name {
@@ -450,7 +450,7 @@ impl Game {
     }
 
     /// Ctrl+V / Shift+Insert on the join code page (the setting on).
-    pub(crate) fn lan_online_paste(&mut self, clipboard: &str) {
+    pub fn lan_online_paste(&mut self, clipboard: &str) {
         let Some(l) = self.lan_online_mut() else { return };
         if matches!(l.page, LanPage::Code | LanPage::Name | LanPage::Address) {
             l.in_box = true;

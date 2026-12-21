@@ -30,9 +30,9 @@ pub(crate) enum LanFailure {
 }
 
 /// "The connection has been lost" (observed in the original, screen 8).
-pub(crate) const LOST_WORDS: &str = "The connection has been lost";
-pub(crate) const LOST_LOADING_WORDS: &str = "The connection was lost while the race was loading.";
-pub(crate) const LOAD_TIMEOUT_WORDS: &str = "The race started without you: your game took too long to load it.";
+pub const LOST_WORDS: &str = "The connection has been lost";
+pub const LOST_LOADING_WORDS: &str = "The connection was lost while the race was loading.";
+pub const LOAD_TIMEOUT_WORDS: &str = "The race started without you: your game took too long to load it.";
 
 impl LanFailure {
     pub(crate) fn words(&self) -> &str {

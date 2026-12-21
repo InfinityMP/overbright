@@ -179,12 +179,12 @@ pub(crate) fn warm_passes(
 /// builds only what is missing. A settings change in the menus starts
 /// another pass for the new set (only its difference is built).
 /// `NFSU2_NO_PROGRAMS_AHEAD=1` and `NFSU2_NO_PRELOAD=1` turn it off.
-pub(crate) struct ProgramsAhead {
+pub struct ProgramsAhead {
     /// What the pass in `job` makes them for.
     pub(crate) set: ob_render::render::enh::warm::ProgramSet,
     /// (Read by the developer harness and the tests: whether it has ended.)
     #[cfg_attr(not(feature = "dev-harness"), allow(dead_code))]
-    pub(crate) job: std::thread::JoinHandle<()>,
+    pub job: std::thread::JoinHandle<()>,
 }
 
 impl ProgramsAhead {
@@ -244,7 +244,7 @@ impl Game {
     /// programs the drive's frames now need, made here, before the frame
     /// that draws with them (the menu's own frame when the world shows
     /// under it), side by side.
-    pub(crate) fn warm_for_settings(&mut self) {
+    pub fn warm_for_settings(&mut self) {
         if self.sim.drive.is_none() {
             // The CPU tables the rows in force read, made on a thread of
             // their own ahead of the drive (`enh::warm::prefetch_tables`).

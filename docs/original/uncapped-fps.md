@@ -163,7 +163,7 @@ it never runs at all. So the clone's world no longer follows the display:
   shorter than one update between two updates is not seen by the held-key
   read (the same as the original (choice: the design decision of this page)'s once-a-frame polling at 60 fps).
 * **The harness on the tick cadence** (2026-11-12;
-  `crates/ob-game/src/dev/ticks.rs`): `--shot`, `--selftest`, `--flow`,
+  `crates/ob-game-dev/src/dev/ticks.rs`): `--shot`, `--selftest`, `--flow`,
   `--playthrough` and the game's tests step the world only by ticks, as the
   window does. `Game::advance_ticks(n)` takes n ticks (each at the rate the
   state picks, its dt the tick clock's next: `TickClock::begin`/`tick`);
@@ -503,7 +503,7 @@ scene step) themselves, and a shot's still runs `draw_garage` =
 `garage_scene_tick` + `render_garage` at its own request time. `rate::drawn`
 no longer runs the map or the garage's request (both on the tick).
 
-**Tests** (crates/ob-game/src/tests/fe_ticks.rs): the garage scripted (a body
+**Tests** (crates/ob-game-dev/src/tests/fe_ticks.rs): the garage scripted (a body
 shop list, the Hydraulics list with a level-2 part pumping) at 30 / 60 /
 120 / 200 Hz and jittered, drawn every frame: the same front-end state
 (hovers, garage request and FE state, the scene's car, hydraulics, poses

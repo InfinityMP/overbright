@@ -5,7 +5,7 @@ impl Game {
     /// categories across OPTION_MASTER, each listing the slot's parts as
     /// the body shop does (0x5449D0; the split hoods are the kind-5 hoods),
     /// locked with nothing beyond stock.
-    pub(crate) fn specialties_browser(&self, category: usize, part: Option<usize>) -> Mode {
+    pub fn specialties_browser(&self, category: usize, part: Option<usize>) -> Mode {
         let profile = self.profile.as_ref();
         let categories: Vec<screens::BrowserCategory> = screens::SPECIALTIES
             .iter()
@@ -111,7 +111,7 @@ impl Game {
 
     /// The fitted trunk layout's level (slot 0x22; 0 with none or stock). The
     /// part is FUN_00610300(0x22); 0x55BFC0 tests its byte +5 & 0xE0.
-    pub(crate) fn trunk_layout_level(&self) -> u8 {
+    pub fn trunk_layout_level(&self) -> u8 {
         let p = self.profile.as_ref();
         p.and_then(|p| p.installed.get(&0x22).and_then(|&h| self.game_data.parts.find(&p.car, 0x22, Some(h), None)))
             .map_or(0, |x| x.level)
@@ -121,7 +121,7 @@ impl Game {
     /// select (event 0xC407210, 0x55BFC0) opens mode 2, the Trunk Layout
     /// screen alone under "TRUNK AUDIO" with its overlay open, when no layout
     /// is fitted or the fitted one is stock; otherwise mode 3.
-    pub(crate) fn trunk_audio(&self) -> Mode {
+    pub fn trunk_audio(&self) -> Mode {
         if self.trunk_layout_level() != 0 {
             return self.audio_browser(false, 0, None);
         }
@@ -148,7 +148,7 @@ impl Game {
     /// Components (icon 0x76167B7E, label 0x28BF66F6, opening its slots)
     /// and Trunk Layout (slot 0x22) under "TRUNK AUDIO"; in `components`,
     /// the slots the fitted layout opens (0x610400), "Trunk Slot %d" each.
-    pub(crate) fn audio_browser(&self, components: bool, category: usize, part: Option<usize>) -> Mode {
+    pub fn audio_browser(&self, components: bool, category: usize, part: Option<usize>) -> Mode {
         use screens::{BrowserCategory, CategoryAction};
         let p = self.profile.as_ref();
         let layout_level = self.trunk_layout_level();
@@ -221,7 +221,7 @@ impl Game {
 
     /// UI_CustomNeonMain (0x554C50 → 0x553500, slots 0x548020): the neon
     /// slots across OPTION_MASTER, their parts down UI_NeonPartsOverlay.
-    pub(crate) fn neon_browser(&self, category: usize, part: Option<usize>) -> Mode {
+    pub fn neon_browser(&self, category: usize, part: Option<usize>) -> Mode {
         let categories = screens::NEON
             .iter()
             .map(|&(slot, icon, label)| {

@@ -6,7 +6,7 @@ use crate::*;
 /// entry whose type (0x500DE0) is the id, kind 1 the nearest game tip,
 /// kind 2 the nearest bank (career +0x600 and +0x800 pointers: the
 /// unsent engage tips, 0x528990, and the open cash pickups, 0x5141B0).
-pub(crate) const MARKER_EFFECTS: [(u8, u8, &str); 12] = [
+pub const MARKER_EFFECTS: [(u8, u8, &str); 12] = [
     (0, 0, "XEE_EVENT_CIRCUIT"),
     (0, 1, "XEE_EVENT_DRAG"),
     (0, 2, "XEE_EVENT_STREET"),
@@ -24,7 +24,7 @@ pub(crate) const MARKER_EFFECTS: [(u8, u8, &str); 12] = [
 /// The marker effects' particles carry the key `MARKER_KEY + slot`: the
 /// key the original frees them by (0x494690). Below [`FLAME_KEY`], so
 /// they never take on a car's velocity.
-pub(crate) const MARKER_KEY: u32 = 0x4D4B_0000;
+pub const MARKER_KEY: u32 = 0x4D4B_0000;
 
 impl Effects {
     /// Put each marker effect where it is wanted, or off (0x6054C0 per

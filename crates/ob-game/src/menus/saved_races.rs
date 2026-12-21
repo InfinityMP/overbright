@@ -12,7 +12,7 @@ use ob_map::tools::map::format::RaceKind;
 impl Game {
     /// The presets Quick Race offers: those whose base track exists and has a career event to borrow the
     /// set-up from. Empty with no mod or pack supplying one.
-    pub(crate) fn saved_races(&self) -> Vec<SavedRace> {
+    pub fn saved_races(&self) -> Vec<SavedRace> {
         let career = &self.game_data.career;
         ob_assets::tools::map::saved_races()
             .into_iter()
@@ -21,7 +21,7 @@ impl Game {
     }
 
     /// The strip of saved races, in the Quick Race mode screen's package.
-    pub(crate) fn saved_races_menu(&self) -> Mode {
+    pub fn saved_races_menu(&self) -> Mode {
         let races = self.saved_races();
         let names: Vec<String> = races.iter().map(|s| s.title().to_string()).collect();
         let modes: Vec<screens::QrMode> = races

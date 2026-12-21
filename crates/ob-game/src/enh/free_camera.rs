@@ -11,7 +11,7 @@ use ob_render::render::display::Place;
 
 /// The flying speed's range (m/s, the wheel's steps) and its start.
 pub(crate) const SPEED_RANGE: (f32, f32) = (0.5, 200.0);
-pub(crate) const SPEED_START: f32 = 20.0;
+pub const SPEED_START: f32 = 20.0;
 /// One wheel notch multiplies the speed by this.
 const SPEED_NOTCH: f32 = 1.25;
 /// Shift and Ctrl while flying.
@@ -19,7 +19,7 @@ const FAST: f32 = 4.0;
 const SLOW: f32 = 0.25;
 /// The vertical field of view's range (degrees), its start and how fast
 /// Z / X change it (degrees a second, photo mode's rate).
-pub(crate) const FOV_RANGE: (f32, f32) = (20.0, 110.0);
+pub const FOV_RANGE: (f32, f32) = (20.0, 110.0);
 const FOV_START: f32 = 60.0;
 const FOV_RATE: f32 = 30.0;
 /// Turning: numpad keys (radians a second) and a mouse drag (a pixel).
@@ -28,7 +28,7 @@ const DRAG_RATE: f32 = 0.004;
 const MAX_PITCH: f32 = 1.5;
 
 /// The free camera's state (`Game::free_camera`).
-pub(crate) struct FreeCamera {
+pub struct FreeCamera {
     pub camera: Camera,
     /// Metres a second at no modifier.
     pub speed: f32,
@@ -52,7 +52,7 @@ impl FreeCamera {
     }
 
     /// The field of view in whole degrees (the strip's).
-    pub(crate) fn fov_degrees(&self) -> f32 {
+    pub fn fov_degrees(&self) -> f32 {
         self.camera.fov_y.to_degrees()
     }
 }
@@ -84,7 +84,7 @@ pub(crate) fn step_fov(fov_y: f32, dir: f32, dt: f32) -> f32 {
 /// The ground point the camera aims at: the first step of its ray (1 m
 /// steps, 200 m) that reaches the world's ground, else the ground under a
 /// point 15 m ahead.
-pub(crate) fn aim(cam: &Camera, world: &ob_assets::world::World) -> Vec3 {
+pub fn aim(cam: &Camera, world: &ob_assets::world::World) -> Vec3 {
     let f = cam.forward();
     let mut p = cam.position;
     for _ in 0..200 {
@@ -226,7 +226,7 @@ impl Game {
     /// The free camera's quads: the crosshair and the hint strip at the
     /// bottom (none after H). In the launcher's look A colours over a dark
     /// band, centred and scaled with the screen as the HUD is.
-    pub(crate) fn free_camera_quads(&self) -> Option<Vec<Quad>> {
+    pub fn free_camera_quads(&self) -> Option<Vec<Quad>> {
         let fc = self.free_camera.as_ref()?;
         let mut out = Vec::new();
         if !fc.hint {

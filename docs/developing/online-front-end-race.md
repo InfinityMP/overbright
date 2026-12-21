@@ -46,7 +46,7 @@ On branch `spike/741-frontend-race`:
 
 - `OnlinePlay::from_front_end` (default `false`; nothing sets it but the test). When set, `online_free_roam()` also
   accepts a front-end menu with no world loaded. With online off there is no `Net`, so nothing of this runs.
-- `crates/ob-game/src/tests/online_front_end.rs` (needs the player's game files):
+- `crates/ob-game-dev/src/tests/online_front_end.rs` (needs the player's game files):
   - `without_the_opt_in_the_front_end_sits_the_race_out`: a game hosting from the main menu with a bot guest; the
     pick reaches it and it stays in the menu, stage `None` (today's rule).
   - `the_front_end_loads_the_rooms_race_and_starts_it_on_the_go_time`: the same with the opt-in; the Circuit pick
@@ -59,7 +59,7 @@ rate (inferred from the code; #751's own test at 30, 60, 120 and 200 fps checks 
 
 ## Career with a room attached (#784)
 
-`crates/ob-game/src/tests/online_career.rs` runs the career segment (`dev::playthrough::career_segment`: the career bot's
+`crates/ob-game-dev/src/tests/online_career.rs` runs the career segment (`dev::playthrough::career_segment`: the career bot's
 fixed path from Start New Career with autosave on, until it has raced a circuit, sprint, drag, drift, Street X and URL
 event and an outrun, bought a part, been in the garage and a car lot, signed a sponsor, seen a scene, an SMS and a
 magazine shoot, and raced from the World Map) twice per rate, at 30, 60, 120 and 200 fps: offline, and joined to a
@@ -75,7 +75,7 @@ timing, not the game's (the rate gate covers the game across rates).
 
 ## The save when the connection fails (#786)
 
-`crates/ob-game/src/tests/online_save_safety.rs` runs the same segment (`online_career::segment_with`) offline, then in a
+`crates/ob-game-dev/src/tests/online_save_safety.rs` runs the same segment (`online_career::segment_with`) offline, then in a
 room with the guest's connection cut at the worst moments the offline run shows: the middle of the first career race,
 the middle of the first shop visit, the tick right before the first save after that race (the autosave falls in the
 cut) and free roam after it. The guest joins through a UDP wire the test cuts (`online_career::Wire`: every packet both
@@ -143,7 +143,7 @@ digest is unchanged):
   pause, photo mode and menus keep the race. The room is told "did not finish" (`online_race_left`): at once from
   the go time on, otherwise when the go time comes (the server takes the report from its countdown on). This holds
   for free-roam races too: before, a quit to the front end left the stage running and the room was never told.
-- Tests (`crates/ob-game/src/tests/online_lobby_race.rs`, need the game files): the lobby race from a room set up by code
+- Tests (`crates/ob-game-dev/src/tests/online_lobby_race.rs`, need the game files): the lobby race from a room set up by code
   (stage, guest ready, Start, countdown, load, Waiting rows, held, released) starts as the free-roam race at 30, 60,
   120 and 200 fps (`check_starts`, the same checks as the free-roam rate tests) with the countdown released on its
   tick; a quit while running and a quit while loading both reach the results as "did not finish"; the race's end

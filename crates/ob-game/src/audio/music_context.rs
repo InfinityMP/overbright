@@ -32,7 +32,7 @@ impl Game {
     /// front end or the game, and in game whether EA Trax plays (game
     /// music and master on, not a drag or drift race: 0x4018F0 /
     /// 0x401910 on the race flags 0x89E7D8 / 0x89E7D9).
-    pub(crate) fn music_context(&self) -> MusicContext {
+    pub fn music_context(&self) -> MusicContext {
         self.music_context_of(&self.mode)
     }
 
@@ -42,7 +42,7 @@ impl Game {
     /// both streams' +0x2C set while the race's pause is up, cleared on
     /// Resume).
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn lines_held(&self) -> bool {
+    pub fn lines_held(&self) -> bool {
         // One rule with the speech hold (`speech_held`, applied by
         // `Streams::hold_speech`). **Open**: the crowd trace counted the
         // in-game map as the flow's PAUSE; the SMS trace has 0x4810F0

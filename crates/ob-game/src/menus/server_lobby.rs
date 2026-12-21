@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 pub(crate) const ENTER_MS: u64 = 8_000;
 
 /// The connection of the open Server Lobby screen and what the server last told it.
-pub(crate) struct HubSession {
+pub struct HubSession {
     client: Option<Client>,
     /// The server answered the entry: the lists are the server's.
     entered: bool,
@@ -36,9 +36,9 @@ pub(crate) struct HubSession {
     games: BTreeMap<u32, GameEntry>,
     players: BTreeMap<u32, PresenceEntry>,
     /// This player's number in the presence list (`HubEntered`).
-    pub(crate) me: Option<u32>,
+    pub me: Option<u32>,
     /// Moves on with every change of the lists or the invitations (a screen kept over a dialog compares it).
-    pub(crate) version: u32,
+    pub version: u32,
     /// The invitations this player got and has not answered, and those already put to it in a dialog.
     invites: Vec<ob_net_proto::InviteInfo>,
     asked: std::collections::BTreeSet<u32>,
@@ -63,12 +63,12 @@ impl HubSession {
     }
 
     /// Chat is on in the lobby: the server offers it and this game took it.
-    pub(crate) fn chat_on(&self) -> bool {
+    pub fn chat_on(&self) -> bool {
         self.client.as_ref().is_some_and(|c| c.chat_on())
     }
 
     /// The server's operator takes chat reports (#761): the lobby's connection has `REPORT`.
-    pub(crate) fn reports_on(&self) -> bool {
+    pub fn reports_on(&self) -> bool {
         self.client.as_ref().is_some_and(|c| c.reports_on())
     }
 
@@ -245,7 +245,7 @@ impl HubSession {
 
 impl Game {
     /// The screen's first opening: connecting, the focus on Create lobby. (The entry from the Online Main Menu.)
-    pub(crate) fn server_lobby_open(&mut self, now: f32) -> Mode {
+    pub fn server_lobby_open(&mut self, now: f32) -> Mode {
         self.online_play.hub = None;
         Mode::Menu(Menu::ServerLobby(Box::new(ServerLobby::new(now))))
     }
@@ -463,7 +463,7 @@ impl Game {
     }
 
     /// What a dialog over the screen asked for.
-    pub(crate) fn hub_intent(&mut self, intent: HubIntent) {
+    pub fn hub_intent(&mut self, intent: HubIntent) {
         let now = self.now();
         let Mode::Menu(Menu::ServerLobby(s)) = &self.mode else { return };
         let hub = (**s).clone();
@@ -515,7 +515,7 @@ impl Game {
     }
 
     /// The presence list as the list shows it: names the font draws, where each player is.
-    pub(crate) fn hub_players(&self) -> Vec<HubPlayer> {
+    pub fn hub_players(&self) -> Vec<HubPlayer> {
         let Some(h) = self.online_play.hub.as_ref() else { return Vec::new() };
         let game_name = |g: Option<u32>| g.and_then(|g| h.games.get(&g)).map(|g| g.setup.name.chars().filter(|c| ob_net_proto::remote_glyph(*c)).collect::<String>());
         h.players
@@ -609,7 +609,7 @@ impl Game {
 
     /// Join friend: the selected player's lobby. The player must still be in the lobby list, and in a lobby game; the
     /// server has the last word (it closed, full, locked) and its answer is a failure dialog in the friend's words.
-    pub(crate) fn hub_join_friend(&mut self, hub: ServerLobby, id: Option<u32>, now: f32) {
+    pub fn hub_join_friend(&mut self, hub: ServerLobby, id: Option<u32>, now: f32) {
         let Some(id) = id else {
             if let Some(s) = self.server_lobby_mut() {
                 s.notice = Some(tx::get("hub.pick_friend").to_string());
@@ -717,12 +717,12 @@ impl Game {
 }
 
 /// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
-#[cfg(all(test, feature = "dev-harness"))]
+#[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
 fn test_credit() -> Duration {
     ob_online::test_net::stall_credit()
 }
 
-#[cfg(not(all(test, feature = "dev-harness")))]
+#[cfg(not(any(all(test, feature = "dev-harness"), feature = "test-hooks")))]
 fn test_credit() -> Duration {
     Duration::ZERO
 }

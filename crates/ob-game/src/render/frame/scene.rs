@@ -66,7 +66,7 @@ pub(crate) const WORLD_PASSES: [WorldPass; 12] = [
 /// under Customize Display's Motion Blur switch, left out only for the
 /// clone's Camera / Per-Object tiers (`tier` is read only with the
 /// switch on).
-pub(crate) fn native_speed_blur(switches: Switches, tier: impl FnOnce() -> u8) -> bool {
+pub fn native_speed_blur(switches: Switches, tier: impl FnOnce() -> u8) -> bool {
     switches.motion_blur && tier() == 0
 }
 
@@ -78,19 +78,19 @@ pub(crate) fn native_speed_blur(switches: Switches, tier: impl FnOnce() -> u8) -
 /// between a tick and a frame is drawn from the next tick on, with the
 /// state stepped with it (docs/developing/frame-settings.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Stepped {
+pub struct Stepped {
     pub(crate) switches: Switches,
-    pub(crate) motion_blur: u8,
-    pub(crate) particles: u8,
-    pub(crate) sparks_fire: u8,
-    pub(crate) wet_interaction: u8,
+    pub motion_blur: u8,
+    pub particles: u8,
+    pub sparks_fire: u8,
+    pub wet_interaction: u8,
     pub(crate) weather_fx: bool,
-    pub(crate) lens_drops: bool,
+    pub lens_drops: bool,
 }
 
 impl Stepped {
     /// The tick's.
-    pub(crate) fn of_tick(t: &crate::sim::TickSettings) -> Stepped {
+    pub fn of_tick(t: &crate::sim::TickSettings) -> Stepped {
         Stepped {
             switches: t.switches,
             motion_blur: t.motion_blur,
@@ -103,7 +103,7 @@ impl Stepped {
     }
 
     /// The frame's (no tick stepped the state: a still).
-    pub(crate) fn of_frame(s: &ob_render::render::FrameSettings) -> Stepped {
+    pub fn of_frame(s: &ob_render::render::FrameSettings) -> Stepped {
         Stepped {
             switches: s.switches,
             motion_blur: s.opts.motion_blur,
@@ -118,54 +118,54 @@ impl Stepped {
 
 /// The values a world scene is drawn with. The shots' differences from
 /// the window's frame are fields with the shots' values.
-pub(crate) struct FrameInputs {
-    pub(crate) aspect: f32,
+pub struct FrameInputs {
+    pub aspect: f32,
     /// The scene's size and samples.
-    pub(crate) size: (u32, u32),
-    pub(crate) samples: u32,
+    pub size: (u32, u32),
+    pub samples: u32,
     /// The ambient occlusion's texel scale (the scene's height over the
     /// output's).
-    pub(crate) ssao_texel_scale: f32,
+    pub ssao_texel_scale: f32,
     /// The output's size (Modern + RT's traced shadows follow it when the
     /// scene is supersampled, `WorldRenderer::set_screen_size`).
-    pub(crate) out_size: (u32, u32),
+    pub out_size: (u32, u32),
     /// The scene's clocks, the only time the draw reads
     /// (`render::clocks`; the window: the frame's between the ticks; a
     /// shot: the shaders' clock at 0, the blur's at 1 s, the world clock
     /// as the drive stands).
-    pub(crate) clocks: crate::render::clocks::DrawClocks,
+    pub clocks: crate::render::clocks::DrawClocks,
     /// The frame's settings (taken once per frame). The detail
     /// source of its `display` and `switches`: the window's from the
     /// settings' custom values, a shot's from the `NFS_DETAIL` presets.
-    pub(crate) settings: ob_render::render::FrameSettings,
+    pub settings: ob_render::render::FrameSettings,
     /// The window gates the flare pools, the reflection flares and the
     /// glow sprites on the Light Glow switch (and Road Reflection
     /// Detail); a shot (false) always makes them and draws its glows only
     /// in the post passes.
-    pub(crate) gate_glow: bool,
+    pub gate_glow: bool,
     /// The paused race's cars under a menu (the window); a shot: false.
-    pub(crate) paused_fallback: bool,
+    pub paused_fallback: bool,
     /// The traffic in the headlight pools and in the glows (a shot: none).
-    pub(crate) pool_traffic: TrafficSet,
-    pub(crate) glow_traffic: TrafficSet,
+    pub pool_traffic: TrafficSet,
+    pub glow_traffic: TrafficSet,
     /// The HUD asked for the rear-view mirror this frame.
-    pub(crate) rear_view: bool,
+    pub rear_view: bool,
     /// Photo mode is open (the chase camera's own car stays drawn); a
     /// shot: false.
-    pub(crate) photo_open: bool,
-    pub(crate) aid_target: Option<Vec3>,
-    pub(crate) rollers: Option<[glam::Mat4; 4]>,
+    pub photo_open: bool,
+    pub aid_target: Option<Vec3>,
+    pub rollers: Option<[glam::Mat4; 4]>,
     /// The camera's mover (the temporal key).
-    pub(crate) mover: u32,
+    pub mover: u32,
     /// A still's shutter (the motion blur's time is `clocks.blur`).
-    pub(crate) still: Option<f64>,
+    pub still: Option<f64>,
     /// FSR 2 takes the motion blur and depth of field after it.
-    pub(crate) blur_after_upscale: bool,
+    pub blur_after_upscale: bool,
     /// The cars' renderers' target format.
-    pub(crate) format: wgpu::TextureFormat,
+    pub format: wgpu::TextureFormat,
     /// The settings the drawn tick state was stepped with ([`Stepped`];
     /// the window: the newest tick's; a shot: None, its own).
-    pub(crate) stepped: Option<Stepped>,
+    pub stepped: Option<Stepped>,
 }
 
 impl FrameInputs {
@@ -176,7 +176,7 @@ impl FrameInputs {
 }
 
 /// How the scene reaches the GPU.
-pub(crate) enum ScenePath<'a> {
+pub enum ScenePath<'a> {
     /// The window's frame: the world's views and cube encoded on render
     /// threads, the cars queued into one batch pass, the scene submitted
     /// on a render thread.
@@ -200,39 +200,39 @@ pub(crate) enum ScenePath<'a> {
 }
 
 /// What [`draw_world_scene`] draws with.
-pub(crate) struct SceneCtx<'a> {
-    pub(crate) gpu: &'a Gpu,
-    pub(crate) post: &'a mut PostFx,
-    pub(crate) color: &'a wgpu::TextureView,
-    pub(crate) depth: &'a wgpu::TextureView,
-    pub(crate) d: &'a mut Drive,
-    pub(crate) v: &'a mut DriveView,
+pub struct SceneCtx<'a> {
+    pub gpu: &'a Gpu,
+    pub post: &'a mut PostFx,
+    pub color: &'a wgpu::TextureView,
+    pub depth: &'a wgpu::TextureView,
+    pub d: &'a mut Drive,
+    pub v: &'a mut DriveView,
     /// The frame's camera (its own copy: the blend between the
     /// ticks, or the one written after the tick; the TAA jitter is set on
     /// it). The drive's own camera is not read or written by the scene.
-    pub(crate) camera: &'a mut Camera,
+    pub camera: &'a mut Camera,
     /// The drive's world renderer and the cars' (were in `Drive`
     /// and the sim's cars).
-    pub(crate) render: &'a mut RenderState,
-    pub(crate) game: SceneGame<'a>,
-    pub(crate) encoder: wgpu::CommandEncoder,
-    pub(crate) path: ScenePath<'a>,
+    pub render: &'a mut RenderState,
+    pub game: SceneGame<'a>,
+    pub encoder: wgpu::CommandEncoder,
+    pub path: ScenePath<'a>,
 }
 
 /// What the scene leaves for the post passes.
-pub(crate) struct SceneOut {
-    pub(crate) game_frame: PostFrame,
+pub struct SceneOut {
+    pub game_frame: PostFrame,
     /// The world's views were drawn (a world renderer was up).
     pub(crate) drawn: bool,
-    pub(crate) ssao: Option<ob_render::render::ssao::Frame>,
-    pub(crate) ssr: Option<ob_render::render::ssr::Frame>,
-    pub(crate) volumetric: Option<ob_render::render::volumetric::Frame>,
-    pub(crate) car_air: Option<ob_render::render::car_lights::Frame>,
+    pub ssao: Option<ob_render::render::ssao::Frame>,
+    pub ssr: Option<ob_render::render::ssr::Frame>,
+    pub volumetric: Option<ob_render::render::volumetric::Frame>,
+    pub car_air: Option<ob_render::render::car_lights::Frame>,
     pub(crate) temporal_frame: Option<ob_render::render::temporal::FrameInput>,
     /// The window's scene, submitted on a render thread.
     pub(crate) submitted: Option<ob_render::render::Submitted>,
     /// A still's mirror image.
-    pub(crate) rear_image: Option<wgpu::TextureView>,
+    pub rear_image: Option<wgpu::TextureView>,
 }
 
 /// A command encoder of the window's frame (a GPU profiler gap first).
@@ -244,7 +244,7 @@ pub(crate) fn new_frame_encoder(gpu: &Gpu) -> wgpu::CommandEncoder {
 
 /// The world's scene, pass by pass in [`WORLD_PASSES`] order, then its
 /// submission.
-pub(crate) fn draw_world_scene(ctx: SceneCtx<'_>, inp: &FrameInputs) -> Result<SceneOut> {
+pub fn draw_world_scene(ctx: SceneCtx<'_>, inp: &FrameInputs) -> Result<SceneOut> {
     let mut scene = WorldScene {
         c: ctx,
         inp,

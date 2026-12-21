@@ -36,7 +36,7 @@ pub(crate) struct Answered {
 }
 
 /// A running Refresh: the answers still to come.
-pub(crate) struct RefreshRun {
+pub struct RefreshRun {
     rx: mpsc::Receiver<Answered>,
     left: usize,
 }
@@ -79,7 +79,7 @@ impl Game {
     }
 
     /// The stored list (empty when there is no file or it is not ours).
-    pub(crate) fn servers_read(&self) -> Vec<VpServer> {
+    pub fn servers_read(&self) -> Vec<VpServer> {
         let Some(f) = self.servers_file() else { return Vec::new() };
         use std::io::Read;
         let mut text = String::new();
@@ -117,7 +117,7 @@ impl Game {
     }
 
     /// UI_Main's Online with online play on: the list, as it is stored.
-    pub(crate) fn servers_open(&mut self, now: f32) -> Mode {
+    pub fn servers_open(&mut self, now: f32) -> Mode {
         self.online_play.servers_refresh = None;
         let mut s = Servers::new(now, self.servers_rows(&[]));
         // The server connected to last is preselected (#768's choices file, beside online.txt).

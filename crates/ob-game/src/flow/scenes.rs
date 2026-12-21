@@ -24,13 +24,13 @@ impl Game {
     }
 
     /// The visited shop's kind (0x86344C +0x50), if any.
-    pub(crate) fn visited_shop_kind(&self) -> Option<u8> {
+    pub fn visited_shop_kind(&self) -> Option<u8> {
         self.shop.visit.and_then(|h| self.game_data.career.shops.iter().find(|s| s.hash == h)).map(|s| s.kind)
     }
 
     /// The shop's front end (0x4995A0 → 0x557E00 for the shop; the car
     /// lot 0x528570).
-    pub(crate) fn shop_front_end(&mut self, index: usize) -> Mode {
+    pub fn shop_front_end(&mut self, index: usize) -> Mode {
         let shop = self.game_data.career.shops[index].clone();
         // 0x528570: in a world challenge's state 4 (its goal shop entered,
         // 0x54CB00) the front end is THE_UNIQUES_SHOP's (kind 6).
@@ -65,7 +65,7 @@ impl Game {
     /// its heading; the door messages go to the world animations keyed by
     /// the shop's world trigger (0x827ED4). False when there is no scene,
     /// marker or car.
-    pub(crate) fn start_shop_scene(&mut self, kind: ob_sim::shop_scene::SceneKind, index: usize) -> bool {
+    pub fn start_shop_scene(&mut self, kind: ob_sim::shop_scene::SceneKind, index: usize) -> bool {
         use ob_sim::shop_scene::{Scene, origin};
         let shop = &self.game_data.career.shops[index];
         let Some(d) = self.sim.drive.as_mut().filter(|d| d.region == EXPLORE_REGION) else { return false };
@@ -122,7 +122,7 @@ impl Game {
     /// it has none). At the end a
     /// drive-in opens the shop (0x4995A0) and a drive-out gives the car
     /// back.
-    pub(crate) fn shop_scene_frame(&mut self, dt: f32) {
+    pub fn shop_scene_frame(&mut self, dt: f32) {
         // The scene's step is the simulation's (`World::scene_frame`);
         // its end comes back for the flow (`shop_scene_end`).
         if let Some(ob_world::session::SceneTick::Ended(run)) = self.world_scene_frame(dt) {
@@ -190,7 +190,7 @@ impl Game {
     /// that frame) while the camera track flies over the airport (group
     /// 0x346D604C, "Track 0", world-space points). The script begins only
     /// after it (`career_roam` needs no scene).
-    pub(crate) fn start_career_scene(&mut self) -> bool {
+    pub fn start_career_scene(&mut self) -> bool {
         use ob_sim::shop_scene::{Scene, SceneKind, origin};
         let Some(d) = self.sim.drive.as_ref().filter(|d| d.region == EXPLORE_REGION) else { return false };
         let markers =
@@ -339,7 +339,7 @@ impl Game {
     /// +7 names player 1 (0x432A14), not an AI runner-up; this game is single-player.
     /// Body-torque response and rev patterns remain unported.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn play_race_ending(
+    pub fn play_race_ending(
         &mut self,
         track: u16,
         at: Vec3,

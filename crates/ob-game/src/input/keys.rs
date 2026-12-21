@@ -233,7 +233,7 @@ fn system_name(_: u8) -> Option<String> {
 /// Windows names it. Where the system has no name to ask for (X11,
 /// Wayland), this is how the Controls page knows the layout; binding a key
 /// keeps its label in the settings (`key_label` lines).
-pub(crate) fn learn(labels: &mut BTreeMap<String, String>, code: KeyCode, typed: &Key) {
+pub fn learn(labels: &mut BTreeMap<String, String>, code: KeyCode, typed: &Key) {
     // The numpad's point types what the point key does.
     let Some(name) = key_name(code).filter(|n| *n != "ABNT_C2" && LAYOUT_KEYS.iter().any(|k| k.0 == *n)) else {
         return;

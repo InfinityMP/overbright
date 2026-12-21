@@ -5,7 +5,7 @@ use crate::*;
 /// fades in ≈ 0.13 s after the key, no ISP screen or error in any frame,
 /// 0x8500D0 staying 2; 0x49DF20 never returns −1 / −2, so 0x4B97D0's
 /// error dialog is unreachable).
-pub(crate) const ISP_TRY_MS: f32 = 0.0;
+pub const ISP_TRY_MS: f32 = 0.0;
 
 /// UI_PC_LAN_ServerSelect's search timer (**traced**): the
 /// constructor (0x4FB60E..0x4FB634) sets +0x900 = _ftol((0x8651A8 ×

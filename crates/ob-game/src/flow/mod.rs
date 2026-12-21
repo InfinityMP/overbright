@@ -1,10 +1,10 @@
 pub(crate) mod endings_ahead;
-pub(crate) mod movies;
-pub(crate) mod race_end;
+pub mod movies;
+pub mod race_end;
 pub(crate) mod explore;
-pub(crate) mod live_apply;
+pub mod live_apply;
 pub(crate) mod race_end_impl;
-pub(crate) mod race_setup;
+pub mod race_setup;
 pub(crate) mod replay;
 pub(crate) mod scenes;
 pub(crate) mod menu_tick;
@@ -14,11 +14,11 @@ use ob_world::ai::racer::Field;
 
 /// The races' flow around the race itself: restart, tournaments,
 /// results and the set-up's globals (were `Game` fields).
-pub(crate) struct RaceFlow {
+pub struct RaceFlow {
     /// The last race (event, from the World Map, quick) for Restart.
     pub(crate) last_race: Option<(usize, bool, bool)>,
     /// Quick Race's Free Run (explore without a career).
-    pub(crate) quick_free_run: bool,
+    pub quick_free_run: bool,
     /// UI_postrace's remembered option, 1-based (its screen record's
     /// +0x10): written on each move like UI_Main's, read when the screen
     /// is built (0x4D71CB → 0x4BEE10, then 0x50B8A0 → the scroller's
@@ -30,7 +30,7 @@ pub(crate) struct RaceFlow {
     /// g_GameMode (0x850078): 2 from UI_Main's constructor (0x4DF18B), 1
     /// for the career (0x495A3D, 0x4C5033), 0x20 Customize (0x4AED3A), 8
     /// online, 0x200 LAN; 0 before UI_Main.
-    pub(crate) game_mode: u32,
+    pub game_mode: u32,
     /// The race catch-up globals as the last set-up left them: the option
     /// 0x89E7F8 and the Quick Race difficulty behind the human's bonus
     /// scale 0x89E7FC (`AiTuning::catch_up_scale`; None = 1.0). Only the
@@ -44,7 +44,7 @@ pub(crate) struct RaceFlow {
     /// A career race's outcome not yet settled: the race's end files a
     /// win in its stage record only (0x54CA70 → 0x513390); the win or loss
     /// handler runs when the player leaves UI_PostRace (0x54C950).
-    pub(crate) result: Option<RaceResult>,
+    pub result: Option<RaceResult>,
     /// Career +0xD27: the race was started from the World Map's event list
     /// (0x5325F0 sets it after 0x5322F0); the flow's track switch for
     /// Restart (9), Next Race (10) and a race's start (16) runs 0x5322F0
@@ -53,22 +53,22 @@ pub(crate) struct RaceFlow {
     /// Career +0x8730: the career event the race was started for (set by
     /// 0x541170, cleared by the exits 0x54C9E0 / 0x54CA50 / 0x513950),
     /// which Return to Explore Mode's movie test reads (0x513A50).
-    pub(crate) event: Option<usize>,
+    pub event: Option<usize>,
     /// A tournament's next race: event, quick, from the map, round, the
     /// times so far.
-    pub(crate) next_round: Option<(usize, bool, bool, usize, Field)>,
+    pub next_round: Option<(usize, bool, bool, usize, Field)>,
     /// The last race set up, as Restart races it again ([`RestartRace`]).
     pub(crate) restart: Option<RestartRace>,
     /// The tournament standings that follow its race results.
     pub(crate) standings: Option<PostRaceResults>,
     /// The post-race chain's screens passed so far (0x4F3EA0's list at
     /// 0x8363DC), for Back ([`ChainStep`]).
-    pub(crate) chain: Vec<ChainStep>,
+    pub chain: Vec<ChainStep>,
     /// The last race's stats, for the post-race menu's Race Stats.
-    pub(crate) stats: Option<screens::PostRaceStats>,
+    pub stats: Option<screens::PostRaceStats>,
     /// The race endings' files read on a thread since the race started
     /// (`endings_ahead`).
-    pub(crate) endings_ahead: Option<std::thread::JoinHandle<endings_ahead::Endings>>,
+    pub endings_ahead: Option<std::thread::JoinHandle<endings_ahead::Endings>>,
 }
 
 impl Default for RaceFlow {
@@ -98,7 +98,7 @@ impl Default for RaceFlow {
 /// after its 0x47FF4E7C script) runs 0x4C0020: the cursor one node back and
 /// that node's package up (0x537990); on the chain's first node
 /// (+0x30) nothing. The results have no Back (0x4E9A20).
-pub(crate) enum ChainStep {
+pub enum ChainStep {
     /// UI_PostRaceResults or the tournament's: the screen, the reward after
     /// it and the standings still to come.
     Results { results: PostRaceResults, reward: Option<Reward>, standings: Option<PostRaceResults> },

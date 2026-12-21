@@ -41,6 +41,6 @@ pub(crate) fn outrun_hud(encounters: &Encounters, metric: bool) -> Option<hud::O
 }
 
 /// The leader board's label once the racer is done (0x4AA9F0).
-pub(crate) fn status_label(progress: &Progress) -> u32 {
+pub fn status_label(progress: &Progress) -> u32 {
     hud::status_label(progress.dropped.unwrap_or(0))
 }

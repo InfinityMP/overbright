@@ -16,9 +16,9 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-online", "crates/ob-game", "crates/ob-server"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-online", "crates/ob-game", "crates/ob-game-dev", "crates/ob-server"]
 exclude = ["fuzz", "third_party/naga", "third_party/opus-decoder", "third_party/rav1d"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-online", "crates/ob-game", "crates/ob-server"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-online", "crates/ob-game", "crates/ob-game-dev", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
@@ -105,6 +105,9 @@ ob-online = { path = "crates/ob-online" }
 # The game program as a library (crates/ob-game: everything of src/bin/game.rs but its `main`; docs/developing/game-crate-split.md).
 # Its default `mimalloc` is this package's (below), so `--no-default-features` builds the game with the system allocator.
 ob-game = { path = "crates/ob-game", default-features = false }
+# The developer harness and the game's tests over the game library (crates/ob-game-dev; `dev-harness` only, never in a
+# shipped build; docs/developing/game-crate-split.md step 3).
+ob-game-dev = { path = "crates/ob-game-dev", optional = true, default-features = false }
 ob-server = { path = "crates/ob-server", default-features = false }
 # The asset format: the base set the game reads through by default once a verified import exists
 # (src/asset_layer.rs), the importer the launcher's Game data screen runs (src/launcher/game_data.rs), and the run
@@ -168,17 +171,17 @@ profile-tracy = ["profiling/profile-with-tracy"]
 default = ["mimalloc"]
 # The game's allocator (crates/ob-game/src/allocator.rs): mimalloc by default, the lean or the system allocator on
 # small machines; `--no-default-features` builds with the system allocator only.
-mimalloc = ["ob-game/mimalloc"]
+mimalloc = ["ob-game/mimalloc", "ob-game-dev?/mimalloc"]
 # VR through OpenXR (off by default; at run time also `--vr`): `cargo build --release --features vr`.
 vr = ["ob-render/vr", "ob-launcher/vr", "ob-game/vr"]
 # The developer harness (`--shot`, `--selftest`, flows, benches, parity,
-# playthrough, audio capture …, crates/ob-game/src/dev/): not part of the shipped
+# playthrough, audio capture …, crates/ob-game-dev/src/dev/): not part of the shipped
 # game, off by default. Without it the dev hooks in the game's paths are
 # no-ops (crates/ob-game/src/dev_hooks.rs) and the dev flags end in the usage
 # error. The checks, the gate, perf.sh and pgo.sh build with it:
 # `cargo build --release --features dev-harness`; the game's tests need it
 # too (`cargo test --release --features dev-harness`).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness", "ob-online/dev-harness", "ob-game/dev-harness"]
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness", "ob-online/dev-harness", "ob-game/dev-harness", "dep:ob-game-dev", "ob-game-dev/dev-harness"]
 
 # Integration tests that use the developer harness's library aids
 # (`frontend::drawn_texts`): built only with `dev-harness`.

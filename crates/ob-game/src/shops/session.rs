@@ -71,7 +71,7 @@ impl Game {
     /// 0x20, 0x4AED30), on player 0's car (the constructor 0x4F9D90 keeps
     /// 0x83AAB8 at +0x1A8 and the list starts on it; under Wine it opened
     /// on the profile's My Cars record).
-    pub(crate) fn customize_select(&self) -> Mode {
+    pub fn customize_select(&self) -> Mode {
         let cars = self.qr_cars(3);
         let id = self.profile.as_ref().and_then(|p| p.menu_car_id);
         let selected = id
@@ -375,7 +375,7 @@ impl Game {
     /// current (0x83AA00) → 0x461A18EE, the dyno, at once. MC's result goes
     /// on to the dyno either way (mode 0x1000). The crib's and the
     /// performance shop's dyno have no save point here.
-    pub(crate) fn customize_dyno_yes(&mut self) -> Result<()> {
+    pub fn customize_dyno_yes(&mut self) -> Result<()> {
         if self.dyno.from != 2 || self.save_flow.customize.is_none() {
             self.mode = self.enter_dyno_scene();
             return Ok(());
@@ -461,7 +461,7 @@ impl Game {
     /// 0x552C90: leaving a career shop for the city — the save point when
     /// the profile changed since the shop's screen opened (0x4A3100 mode
     /// 0x41), then the city start.
-    pub(crate) fn leave_shop(&mut self) -> Result<()> {
+    pub fn leave_shop(&mut self) -> Result<()> {
         let at = self.here();
         if self.changed_since_snapshot() {
             return self.save_point(false, AfterSave::Explore(at));

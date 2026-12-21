@@ -551,7 +551,7 @@ cargo test --release -p ob-net-proto -p ob-net -p ob-server -p ob-presence   # o
 
 `crates/ob-server/tests/hub.rs` drives the room logic without a network; `tests/network.rs` runs real
 connections on loopback, including a lossy link. The game's end-to-end tests are in
-`crates/ob-game/src/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races games on a test network of
+`crates/ob-game-dev/src/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races games on a test network of
 containers and routers (docs/developing/online-test-network.md).
 
 - `--accept-build B` (repeatable, #783): a test server takes only build B (the hello's build string); another build is refused with `Refused(Other(words))` naming the builds wanted. `--reset-notice-file F`: on stop, the first line of F is sent as `Kicked(Other(text))` in place of `ServerClosing`. Config keys `accept-build` and `reset-notice-file`; `ob-rv-probe smoke JOIN_CODE [BUILD]` is the smoke case ([running a test server](../testing-an-online-test-server.md)).

@@ -4,7 +4,7 @@ impl Game {
     /// A one-button notice on the game's dialog.
     /// The package by 0x526C50's size rule (`screens::dialog_package`):
     /// the request names none (0x783FE5), in the front end and in game.
-    pub(crate) fn dialog(&self, text: &str, then: Mode) -> Mode {
+    pub fn dialog(&self, text: &str, then: Mode) -> Mode {
         let package = screens::dialog_package(&self.game_data.assets, text);
         Mode::Menu(Menu::Dialog(Dialog::new(package, text, &[&self.label(0x0639, "OK")], self.now()), vec![then]))
     }
@@ -62,7 +62,7 @@ impl Game {
     /// 0x88579775 and "No" 0xBE503981).
     /// A Yes / No question sized by 0x526C50 (the request names no
     /// package, as at 0x55A1EB, 0x4E0FE0, 0x4EDE8B, 0x55A5DD, 0x49C8C2).
-    pub(crate) fn ask(&self, question: u32, yes: Mode, no: Mode) -> Mode {
+    pub fn ask(&self, question: u32, yes: Mode, no: Mode) -> Mode {
         let text = self.label(question, "?");
         let package = screens::dialog_package(&self.game_data.assets, &text);
         self.ask_in(package, question, yes, no)

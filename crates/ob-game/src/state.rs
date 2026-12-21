@@ -11,114 +11,114 @@ use ob_world::race::AiData;
 
 
 
-pub(crate) struct Game {
+pub struct Game {
     /// The game's data read at the start ([`GameData`]).
-    pub(crate) game_data: GameData,
-    pub(crate) profile: Option<Profile>,
-    pub(crate) mode: Mode,
+    pub game_data: GameData,
+    pub profile: Option<Profile>,
+    pub mode: Mode,
     /// The simulation's session ([`sim::SimSession`]).
-    pub(crate) sim: sim::SimSession,
+    pub sim: sim::SimSession,
     /// The render-side state ([`render::state::RenderState`]): the
     /// drive's, cars', kept region's, crowd's and garage's GPU objects.
-    pub(crate) render: render::state::RenderState,
+    pub render: render::state::RenderState,
     /// The window and input devices ([`shell::window::Platform`]).
-    pub(crate) platform: shell::window::Platform,
+    pub platform: shell::window::Platform,
     /// The frame clock and cadence ([`shell::cadence::Pacing`]).
-    pub(crate) pacing: shell::cadence::Pacing,
+    pub pacing: shell::cadence::Pacing,
     /// The loads in progress and ahead ([`loads::Loads`]).
-    pub(crate) loads: loads::Loads,
+    pub loads: loads::Loads,
     /// The harness's and the tests' state ([`dev_hooks::DevState`]).
     #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))] // empty in the shipping build
-    pub(crate) dev: dev_hooks::DevState,
+    pub dev: dev_hooks::DevState,
     /// The tick snapshots S_{n−1}, S_n ([`shell::cadence::Interp`]).
-    pub(crate) interp: shell::cadence::Interp,
+    pub interp: shell::cadence::Interp,
     /// The overbright level on the tick ([`render::visuals::Visuals`]).
-    pub(crate) visuals: render::visuals::Visuals,
+    pub visuals: render::visuals::Visuals,
     /// The HUD's state ([`hud_glue::HudState`]).
-    pub(crate) hud_state: hud_glue::HudState,
+    pub hud_state: hud_glue::HudState,
     /// The races' flow ([`flow::RaceFlow`]).
-    pub(crate) race_flow: flow::RaceFlow,
+    pub race_flow: flow::RaceFlow,
     /// The Quick Race set-up ([`menus::car_select::QuickRaceState`]).
-    pub(crate) quick: menus::car_select::QuickRaceState,
+    pub quick: menus::car_select::QuickRaceState,
     /// A test run's focus clock (`--map-clock`, Studio's link): the world
     /// clock a drive starts at, when no developer override names one.
     pub(crate) test_clock: Option<f32>,
     /// The run file a window test run writes as it is driven (`--record`, `enh::sim_stream`).
-    pub(crate) recorder: Option<crate::enh::sim_stream::Recorder>,
+    pub recorder: Option<crate::enh::sim_stream::Recorder>,
     /// The recorded run shown as a see-through car (`--ghost`, `enh::ghost`); read-only: not part of the run.
-    pub(crate) ghost: Option<crate::enh::ghost::GhostCar>,
+    pub ghost: Option<crate::enh::ghost::GhostCar>,
     /// Other players' cars (`online_presence`): inert unless a feed is attached; never in the sim.
-    pub(crate) online: crate::online_presence::RemoteCars,
+    pub online: crate::online_presence::RemoteCars,
     /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
-    pub(crate) online_play: crate::online_race::OnlinePlay,
+    pub online_play: crate::online_race::OnlinePlay,
     /// Verified time trials (#734): None unless the launcher set verified play up with a server listed.
-    pub(crate) trials: Option<crate::trials::Trials>,
+    pub trials: Option<crate::trials::Trials>,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,
     /// The front end's state between screens ([`menus::FeState`]).
-    pub(crate) fe: menus::FeState,
+    pub fe: menus::FeState,
     /// The save points and customize session ([`menus::save_flow::SaveFlow`]).
-    pub(crate) save_flow: menus::save_flow::SaveFlow,
+    pub save_flow: menus::save_flow::SaveFlow,
     /// The dyno and tuning ([`dyno::DynoTuning`]).
-    pub(crate) dyno: dyno::DynoTuning,
+    pub dyno: dyno::DynoTuning,
     /// The career's free roam ([`career_glue::CareerWorld`]).
-    pub(crate) career_world: career_glue::CareerWorld,
+    pub career_world: career_glue::CareerWorld,
     /// The options (the profile's options block), saved beside the career.
-    pub(crate) settings: options::Settings,
+    pub settings: options::Settings,
     /// The graphics card's PCI vendor and device, for the detail estimate.
     pub(crate) card: (u32, u32),
     /// The shops ([`shops::ShopState`]).
-    pub(crate) shop: shops::ShopState,
-    pub(crate) rng: ob_core::game_rng::GameRng,
+    pub shop: shops::ShopState,
+    pub rng: ob_core::game_rng::GameRng,
     /// The scenes playing ([`flow::scenes::Scenes`]).
     pub(crate) scenes: flow::scenes::Scenes,
     /// The front end's garage ([`garage::GarageFe`]).
-    pub(crate) garage_fe: garage::GarageFe,
+    pub garage_fe: garage::GarageFe,
     /// Photo mode (docs/playing/photo-mode.md), up over the pause menu.
-    pub(crate) photo: Option<photo::Photo>,
+    pub photo: Option<photo::Photo>,
     /// The free camera (docs/modding/map-editor.md; `--editor` only), up over the
     /// explore pause menu.
-    pub(crate) free_camera: Option<crate::enh::free_camera::FreeCamera>,
+    pub free_camera: Option<crate::enh::free_camera::FreeCamera>,
     /// Controller extras (Rumble): the model and the gear it last saw.
-    pub(crate) rumble: ob_settings::pad::extras::Rumble,
+    pub rumble: ob_settings::pad::extras::Rumble,
     pub(crate) rumble_gear: Option<usize>,
     /// Rumble: the wheels' suspension compression at the last tick.
-    pub(crate) rumble_travel: Option<[f32; 4]>,
+    pub rumble_travel: Option<[f32; 4]>,
     /// Show Off and the cover shots ([`career_glue::covers::Showcase`]).
-    pub(crate) showcase: career_glue::covers::Showcase,
+    pub showcase: career_glue::covers::Showcase,
     /// The game's sounds: opened with the window, so headless runs
     /// (`--shot`, `--selftest`) stay silent.
-    pub(crate) audio: Option<Audio>,
+    pub audio: Option<Audio>,
     /// The rules a verified session runs under ([`ob_world::SessionRules`]); off, and never switched on, in
     /// single-player: the offline game is unchanged.
-    pub(crate) session_rules: ob_world::SessionRules,
+    pub session_rules: ob_world::SessionRules,
     /// Whether the run kept to those rules (never marked while they are off).
     pub(crate) session_verdict: ob_world::Verdict,
 }
 
 /// The game's data read at the start (read-only after boot; were
 /// `Game` fields; `career` was `data`).
-pub(crate) struct GameData {
-    pub(crate) root: PathBuf,
-    pub(crate) assets: Assets,
-    pub(crate) career: CareerData,
+pub struct GameData {
+    pub root: PathBuf,
+    pub assets: Assets,
+    pub career: CareerData,
     /// The part database (GLOBALB 0x80034602).
-    pub(crate) parts: ob_formats::formats::part_data::PartDb,
+    pub parts: ob_formats::formats::part_data::PartDb,
     /// The car types: GLOBALB's 46 in type-index order, then the added cars of the mounted packs (positions from
     /// `ob_assets::car::NATIVE_CAR_TYPES` on; each one's type index is its `handling.type_index`, from 47). Native
     /// tables and the native save read only the first 46.
-    pub(crate) car_types: Vec<ob_assets::car::CarType>,
+    pub car_types: Vec<ob_assets::car::CarType>,
     /// The car-type records as stored, for the shops' ratings.
-    pub(crate) car_records: Vec<(String, Vec<u8>)>,
+    pub car_records: Vec<(String, Vec<u8>)>,
     /// The style points' trick table (GLOBALB chunk 0x34A07).
     pub(crate) tricks: Vec<ob_sim::drift::TrickDef>,
     /// The preset rides (GLOBALB 0x30220).
-    pub(crate) presets: Vec<ob_assets::car::Preset>,
+    pub presets: Vec<ob_assets::car::Preset>,
     /// MAGAZINES_FRONTEND.BIN's photo-shoot cameras and setups.
-    pub(crate) magazines: Option<ob_formats::formats::magazine_data::Magazines>,
+    pub magazines: Option<ob_formats::formats::magazine_data::Magazines>,
     /// G35: the run's caches of what the game files give.
-    pub(crate) caches: std::sync::Arc<Caches>,
+    pub caches: std::sync::Arc<Caches>,
 }
 
 impl GameData {
@@ -138,7 +138,7 @@ impl Game {
     /// The game's data and state (the headless modes' and the tests'; the
     /// window's start is [`Game::new_beside`]).
     #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]
-    pub(crate) fn new() -> Result<Game> {
+    pub fn new() -> Result<Game> {
         Ok(Self::new_beside(|| (), || ())?.0)
     }
 
@@ -149,22 +149,24 @@ impl Game {
     /// meanwhile). What the game loads and how is unchanged.
     pub(crate) fn new_beside<A, B>(early: impl FnOnce() -> A, beside: impl FnOnce() -> B) -> Result<(Game, A, B)> {
         // Unit tests that run both ends of a connection here give it patience (tests/mod.rs, `calm_net`).
-        #[cfg(all(test, feature = "dev-harness"))]
-        ob_online::test_net::calm_net();
+        #[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
+        if crate::dev_hooks::unit_tests() {
+            ob_online::test_net::calm_net();
+        }
         // Unit tests build games that may save: they keep their profile and
         // options in a directory of their own, never the player's — the
         // process's (for any thread a test spawns), and each test thread
         // its own data folder and current profile, and a hold on the
         // process-wide settings (`test_isolation`, docs/developing/test-determinism.md).
-        #[cfg(all(test, feature = "dev-harness"))]
-        {
+        #[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
+        if crate::dev_hooks::unit_tests() {
             static ISOLATE: std::sync::Once = std::sync::Once::new();
             ISOLATE.call_once(|| {
                 let dir = std::env::temp_dir().join(format!("nfsu2-unittest-{}", std::process::id()));
                 // SAFETY: done once, before any test reads the variable.
                 unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
             });
-            test_isolation::enter();
+            crate::test_isolation::enter();
         }
         // A new tick clock: the ticks published to the tick-stepped
         // effects start over. Another game made before in this process (the
@@ -322,7 +324,7 @@ impl Game {
     /// is the same at every display rate. The harness may pin it
     /// (`Pacing::clock`). Wall time is read for presentation only
     /// (`now_ms(started)` / `Instant`: docs/original/uncapped-fps.md, "Game time").
-    pub(crate) fn now(&self) -> f32 {
+    pub fn now(&self) -> f32 {
         match self.pacing.clock {
             Some(c) => (c * 1000.0) as f32,
             None => self.pacing.clocks.fe_ms(),
@@ -333,7 +335,7 @@ impl Game {
     /// after it read it (`GameClock::real_tick`): what the original's C++
     /// menu timers stamp and test. A clock the harness pinned
     /// (`Pacing::clock`) gives its own time, as `now` does.
-    pub(crate) fn real_now(&self) -> u64 {
+    pub fn real_now(&self) -> u64 {
         match self.pacing.clock {
             Some(c) => (c * 4000.0).max(0.0).round() as u64,
             None => self.pacing.clocks.real_tick,
@@ -341,7 +343,7 @@ impl Game {
     }
 
     /// [`Game::now`] in seconds.
-    pub(crate) fn seconds(&self) -> f32 {
+    pub fn seconds(&self) -> f32 {
         match self.pacing.clock {
             Some(c) => c as f32,
             None => self.pacing.clocks.fe_ms() / 1000.0,

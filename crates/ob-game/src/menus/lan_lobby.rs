@@ -24,7 +24,7 @@ use ob_net_proto::{Access, LobbySetup, RaceMode};
 
 /// How long one search listens for answers (ms). A host on the same network answers within a few ms; the original's
 /// search dialog stayed up to 5 s, its list re-read every 3 s.
-pub(crate) const SEARCH_MS: u64 = 800;
+pub const SEARCH_MS: u64 = 800;
 
 
 pub(crate) fn lobby_mode(m: RaceMode) -> LobbyMode {
@@ -68,7 +68,7 @@ impl Game {
     }
 
     /// A lobby server is set up and its join code is one (the LAN tab then offers its games).
-    pub(crate) fn lan_server_offered(&self) -> bool {
+    pub fn lan_server_offered(&self) -> bool {
         self.online_play.settings.as_ref().is_some_and(|s| matches!(s.lobby_server_code(), Some(Ok(_))))
     }
 
@@ -129,7 +129,7 @@ impl Game {
     }
 
     /// The games a search found, as the list shows them: only those whose track this game has.
-    pub(crate) fn lan_lobby_rows(&self, found: &[FoundGame]) -> Vec<LobbyRow> {
+    pub fn lan_lobby_rows(&self, found: &[FoundGame]) -> Vec<LobbyRow> {
         let career = &self.game_data.career;
         found
             .iter()

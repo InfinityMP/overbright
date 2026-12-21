@@ -1,7 +1,7 @@
-pub(crate) mod mark;
+pub mod mark;
 pub(crate) mod texed;
-pub(crate) mod photo;
-pub(crate) mod free_camera;
+pub mod photo;
+pub mod free_camera;
 pub(crate) mod map_race;
 pub(crate) mod side;
 pub(crate) mod sim_stream;

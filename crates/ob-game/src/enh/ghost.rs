@@ -11,8 +11,8 @@ use ob_map::tools::map::sim::ghost::{Ghost, GhostRun};
 pub(crate) const SHARE: f32 = 0.45;
 
 /// The ghost of a test run: the run's player car, its model built from the run's look.
-pub(crate) struct GhostCar {
-    pub(crate) ghost: Ghost,
+pub struct GhostCar {
+    pub ghost: Ghost,
     pub(crate) car: Car,
 }
 

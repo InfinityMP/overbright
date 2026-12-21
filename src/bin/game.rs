@@ -5,8 +5,9 @@
 #![cfg_attr(all(windows, not(feature = "dev-harness")), windows_subsystem = "windows")]
 
 fn main() -> anyhow::Result<()> {
-    // The developer harness's hooks in the game's paths (crates/ob-game/src/dev_hooks.rs).
+    // The developer harness's hooks in the game's paths (crates/ob-game/src/dev_hooks.rs; the harness is
+    // crates/ob-game-dev).
     #[cfg(feature = "dev-harness")]
-    ob_game::dev_hooks::install(ob_game::dev::hooks::table());
+    ob_game::dev_hooks::install(ob_game_dev::dev::hooks::table());
     ob_game::shell::startup::main()
 }

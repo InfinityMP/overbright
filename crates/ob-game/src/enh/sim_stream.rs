@@ -22,14 +22,14 @@ use ob_world::stream::{Channels, StreamIn, Streamer, WorldView};
 const TICK_NS: u64 = 1_000_000_000 / 60;
 
 /// A run file being written by the window's test run.
-pub(crate) struct Recorder {
+pub struct Recorder {
     pub(crate) out: Streamer<Box<dyn std::io::Write>>,
     mode: SimMode,
 }
 
 /// What the run is asked for (`shell::cli::MapTest`'s simulate part).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SimRun {
+pub struct SimRun {
     pub(crate) mode: SimMode,
     /// None or `-`: standard output.
     pub(crate) stream: Option<String>,
@@ -107,7 +107,7 @@ impl Game {
     /// What the state hash reads of the game (`ob_world::state_hash`): the same view a bare `ob_world::World` gives
     /// of the same state. The race is the one the world holds (running, paused, or over at its results); free
     /// roam's traffic and encounters count only when no race is held.
-    pub(crate) fn state_view(&self) -> ob_world::state_hash::StateView<'_> {
+    pub fn state_view(&self) -> ob_world::state_hash::StateView<'_> {
         let race = match &self.mode {
             Mode::Race(race) => Some(race),
             Mode::Menu(_) => self.sim.paused_race.as_ref().or(self.sim.replay.as_ref()),
@@ -125,7 +125,7 @@ impl Game {
     }
 
     /// The root hash of the game's world now (`ob_world::state_hash::root_of`): the run file's `H` root column.
-    pub(crate) fn root_hash(&self) -> u64 {
+    pub fn root_hash(&self) -> u64 {
         ob_world::state_hash::root_of(&self.state_view())
     }
 
@@ -261,7 +261,7 @@ impl Game {
     }
 
     /// Close the recording (the run was left, restarted or the window closed); nothing when none is open.
-    pub(crate) fn end_recording(&mut self, why: &str) {
+    pub fn end_recording(&mut self, why: &str) {
         if let Some(mut rec) = self.recorder.take() {
             let _ = rec.out.end(why);
         }
@@ -1922,7 +1922,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn outrun_variety_on_the_world_loop_is_the_game_updates_run() {
         // It sets the Outrun Variety global (docs/developing/test-determinism.md).
-        crate::tests::test_isolation::exclusive();
+        crate::test_isolation::exclusive();
         // The new car is taken a fixed number of ticks after it was asked for, not when its thread is done.
         ob_assets::surface_maps::set_blocking(true);
         let (_, native) = variety_run(4.0, false, false);

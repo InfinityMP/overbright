@@ -11,26 +11,26 @@ pub(crate) const MOVIE_TEXTURE: u32 = 0x4D4F_5649;
 /// the index at 0x83856C), filled by 0x53D720 (mode 6: "scene01", the
 /// career intro), 0x53D640 (mode 1), 0x53D7B0 (mode 4) and 0x557E00
 /// (mode 2).
-pub(crate) struct MovieScreen {
-    pub(crate) queue: Vec<String>,
+pub struct MovieScreen {
+    pub queue: Vec<String>,
     pub(crate) current: usize,
     /// 0x838568: what follows the queue (0x54AF90).
-    pub(crate) mode: u8,
-    pub(crate) player: Option<ob_assets::movie::Player>,
+    pub mode: u8,
+    pub player: Option<ob_assets::movie::Player>,
     /// +0x4C: the time on the screen, for the 0.5 s before a skip.
     pub(crate) timer: f32,
     /// +0x50: the queue has run out.
-    pub(crate) done: bool,
+    pub done: bool,
     /// Whether the mixer streams the current movie's sound.
     pub(crate) streaming: bool,
     /// A boot screen's movie (see [`BootStep`]) instead of IG_PlayMovie.
-    pub(crate) boot: Option<BootStep>,
+    pub boot: Option<BootStep>,
     /// Mode 2's shop (0x83634C): the shop its end opens (0x499560).
-    pub(crate) shop: Option<usize>,
+    pub shop: Option<usize>,
     /// Mode 1's event (0x863448): the race its end starts (0x499B10).
-    pub(crate) event: Option<usize>,
+    pub event: Option<usize>,
     /// The pack's movie stopped playing and the original plays instead (once: a second failure ends the movie).
-    pub(crate) fell_back: bool,
+    pub fell_back: bool,
 }
 
 /// The boot screens (0x4D9580 builds the list from 0x7F6620 — the same
@@ -44,7 +44,7 @@ pub(crate) struct MovieScreen {
 // prov: open game.unique_part_label
 /// are **open** (the memory-card / profile states are not traced).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum BootStep {
+pub enum BootStep {
     /// LS_BlankMovie (0x4A8AD0 → 0x4A8A30): "blank" on 0x58BCF5B6.
     Blank,
     /// LS_EAlogo (0x4A89D0 → 0x4A8930): "ealogo" on 0x58BCF5B6.
@@ -60,11 +60,11 @@ pub(crate) enum BootStep {
 }
 
 impl BootStep {
-    pub(crate) const ALL: [BootStep; 6] =
+    pub const ALL: [BootStep; 6] =
         [BootStep::Blank, BootStep::EaLogo, BootStep::Thx, BootStep::Psa, BootStep::Intro, BootStep::Splash];
 
     /// The package, its movie object and the movie's name.
-    pub(crate) fn movie(self) -> Option<(&'static str, u32, &'static str)> {
+    pub fn movie(self) -> Option<(&'static str, u32, &'static str)> {
         Some(match self {
             BootStep::Blank => ("LS_BlankMovie", 0x58BC_F5B6, "blank"),
             BootStep::EaLogo => ("LS_EAlogo", 0x58BC_F5B6, "ealogo"),
@@ -94,7 +94,7 @@ impl BootStep {
 }
 
 impl MovieScreen {
-    pub(crate) fn new(root: &std::path::Path, mode: u8, names: &[&str]) -> MovieScreen {
+    pub fn new(root: &std::path::Path, mode: u8, names: &[&str]) -> MovieScreen {
         let mut m = MovieScreen {
             queue: names.iter().map(|n| n.to_string()).collect(),
             current: 0,
@@ -167,7 +167,7 @@ pub(crate) fn lot_again_qr(lot: &CarLot) -> Mode {
 
 impl Game {
     /// A boot screen (see [`BootStep`]): a movie screen, or the splash.
-    pub(crate) fn boot_screen(&mut self, step: BootStep) -> Mode {
+    pub fn boot_screen(&mut self, step: BootStep) -> Mode {
         // Skip Intro Movies / Skip Title Screen (Enhancements, opt-in,
         // independent; Off = native).
         let (skip_movies, skip_title) = (self.settings.enh.skips_movies(), self.settings.enh.skips_title());

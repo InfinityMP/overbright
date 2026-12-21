@@ -2,13 +2,13 @@
 name = "ob-game"
 version.workspace = true
 edition.workspace = true
-description = "Overbright's game program as a library: everything of the `game` program but its `main` (src/bin/game.rs)."
+description = "Overbright's game program as a library: everything of the `game` program but its `main` (src/bin/game.rs) and the developer harness (crates/ob-game-dev)."
 license.workspace = true
 publish = false
 
 # The game program, moved out of src/bin/game unchanged (docs/developing/game-crate-split.md, step 2). The `game`
-# program of the root package is its `main` and the Windows subsystem attribute; the game's own tests and the
-# developer harness (dev/, tests/) are here, behind the same `cfg`s as before.
+# program of the root package is its `main` and the Windows subsystem attribute. The developer harness and the game's
+# tests (dev/, tests/) are the crate ob-game-dev over this one (step 3); the inline tests of the shipped files stay here.
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
@@ -76,5 +76,10 @@ default = ["mimalloc"]
 mimalloc = ["dep:mimalloc"]
 # VR through OpenXR (the game package's `vr`).
 vr = ["ob-render/vr", "ob-launcher/vr"]
-# The developer harness (dev/, the game package's `dev-harness`; the game's tests need it too).
+# The developer harness's hooks (dev_hooks.rs; the harness itself is the crate ob-game-dev over this one, which turns
+# this on; the game package's `dev-harness`; the game's tests need it too).
 dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness", "ob-online/dev-harness"]
+# The test paths the game's unit tests in ob-game-dev use (test_isolation.rs, the tests' clipboard, ports, room events,
+# the FE sounds' record): ob-game-dev's dev-dependency turns it on; they run only in a test binary that says so at its
+# start (`dev_hooks::unit_tests`). Never in a shipped build.
+test-hooks = ["dev-harness", "ob-online/test-hooks"]

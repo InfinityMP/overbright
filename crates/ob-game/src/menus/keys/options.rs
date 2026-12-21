@@ -19,7 +19,7 @@ impl Game {
         }
     }
 
-    pub(crate) fn options_key(&mut self, key: Key, now: f32) -> Result<()> {
+    pub fn options_key(&mut self, key: Key, now: f32) -> Result<()> {
         let Mode::Menu(Menu::Options(o)) = &mut self.mode else { unreachable!() };
         match o.key(key, &mut self.settings, self.platform.pads.force_feedback(), self.profile.is_some(), now) {
             OptionsKey::None => {}

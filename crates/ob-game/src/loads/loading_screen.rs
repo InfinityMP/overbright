@@ -28,17 +28,17 @@ pub(crate) struct LoadingGate {
 /// 200 ms, and a start done sooner presents no PC_Loading frame at all.
 /// `enh.boot_loading_min_ms` (opt-in; 0 = the 200 ms rule) instead shows
 /// it from the window's first frame for at least that long.
-pub(crate) struct BootLoading {
-    pub(crate) loading: screens::Loading,
-    pub(crate) since: Instant,
+pub struct BootLoading {
+    pub loading: screens::Loading,
+    pub since: Instant,
     /// The start's work is done (`resumed`).
-    pub(crate) ready: bool,
+    pub ready: bool,
     /// A PC_Loading frame was presented.
-    pub(crate) shown: bool,
+    pub shown: bool,
 }
 
 impl BootLoading {
-    pub(crate) fn new(now: f32) -> BootLoading {
+    pub fn new(now: f32) -> BootLoading {
         BootLoading {
             loading: screens::Loading { package: screens::Loading::PC, opened: now },
             since: Instant::now(),
@@ -49,7 +49,7 @@ impl BootLoading {
 
     /// Whether it comes down now: the start's work done and the minimum
     /// time (`min_ms`) run.
-    pub(crate) fn done(&self, min_ms: u16) -> bool {
+    pub fn done(&self, min_ms: u16) -> bool {
         self.ready && self.since.elapsed() >= std::time::Duration::from_millis(min_ms.into())
     }
 
@@ -57,7 +57,7 @@ impl BootLoading {
     /// it is [`Self::done`], none while the start has run under
     /// [`LOADING_DELAY_MS`] (unless `min_ms` asks for the screen); its
     /// animation starts from the first frame presented.
-    pub(crate) fn frame(&mut self, now: f32, min_ms: u16) -> Option<&screens::Loading> {
+    pub fn frame(&mut self, now: f32, min_ms: u16) -> Option<&screens::Loading> {
         if self.done(min_ms) || (min_ms == 0 && self.since.elapsed().as_secs_f32() * 1000.0 < LOADING_DELAY_MS) {
             return None;
         }
@@ -157,6 +157,6 @@ pub(crate) fn prefetch_ui_textures(window: &mut Option<WindowState>, assets: &As
     w.ui.render(&w.gpu, assets, &view, (1, 1), &quads, true);
 }
 
-pub(crate) fn now_ms(started: Instant) -> f32 {
+pub fn now_ms(started: Instant) -> f32 {
     started.elapsed().as_secs_f32() * 1000.0
 }

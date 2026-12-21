@@ -66,7 +66,7 @@ pub(crate) enum Done {
     },
 }
 
-pub(crate) struct Worker {
+pub struct Worker {
     tx: Sender<Job>,
     rx: Receiver<Done>,
 }

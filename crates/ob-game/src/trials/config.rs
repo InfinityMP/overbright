@@ -5,15 +5,15 @@ use std::path::PathBuf;
 
 /// A verified-play server of the player's list.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Server {
-    pub(crate) addr: SocketAddr,
+pub struct Server {
+    pub addr: SocketAddr,
     /// The pinned certificate's SHA-256 (None: not contacted yet).
-    pub(crate) cert: Option<[u8; 32]>,
+    pub cert: Option<[u8; 32]>,
 }
 
 /// The player's key for a server, when the Online tab already made it (#768): the trials use it as it is.
 #[derive(Clone, Debug)]
-pub(crate) struct KeyHandle(pub(crate) std::sync::Arc<ob_net::player_key::PlayerKey>);
+pub struct KeyHandle(pub(crate) std::sync::Arc<ob_net::player_key::PlayerKey>);
 
 impl PartialEq for KeyHandle {
     fn eq(&self, o: &Self) -> bool {
@@ -24,19 +24,19 @@ impl PartialEq for KeyHandle {
 impl Eq for KeyHandle {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Config {
-    pub(crate) servers: Vec<Server>,
+pub struct Config {
+    pub servers: Vec<Server>,
     /// The folder of the player's keys.
-    pub(crate) keys: PathBuf,
+    pub keys: PathBuf,
     /// The name the board shows (`OVERBRIGHT_ONLINE_NAME`).
-    pub(crate) name: String,
+    pub name: String,
     /// The key of the server the Online tab is on (None: read from `keys`, as the launcher's verified play does).
-    pub(crate) key: Option<KeyHandle>,
+    pub key: Option<KeyHandle>,
     /// How long a test lets the server and the link be silent before it gives up: the waits of the client and the
     /// connection's QUIC idle time. None (always, outside tests): the player's own, [`super::net::WAIT`] and
     /// `ob_net::IDLE_TIMEOUT`. A test that runs the game and its server in one process sets it long, as a machine that
     /// does not run the process for a while is not a lost server.
-    pub(crate) patience: Option<std::time::Duration>,
+    pub patience: Option<std::time::Duration>,
 }
 
 fn parse_hex32(t: &str) -> Option<[u8; 32]> {
@@ -58,7 +58,7 @@ impl Config {
 
     /// The server the player is on in the Online tab (#780): its address and pinned key, the profile's name and the
     /// key the Online tab made for it. The privacy notice's file lies beside the keys' folder, as the launcher's.
-    pub(crate) fn for_link(addr: SocketAddr, cert: [u8; 32], name: &str, key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>) -> Config {
+    pub fn for_link(addr: SocketAddr, cert: [u8; 32], name: &str, key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>) -> Config {
         Config {
             servers: vec![Server { addr, cert: Some(cert) }],
             keys: ob_core::platform::dirs::config().join(ob_net::server_choice::KEYS_DIR),

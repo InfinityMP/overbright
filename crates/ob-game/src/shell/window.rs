@@ -51,27 +51,27 @@ mod configure_surface_tests {
     }
 }
 
-pub(crate) struct WindowState {
+pub struct WindowState {
     /// None for the headless benchmark (`--bench`), which draws into
     /// `offscreen` instead.
     pub(crate) window: Option<Arc<Window>>,
     pub(crate) surface: Option<wgpu::Surface<'static>>,
-    pub(crate) offscreen: Option<wgpu::Texture>,
+    pub offscreen: Option<wgpu::Texture>,
     pub(crate) config: wgpu::SurfaceConfiguration,
     /// Shared with the menus' preload thread ([`Preload`]).
-    pub(crate) gpu: Arc<Gpu>,
+    pub gpu: Arc<Gpu>,
     pub(crate) depth: wgpu::TextureView,
     pub(crate) ui: UiRenderer,
     /// The end-of-frame screen passes (render::postfx).
-    pub(crate) post: Option<PostFx>,
+    pub post: Option<PostFx>,
     /// The last frame's end, still going to the GPU on a render thread
     /// ([`ob_render::render::FrameEnd`]): waited for before anything is
     /// written to the GPU again ([`WindowState::settle`]).
     pub(crate) frame_end: Option<ob_render::render::FrameEnd>,
     /// The frames ended so far, and the latest ones' last submissions
     /// (number, index), for the bench's frames in flight.
-    pub(crate) frames_ended: u64,
-    pub(crate) in_flight: std::collections::VecDeque<(u64, wgpu::SubmissionIndex)>,
+    pub frames_ended: u64,
+    pub in_flight: std::collections::VecDeque<(u64, wgpu::SubmissionIndex)>,
     /// The frame's buffer uploads: copies from reused staging chunks,
     /// recorded ahead of the passes reading them (`render::upload`); None
     /// with `NFSU2_NO_BELT=1` (each a `queue.write_buffer`).
@@ -132,7 +132,7 @@ impl WindowState {
         self.depth = create_depth(&self.gpu, width, height);
     }
 
-    pub(crate) fn new(
+    pub fn new(
         window: Option<Arc<Window>>,
         surface: Option<wgpu::Surface<'static>>,
         offscreen: Option<wgpu::Texture>,
@@ -264,7 +264,7 @@ impl WindowState {
 
     /// Waits for the last frame's submission and present (see
     /// `frame_end`), and closes its GPU timing.
-    pub(crate) fn settle(&mut self) {
+    pub fn settle(&mut self) {
         profiling::scope!("settle (the last frame's end)");
         let started = Instant::now();
         let settled = self.settle_inner();
@@ -812,23 +812,23 @@ impl ApplicationHandler for Game {
 
 /// The window, the input devices and the per-frame UI uploads (were
 /// `Game` fields).
-pub(crate) struct Platform {
-    pub(crate) keys: HashSet<KeyCode>,
+pub struct Platform {
+    pub keys: HashSet<KeyCode>,
     /// The system's Alt modifier (`InputEvent::Alt`), for Alt+Enter.
-    pub(crate) alt: bool,
+    pub alt: bool,
     /// The left and right Shift, Ctrl and Alt keys (`input::pairs`).
     pub(crate) pairs: crate::input::Pairs,
     /// What the layout prints on the keys pressed so far, by their names
     /// in the settings (`input::keys::learn`).
-    pub(crate) key_labels: std::collections::BTreeMap<String, String>,
-    pub(crate) window: Option<WindowState>,
+    pub key_labels: std::collections::BTreeMap<String, String>,
+    pub window: Option<WindowState>,
     /// The quit question was answered Quit Game: the event loop ends.
-    pub(crate) quit_app: bool,
+    pub quit_app: bool,
     /// F3: the performance overlay (not a game feature; the clone's own,
     /// `ob_menus::overlay`, docs/notes/performance/overlay.md).
-    pub(crate) perf_overlay: ob_menus::overlay::Overlay,
+    pub perf_overlay: ob_menus::overlay::Overlay,
     /// The front end's mouse, sampled once a frame (`mouse::fe_mouse`).
-    pub(crate) mouse: ob_menus::frontend::mouse::Mouse,
+    pub mouse: ob_menus::frontend::mouse::Mouse,
     /// The front end mouse's held, mute, arrow and map-zone state.
     pub(crate) mouse_state: crate::input::mouse::MouseState,
     /// The window's key and mouse events waiting for their tick
@@ -841,12 +841,12 @@ pub(crate) struct Platform {
     pub(crate) rear_view_bound: Option<wgpu::TextureView>,
     /// The controllers (`ob_sim::pad`): gilrs in the window, the synthetic
     /// script (`NFSU2_PAD_SCRIPT`) everywhere.
-    pub(crate) pads: ob_pad::pad::host::Host,
+    pub pads: ob_pad::pad::host::Host,
     /// A controller's Back on the main menu asked to quit.
-    pub(crate) exit_requested: bool,
+    pub exit_requested: bool,
     /// Streamed textures for the front end's next draw (the showcase's
     /// masthead and extra).
-    pub(crate) ui_uploads: Vec<ob_formats::formats::texture_data::Texture>,
+    pub ui_uploads: Vec<ob_formats::formats::texture_data::Texture>,
     /// The EA Trax song whose caption is up and when it started
     /// (Chyron_ShowSong 0x4AC9F0; `audio::music::Chyron`).
     pub(crate) chyron: Option<ob_audio::audio::music::Chyron>,

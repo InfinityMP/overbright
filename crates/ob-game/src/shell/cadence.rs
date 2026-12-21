@@ -18,7 +18,7 @@ impl Game {
     /// two states (`draw_between`'s alpha). The harness and the tests call
     /// it; the window measures its frame in nanoseconds (`advance_ns`).
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn advance(&mut self, interval: f32) -> Result<f32> {
+    pub fn advance(&mut self, interval: f32) -> Result<f32> {
         self.streak_harness_form();
         let units = self.pacing.cadence.units_of_secs(interval);
         self.advance_frame(units)
@@ -35,7 +35,7 @@ impl Game {
 
     /// A drawn frame of `units` (`frame_clock::UNITS`).
     fn advance_frame(&mut self, units: i64) -> Result<f32> {
-        #[cfg(all(test, feature = "dev-harness"))]
+        #[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
         ob_online::test_net::note_step();
         // With a world loaded it advances by ticks (
         // `ob_core::frame_clock::TickClock`): each tick's rate is picked from
@@ -129,7 +129,7 @@ impl Game {
 
     /// Smooth slow motion: the drawn fraction between the recorded
     /// frames (`replay_cams::slow_alpha`); else the cadence's.
-    pub(crate) fn smooth_slow_alpha(&self, alpha: f32) -> f32 {
+    pub fn smooth_slow_alpha(&self, alpha: f32) -> f32 {
         let Mode::Race(r) = &self.mode else { return alpha };
         let (Some(p), Some(rec)) = (
             r.replay.playback.as_ref().filter(|p| p.smooth > 0.0 && !p.paused && p.slow_prev.is_some()),
@@ -145,7 +145,7 @@ impl Game {
     /// tick to the newest (`render::snapshot`): the frame's own
     /// blended values, computed from the pair; nothing of the simulation
     /// is written for the draw.
-    pub(crate) fn draw_between(&mut self, alpha: f32) -> Result<()> {
+    pub fn draw_between(&mut self, alpha: f32) -> Result<()> {
         self.draw_at(alpha)
     }
 
@@ -158,7 +158,7 @@ impl Game {
     /// under 30 m apart). The player's camera settings, its look back and
     /// each of a replay's track shots are views of their own too (above
     /// [`VIEW_SHIFT`]; [`mover_of`] gives the mover alone).
-    pub(crate) fn view_history_key(&self) -> u32 {
+    pub fn view_history_key(&self) -> u32 {
         // Each shot of the scene's camera track its own: a cut between
         // two shots under 30 m apart was blended over the 1/30 s update.
         if let Some(run) = self.sim.scene.as_ref().filter(|r| r.camera_holds_view())
@@ -215,7 +215,7 @@ impl Game {
     /// draw PC_Loading from inside the load (`LoadingGate`), not here.
     /// An Enter-skipped scene (docs/playing/native-deviations.md "Skipping scenes") has ended, so the cap
     /// ends with it.
-    pub(crate) fn scene_frame_cap(&self) -> bool {
+    pub fn scene_frame_cap(&self) -> bool {
         // Agreed deviation (docs/playing/native-deviations.md "High refresh rates"): the shops' and the garage's
         // drive-in / drive-out scenes run at the display's rate; only the
         // cut-scenes (the career's start, race starts, the dyno, the
@@ -225,16 +225,16 @@ impl Game {
 }
 
 /// The frame clock and the cadence's counters (were `Game` fields).
-pub(crate) struct Pacing {
-    pub(crate) started: Instant,
+pub struct Pacing {
+    pub started: Instant,
     /// The developer harness's clock (s) pinned in place of the game
     /// clock (`Game::now` / `seconds`): shots (NFSU2_SHOT_CLOCK), benches
     /// and tests that time their screens themselves. None in the game.
-    pub(crate) clock: Option<f64>,
+    pub clock: Option<f64>,
     /// Frames drawn (presentation only; the env-cube faces follow the
     /// tick's schedule index: the original's 0x870818 counts
     /// its loop's frames, one per tick at 60 fps).
-    pub(crate) frame_count: u32,
+    pub frame_count: u32,
     /// The game's clocks on ticks (`ob_core::game_clock`): the tick
     /// index, the package clock `Game::now` derives from, the real-time
     /// clock, the sim clock 0x865188 and the world counter 0x7FB724 the
@@ -242,17 +242,17 @@ pub(crate) struct Pacing {
     /// the front end included; reset at world create and teardown; frozen
     /// in the pause). Stepped in `Game::update`, never per drawn
     /// frame.
-    pub(crate) clocks: ob_core::game_clock::GameClock,
-    pub(crate) last: Instant,
+    pub clocks: ob_core::game_clock::GameClock,
+    pub last: Instant,
     /// The world's tick clock: fixed 1/60 s (RACE) or 1/30 s (SCENE)
     /// ticks with the original's tick patterns (0x57EAE0), drawn frames in
     /// between interpolated (`ob_core::frame_clock::TickClock`; agreed
     /// deviation, docs/playing/native-deviations.md "World update rate").
-    pub(crate) cadence: ob_core::frame_clock::TickClock,
+    pub cadence: ob_core::frame_clock::TickClock,
     /// When the frame being ticked was measured: the moment its last tick stands for (with the cadence's `acc`
     /// still to give, each tick before stands that much earlier). Its ticks run one after another while real time
     /// goes on, so "now" inside a tick is later than the moment the tick stands for (online play's held start).
-    pub(crate) frame_began: Instant,
+    pub frame_began: Instant,
     /// Low Latency (docs/playing/modern-extras.md): the pacer, the VRR probe
     /// (redone every few seconds) and the window's monitor's refresh rate.
     pub(crate) pacer: ob_sim::latency::Pacer,
@@ -265,32 +265,32 @@ pub(crate) struct Pacing {
     /// Power Saving (`ob_settings::extras::power_cap`): the window's focus and
     /// visibility (winit's Focused / Occluded), and the battery state with
     /// when it was read (again every few seconds).
-    pub(crate) focused: bool,
-    pub(crate) occluded: bool,
+    pub focused: bool,
+    pub occluded: bool,
     pub(crate) battery: Option<(bool, Instant)>,
     /// In the background's Pause is on (`Game::background_pause`).
     pub(crate) background_paused: bool,
-    pub(crate) last_update_dt: f32,
+    pub last_update_dt: f32,
     /// Motion blur and depth of field (docs/notes/graphics/motionblur-dof.md): the world time stepped (s); the drawn
     /// poses' time is this less (1 − α) of the last tick (α is
     /// the frame's, `render::snapshot::FramePoses`).
-    pub(crate) world_time: f64,
+    pub world_time: f64,
     /// The tick clock's α of the last frame when smooth slow
     /// motion draws the poses at another (`render::clocks`); else None.
     pub(crate) slow_tick_alpha: Option<f32>,
     /// The world updates the last drawn frame stepped (`advance`).
-    pub(crate) frame_updates: usize,
+    pub frame_updates: usize,
     /// The world time those updates stepped (s).
-    pub(crate) frame_world: f32,
+    pub frame_world: f32,
     /// The real time the tick cap dropped in that frame (s): the game ran
     /// slower than real time (the performance overlay's speed).
-    pub(crate) frame_dropped: f32,
+    pub frame_dropped: f32,
     /// The last frame's time (0x865194, which the camera mover's blend
     /// time scales by, 0x44D190).
     pub(crate) frame_dt: f32,
     /// The settings this tick reads, taken once per tick in
     /// `Game::update` ([`crate::sim::TickSettings`]).
-    pub(crate) tick_settings: crate::sim::TickSettings,
+    pub tick_settings: crate::sim::TickSettings,
 }
 
 impl Pacing {
@@ -336,7 +336,7 @@ impl Game {
     /// One tick of `advance`'s catch-up loop, `dt` the tick clock's: the
     /// drawn state before it kept for the interpolation, then the step.
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn harness_tick(&mut self, dt: f32) -> Result<()> {
+    pub fn harness_tick(&mut self, dt: f32) -> Result<()> {
         self.advance_tick(dt)
     }
 }

@@ -21,7 +21,7 @@ pub(crate) struct Screen(
 );
 
 #[derive(Default)]
-pub(crate) struct Waits {
+pub struct Waits {
     tracker: waits::Tracker<Screen>,
     /// The start's parts (ms since `main`), until its line is written.
     start: Vec<(&'static str, f64)>,
@@ -30,14 +30,14 @@ pub(crate) struct Waits {
     event_screen: Option<Screen>,
     /// Tests: the lines kept here instead of the log, with the hooks on
     /// whatever the log does.
-    #[cfg(test)]
-    pub(crate) captured: Option<Vec<String>>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub captured: Option<Vec<String>>,
 }
 
 impl Waits {
     /// Whether the hooks work (`waits::enabled`).
     fn on(&self) -> bool {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         if self.captured.is_some() {
             return true;
         }
@@ -46,7 +46,7 @@ impl Waits {
 
     /// A line to the log (`waits::log`).
     fn emit(&mut self, line: String) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(c) = self.captured.as_mut() {
             c.push(line);
             return;
@@ -55,7 +55,7 @@ impl Waits {
     }
 
     /// A key, a mouse button or a controller's button pressed now.
-    pub(crate) fn key(&mut self) {
+    pub fn key(&mut self) {
         self.tracker.key(Instant::now());
     }
 
@@ -157,7 +157,7 @@ impl Game {
 
     /// A window frame drawn (`redraw`, after its drawing): `interval_ms`
     /// since the frame before began.
-    pub(crate) fn waits_frame(&mut self, interval_ms: f32) {
+    pub fn waits_frame(&mut self, interval_ms: f32) {
         // The diagnostics' events: a new screen (one compare a frame).
         let screen = self.wait_screen();
         if self.loads.waits.event_screen != Some(screen) {
@@ -197,7 +197,7 @@ impl Game {
             // The cache folder's state read on a thread of its own: its
             // files' sizes may be cold on disk after a reboot.
             let dir = ob_core::cache::dir();
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-hooks"))]
             if self.loads.waits.captured.is_some() {
                 self.loads.waits.emit(format!("{line}; {}", waits::cache_state(dir.as_deref())));
                 return;
@@ -215,7 +215,7 @@ impl Game {
     /// The game's end (`exit`, after the window is hidden): the drive's
     /// line, if one is on, and the run's length, in the file before the
     /// process ends (at most a short wait for the log's thread).
-    pub(crate) fn waits_end(&mut self) {
+    pub fn waits_end(&mut self) {
         if !self.loads.waits.on() {
             return;
         }

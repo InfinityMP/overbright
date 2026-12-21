@@ -34,7 +34,7 @@ pub(crate) const ENTER_WAIT: Duration = Duration::from_secs(15);
 
 /// Which free roam the shared world is entered in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorldKind {
+pub enum WorldKind {
     /// The loaded profile's career free roam (its car, its place, its events), as Resume Career's.
     Career,
     /// Quick Race's Free Run: free roam with no career.
@@ -43,35 +43,35 @@ pub(crate) enum WorldKind {
 
 /// A visit to the shared world: from the entry until the player leaves or the server is lost.
 #[derive(Clone, Debug)]
-pub(crate) struct WorldVisit {
-    pub(crate) kind: WorldKind,
+pub struct WorldVisit {
+    pub kind: WorldKind,
     /// The Online Main Menu the player came from, shown again on leaving.
     pub(crate) home: OnlineMainState,
     /// The server let the player in and free roam started; `false` while the entry waits.
-    pub(crate) entered: bool,
+    pub entered: bool,
     /// When the entry was asked (its wait is on the wall clock: it is a network answer, no simulation runs).
     pub(crate) asked: Instant,
     /// The simulation tick free roam started on (tests and logs).
-    pub(crate) entered_tick: Option<u64>,
+    pub entered_tick: Option<u64>,
 }
 
 impl Game {
     /// The loaded profile's career is under way (past the D-Day intro, with a car of its own): the Online Main Menu
     /// offers its free roam.
-    pub(crate) fn shared_world_career(&self) -> bool {
+    pub fn shared_world_career(&self) -> bool {
         self.profile.as_ref().is_some_and(|p| !p.car.is_empty() && p.won(&self.game_data.career, career::DDAY_EVENT_B))
     }
 
     /// The free roam an entry with no choice takes (the Server Lobby's one Free roam button, #773): the career's when
     /// it is under way, else Free Run.
-    pub(crate) fn shared_world_default(&self) -> WorldKind {
+    pub fn shared_world_default(&self) -> WorldKind {
         if self.shared_world_career() { WorldKind::Career } else { WorldKind::FreeRun }
     }
 
     /// Enters the server's shared world from the Online Main Menu (or the Server Lobby, #773): returns the screen to
     /// show now, the entering dialog over the Online Main Menu, or the reason it cannot start. Free roam follows on the
     /// tick the server's yes arrives ([`Game::online_world_tick`]).
-    pub(crate) fn enter_shared_world(&mut self, kind: WorldKind) -> Mode {
+    pub fn enter_shared_world(&mut self, kind: WorldKind) -> Mode {
         let Some(home) = self.fe.online_main.clone() else {
             let text = tx::get("world.no_server").to_string();
             return self.dialog(&text, self.icon_menu(MenuKind::Main));
@@ -226,12 +226,12 @@ impl Game {
 }
 
 /// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
-#[cfg(all(test, feature = "dev-harness"))]
+#[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
 fn test_credit() -> Duration {
     ob_online::test_net::stall_credit()
 }
 
-#[cfg(not(all(test, feature = "dev-harness")))]
+#[cfg(not(any(all(test, feature = "dev-harness"), feature = "test-hooks")))]
 fn test_credit() -> Duration {
     Duration::ZERO
 }

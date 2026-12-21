@@ -37,7 +37,7 @@ impl Game {
     /// visited shop's scene file (record +0x40 up to its first '.') while
     /// 0x86344C is set, else CRIB01 (0x55A7D8 / 0x53CCD0 set 0x8635B9 and
     /// UI_CareerCrib 0x4AF820 swaps SHOWROOM for CRIB01, 0x4A7180(1, 4)).
-    pub(crate) fn frontend_scene(&self) -> String {
+    pub fn frontend_scene(&self) -> String {
         let career = self.profile.is_some() && self.save_flow.customize.is_none() && !self.race_flow.quick_free_run;
         // The main menu's own screens (UI_StartCareer, the options, the
         // profile manager, Quick Race) run in game mode 2 (UI_Main's
@@ -72,7 +72,7 @@ impl Game {
     /// * The returns to the base view are the screens' own events
     ///   (`GarageViewPhase`, `garage_view_returns`), not a menu's state:
     ///   the category strips leave the view as it is.
-    pub(crate) fn garage_view_request(&self) -> Option<GarageViewRequest> {
+    pub fn garage_view_request(&self) -> Option<GarageViewRequest> {
         match &self.mode {
             Mode::Menu(Menu::Parts(b)) if matches!(b.package, "UI_Rims_Browser" | "UI_ChooseSpinner") => {
                 Some(GarageViewRequest::Wheel(b.category))
@@ -200,7 +200,7 @@ impl Game {
     /// Race's track select and options (the original under Wine,
     /// 2026-10-29: all of these show the showroom and its car).
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn garage_request(&mut self) -> Option<GarageRequest> {
+    pub fn garage_request(&mut self) -> Option<GarageRequest> {
         self.garage_update();
         self.garage_fe.request.clone()
     }
@@ -211,7 +211,7 @@ impl Game {
     /// `garage_fe.request` (`garage_request` returns it; the draw reads it).
     /// Called by the tick's `garage_tick` (not the frame's
     /// `prepare_frame`).
-    pub(crate) fn garage_update(&mut self) {
+    pub fn garage_update(&mut self) {
         self.garage_fe.request = self.garage_update_request();
     }
 
@@ -885,53 +885,53 @@ impl Game {
 /// What the garage under a menu shows: the platform scene's file name, the
 /// cars' light setup (render info +0x904) and the car with its parts.
 #[derive(Clone)]
-pub(crate) struct GarageRequest {
-    pub(crate) platform: String,
-    pub(crate) lights: String,
-    pub(crate) car: Option<String>,
-    pub(crate) installed: std::collections::BTreeMap<u8, u32>,
-    pub(crate) view: ob_sim::garage::View,
+pub struct GarageRequest {
+    pub platform: String,
+    pub lights: String,
+    pub car: Option<String>,
+    pub installed: std::collections::BTreeMap<u8, u32>,
+    pub view: ob_sim::garage::View,
     /// The hood, trunk and doors the menu holds open
     /// (`Game::garage_open_parts`), asked at `asked` (seconds).
-    pub(crate) open: [bool; 4],
-    pub(crate) asked: f32,
+    pub open: [bool; 4],
+    pub asked: f32,
     /// The front end's time the scene is drawn at (seconds).
-    pub(crate) now: f32,
+    pub now: f32,
     /// The FE car's hydraulics (0x4A6030): the fitted slot 0xA1 part's
     /// level, and the suspension's lowering of the front and rear corners.
-    pub(crate) hydraulics: (u32, [f32; 2]),
+    pub hydraulics: (u32, [f32; 2]),
     /// Test N2O Purge on (UI_IcePartsOverlay +0x116): each FE tick its
     /// handler (0xC98356BA in 0x568D40) fires the FE car's purge,
     /// 0x4C1920(13, 1.0, 0) → 0x61FBB0 → 0x615CD0 (kinds 13 and 14).
-    pub(crate) purge: bool,
+    pub purge: bool,
     /// The front wheels' x-turn from the performance parts
     /// (`ob_assets::car::camber_angle`).
-    pub(crate) camber: f32,
+    pub camber: f32,
     /// The FE car's performance parts: its car type is the upgraded one
     /// (0x4A6670 reads the wheels from its own physics object, FE car
     /// +0x20 → 0x5B5360(1) → 0x5B4FD0 → 0x5B4DD0, so the suspension's
     /// lowering raises the wheel centres in the body, as 0x5F6830's frames
     /// do: the main menu's brake origin z 0.18557 by apitrace).
-    pub(crate) perf: std::collections::BTreeSet<u8>,
+    pub perf: std::collections::BTreeSet<u8>,
     /// The FE car's light flares on (0x8A1C68, the Lights list).
-    pub(crate) headlights: bool,
+    pub headlights: bool,
     /// The parts a step in the shop's list would ask for next (the
     /// same car and performance parts), built ahead by `draw_garage`.
-    pub(crate) prefetch: Vec<std::collections::BTreeMap<u8, u32>>,
+    pub prefetch: Vec<std::collections::BTreeMap<u8, u32>>,
     /// GarageMain state 1: the car asked for is of another type than the
     /// one shown and is being loaded; the scene builds it beside the shown
     /// car (`GarageScene::incoming`) and keeps the shown car on the front
     /// disc until the game starts the turn.
-    pub(crate) hold: bool,
+    pub hold: bool,
     /// 0x89E850 as this game's last drive left it (`Visuals::fog_row`;
     /// None before any: the zero struct).
-    pub(crate) fog: Option<[f32; 5]>,
+    pub fog: Option<[f32; 5]>,
 }
 
 /// A menu's call on GarageMain's view: a part slot's (0x4C2100) or back
 /// to the base view (0x4C2140).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum GarageViewRequest {
+pub enum GarageViewRequest {
     /// A slot's view, with a vinyl's group (part +5 & 0x1F) for 0x40–0x43.
     Slot(u32, Option<u8>),
     /// UI_Rims_Browser's / UI_ChooseSpinner's Front Wheel view (0x1D),

@@ -107,7 +107,7 @@ pub(crate) fn cursor(game: &Game, px: Vec2) {
 
 /// The clicking button pressed or the wheel turned: true when the editor
 /// took it (over the panel).
-pub(crate) fn mouse(game: &Game, event: &InputEvent) -> bool {
+pub fn mouse(game: &Game, event: &InputEvent) -> bool {
     if !open() {
         return false;
     }

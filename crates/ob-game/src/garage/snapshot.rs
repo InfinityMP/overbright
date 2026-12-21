@@ -14,44 +14,44 @@ type PartPoses = [[Option<ob_assets::part_anim::ChannelPose>; 2]; 4];
 
 /// What `render_garage` takes from one tick's garage.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct GarageSnapshot {
+pub struct GarageSnapshot {
     /// The view as drawn at the tick (`GarageRequest::view` at its `now`);
     /// None: no garage up (or its platform not loaded).
-    pub(crate) view: Option<ob_sim::garage::View>,
+    pub view: Option<ob_sim::garage::View>,
     /// The platform and the FE car shown (name, parts, performance
     /// parts), hashed: frames blend only within one of each.
-    pub(crate) key: u64,
+    pub key: u64,
     /// The request's time (s): a request made after the tick (a harness's
     /// own `garage_request`) shows as it is.
-    pub(crate) now: f32,
+    pub now: f32,
     /// The FE car's place on the turntable (`GarageScene::car_world`).
-    pub(crate) car_world: Option<glam::Mat4>,
+    pub car_world: Option<glam::Mat4>,
     /// The hydraulics' corner heights and wheel drops (`Garage::corner`,
     /// `Garage::wheel_drop`).
-    pub(crate) hydro: Option<([f32; 4], [f32; 4])>,
+    pub hydro: Option<([f32; 4], [f32; 4])>,
     /// The hood, trunk and doors (`GarageScene::car_poses`).
-    pub(crate) poses: Option<PartPoses>,
+    pub poses: Option<PartPoses>,
     /// The request's camber and Lights-list flares.
-    pub(crate) camber: f32,
-    pub(crate) headlights: bool,
+    pub camber: f32,
+    pub headlights: bool,
     /// The scene's particles (`GarageScene::fx`).
-    pub(crate) particles: Vec<ob_assets::particles::Particle>,
+    pub particles: Vec<ob_assets::particles::Particle>,
 }
 
 /// One drawn frame's garage values between two ticks.
 #[derive(Clone, Debug)]
-pub(crate) struct GarageDrawn {
+pub struct GarageDrawn {
     /// The view: camera, car angle and steer, platform angle and disc.
-    pub(crate) view: ob_sim::garage::View,
-    pub(crate) car_world: Option<glam::Mat4>,
+    pub view: ob_sim::garage::View,
+    pub car_world: Option<glam::Mat4>,
     /// The wheels' drops (`Garage::wheel_drop`).
-    pub(crate) drops: Option<[f32; 4]>,
-    pub(crate) poses: Option<PartPoses>,
-    pub(crate) camber: f32,
-    pub(crate) headlights: bool,
+    pub drops: Option<[f32; 4]>,
+    pub poses: Option<PartPoses>,
+    pub camber: f32,
+    pub headlights: bool,
     /// The particles and their size factors (`ob_assets::particles::between`).
-    pub(crate) particles: Vec<ob_assets::particles::Particle>,
-    pub(crate) scale: Vec<f32>,
+    pub particles: Vec<ob_assets::particles::Particle>,
+    pub scale: Vec<f32>,
 }
 
 /// The platform and FE car `g` shows for `request`, hashed.
@@ -113,7 +113,7 @@ impl Game {
     /// reused). Called at the end of every tick and, before a tick, by
     /// `refresh_snapshot` (a change outside the ticks is where the next
     /// tick's blend starts).
-    pub(crate) fn capture_garage(&self, s: &mut GarageSnapshot) {
+    pub fn capture_garage(&self, s: &mut GarageSnapshot) {
         s.particles.clear();
         let request = self.garage_fe.request.as_ref();
         let g = self.render.garage.as_ref().zip(request).filter(|(g, r)| g.platform.name == r.platform);
@@ -141,7 +141,7 @@ impl Game {
     /// part change's new car, a lot's step), the car on another disc (a
     /// car change's platform turn starting), a request or scene written
     /// after the tick. Each value is exactly S_{n−1}'s at α = 0.
-    pub(crate) fn frame_garage(&self, alpha: f32) -> Option<GarageDrawn> {
+    pub fn frame_garage(&self, alpha: f32) -> Option<GarageDrawn> {
         if !(alpha < 1.0) {
             return None;
         }

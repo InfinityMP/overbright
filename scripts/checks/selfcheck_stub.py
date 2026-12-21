@@ -314,7 +314,7 @@ def main(a):
                 # test_set.sh takes a small picture for an empty one.
                 open(out, 'ab').write(bytes(41000))
         if name == 'testset_lap':
-            # The line test_set.sh compares between the frame rates (crates/ob-game/src/dev/testset.rs).
+            # The line test_set.sh compares between the frame rates (crates/ob-game-dev/src/dev/testset.rs).
             hz = os.environ.get('NFSU2_TESTSET_HZ', '60')
             ticks = 4615 if 'lapdiff' in F and hz == '120' else 4614
             print(f'testset lap: laps 2 rivals 1/0 finished ticks {ticks} clock 0 position 0/0/0 state 0/0/0/0 (at {hz} fps)')

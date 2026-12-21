@@ -6,7 +6,7 @@ impl Game {
     /// `perf` with the career car's performance uniques added as
     /// `performance::UNIQUE_BASE + i` (the upgrade state's flags +0x28 + 4i,
     /// which 0x5997F0 applies after the parts), for the physics only.
-    pub(crate) fn with_uniques(&self, perf: &std::collections::BTreeSet<u8>) -> std::collections::BTreeSet<u8> {
+    pub fn with_uniques(&self, perf: &std::collections::BTreeSet<u8>) -> std::collections::BTreeSet<u8> {
         let mut all = perf.clone();
         if self.quick.car.is_none()
             && let Some(p) = self.profile.as_ref()
@@ -107,7 +107,7 @@ impl Game {
     /// Kept for the car and parts it was worked out for: the tuning
     /// screens ask for it every frame, and the handling's parse each time
     /// gave the same number.
-    pub(crate) fn tuned_gears(&self) -> u32 {
+    pub fn tuned_gears(&self) -> u32 {
         let Some(p) = self.profile.as_ref() else { return 0 };
         let key = (p.car.clone(), self.with_uniques(&p.perf));
         let mut memo = self.dyno.gears.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -124,7 +124,7 @@ impl Game {
     }
 
     /// The career car's handling with its performance parts.
-    pub(crate) fn tuned_handling(&self) -> Option<ob_assets::handling::Handling> {
+    pub fn tuned_handling(&self) -> Option<ob_assets::handling::Handling> {
         let p = self.profile.as_ref()?;
         let perf = self.with_uniques(&p.perf);
         let fitted = |id: u8| perf.contains(&id);
@@ -136,7 +136,7 @@ impl Game {
     /// sliders (the dyno race's racer, 0x526980(1): built with the mode's
     /// settings and the sliders 0x83A611 copied over; the tuning object's
     /// block, which the screens' writer 0x5B3FB0 tunes in place).
-    pub(crate) fn dyno_handling(&self) -> Option<ob_assets::handling::Handling> {
+    pub fn dyno_handling(&self) -> Option<ob_assets::handling::Handling> {
         let p = self.profile.as_ref()?;
         let perf = self.with_uniques(&p.perf);
         let fitted = |id: u8| perf.contains(&id);
@@ -149,7 +149,7 @@ impl Game {
 
     /// The car the player drives: the current slot's, or until the car
     /// lot gives one, Rachel's car — the D-Day preset (0x637280).
-    pub(crate) fn player_car(&self) -> (String, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>) {
+    pub fn player_car(&self) -> (String, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>) {
         if let Some(car) = &self.quick.car {
             if let Some((installed, perf)) = &self.quick.parts {
                 let mut perf = perf.clone();

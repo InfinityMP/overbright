@@ -15,7 +15,7 @@ use ob_world::traffic::{Traffic, TrafficCar};
 
 /// Which traffic a car set takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TrafficSet {
+pub enum TrafficSet {
     /// Free roam's traffic, or the race's while not paused; none in a menu.
     Live,
     /// Free roam's traffic only (the headlight pools' copy).
@@ -27,35 +27,35 @@ pub(crate) enum TrafficSet {
 
 /// The rules of one car set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CarSet {
+pub struct CarSet {
     /// The paused race's cars when the mode is not a race (the window's
     /// frame: the race under the pause and post-race menus).
-    pub(crate) paused_race: bool,
-    pub(crate) traffic: TrafficSet,
+    pub paused_race: bool,
+    pub traffic: TrafficSet,
 }
 
 /// The game state the world's scene reads (shared borrows of [`Game`];
 /// the renderers it wrote are in the render state).
-pub(crate) struct SceneGame<'a> {
+pub struct SceneGame<'a> {
     /// The frame's own values between the tick snapshots (the
     /// cars as drawn: [`render::snapshot::FramePoses::car`]).
-    pub(crate) poses: &'a render::snapshot::FramePoses,
-    pub(crate) mode: &'a Mode,
-    pub(crate) paused_race: Option<&'a Race>,
-    pub(crate) traffic: Option<&'a Traffic>,
-    pub(crate) encounters: Option<&'a Encounters>,
-    pub(crate) shop_scene: Option<&'a ShopRun>,
-    pub(crate) scene_crowd: Option<&'a SceneCrowd>,
-    pub(crate) settings: &'a options::Settings,
+    pub poses: &'a render::snapshot::FramePoses,
+    pub mode: &'a Mode,
+    pub paused_race: Option<&'a Race>,
+    pub traffic: Option<&'a Traffic>,
+    pub encounters: Option<&'a Encounters>,
+    pub shop_scene: Option<&'a ShopRun>,
+    pub scene_crowd: Option<&'a SceneCrowd>,
+    pub settings: &'a options::Settings,
     /// The ghost of a test run (`--ghost`), if there is one.
-    pub(crate) ghost: Option<&'a crate::enh::ghost::GhostCar>,
+    pub ghost: Option<&'a crate::enh::ghost::GhostCar>,
     /// The other players' cars (online play), render-only; None in the shots.
-    pub(crate) online: Option<&'a crate::online_presence::RemoteCars>,
+    pub online: Option<&'a crate::online_presence::RemoteCars>,
 }
 
 /// What a kind of drawn car is (its LOD table and the traffic's fade).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DrawnKind {
+pub enum DrawnKind {
     Companion,
     Rival,
     Encounter,
@@ -64,7 +64,7 @@ pub(crate) enum DrawnKind {
 
 impl DrawnKind {
     /// The LOD table the frame draws the kind with.
-    pub(crate) fn lod(self) -> LodDraw {
+    pub fn lod(self) -> LodDraw {
         match self {
             DrawnKind::Traffic => LodDraw::FrontEnd,
             _ => LodDraw::InGame,
@@ -74,14 +74,14 @@ impl DrawnKind {
 
 /// The cars drawn besides the player's: the shop scene's companion, the
 /// race's rivals, free roam's encounter racers and the traffic.
-pub(crate) struct DrawnCars<'a> {
+pub struct DrawnCars<'a> {
     /// The frame's cars as drawn: every state read goes through
     /// [`render::snapshot::FramePoses::car`].
-    pub(crate) poses: &'a render::snapshot::FramePoses,
-    pub(crate) race: Option<&'a Race>,
-    pub(crate) traffic: Option<&'a Traffic>,
-    pub(crate) encounters: Option<&'a Encounters>,
-    pub(crate) companion: Option<(&'a Car, &'a CarState)>,
+    pub poses: &'a render::snapshot::FramePoses,
+    pub race: Option<&'a Race>,
+    pub traffic: Option<&'a Traffic>,
+    pub encounters: Option<&'a Encounters>,
+    pub companion: Option<(&'a Car, &'a CarState)>,
 }
 
 impl<'a> DrawnCars<'a> {
@@ -99,7 +99,7 @@ impl<'a> DrawnCars<'a> {
     }
 
     /// The set under `set`'s rules from the game's fields.
-    pub(crate) fn of_parts(
+    pub fn of_parts(
         mode: &'a Mode,
         paused_race: Option<&'a Race>,
         traffic: Option<&'a Traffic>,
@@ -142,7 +142,7 @@ impl<'a> DrawnCars<'a> {
 
     /// The cars on the road in drawing order: the rivals, the active
     /// encounter racers, the traffic placed in a lane.
-    pub(crate) fn on_road(&self) -> impl Iterator<Item = (&'a Car, &'a CarState)> + 'a {
+    pub fn on_road(&self) -> impl Iterator<Item = (&'a Car, &'a CarState)> + 'a {
         let p = self.poses;
         let rivals = self.race.into_iter().flat_map(|race| &race.racers.rivals).map(move |rv| (&rv.car, p.car(&rv.id, &rv.state)));
         let encounters = self

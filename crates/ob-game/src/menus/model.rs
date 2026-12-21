@@ -1,7 +1,7 @@
 use crate::*;
 use ob_world::race::Race;
 
-pub(crate) enum Mode {
+pub enum Mode {
     /// A menu over a black background.
     Menu(Menu),
     /// Driving around Bayview.
@@ -10,7 +10,7 @@ pub(crate) enum Mode {
     Race(Race),
 }
 
-pub(crate) enum Menu {
+pub enum Menu {
     Icons(IconMenu, MenuKind),
     CarLot(CarLot),
     /// What a car lot dialog's answer settles (never shown).
@@ -115,16 +115,16 @@ pub(crate) enum Menu {
 /// UI_Status_Master with the statistics its factory filled (0x4E1B80 →
 /// 0x528A70) and UI_Status_Career's rows (0x4E13C0).
 #[derive(Clone)]
-pub(crate) struct StatusMenu {
-    pub(crate) screen: ob_menus::frontend::status::StatusScreen,
-    pub(crate) stats: ob_menus::frontend::status::CareerStats,
-    pub(crate) rows: Vec<ob_menus::frontend::status::Row>,
+pub struct StatusMenu {
+    pub screen: ob_menus::frontend::status::StatusScreen,
+    pub stats: ob_menus::frontend::status::CareerStats,
+    pub rows: Vec<ob_menus::frontend::status::Row>,
 }
 
 /// What the car lot's dialogs settle (the Yes messages of 0x4ED9E0).
 #[derive(Clone, Debug)]
 /// What a memory-card message's button does (MC_Main's states, 0x4E8D30).
-pub(crate) enum McAct {
+pub enum McAct {
     /// Load the profile (state 4 → the read, 0x4A9750 / 0x4A9850 → the
     /// loader 0x534780), then "Load complete.".
     Load(String),
@@ -167,7 +167,7 @@ pub(crate) enum McAct {
 /// Where the game goes on after a save point (the caller's message after
 /// MC_Main: 0x461A18EE, 0x8867412D, or its callback).
 #[derive(Clone, Debug)]
-pub(crate) enum AfterSave {
+pub enum AfterSave {
     Menu(MenuKind),
     /// The city start at a place (0x5404B0).
     Explore(Option<(Vec3, f32)>),
@@ -194,7 +194,7 @@ pub(crate) enum AfterSave {
     CustomizeDyno,
 }
 
-pub(crate) enum LotDeal {
+pub enum LotDeal {
     /// "Are you sure you want to quit?"'s Quit Game (0x919B1DD9): the
     /// game ends (**inferred**: the message's handler is not traced).
     QuitGame,
@@ -294,7 +294,7 @@ pub(crate) enum LotDeal {
 
 /// The menus, each the game's package with its option set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum MenuKind {
+pub enum MenuKind {
     Main,
     Career,
     Crib,
@@ -352,7 +352,7 @@ pub(crate) enum MenuKind {
 }
 
 impl MenuKind {
-    pub(crate) fn package(self) -> &'static str {
+    pub fn package(self) -> &'static str {
         match self {
             MenuKind::Main => "UI_Main",
             MenuKind::Career => "UI_StartCareer",

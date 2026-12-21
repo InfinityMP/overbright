@@ -2,14 +2,14 @@ use crate::*;
 
 impl Game {
     /// The career car's visual rating (0x5234D0) with its fitted parts.
-    pub(crate) fn visual_rating(&self) -> f32 {
+    pub fn visual_rating(&self) -> f32 {
         self.profile.as_ref().map_or(0.0, |p| self.visual_rating_of(&p.installed))
     }
 
     /// The visual rating (0x5234D0) of a ride: the car as fitted, or the
     /// shops' preview ride (the FE car's +0x50, `preview_ride`), which
     /// 0x55B1B0 rates after each fit.
-    pub(crate) fn visual_rating_of(&self, ride: &std::collections::BTreeMap<u8, u32>) -> f32 {
+    pub fn visual_rating_of(&self, ride: &std::collections::BTreeMap<u8, u32>) -> f32 {
         let Some(p) = self.profile.as_ref() else { return 0.0 };
         self.visual_rating_car(&p.car, ride)
     }

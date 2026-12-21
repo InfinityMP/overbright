@@ -32,7 +32,7 @@ use crate::*;
 
 /// One input event as the tick applies it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum InputEvent {
+pub enum InputEvent {
     /// A key pressed (`repeat`: the system's auto-repeat, which only types
     /// text; `text`: the characters it typed, for the name editor and the
     /// splash screen's cheat input).
@@ -60,14 +60,14 @@ impl InputEvent {
     /// A key's press as the harness sends it (no text, not a repeat; the
     /// harness unit's flows move onto [`Game::input_at`] with it).
     #[allow(dead_code)]
-    pub(crate) fn press(code: KeyCode) -> InputEvent {
+    pub fn press(code: KeyCode) -> InputEvent {
         InputEvent::KeyDown { code, text: None, repeat: false }
     }
 }
 
 /// The queued events, in arrival order, each with its due tick.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct InputQueue {
+pub struct InputQueue {
     events: VecDeque<(u64, InputEvent)>,
 }
 
@@ -111,7 +111,7 @@ impl Game {
     /// **The injection point** (window and harness): `event` applied at the
     /// start of tick `tick` (`GameClock::tick`, the index of the update it
     /// goes before; a tick already run means the next one).
-    pub(crate) fn input_at(&mut self, tick: u64, event: InputEvent) {
+    pub fn input_at(&mut self, tick: u64, event: InputEvent) {
         self.platform.input.push(tick, event);
     }
 
@@ -174,7 +174,7 @@ impl Game {
 
     /// A key pressed: the typed text to the screens that take it, the key
     /// itself (not its auto-repeats) to the game, then held.
-    pub(crate) fn key_down(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+    pub fn key_down(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
         // Alt+Enter toggles the Screen Mode anywhere (clone option). Only
         // the keyboard's Enter with the system's Alt modifier: a
         // controller's Select (which presses Enter on the menus, `pad_frame`)
@@ -297,15 +297,16 @@ impl Game {
 
 /// The clipboard's text for a paste (the tests put theirs in `TEST_CLIPBOARD`: no test reads the player's).
 fn clipboard_text() -> Option<String> {
-    #[cfg(test)]
-    return TEST_CLIPBOARD.with(|c| c.borrow().clone());
-    #[cfg(not(test))]
+    #[cfg(any(test, feature = "test-hooks"))]
+    if crate::dev_hooks::unit_tests() {
+        return TEST_CLIPBOARD.with(|c| c.borrow().clone());
+    }
     ob_menus::diag::clipboard::paste_text()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
-    pub(crate) static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    pub static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]

@@ -29,15 +29,15 @@ use ob_render::render::display::Place;
 /// The lobby's Start countdown as this game runs it: taken from the room state, released on the first simulation tick
 /// at or after its end on the server clock (`Countdown::release_us`), so on the same tick at 30, 60, 120 or 200 fps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LobbyCountdown {
+pub struct LobbyCountdown {
     /// The room's number for this countdown (a repeated room state never restarts it).
-    pub(crate) number: u32,
+    pub number: u32,
     /// When it ends, server clock microseconds.
-    pub(crate) release_us: u64,
+    pub release_us: u64,
     /// Whole 1/60 s ticks left at the last tick (0 once released).
-    pub(crate) ticks_left: u32,
+    pub ticks_left: u32,
     /// The tick it was released on has passed.
-    pub(crate) released: bool,
+    pub released: bool,
 }
 
 impl LobbyCountdown {
@@ -49,9 +49,9 @@ impl LobbyCountdown {
 
 /// One row of the Waiting panel (UI_OLPreRaceStart): the racer's number (its grid slot + 1), name, car and status.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct WaitingRow {
-    pub(crate) number: u8,
-    pub(crate) name: String,
+pub struct WaitingRow {
+    pub number: u8,
+    pub name: String,
     pub(crate) car: String,
     pub(crate) status: WaitStatus,
 }
@@ -79,14 +79,14 @@ impl WaitStatus {
 impl Game {
     /// The Game Room opened (#749 calls this): the room's race may now be loaded from the lobby's screens. Needs a car
     /// for the race in `quick.car` (the Game Room's car select, as Quick Race's leaves it).
-    pub(crate) fn online_lobby_enter(&mut self) {
+    pub fn online_lobby_enter(&mut self) {
         if self.online_play.net.is_some() {
             self.online_play.lobby = true;
         }
     }
 
     /// The lobby was left (back out of the Game Room, or the session ended): the front end is busy again.
-    pub(crate) fn online_lobby_exit(&mut self) {
+    pub fn online_lobby_exit(&mut self) {
         self.online_play.lobby = false;
         self.online_play.lobby_countdown = None;
     }
@@ -94,7 +94,7 @@ impl Game {
     /// Whether the player is on one of the lobby's screens in the front end, with no world loaded: the room's race may
     /// be loaded from here. Today the LAN tab's online screen stands for the lobby; the Game Room (#749) and the LAN
     /// Lobby list (#747) add their own screens here.
-    pub(crate) fn online_lobby_screen(&self) -> bool {
+    pub fn online_lobby_screen(&self) -> bool {
         self.online_play.lobby
             && self.online_play.stage == Stage::None
             && self.sim.drive.is_none()
@@ -105,14 +105,14 @@ impl Game {
     /// Host: sets up or edits the lobby's game (the Game Room's settings). Sent as Create Game's is (#747): at once
     /// when the room names this game the host, else on the tick it does.
     #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
-    pub(crate) fn online_lobby_stage(&mut self, setup: LobbySetup) {
+    pub fn online_lobby_stage(&mut self, setup: LobbySetup) {
         if !self.online_play.net.as_ref().is_some_and(|n| n.stage_lobby(setup.clone())) {
             self.online_play.lobby_setup = Some(setup);
         }
     }
 
     /// This player's Ready mark (the Game Room's Ready / Cancel Ready).
-    pub(crate) fn online_lobby_ready(&mut self, ready: bool) {
+    pub fn online_lobby_ready(&mut self, ready: bool) {
         if let Some(n) = self.online_play.net.as_ref() {
             n.set_ready(ready);
         }
@@ -122,14 +122,14 @@ impl Game {
     /// other player is ready, counts its countdown down, then loads the race for the ready players; this game loads it
     /// from the lobby's screen (`online_begin_race`). A refusal comes back as a notice (`NotAllReady`,
     /// `CountdownRunning`, `NotHost`).
-    pub(crate) fn online_lobby_start(&mut self) {
+    pub fn online_lobby_start(&mut self) {
         if let Some(n) = self.online_play.net.as_ref() {
             n.lobby_start();
         }
     }
 
     /// The lobby's countdown now (`None` when none runs).
-    pub(crate) fn online_lobby_countdown(&self) -> Option<LobbyCountdown> {
+    pub fn online_lobby_countdown(&self) -> Option<LobbyCountdown> {
         self.online_play.lobby_countdown
     }
 
@@ -181,7 +181,7 @@ impl Game {
     }
 
     /// A lobby race this player finished (or is out of) and still stands on: the room's results open Event Results.
-    pub(crate) fn online_lobby_waits_for_results(&self) -> bool {
+    pub fn online_lobby_waits_for_results(&self) -> bool {
         self.online_play.from_lobby
             && matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish)
             && self.sim.drive.is_some()
@@ -228,7 +228,7 @@ impl Game {
     /// The Waiting panel's rows (UI_OLPreRaceStart, observed: NAME, Car, Status): every racer of the race in grid
     /// order, from the room state the server keeps (`LobbyState::Loading` is loading; loaded, counting down or driving
     /// is ready); a racer no longer in the room has left.
-    pub(crate) fn online_waiting_rows(&self) -> Vec<WaitingRow> {
+    pub fn online_waiting_rows(&self) -> Vec<WaitingRow> {
         let Some(n) = self.online_play.net.as_ref() else { return Vec::new() };
         let room = n.room.as_ref();
         self.online_play
@@ -255,7 +255,7 @@ impl Game {
     /// the columns NAME, Car and Status, a row per racer, until the race starts; the package's own source was not
     /// found, docs/notes/front-end/lan-online-flow.md screen 7, so its look is drawn here after the observed frame,
     /// inferred). Placed on the 4:3 canvas, centred, so it holds at every size and aspect.
-    pub(crate) fn online_waiting_quads(&self, out: &mut Vec<Quad>) {
+    pub fn online_waiting_quads(&self, out: &mut Vec<Quad>) {
         let p = &self.online_play;
         if !(p.from_lobby && p.holds_race() && matches!(self.mode, Mode::Race(_))) {
             return;

@@ -268,6 +268,7 @@ package ob-menus
 package ob-launcher
 package ob-online
 package ob-game
+package ob-game-dev
 package nfsu2
 package ob-studio
 package ob-studio-gui
@@ -304,6 +305,8 @@ forbid ob-presence wgpu winit cpal egui
 forbid ob-online egui
 # The game program as a library (src/bin/game.rs is its `main`): no editor.
 forbid ob-game egui
+# The developer harness and the game's tests over the game library (dev-harness builds only): no editor.
+forbid ob-game-dev egui
 forbid nfsu2 egui
 forbid ob-studio egui nfsu2
 forbid ob-studio-gui nfsu2

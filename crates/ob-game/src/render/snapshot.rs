@@ -44,17 +44,17 @@ use ob_sim::interpolate::{camera_at, pose_at, CarPose};
 
 /// What the draw takes from one tick (S_n).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct TickSnapshot {
+pub struct TickSnapshot {
     /// The ring's tick count (1 for the first capture).
-    pub(crate) tick: u64,
+    pub tick: u64,
     /// The drawn cars in [`Game::drawn_car_states`]'s order: their ids
     /// (`DrawId::key`) and poses.
-    pub(crate) keys: Vec<u64>,
-    pub(crate) poses: Vec<CarPose>,
+    pub keys: Vec<u64>,
+    pub poses: Vec<CarPose>,
     /// The drive's camera as the tick left it (shaken).
-    pub(crate) camera: Option<Camera>,
+    pub camera: Option<Camera>,
     /// The camera mover (`Game::view_history_key`).
-    pub(crate) mover: u32,
+    pub mover: u32,
     /// The scene crowd's frame.
     pub(crate) crowd: Option<f32>,
     /// The tick's dt (s).
@@ -63,32 +63,32 @@ pub(crate) struct TickSnapshot {
     /// changed (the crash / jump camera, a scene's shot, the chase camera
     /// back). The frames between the two draw the camera and the crowd at
     /// S_n (α = 1 semantics), as the original cuts.
-    pub(crate) cut: bool,
+    pub cut: bool,
     /// The draw's clocks as the tick left them.
-    pub(crate) clocks: super::clocks::TickClocks,
+    pub clocks: super::clocks::TickClocks,
     /// The drive the fields below are of (its car's id key; 0
     /// without a drive): a frame blends them only within one drive (a
     /// world load starts the particle ids and the placements anew).
     pub(crate) drive_key: u64,
     /// The drive's particles (in their system's order, ids ascending).
-    pub(crate) particles: Vec<ob_assets::particles::Particle>,
+    pub particles: Vec<ob_assets::particles::Particle>,
     /// The particle owners' transforms, by owner index
     /// ([`Game::fill_particle_owners`]).
-    pub(crate) owners: Vec<Option<glam::Mat4>>,
+    pub owners: Vec<Option<glam::Mat4>>,
     /// The rain's drops and lens drops.
-    pub(crate) rain: ob_sim::weather::RainSnapshot,
+    pub rain: ob_sim::weather::RainSnapshot,
     /// The moved placements (`Drive::posed`), by placement.
-    pub(crate) posed: Vec<(usize, glam::Mat4)>,
+    pub posed: Vec<(usize, glam::Mat4)>,
     /// Photo mode's rig.
     pub(crate) photo: Option<ob_sim::photo::Rig>,
     /// The dyno's rollers' angles.
     pub(crate) rollers: Option<[f32; 4]>,
     /// The drive's native visuals (`render::visuals`; None: no
     /// drive) and the overbright level the tick's frame draws with.
-    pub(crate) vis: Option<crate::render::visuals::DriveVis>,
-    pub(crate) overbright: ob_render::render::postfx::OverbrightLevel,
+    pub vis: Option<crate::render::visuals::DriveVis>,
+    pub overbright: ob_render::render::postfx::OverbrightLevel,
     /// The front end's garage scene (`crate::garage::snapshot`).
-    pub(crate) garage: crate::garage::snapshot::GarageSnapshot,
+    pub garage: crate::garage::snapshot::GarageSnapshot,
     /// The settings the tick stepped with (`sim::TickSettings`): the
     /// draw shows the tick-stepped state with these, not with a value
     /// changed since (docs/developing/frame-settings.md).
@@ -97,13 +97,13 @@ pub(crate) struct TickSnapshot {
 
 /// The two-slot ring of tick snapshots (S_{n−1}, S_n).
 #[derive(Default)]
-pub(crate) struct Snapshots {
-    pub(crate) prev: TickSnapshot,
-    pub(crate) cur: TickSnapshot,
+pub struct Snapshots {
+    pub prev: TickSnapshot,
+    pub cur: TickSnapshot,
     /// The environment cube's eye of the last six ticks, by
     /// schedule index mod 6 ([`EnvEye`]; a frame renders each face from
     /// the newest of them at which it was due).
-    pub(crate) env: [Option<EnvEye>; 6],
+    pub env: [Option<EnvEye>; 6],
     /// The last few ticks as the tick-stepped enhancement effects
     /// read them (`render::enh::tick_views`), oldest first.
     pub(crate) recent: std::collections::VecDeque<ob_render::render::enh::tick_views::TickRecord>,
@@ -117,14 +117,14 @@ pub(crate) struct Snapshots {
 /// oriented by the main camera, view 1), taken from S_m, and the scene
 /// clock of that tick (the faces' animated textures).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct EnvEye {
+pub struct EnvEye {
     /// The tick's face-schedule index (0x870818 of the original's frame:
     /// the tick count before the tick, [`env_index`]).
-    pub(crate) index: u64,
-    pub(crate) centre: Vec3,
+    pub index: u64,
+    pub centre: Vec3,
     /// The camera's right, down and forward (`CameraAxes::look`).
-    pub(crate) axes: (Vec3, Vec3, Vec3),
-    pub(crate) time: f32,
+    pub axes: (Vec3, Vec3, Vec3),
+    pub time: f32,
 }
 
 impl EnvEye {
@@ -138,7 +138,7 @@ impl EnvEye {
 /// The face-schedule index of the state after tick count `tick` (the
 /// original's counter 0x870818 counts its frames from 0 and is read
 /// before it steps, so the frame of the first tick reads 0).
-pub(crate) fn env_index(tick: u64) -> u64 {
+pub fn env_index(tick: u64) -> u64 {
     tick.saturating_sub(1)
 }
 
@@ -164,9 +164,9 @@ impl EnvFrame {
 }
 
 /// One drawn frame's own values, between the ring's two snapshots.
-pub(crate) struct FramePoses {
+pub struct FramePoses {
     /// Where the frame stands between the two ticks (1: on the newest).
-    pub(crate) alpha: f32,
+    pub alpha: f32,
     /// The newest tick's dt (s).
     pub(crate) dt: f32,
     /// The drive's car as drawn (a copy; the drive's own is never written).
@@ -176,12 +176,12 @@ pub(crate) struct FramePoses {
     /// tick left them).
     cars: Vec<(u64, CarState)>,
     /// The camera drawn between the ticks (None: as the tick left it).
-    pub(crate) camera: Option<Camera>,
+    pub camera: Option<Camera>,
     /// The scene crowd's frame between the ticks.
     crowd: Option<f32>,
     /// The frame's clocks between the ticks (the draw's only
     /// time: `render::clocks`).
-    pub(crate) clocks: super::clocks::DrawClocks,
+    pub clocks: super::clocks::DrawClocks,
     /// The environment cube's tick and eyes.
     pub(crate) env: EnvFrame,
     /// The particles as drawn (None: the drive's own, as the
@@ -193,9 +193,9 @@ pub(crate) struct FramePoses {
     /// The moved placements as drawn (None: the drive's own `posed`).
     posed: Option<std::collections::HashMap<usize, glam::Mat4>>,
     /// Photo mode's rig as drawn (None: its own).
-    pub(crate) photo_rig: Option<ob_sim::photo::Rig>,
+    pub photo_rig: Option<ob_sim::photo::Rig>,
     /// The dyno's rollers' angles as drawn (None: their own).
-    pub(crate) rollers: Option<[f32; 4]>,
+    pub rollers: Option<[f32; 4]>,
     /// The native visuals as drawn (`Game::frame_vis`).
     pub(crate) vis: crate::render::visuals::FrameVis,
     /// The newest tick (`GameClock::tick`, the streak buffer's
@@ -206,7 +206,7 @@ pub(crate) struct FramePoses {
     /// `Game::frame_garage`).
     pub(crate) garage: Option<crate::garage::snapshot::GarageDrawn>,
     /// The settings the newest tick stepped with (None: no tick captured).
-    pub(crate) stepped: Option<crate::sim::TickSettings>,
+    pub stepped: Option<crate::sim::TickSettings>,
     /// The motion blur's motion from the ticks (None: from the last drawn
     /// frame; `Game::frame_blur`).
     pub(crate) blur: Option<ob_render::render::blur_dof::TickMotion>,
@@ -217,7 +217,7 @@ pub(crate) struct FramePoses {
 
 impl FramePoses {
     /// A frame on the newest tick (α = 1): every value as the tick left it.
-    pub(crate) fn live(drive: Option<&Drive>, view: Option<&DriveView>) -> FramePoses {
+    pub fn live(drive: Option<&Drive>, view: Option<&DriveView>) -> FramePoses {
         FramePoses {
             alpha: 1.0,
             dt: 1.0 / 60.0,
@@ -253,7 +253,7 @@ impl FramePoses {
     }
 
     /// The drive's car as drawn this frame (there whenever a drive is).
-    pub(crate) fn player(&self) -> &CarState {
+    pub fn player(&self) -> &CarState {
         self.player.as_ref().expect("a frame's poses are built with its drive")
     }
 
@@ -281,24 +281,24 @@ impl FramePoses {
 
     /// The particles as drawn: `live` itself (α = 1), or the frame's own
     /// list between the ticks.
-    pub(crate) fn particles<'a>(&'a self, live: &'a [ob_assets::particles::Particle]) -> &'a [ob_assets::particles::Particle] {
+    pub fn particles<'a>(&'a self, live: &'a [ob_assets::particles::Particle]) -> &'a [ob_assets::particles::Particle] {
         self.particles.as_deref().unwrap_or(live)
     }
 
     /// The drawn particles' size factors (empty: all 1; a particle born in
     /// the newest tick grows in between the ticks).
-    pub(crate) fn particle_scale(&self) -> &[f32] {
+    pub fn particle_scale(&self) -> &[f32] {
         &self.particle_scale
     }
 
     /// The rain as drawn between the ticks (None: the drive's own).
-    pub(crate) fn rain(&self) -> Option<&ob_sim::weather::RainSnapshot> {
+    pub fn rain(&self) -> Option<&ob_sim::weather::RainSnapshot> {
         self.rain.as_ref()
     }
 
     /// The moved placements as drawn: `live` (the drive's), or the
     /// frame's own blend between the ticks.
-    pub(crate) fn posed<'a>(
+    pub fn posed<'a>(
         &'a self,
         live: &'a std::collections::HashMap<usize, glam::Mat4>,
     ) -> &'a std::collections::HashMap<usize, glam::Mat4> {
@@ -356,7 +356,7 @@ impl Game {
     /// The end of a tick: S_n becomes S_{n−1} and the tick's state
     /// is captured into S_n (a pure read of the game; the slot's buffers
     /// reused).
-    pub(crate) fn capture_tick(&mut self, dt: f32) {
+    pub fn capture_tick(&mut self, dt: f32) {
         let mut ring = std::mem::take(&mut self.interp);
         std::mem::swap(&mut ring.prev, &mut ring.cur);
         let s = &mut ring.cur;
@@ -420,7 +420,7 @@ impl Game {
     /// blend from where the world stood, as before (the old interpolation
     /// took its "before" at each tick's start). A pure read and no change
     /// when nothing moved.
-    pub(crate) fn refresh_snapshot(&mut self) {
+    pub fn refresh_snapshot(&mut self) {
         // The clocks as the tick starts from them (a load's world
         // clock, a harness's clock set between the ticks).
         self.interp.cur.clocks = self.tick_clocks();
@@ -526,7 +526,7 @@ impl Game {
     ///   tick (photo mode's: [`FramePoses::camera_for`]).
     /// A change outside the ticks is not a cut: `refresh_snapshot` makes
     /// it S_n before the next tick, which then blends from it.
-    pub(crate) fn frame_poses(&self, alpha: f32) -> FramePoses {
+    pub fn frame_poses(&self, alpha: f32) -> FramePoses {
         let drive = self.sim.drive.as_ref();
         let mut f = FramePoses::live(drive, self.sim.view.as_ref());
         f.clocks = self.draw_clocks(alpha);

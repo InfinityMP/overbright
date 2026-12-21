@@ -29,7 +29,7 @@ impl Drop for SessionHold {
 
 /// Why a session did not start.
 #[derive(Debug)]
-pub(crate) enum StartError {
+pub enum StartError {
     /// Another one is held: this game's, or the other entry's.
     Busy(Busy),
     /// The choices cannot be followed, or the connection could not be made; the words for the player.
@@ -47,13 +47,13 @@ impl std::fmt::Display for StartError {
 
 impl Game {
     /// Online is on (the launcher switched it on): the LAN tab offers Host Game and Join Game.
-    pub(crate) fn online_on(&self) -> bool {
+    pub fn online_on(&self) -> bool {
         self.online_play.settings.is_some()
     }
 
     /// Starts the session `cfg` asks for as `entry` ("the same function" for both entries): the session is claimed
     /// first (a launcher's claim for this game is adopted), then the connection is made; a failure gives the claim back.
-    pub(crate) fn online_session_begin(&mut self, entry: Entry, cfg: OnlineConfig) -> Result<(), StartError> {
+    pub fn online_session_begin(&mut self, entry: Entry, cfg: OnlineConfig) -> Result<(), StartError> {
         self.online_session_drop_closed();
         let kind = match cfg.role {
             ob_online::net::Role::Host { .. } => ob_net::session::Kind::Host,
@@ -94,7 +94,7 @@ impl Game {
 
     /// The LAN tab's Host Game and Join Game: the settings the game was started with, the room the player chose, the
     /// same variables the launcher would have made, the same start.
-    pub(crate) fn online_session_start(&mut self, room: Room) -> Result<(), StartError> {
+    pub fn online_session_start(&mut self, room: Room) -> Result<(), StartError> {
         let Some(settings) = self.online_play.settings.clone() else {
             return Err(StartError::Failed("Online play is off. Switch it on in the launcher.".into()));
         };
@@ -104,7 +104,7 @@ impl Game {
         #[allow(unused_mut)]
         let mut vars = settings.to_env(Some(&room));
         // Tests host on a port of their own, not the default one.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(p) = TEST_PORT.with(|c| c.get()) {
             vars.push((ob_online::net::env::PORT.to_string(), p.to_string()));
         }
@@ -154,7 +154,7 @@ impl Game {
 
     /// Leaves the session (the host's server stops with it, or hands the room over). Only from the front end: a race in
     /// progress is left through its own menus.
-    pub(crate) fn online_session_leave(&mut self) {
+    pub fn online_session_leave(&mut self) {
         if let Some(net) = self.online_play.net.take() {
             net.close();
         }
@@ -177,7 +177,7 @@ impl Game {
     }
 
     /// The session held now, by either entry (what both entries show).
-    pub(crate) fn online_session_view(&self) -> Option<SessionInfo> {
+    pub fn online_session_view(&self) -> Option<SessionInfo> {
         self.online_play.settings.as_ref()?.session_file().current()
     }
 
@@ -201,7 +201,7 @@ impl Game {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
-    pub(crate) static TEST_PORT: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
+    pub static TEST_PORT: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
 }

@@ -57,7 +57,7 @@ impl Game {
     /// nitrous, 1 transmission) are taken as the highest package level of
     /// the category with a part fitted (**inferred**: the floats' writer is
     /// not traced).
-    pub(crate) fn car_sfx_input(&self) -> Option<ob_audio::audio::carfx::CarInput> {
+    pub fn car_sfx_input(&self) -> Option<ob_audio::audio::carfx::CarInput> {
         let d = self.sim.drive.as_ref()?;
         // A car placed for a scene and never stepped (the dyno's, a
         // showcase's) has no drivetrain yet; its sound objects still run
@@ -108,7 +108,7 @@ impl Game {
     /// The option volumes, the EA Trax songs and the song captions
     /// (`audio::streams`): front-end songs in the menus (the menu mask),
     /// racing songs while driving, none during movies or a cut scene.
-    pub(crate) fn stream_sounds(&mut self, dt: f32) {
+    pub fn stream_sounds(&mut self, dt: f32) {
         // Leaving the list (0xC98356BA with +0x114 set: 0x458C40, +0x116
         // = 0) ends the purge test.
         if self.shop.purge_test && !self.purge_list_open() {
@@ -727,7 +727,7 @@ impl Game {
     /// cars in the mix map's copy order, the player's position and
     /// velocity.
     #[allow(clippy::type_complexity)]
-    pub(crate) fn world_sfx_input(
+    pub fn world_sfx_input(
         &self,
     ) -> Option<(
         ob_audio::audio::roadwind::EnvInput,

@@ -234,7 +234,7 @@ pub(crate) fn scroll_bar(
 /// Hood / Doors) give 0xC539A4B0, which only UI_ICEMAIN's handler takes
 /// (0x568BC2) and hands its parts overlay as 0xC519BFC0 — BUTTON1, the
 /// clone's Key::Button1 there.
-pub(crate) fn help_message(bit: u32, paint_category: bool, tuning_master: bool) -> Option<HelpMsg> {
+pub fn help_message(bit: u32, paint_category: bool, tuning_master: bool) -> Option<HelpMsg> {
     Some(match bit {
         4 | 8 | 0x10 | 0x20 | 0x40 | 0x80 | 0x200_0000 | 0x400_0000 | 0x800_0000 => HelpMsg::Key(Key::Accept),
         0x100 => HelpMsg::Key(Key::Accept),
@@ -254,7 +254,7 @@ pub(crate) fn help_message(bit: u32, paint_category: bool, tuning_master: bool) 
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HelpMsg {
+pub enum HelpMsg {
     Key(Key),
     /// 0xC519BFC3, the tuning screens' Tip.
     Tip,
@@ -378,7 +378,7 @@ pub(crate) fn sample_mouse(mouse: &mut Mouse, state: &mut MouseState) -> Mouse {
 impl Game {
     /// The window's UI frame (a headless run's: NFSU2_SHOT_SIZE or
     /// 1280 × 960).
-    pub(crate) fn ui_frame(&self) -> Option<UiFrame> {
+    pub fn ui_frame(&self) -> Option<UiFrame> {
         match self.platform.window.as_ref() {
             Some(w) => Some(UiFrame::new((w.config.width, w.config.height))),
             None => Some(UiFrame::new(crate::dev_hooks::headless_size().unwrap_or((1280, 960)))),
@@ -386,7 +386,7 @@ impl Game {
     }
 
     /// The window point at `f` (0..1 across, 0..1 down) of `r`.
-    pub(crate) fn mouse_point(&self, r: fm::Rect, f: Vec2) -> Option<Vec2> {
+    pub fn mouse_point(&self, r: fm::Rect, f: Vec2) -> Option<Vec2> {
         let frame = self.ui_frame()?;
         let c = r.lo + (r.hi - r.lo) * f;
         Some(Vec2::new(
@@ -462,7 +462,7 @@ impl Game {
 
     /// The screen up and its selection, for `NFSU2_INPUT_LOG` (the
     /// real-event mouse test, scripts/mouse_xtest.sh).
-    pub(crate) fn input_tag(&self) -> String {
+    pub fn input_tag(&self) -> String {
         match &self.mode {
             // The GPS's target and state (0x501100) in free roam.
             Mode::Explore => match self.career_world.gps.as_ref() {
@@ -685,7 +685,7 @@ impl Game {
     /// One frame's mouse for the screen up (0x5663C0 → 0x9803F6E2 when
     /// 0x5BF950 sees activity): the help bar (`mouse_help_bar`), then the
     /// screen's own handler (one per screen, in this module's files).
-    pub(crate) fn fe_mouse(&mut self) -> anyhow::Result<()> {
+    pub fn fe_mouse(&mut self) -> anyhow::Result<()> {
         let mut m: Mouse = sample_mouse(&mut self.platform.mouse, &mut self.platform.mouse_state);
         self.platform.mouse_state.garage = self.garage_drag_input(&m);
         // A press and its release inside one frame (a quick tap, a

@@ -19,7 +19,7 @@ impl Game {
     /// in each stage up to the current one, in stage order (0x4AFD00, each
     /// DECAL_ICON_<name>), shown as the sponsorship screen shows its offers
     /// (the same 0x495D30); its options do nothing (0x495C40).
-    pub(crate) fn signed_sponsors_menu(&self) -> Mode {
+    pub fn signed_sponsors_menu(&self) -> Mode {
         let sponsors: Vec<career::Sponsor> = self.profile.as_ref().map_or_else(Vec::new, |p| {
             (0..=p.stage)
                 .filter_map(|stage| p.sponsors.get(&stage).and_then(|h| self.game_data.career.sponsors.get(h)).cloned())

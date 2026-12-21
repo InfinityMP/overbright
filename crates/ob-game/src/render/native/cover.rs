@@ -2,22 +2,22 @@ use crate::*;
 
 /// UI_MagazineView's shot: the car, its renderer, whether the shot is drawn, the
 /// picked layers' textures and the picked environment map's six faces.
-pub(crate) struct CoverShot {
+pub struct CoverShot {
     pub(crate) car: Car,
     pub(crate) renderer: Option<CarRenderer>,
     /// The shot is drawn and bound (once per view).
-    pub(crate) drawn: bool,
+    pub drawn: bool,
     pub(crate) streamed: Vec<ob_formats::formats::texture_data::Texture>,
-    pub(crate) envmap: Option<Vec<ob_formats::formats::texture_data::Texture>>,
-    pub(crate) rig: [ob_render::render::lighting::RigLight; 3],
+    pub envmap: Option<Vec<ob_formats::formats::texture_data::Texture>>,
+    pub rig: [ob_render::render::lighting::RigLight; 3],
     /// The shot read back (RGBA, top down, width, height) for the reward's
     /// save (`LotDeal::SaveCover`).
-    pub(crate) pixels: Option<(Vec<u8>, u32, u32)>,
+    pub pixels: Option<(Vec<u8>, u32, u32)>,
 }
 
 /// A movie's new frame to its texture.
 #[cfg_attr(not(feature = "dev-harness"), allow(dead_code))] // the shots' (the window's frame splits it)
-pub(crate) fn upload_movie(mode: &mut Mode, gpu: &Gpu, ui: &mut UiRenderer) {
+pub fn upload_movie(mode: &mut Mode, gpu: &Gpu, ui: &mut UiRenderer) {
     if upload_movie_frame(mode, gpu, ui) {
         movie_shown_update(mode);
     }
@@ -63,7 +63,7 @@ pub(crate) fn movie_shown_update(mode: &mut Mode) {
 /// `CoverView::crop_for` (0x5C3130) and box-filtered down to it. `samples`
 /// is the front end's MSAA sample count.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_cover(mode: &Mode, shot: &mut Option<CoverShot>, picture: &mut Option<Vec<u8>>, gpu: &Gpu, format: wgpu::TextureFormat, ui: &mut UiRenderer, assets: &Assets, settings: &ob_render::render::FrameSettings, out: (u32, u32), samples: u32) {
+pub fn draw_cover(mode: &Mode, shot: &mut Option<CoverShot>, picture: &mut Option<Vec<u8>>, gpu: &Gpu, format: wgpu::TextureFormat, ui: &mut UiRenderer, assets: &Assets, settings: &ob_render::render::FrameSettings, out: (u32, u32), samples: u32) {
     let (display, opts) = (settings.display, &settings.opts);
     let Mode::Menu(Menu::Cover(view)) = mode else { return };
     // UI_MagazineView's loaded picture, as stored (the 512² capture texture).

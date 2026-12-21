@@ -14,7 +14,7 @@ pub(crate) fn ask_focus(_question: u32) -> usize {
 
 /// The dialog in `mode` with its second button (No) focused: 0x5587A0's
 /// eighth argument 1 (its sites push 1 or 0).
-pub(crate) fn focus_no(mut mode: Mode) -> Mode {
+pub fn focus_no(mut mode: Mode) -> Mode {
     if let Mode::Menu(Menu::Dialog(d, _)) = &mut mode {
         d.selected = 1;
     }
@@ -32,12 +32,12 @@ pub(crate) fn focus_no(mut mode: Mode) -> Mode {
 /// 0x56B8AB). Kept while that screen is up; `undim_at` None while the
 /// dialog still is.
 #[derive(Clone, Copy)]
-pub(crate) struct Undim {
-    pub(crate) package: &'static str,
+pub struct Undim {
+    pub package: &'static str,
     pub(crate) dim: &'static [u32],
     pub(crate) undim: &'static [u32],
-    pub(crate) dim_at: f32,
-    pub(crate) undim_at: Option<f32>,
+    pub dim_at: f32,
+    pub undim_at: Option<f32>,
     pub(crate) scripts: (u32, u32),
 }
 
@@ -46,7 +46,7 @@ pub(crate) struct Undim {
 pub(crate) const CRIB_UNDIM: &[u32] = &[ob_menus::frontend::EVENT_HANDLER, 0x4449_69FD, 0x4449_69FE];
 
 /// The package a menu screen draws (the screens a dialog can dim).
-pub(crate) fn menu_package(m: &Menu) -> Option<&'static str> {
+pub fn menu_package(m: &Menu) -> Option<&'static str> {
     match m {
         Menu::Icons(_, k) => Some(k.package()),
         Menu::CarLot(_) => Some("UI_CareerCarLot"),
@@ -95,7 +95,7 @@ pub(crate) fn settle_screen(m: &mut Mode, at: f32) {
 /// (0x538C10: its Event Handler's DIM) right after the ask; `undim`: the
 /// objects StopDim's side plays UNDIM on when it is answered (None: the
 /// same).
-pub(crate) fn dialog_over(mut mode: Mode, dim: bool, undim: Option<&'static [u32]>) -> Mode {
+pub fn dialog_over(mut mode: Mode, dim: bool, undim: Option<&'static [u32]>) -> Mode {
     if let Mode::Menu(Menu::Dialog(d, outcomes)) = &mut mode {
         let under = d.under.or_else(|| outcomes.iter().rposition(|m| mode_package(m).is_some()));
         if let Some(i) = under {

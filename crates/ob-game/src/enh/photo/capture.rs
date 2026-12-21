@@ -8,7 +8,7 @@ impl Game {
     /// capture is no game frame). Returns the picture's size. An error
     /// (the draw, or a window format the read-back cannot convert) leaves
     /// the window as it was; [`Game::photo_key`] shows it under the strip.
-    pub(crate) fn photo_capture(&mut self) -> Result<Option<(u32, u32)>> {
+    pub fn photo_capture(&mut self) -> Result<Option<(u32, u32)>> {
         let Some(scale) = self.photo.as_ref().map(|p| p.look.capture) else { return Ok(None) };
         let Some(w) = self.platform.window.as_mut() else { return Ok(None) };
         w.settle();
@@ -74,7 +74,7 @@ impl Game {
 
     /// The pictures still being written, written (a headless run's end).
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn photo_flush(&mut self) -> Vec<std::path::PathBuf> {
+    pub fn photo_flush(&mut self) -> Vec<std::path::PathBuf> {
         let Some(p) = self.photo.as_mut() else { return Vec::new() };
         std::mem::take(&mut p.saving).into_iter().filter_map(written).collect()
     }

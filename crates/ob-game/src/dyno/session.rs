@@ -20,7 +20,7 @@ impl Game {
     /// Dyno Chart's new run starts it (0x557B42 → 0x56D350: state 1), 1–4
     /// during the pull, 0 again once it has stopped (state 4 →
     /// 0x56E690(1)). So the keys work only while a pull runs.
-    pub(crate) fn dyno_zoom(&mut self, dt: f32) {
+    pub fn dyno_zoom(&mut self, dt: f32) {
         let Mode::Menu(Menu::DynoChart(c)) = &self.mode else { return };
         if !c.pull.as_ref().is_some_and(|p| p.stage() != 0) || !self.on_dyno_track() {
             return;

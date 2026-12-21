@@ -4,7 +4,7 @@ use ob_world::explore::step_explore;
 impl Game {
     /// n of the cover's file: the milestones of the kind (1 / 3 magazines,
     /// 2 / 4 DVDs) up to and including this one in record order (0x510B80).
-    pub(crate) fn cover_number(&self, milestone: usize, dvd: bool) -> usize {
+    pub fn cover_number(&self, milestone: usize, dvd: bool) -> usize {
         self.game_data.career
             .milestones
             .iter()
@@ -18,7 +18,7 @@ impl Game {
     /// saved (`profiles::read_cover`) and tells "Load complete." (Continue:
     /// the view) or "Unable to load <NAME> Magazine <n>." (Continue: the
     /// list again); **observed** under Wine.
-    pub(crate) fn open_cover(&mut self, milestone: usize, dvd: bool) -> Mode {
+    pub fn open_cover(&mut self, milestone: usize, dvd: bool) -> Mode {
         let name = self.profile.as_ref().map(|p| p.name.clone()).unwrap_or_default();
         let file = profiles::cover_name(&name, dvd, self.cover_number(milestone, dvd));
         self.showcase.cover_car = None;
@@ -46,7 +46,7 @@ impl Game {
         self.save_picture(milestone, dvd, pixels)
     }
 
-    pub(crate) fn save_picture(&self, milestone: usize, dvd: bool, pixels: Option<(&[u8], u32, u32)>) -> Mode {
+    pub fn save_picture(&self, milestone: usize, dvd: bool, pixels: Option<(&[u8], u32, u32)>) -> Mode {
         let name = self.profile.as_ref().map(|p| p.name.clone()).unwrap_or_default();
         // n: the milestones of the kind (1 / 3 magazines, 2 / 4 DVDs) up to
         // and including this one in record order (0x510B80).
@@ -77,7 +77,7 @@ impl Game {
     // prov: inferred game.cover_view
     /// game's, **inferred**) and the career car posed for the
     /// shot.
-    pub(crate) fn cover_view(&mut self, i: usize, dvd: bool, now: f32) -> Mode {
+    pub fn cover_view(&mut self, i: usize, dvd: bool, now: f32) -> Mode {
         if self.game_data.magazines.is_none() {
             self.game_data.magazines = ob_assets::magazines::load(&self.game_data.root);
         }
@@ -153,7 +153,7 @@ impl Game {
     /// 0x541940 just before) and 0x510680's picks with the game's
     /// generator (`rng`; as for the covers, the clone draws from it in
     /// fewer places, so the picks are not the game's, **inferred**).
-    pub(crate) fn showcase_preview(&mut self, i: usize, dvd: bool, now: f32) -> screens::ShowcasePreview {
+    pub fn showcase_preview(&mut self, i: usize, dvd: bool, now: f32) -> screens::ShowcasePreview {
         // 0x4CE9C0: 0x501290(1), the map markers off for the showcase.
         self.markers_off();
         if self.showcase.cameras.is_none() {
@@ -171,7 +171,7 @@ impl Game {
     }
 
     /// What a showcase key asks of the game (see `screens::ShowcaseKey`).
-    pub(crate) fn showcase_key(&mut self, v: &mut screens::ShowcasePreview, k: screens::ShowcaseKey) {
+    pub fn showcase_key(&mut self, v: &mut screens::ShowcasePreview, k: screens::ShowcaseKey) {
         let now = self.now() / 1000.0;
         // EngageState_Run 0x529590 and _Stop 0x5295C0 each play table
         // [BACK][GENERIC] (0x8380EE, id 5) as the world starts or stops.
@@ -242,7 +242,7 @@ impl Game {
     /// (`chase::showcase_view` with the picked camera's parameters, 0x4B5730)
     /// then replaces the chase view, pushed out of the world as the chase
     /// view is (0x444530). `anim_now`: the part animations' clock, s.
-    pub(crate) fn showcase_frame(
+    pub fn showcase_frame(
         &mut self,
         mode: screens::ShowcaseMode,
         camera: u32,
@@ -272,7 +272,7 @@ impl Game {
 
     /// UI_MagazineReward on milestone `i`'s cover (see
     /// `screens::CoverView::reward_quads`); kind 4 is a DVD.
-    pub(crate) fn magazine_reward(&mut self, i: usize) -> Mode {
+    pub fn magazine_reward(&mut self, i: usize) -> Mode {
         let dvd = self.game_data.career.milestones.get(i).is_some_and(|m| m.kind == 4);
         let mut mode = self.cover_view(i, dvd, self.now());
         if let Mode::Menu(Menu::Cover(v)) = &mut mode {

@@ -175,7 +175,7 @@ impl Game {
     /// Ambient Detail, the sky's queued ticks, Wet Car (every car's last
     /// tick), Sparks & Fire, the smoke feeders' clocks and rain.
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn enh_digest(&self) -> [u64; 8] {
+    pub fn enh_digest(&self) -> [u64; 8] {
         let mut out = [0u64; 8];
         if let Some(r) = self.render.world.as_ref() {
             out[..4].copy_from_slice(&r.enh_digest());
