@@ -98,7 +98,7 @@ and the career's own names ([career.md](career.md)).
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
-| `kind` | u32 | – | yes | – | `+0x00`. 0–20. Known uses: 3 car block (not named `PCDEMO`), 4 reset zone, 5 and 6 rain cover and drive-by sound zones, 7 and 20 drive-by sound zones (`src/audio/world/tunnel.rs:6`, `src/bin/game/loads/drive_in.rs:619`), 11 shortcut, 13 event marker / photo spot, 14 shop, 16 traffic zone, 17 neighbourhood (a district: edited field by field with the `district` overlay, [career.md §12.6](career.md#126-edited-districts-the-district-overlay), and in Studio's World, [map-editor.md](../map-editor.md#districts)), 18 engage tip, 19 cash pickup; 12 and 15 **open**. |
+| `kind` | u32 | – | yes | – | `+0x00`. 0–20. Known uses: 3 car block (not named `PCDEMO`), 4 reset zone, 5 and 6 rain cover and drive-by sound zones, 7 and 20 drive-by sound zones (`src/audio/world/tunnel.rs:6`, `crates/ob-game/src/loads/drive_in.rs:619`), 11 shortcut, 13 event marker / photo spot, 14 shop, 16 traffic zone, 17 neighbourhood (a district: edited field by field with the `district` overlay, [career.md §12.6](career.md#126-edited-districts-the-district-overlay), and in Studio's World, [map-editor.md](../map-editor.md#districts)), 18 engage tip, 19 cash pickup; 12 and 15 **open**. |
 | `position` | vec2 | m | yes | – | `+0x04` x, y. |
 | `direction` | vec2 | – | no | `[0.0, 0.0]` | `+0x0C`. Kinds 3 and 4: the heading the car is placed with (`src/ai/route/mod.rs:117`); other kinds **open** (EV_01 reads 1, 0). |
 | `z_m` | f32 | m | no | `0.0` | `+0x14`. |
@@ -680,7 +680,7 @@ untested. The conversion test reads both forms and compares the `CustomRace` val
 including `repaired`), `RouteFile` (`crates/ob-formats/src/formats/ai_routes.rs:147`, including `record_tracks`), the trigger sets
 (`RouteTriggers`, `ResetZone`, `TrafficZone`), the barriers, each track's checkpoint list and loop flag, the marker
 lists and `AiTuning`. Because every route chunk except `0x3414C` is Eq2, a transitional reader can rebuild the
-original chunk and run today's parsers on it; Eq1 is still computed and compared for every file. Post-load products (the free-roam pruning per stage, `src/bin/game/loads/cache.rs:52`; the
+original chunk and run today's parsers on it; Eq1 is still computed and compared for every file. Post-load products (the free-roam pruning per stage, `crates/ob-game/src/loads/cache.rs:52`; the
 racing speeds; the point grid) are computed from the model and are not stored.
 
 **The readers take the open items** (#97). `ob_core::game_fs::read_route` / `open_route_file` give a route file as the
@@ -692,8 +692,8 @@ route chunk is `bytes` (Eq2) except `0x3414C` (the shadow keeps the unread rest)
 today's parsers (`RouteFile::parse`, `RoadNet::parse`, `ResetZone`, `TrafficZone`, `RouteTriggers`) run unchanged. The
 readers that use it: the AI routes' load (`ob-sim` `ai/route/mod.rs`), the career's triggers and markers
 (`ob-assets` `frontend/career/triggers.rs`, `ob-map` `frontend/career/routes.rs`: `load_route`, `load_markers`), the
-light-probe field (`ob-render` `enh/lighting/probes/field.rs`), the free-roam reset zones (`src/bin/game/input/dispatch.rs`,
-which joined the root without `game_fs`), the traffic load and the free-roam route memo (`src/bin/game/sim/traffic/mod.rs`,
+light-probe field (`ob-render` `enh/lighting/probes/field.rs`), the free-roam reset zones (`crates/ob-game/src/input/dispatch.rs`,
+which joined the root without `game_fs`), the traffic load and the free-roam route memo (`crates/ob-game/src/sim/traffic/mod.rs`,
 `loads/cache.rs`), the custom races' network (`ob-map` `tools/map/race.rs`, which used `std::fs::read`), the map editor's
 free-roam lines, and the dyno's markers (through `load_markers`). The race set-up only names the files; the traffic load
 reads them. The read-ahead of such a file brings the bundle's parts it touches (its items, map and kept bytes) or, once

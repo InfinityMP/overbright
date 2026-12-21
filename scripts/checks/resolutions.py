@@ -220,7 +220,7 @@ OPTIONS = {
     "wide_hudfull": {"NFSU2_ASPECT": "wide", "NFSU2_SHOT_ENH": "enh.hud_full_width 1",
                      "NFSU2_PHOTO_ENH": "enh.hud_full_width 1"},
 }
-# The existing mouse shots (`--shot mouse_*`, src/bin/game/dev/shot): each asserts that a pointer put on
+# The existing mouse shots (`--shot mouse_*`, crates/ob-game/src/dev/shot): each asserts that a pointer put on
 # a widget acts on it; run at every size / aspect of the set.
 MOUSE_SHOTS = ["mouse_main", "mouse_options", "mouse_settings", "mouse_parts", "mouse_map", "mouse_carlot",
                "mouse_lists", "mouse_controls", "mouse_pause_controls"]

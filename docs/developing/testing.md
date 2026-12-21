@@ -149,7 +149,7 @@ package and is compiled into each place that uses it:
 |---|---|
 | `tests/*.rs` | `mod common;` |
 | `src/**` unit tests | `crate::testkit` (declared `cfg(test)` in src/lib.rs) |
-| game binary test modules (`src/bin/game/*.rs`) | `#[path = "../../../tests/common/mod.rs"] mod testkit;` inside the module |
+| game binary test modules (`crates/ob-game/src/*.rs`) | `#[path = "../../../tests/common/mod.rs"] mod testkit;` inside the module |
 | another workspace crate's tests | `#[cfg(test)] mod testkit { ob_testkit::bind!(); }` (its build.rs declares `ob_game` / `ob_private` as the root build.rs does) |
 
 ### The screenshot matrix
@@ -259,7 +259,7 @@ so there every private test is ignored with its reason. A test never `include_by
 or `include_str!` a private file: the public tree would not compile.
 
 The developer harness reads the maintainer's saves the same way at run time
-(`src/bin/game/dev/private.rs`: `$OB_PRIVATE`, else the repository). A step
+(`crates/ob-game/src/dev/private.rs`: `$OB_PRIVATE`, else the repository). A step
 that needs one and does not find it prints
 `SKIP: <step>: needs the maintainer's private set (OB_PRIVATE)`: the
 selftest's resumes of the original's own saves are skipped and the selftest

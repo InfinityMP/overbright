@@ -12,7 +12,7 @@ scripts/checks/checks.sh fast  <outdir>          # merge set   (276 s measured; 
 scripts/checks/checks.sh full  <outdir>          # 274 targets x2 + flows etc. (257-362 s measured)
 scripts/checks/checks.sh shots <outdir> T1 T2 …  # just those shot targets (twice, pixdiffed)
 CHECKS=full scripts/checks/gate.sh <outdir> <base commit|base dir> [extreme]   # nightly: full + parity (1008 s measured)
-scripts/checks/shot_targets.py [repo [game]]     # every --shot target: `game --shot-list` (the shot table, src/bin/game/dev/shot/targets/); trees without it: parsed from fn shot
+scripts/checks/shot_targets.py [repo [game]]     # every --shot target: `game --shot-list` (the shot table, crates/ob-game/src/dev/shot/targets/); trees without it: parsed from fn shot
 scripts/checks/halo.sh <outdir> [game]   # the glow shell / blue tint around the car at max in the rain must not return (docs/notes/graphics/wet-road-car.md "The glow shell, the washed road and the distance veil at max settings")
 scripts/checks/perfgate.sh run <outdir> <outdir of gate.sh>/b/game   # perf regression gate vs the accepted baseline (docs/notes/performance/budget.md)
 scripts/checks/baselines.sh record|check|rebless <outdir> <game> …   # the stored output baselines: frames, sounds, simulation hashes ("Output baselines")
@@ -22,7 +22,7 @@ scripts/checks/release_features.sh              # the release feature sets (vr, 
 scripts/checks/devprobes.sh                      # the developer probes (devprobes/) still compile: cargo check -p devprobes
 scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upward reference, package edges only down, no dev-harness in the shipped tree, Studio's crates without the library `nfsu2` (ARCHITECTURE.md "Layers"; in fast and full)
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
-scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server), the handling code they step (crates/ob-assets/src/handling) and the game's src/bin/game/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
+scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server), the handling code they step (crates/ob-assets/src/handling) and the game's crates/ob-game/src/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
 scripts/checks/detmath_windows.sh [outdir]      # the detmath bit-pattern vectors (crates/ob-core/tests/detmath.rs) built for x86_64-pc-windows-gnu in the release image and run under Wine: the digests must match the Linux ones (needs podman and wine; exit 77 = skipped; not in the gate, run on a change to detmath or `libm`)
 scripts/checks/server_image.sh OUTDIR [repo]           # the server's container image (#735): builds deploy/server/Containerfile, checks it (non-root, no game files), starts it rootless with a read-only root, a test client signs in, SIGTERM stops it with exit 0; SKIP (exit 77) without podman, never a pass
 scripts/checks/verify_budget.sh [outdir]               # the re-simulation time (#727): a three-minute run verified in a release build, numbers printed, 20 s budget; by hand on a quiet machine
@@ -338,7 +338,7 @@ shot twice with `NFSU2_SHOT_CLOCK` unset, all identical), and their
 `wallclock` entries are gone. The pin stays the checks' default (it fixes the
 front-end time of the still).
 
-Not standalone (left out of the list: `UNLISTED` in src/bin/game/dev/shot/targets/mod.rs; `EXCLUDE` in `shot_targets.py`'s fallback parser): `shop_checks`,
+Not standalone (left out of the list: `UNLISTED` in crates/ob-game/src/dev/shot/targets/mod.rs; `EXCLUDE` in `shot_targets.py`'s fallback parser): `shop_checks`,
 `specials_hydro3`, `specials_purge` (need the finished career: run as
 `finished_career_…`), `vinyl_ask` (fails on a fresh profile, "the vinyl question" not
 reached; open, predates the check harness).
@@ -450,7 +450,7 @@ happens; `VERIFY_BUDGET_FORCE=1` measures anyway and the numbers then prove noth
 
 ## Memory soak (`memsoak.sh`; in full)
 
-`game --bench soak [cycles]` (src/bin/game/dev/bench/soak.rs) plays what a long session repeats, cycle by
+`game --bench soak [cycles]` (crates/ob-game/src/dev/bench/soak.rs) plays what a long session repeats, cycle by
 cycle on the offscreen bench window with the garage's cars built on threads as in the window: a stock car from
 the car lot into the current slot (the car loaded for free roam), two trades back to back at the car lot
 through its own keys, question and save point, free roam, every open list of the body shop
@@ -937,7 +937,7 @@ the files changed against the base (committed, staged, unstaged and untracked), 
 `tests/` or `examples/` to its crate (`cargo metadata`), and adds every crate that depends on a changed one, transitively
 (normal, build and dev edges). That is the **affected set**. `checks.sh fast` then
 
-- runs `cargo test` for the affected default-member crates only (`-p` per crate, `nfsu2/dev-harness` when the library is in it),
+- runs `cargo test` for the affected default-member crates only (`-p` per crate, `nfsu2/dev-harness` when the library is in it, `ob-game/dev-harness` when the game is),
 - builds only those crates' bins and examples, and
 - skips the parts whose crates are not affected (table below).
 
@@ -1093,7 +1093,7 @@ the racing bench's α = 0 frames identical to 60 Hz in the `orig`, `step` and
 `hist` classes; the `taa` class (Extreme with TAA, a history over drawn
 frames by nature) within mean |Δ| ≤ 2.5/255 per frame.
 
-**Schedules** (`NFSU2_RATE`, `src/bin/game/dev/rate.rs`): `30 60 120 200`:
+**Schedules** (`NFSU2_RATE`, `crates/ob-game/src/dev/rate.rs`): `30 60 120 200`:
 frames of exactly 1/hz s in 1/36 000 s units; the f32 interval handed to
 `Game::advance` is compensated so the sum of intervals never falls behind the
 exact time (the cadence sees the ticks at the integer schedule's frames;
@@ -1121,7 +1121,7 @@ every schedule: `NFSU2_RATE_TICKS`, the frame that would pass the last tick
 cut to end on it; replay after 600 race frames). Each runs at every schedule plus a second run at the reference
 (`ctl`): a column that differs run to run is marked `nd`.
 
-**Columns** (`NFSU2_STATE_HASH`, `src/bin/game/dev/state_hash.rs`): the eight
+**Columns** (`NFSU2_STATE_HASH`, `crates/ob-game/src/dev/state_hash.rs`): the eight
 legacy columns unchanged (`step dt all global player race rivals traffic`;
 `global` keeps the drawn-frame counter, so the base-vs-new sim gate compares
 old and new binaries as before), then `rate` (R / S / F: the cadence the state

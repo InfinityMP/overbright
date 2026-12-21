@@ -64,7 +64,7 @@ export, delete and the ban list are the operator kit's ([running a server](../ru
 1. The game lists the trials (`VpUp::Trials`, pages of 16; the daily run first) and the classes (`VpUp::Classes`).
 2. It asks for an attempt (`VpUp::StartAttempt { trial }`) and gets `VpDown::Attempt { trial, token, expires }`: 32
    random bytes for this key and this trial, used once.
-3. It records the trial (the game: `src/bin/game/trials/start.rs`, its own race load in the order `ob_world::setup::time_trial` makes the same draws, so both worlds are the same; `trial_parity` proves it) and writes the token into
+3. It records the trial (the game: `crates/ob-game/src/trials/start.rs`, its own race load in the order `ob_world::setup::time_trial` makes the same draws, so both worlds are the same; `trial_parity` proves it) and writes the token into
    the run's header as `attempt=<64 lowercase hex digits>` (`ob_net_proto::verified::attempt_word`), beside the
    portable-run keys (`build=`, `inputs=1`, `settings=` when not native, `sound=1 rules=1` when recorded with sound
    under the verified rules). The header must say the trial's `race=`, `track=`, `laps=`, a `car=` of its class, no
@@ -140,7 +140,7 @@ NFSU2_ROOT=… cargo test --release -p ob-server -p ob-net-proto -p ob-verify-wo
 
 ## The game's side (#734)
 
-`src/bin/game/trials/`: `config.rs` (the launcher's `OVERBRIGHT_ONLINE_VERIFIED` and `OVERBRIGHT_ONLINE_KEYS`; `Game::trials` is
+`crates/ob-game/src/trials/`: `config.rs` (the launcher's `OVERBRIGHT_ONLINE_VERIFIED` and `OVERBRIGHT_ONLINE_KEYS`; `Game::trials` is
 None unless both name a server, and then no menu entry, thread, socket or key file exists), `net.rs` (a thread of its own
 that runs one job per connection: list, attempt, submit and wait for the verdict, board, ghost), `start.rs` (`start_trial`:
 the verified rules, the run's seed and start-up draws, the stock car, `drive_to_grid`, `new_race` and the world build with no

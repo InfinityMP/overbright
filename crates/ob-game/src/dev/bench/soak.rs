@@ -287,7 +287,7 @@ pub(crate) fn bench_soak(game: &mut Game, step: impl Fn(&mut Game) -> Result<()>
     // left out), else the resident memory.
     if let Some(max) = limit("NFSU2_SOAK_MAX_MB") {
         let (what, grows) =
-            if nfsu2::allocator::counting::live().is_some() { ("held", held) } else { ("resident", rss) };
+            if crate::allocator::counting::live().is_some() { ("held", held) } else { ("resident", rss) };
         anyhow::ensure!(grows <= max, "SOAK: {what} memory grows {grows:.1} MB per cycle (at most {max})");
     }
     if let Some(max) = limit("NFSU2_SOAK_MAX_GPU_MB") {
@@ -407,9 +407,9 @@ impl Sample {
         // first (an A/B aid: what of the resident growth is the
         // allocator's reuse rather than memory the game holds).
         if std::env::var_os("NFSU2_SOAK_COLLECT").is_some() {
-            nfsu2::allocator::collect();
+            crate::allocator::collect();
         }
-        let m = nfsu2::allocator::process_memory().unwrap_or_default();
+        let m = crate::allocator::process_memory().unwrap_or_default();
         let r = game.platform.window.as_ref().unwrap().gpu.device.generate_allocator_report();
         let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -430,7 +430,7 @@ impl Sample {
         Sample {
             c_heap_mb: mb(c_heap),
             pipelines: ob_render::render::pipelines_built(),
-            live_mb: nfsu2::allocator::counting::live().map_or(0.0, |b| mb(b.max(0) as u64)),
+            live_mb: crate::allocator::counting::live().map_or(0.0, |b| mb(b.max(0) as u64)),
             resident_mb: mb(m.resident),
             private_mb: mb(m.private),
             gpu_mb: r.as_ref().map_or(0.0, |r| mb(r.total_allocated_bytes)),

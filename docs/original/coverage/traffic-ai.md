@@ -6,7 +6,7 @@ honk, and how far Overbright reproduces each one. The status words and columns a
 [formats/ai.md](../../formats/ai.md) ("Traffic"), and in [tracing/ai-lanes.md](../tracing/ai-lanes.md).
 
 "Ours" names the file under `src/` and the function. `ai/traffic/` is `src/ai/traffic/`,
-`sim/traffic/` is `src/bin/game/sim/traffic/`. Evidence words: **traced** (read in the original's
+`sim/traffic/` is `crates/ob-game/src/sim/traffic/`. Evidence words: **traced** (read in the original's
 code), **observed** (read in the original under Wine), **inferred**, **open**. Harness numbers come from
 the [traffic parity harness](../../traffic-harness.md) and are written as ours / original, mean
 [min–max] over runs; `stand` is free roam with the player standing at the garage exit, `bot` free roam

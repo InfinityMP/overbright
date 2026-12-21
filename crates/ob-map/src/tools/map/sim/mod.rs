@@ -2,7 +2,7 @@
 //! `game --simulate` / `--simulate-world` writes ([`format`]) and the
 //! problems the AI met that both sides detect from it ([`detect`]). The
 //! editor's Simulate tab (crates/ob-studio-gui, `editor::sim`) records and
-//! plays it back; the game's side is src/bin/game/enh/sim_stream.rs. A run is
+//! plays it back; the game's side is crates/ob-game/src/enh/sim_stream.rs. A run is
 //! checked whole by [`complete`], and its player's car is raced against as a
 //! ghost with [`ghost`].
 

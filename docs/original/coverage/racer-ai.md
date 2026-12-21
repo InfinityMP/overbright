@@ -8,7 +8,7 @@ route layer"), and for drag and drift in [formats/career-1.md](../../formats/car
 [formats/career-2.md](../../formats/career-2.md).
 
 "Ours" names the file under `src/` and the function; `ai/` is `src/ai/`, `sim/` is
-`src/bin/game/sim/`. Evidence words: **traced** (read in the original's code), **observed** (read in
+`crates/ob-game/src/sim/`. Evidence words: **traced** (read in the original's code), **observed** (read in
 the original under Wine), **inferred**, **open**. Comparisons in races use the
 [parity harness](../../developing/parity-harness.md) (same save, grid, cars and inputs in both games)
 and are summarised in [race-ai-parity.md](../../notes/parity/race-ai-parity.md).

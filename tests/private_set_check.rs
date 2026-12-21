@@ -1,6 +1,6 @@
 //! The checks' rule for the private set (scripts/lib/common.sh `ck_private_here`, scripts/checks/checks.sh
 //! `skip_private`): a tree that holds the set accepts no skip for lack of it. The harness' own side of the
-//! rule (a binary built with the set fails when the set is gone) is tested in src/bin/game/dev/private.rs.
+//! rule (a binary built with the set fails when the set is gone) is tested in crates/ob-game/src/dev/private.rs.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

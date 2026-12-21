@@ -134,7 +134,7 @@ fn screen_name(game: &Game) -> String {
 fn with_memory(line: String) -> String {
     #[cfg(feature = "mimalloc")]
     if line.starts_with("drive: ")
-        && let Some(m) = nfsu2::allocator::process_memory()
+        && let Some(m) = crate::allocator::process_memory()
     {
         return format!("{line}; memory {}", m.describe());
     }

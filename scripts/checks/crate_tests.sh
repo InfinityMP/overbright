@@ -2,7 +2,7 @@
 # crate_tests.sh [repo]: every workspace crate's own unit tests, one crate at a time (`cargo test -p <crate> --lib`),
 # so a test that only works because another crate's `dev-harness` feature (or a sibling's test helper) is unified into
 # the workspace build fails here. The crates are the `package` lines of crate-layers.txt (the test kit and the developer
-# probes excluded). The library (`nfsu2`) is the one package that needs its own `dev-harness` feature for its tests.
+# probes excluded). The library (`nfsu2`) and the game (`ob-game`) need their own `dev-harness` feature for their tests.
 # Each run is under the player-folder mask (home_mask.sh) with a private network; the folders are verified at the end.
 # Env: CT_PROFILE (cargo profile, default gate), CT_ONLY ("ob-core ob-sim": just these), CT_OUT (log folder).
 # Prints one "CRATE TESTS: <crate> ok|FAILED (<n> passed)" line per crate and a final "CRATE TESTS: ok|failed" line.
@@ -18,7 +18,7 @@ fail=0
 # Each crate's tests in a network namespace of their own (fixed ports and broadcasts meet no other run); fetched first.
 cargo fetch --locked > "$OUT/fetch.log" 2>&1 || echo "CRATE TESTS: cargo fetch failed ($OUT/fetch.log)"
 for c in $crates; do
-  feat=(); [ "$c" = nfsu2 ] && feat=(--features dev-harness)
+  feat=(); { [ "$c" = nfsu2 ] || [ "$c" = ob-game ]; } && feat=(--features dev-harness)
   if HOME_MASK_NET=private "$HERE/home_mask.sh" run "$OUT/mask-$c" cargo test --profile "$PROFILE" --locked -p "$c" --lib "${feat[@]}" > "$OUT/$c.log" 2>&1; then
     echo "CRATE TESTS: $c ok ($(grep -E '^test result' "$OUT/$c.log" | sed -E 's/.* ([0-9]+) passed.*/\1/' | paste -sd+ | bc) passed)"
   else

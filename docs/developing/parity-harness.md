@@ -155,7 +155,7 @@ speed = { scope = "car", native = "0x430", type = "f32", clone = "speed", tol = 
 `native` is a path from the car pointer (scope car) or an absolute address
 (scope global); each `>` reads a pointer and adds the next offset
 (`"0x2C>0x6F8>0x204"` = [[car+0x2C]+0x6F8]+0x204). Types: `f32 i32 u8 u16
-f32x3 angle16`. `clone` names the accessor in `src/bin/game/dev/parity.rs`
+f32x3 angle16`. `clone` names the accessor in `crates/ob-game/src/dev/parity.rs`
 (`car_value` / `global_value`); a new accessor is one match arm there, and
 the test `every_field_accessor_is_known` fails while it is missing.
 A negative `tol` records the field without ever counting it as a divergence.

@@ -1016,7 +1016,7 @@ A **Drag** career event is one run ranked by time, like the other timed events.
   `pake.rs`, LAN discovery by room part, clock sync), `crates/ob-server` (rooms, the pose relay and the
   sprint race flow; a library the hosting game runs in-process, and the `ob-server` program, see
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
-- In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),
+- In the game: `crates/ob-game/src/online_net.rs` (the adapter between the transport and the game),
   `online_presence.rs` (the other players' cars, render-only), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
 - What others see (#785): each pose carries its sender's activity (`Pose::activity`, handed to `ob_presence` as
   `PoseSample::activity` with the pose, so a drawn pose always has the activity of its own epoch). `online_presence`'s

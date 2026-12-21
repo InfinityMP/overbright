@@ -3,12 +3,12 @@
 use crate::*;
 use super::command::{Command, TempData};
 
-/// The game's allocator (`nfsu2::allocator`): mimalloc fast or lean, or
+/// The game's allocator (`crate::allocator`): mimalloc fast or lean, or
 /// the system allocator, picked by the machine or NFSU2_ALLOC at the first
 /// allocation. Without the default `mimalloc` feature, the system's.
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
-static ALLOCATOR: nfsu2::allocator::GameAlloc = nfsu2::allocator::GameAlloc;
+static ALLOCATOR: crate::allocator::GameAlloc = crate::allocator::GameAlloc;
 
 /// glibc's malloc with transparent huge pages (`glibc.malloc.hugetlb=1`):
 /// its heaps then grow in 2 MB steps backed by huge pages, where 4 KB
@@ -42,7 +42,7 @@ fn malloc_with_huge_pages() {
 /// How long the window's exit waits for the cache writes in flight.
 const EXIT_FLUSH: std::time::Duration = std::time::Duration::from_millis(1000);
 
-pub(crate) fn main() -> Result<()> {
+pub fn main() -> Result<()> {
     // This thread runs the simulation's ticks: the floating-point control state is the default from here on and
     // nothing changes it again (`ob_core::float_env`).
     ob_core::float_env::set_default();
@@ -80,11 +80,11 @@ pub(crate) fn main() -> Result<()> {
     // Enhancements page's Crash Reports is on).
     ob_settings::qol::crash::install();
     #[cfg(feature = "mimalloc")]
-    log::info!("allocator: {}", nfsu2::allocator::describe());
+    log::info!("allocator: {}", crate::allocator::describe());
     // An allocation that fails leaves the memory figures and the screen
     // in the error output, the log and the crash report (`shell::oom`).
     #[cfg(feature = "mimalloc")]
-    nfsu2::allocator::on_allocation_failure(super::oom::allocation_failed);
+    crate::allocator::on_allocation_failure(super::oom::allocation_failed);
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--vr` (docs/playing/vr.md, opt-in): the device made through OpenXR for a headset (`ob_render::render::xr`); taken
     // out before the other flags are read. In a build without the `vr` feature: a line, and the flat game.

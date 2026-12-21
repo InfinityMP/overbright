@@ -85,7 +85,7 @@ Only into Overbright's data folder (`platform::dirs::app()`, which follows porta
 The rest of this page is for developers.
 
 Code: `crates/ob-menus/src/tools/texed.rs` (the editor), `crates/ob-menus/src/tools/overlay.rs` (the panel helpers it shares with the map
-editor), `src/obpack/` (the pack format), `src/bin/game/enh/texed.rs` (the game's hooks).
+editor), `src/obpack/` (the pack format), `crates/ob-game/src/enh/texed.rs` (the game's hooks).
 
 - **The list.** While the panel is open (`tools::texed::recording`), the world renderer notes the texture
   slots of the main view's draws after culling (`WorldCore::record_views`; flip-books at their current frame;

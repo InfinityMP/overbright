@@ -1653,7 +1653,7 @@ fn report_parts(
     }) {
         println!("  peak memory (VmHWM): {} MB", peak.parse::<u64>().unwrap_or(0) / 1024);
         #[cfg(feature = "mimalloc")]
-        println!("  allocator: {}", nfsu2::allocator::describe());
+        println!("  allocator: {}", crate::allocator::describe());
     }
     if let (Some(path), Some(mut j)) = (bench_json, json) {
         // The peak at the end too (as the text's "peak memory" line).

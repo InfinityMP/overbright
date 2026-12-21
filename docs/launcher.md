@@ -312,7 +312,7 @@ only after a change.
 
 ## Part two (2026-11-12)
 
-**`game --probe`** (`src/bin/game/shell/probe.rs`; the format in
+**`game --probe`** (`crates/ob-game/src/shell/probe.rs`; the format in
 `crates/ob-menus/src/launch/probe.rs`, one definition for both sides; the launcher runs it from
 `crates/ob-launcher/src/launcher/probe.rs`). Handled before the
 command-line check and the game-folder search: no game files, no window, no

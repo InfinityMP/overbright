@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn a_test_that_applies_enhancements_takes_the_settings_alone() {
         const PER_THREAD_ONLY: &[&str] = &["tests/online_career.rs"];
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bin/game/tests"));
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests"));
         let mut found = Vec::new();
         for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
             let Ok(text) = std::fs::read_to_string(&e) else { continue };
@@ -296,7 +296,7 @@ mod tests {
             }
         }
         let mut found = Vec::new();
-        walk(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bin/game")), &mut found);
+        walk(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &mut found);
         assert!(found.is_empty(), "use test_isolation::exclusive_with_packs() in {found:?}");
     }
 

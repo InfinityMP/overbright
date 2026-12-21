@@ -5,9 +5,9 @@ A tick of the world's simulation is one call:
     Session::step(&mut self, input: &TickInput) -> TickEvents
 
 (`crates/ob-world/src/session/`: races, replays and scenes in `Session`, free roam's encounter and traffic phases in
-`RoamSession`, which wraps it). Only `ob_world::World` builds a session. `Game::update_world` (src/bin/game/update/mod.rs)
+`RoamSession`, which wraps it). Only `ob_world::World` builds a session. `Game::update_world` (crates/ob-game/src/update/mod.rs)
 is the glue around it: it runs the tick's input phase, lends the game's state to a `World` for the tick
-(`Game::world_tick`, src/bin/game/update/lend.rs: `World::lend`, `World::step_lent`, `World::into_lent_parts`), and
+(`Game::world_tick`, crates/ob-game/src/update/lend.rs: `World::lend`, `World::step_lent`, `World::into_lent_parts`), and
 hands the `TickEvents` to the audio and the flow at the place their consumers acted
 before. Nothing in `Game::step` moved: update → overlay_update →
 preload_frame → fe_tick_before_sounds → audio_frame → particle_effects →
@@ -64,7 +64,7 @@ and 200 fps to the same outcome and state.
 
 `--simulate-world` is the same caller (`Game::simulate`: the map test has no career), byte for byte the game update's run
 (`a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte`). What of the game goes on beside the
-world's ticks is a `world_loop::TickSide` (`GameSide`, src/bin/game/enh/side.rs): the opt-in Outrun Variety through
+world's ticks is a `world_loop::TickSide` (`GameSide`, crates/ob-game/src/enh/side.rs): the opt-in Outrun Variety through
 `RoamCareer::encounter_racers`, its loads counted on the game's tick clock.
 
 **The game's own ticks** run on the world in every mode: each tick `Game::take_world` moves the state into a `World`
@@ -182,7 +182,7 @@ scene's start, a dt-0 placement frame: `start_shop_scene`,
 `start_career_scene`, `play_race_ending` (flow/scenes.rs),
 `dyno_enter_scene`, `exit_dyno_scene` (dyno/session_impl.rs), and the
 Enter skip's seek in the input phase (input/dispatch.rs, its end can open
-the shop there); and the game's tests (src/bin/game/tests/scenes.rs). They are not
+the shop there); and the game's tests (crates/ob-game/src/tests/scenes.rs). They are not
 ticks and stay calls of the same session step through the wrapper.
 
 **Contact sounds.** The library's process-wide queues

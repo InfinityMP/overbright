@@ -398,7 +398,7 @@ and level wins. Without the file (or without a line for the car) the game plays 
   entry from the mapping rows 0x7F2230 (row = sound index, column = level), and the entry's record 0x7F0DE0
   (0x4C bytes: the EE and SPU bank names, the sound id, the accel GIN at +0x0C, the decel record 0x7F1AA8 with
   the `_DCL` GIN, the launch record, the rpm range). The player's car plays the accel GIN and, for a hybrid
-  entry, the decel GIN on the two engine voices (`src/bin/game/audio/engine.rs`); the other cars play the SPU
+  entry, the decel GIN on the two engine voices (`crates/ob-game/src/audio/engine.rs`); the other cars play the SPU
   banks, not a GIN, so an assignment changes the player's car only.
   In the car's sound set-up (0x4593B0, read in the disassembly at 0x4594A6–0x45950E): the levels from 0x5995F0 /
   0x599620 are held to 0–3, the mapping entry is 0x7F2230 + ((level + row · 4) · 3) · 4 (a row is 4 levels of
@@ -816,7 +816,7 @@ Keys differing only in case are `CONV.13` (§2.3); a line or stream override wit
 - The music folder of the player's own songs (docs/playing/own-music.md) is a setting of the player's, not a kind:
   it plays the folder's files in place of EA Trax songs and never changes the music map.
 - The engine reads the GIN files and mix-map / reverb files through direct opens today
-  (`src/audio/engine.rs:36-43`, `src/bin/game/audio/engine.rs:135`, `src/audio/mixmap/parse.rs:182-196`,
+  (`src/audio/engine.rs:36-43`, `crates/ob-game/src/audio/engine.rs:135`, `src/audio/mixmap/parse.rs:182-196`,
   `src/audio/reverb/graph.rs:200-207`), through `ob_core::game_fs`, so a mounted
   set answers them. The archive, the banks' tables and the mix maps come from `ob_asset_format` (`sound_archive`,
   `audio::bank_tables`, `audio::mix_map`); the recordings' headers are read by the player of the stored image (`Gin`).

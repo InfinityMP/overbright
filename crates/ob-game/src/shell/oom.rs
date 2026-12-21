@@ -5,7 +5,7 @@
 //! screen the game was on, the same with the last events in the log file,
 //! and a crash report while Crash Reports is on. Runs once, on the failing
 //! thread, with the allocator's reserve freed for its own text
-//! (`nfsu2::allocator::on_allocation_failure`); every lock it takes is a
+//! (`crate::allocator::on_allocation_failure`); every lock it takes is a
 //! try-lock or the log's channel, so a thread that failed while holding one
 //! does not wait on itself.
 use ob_core::diag::events;
@@ -14,8 +14,8 @@ use ob_core::diag::events;
 pub(crate) fn allocation_failed(size: usize) {
     let line = summary(
         size,
-        nfsu2::allocator::process_memory(),
-        nfsu2::allocator::machine_memory_mb(),
+        crate::allocator::process_memory(),
+        crate::allocator::machine_memory_mb(),
         events::last(events::Kind::Screen),
         events::last(events::Kind::Load),
     );
@@ -38,7 +38,7 @@ pub(crate) fn allocation_failed(size: usize) {
 /// screen and the load last recorded.
 fn summary(
     size: usize,
-    process: Option<nfsu2::allocator::ProcessMemory>,
+    process: Option<crate::allocator::ProcessMemory>,
     machine_mb: (u64, u64),
     screen: Option<String>,
     load: Option<String>,
@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn the_line_names_the_memory_and_the_screen() {
         let m =
-            nfsu2::allocator::ProcessMemory { resident: 3000 << 20, peak_resident: 3500 << 20, private: 2900 << 20 };
+            crate::allocator::ProcessMemory { resident: 3000 << 20, peak_resident: 3500 << 20, private: 2900 << 20 };
         let line = super::summary(4194304, Some(m), (16_000, 120), Some("menu Parts".into()), None);
         assert_eq!(
             line,
