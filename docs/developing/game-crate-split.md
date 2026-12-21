@@ -196,8 +196,8 @@ What moved, unchanged apart from paths:
   same). `src/bin/game.rs` is the doc comment, the Windows subsystem attribute and
   `fn main() { ob_game::shell::startup::main() }`; `shell` and `shell::startup` are `pub` for it, and `main` there.
 - The game's allocator (`src/allocator.rs`, `nfsu2::allocator`) → `crates/ob-game/src/allocator.rs`
-  (`crate::allocator`): `ob-game` cannot depend on the package whose program depends on it. `--verify-cache` takes
-  `ob_game::BUILD_ID` (ob-game's own build script, as every library crate's) where it took `nfsu2::BUILD_ID`.
+  (`crate::allocator`): `ob-game` cannot depend on the package whose program depends on it. `--verify-cache` looks the caches up
+  under `ob_assets::BUILD_ID`, the id they are written with (not the game's own id, which covers more sources).
 - Features: the game package's `mimalloc` (default), `vr` and `dev-harness` turn on ob-game's; `ob-game` has
   `mimalloc` on by default too, so `cargo test -p ob-game` runs with the game's allocator as the game's test
   binary did. The tests' dev-dependencies (the test kit, `ob-server` with `store`, `ob-online`'s `test-hooks`)
