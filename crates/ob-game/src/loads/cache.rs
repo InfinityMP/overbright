@@ -12,7 +12,7 @@ pub(crate) struct Memo<K, V>(pub(crate) std::sync::Mutex<Option<HashMap<K, MemoC
 /// the functions below), on `GameData::caches`; shared with the load
 /// threads.
 #[derive(Default)]
-pub(crate) struct Caches {
+pub struct Caches {
     /// [`free_roam_routes`]'s networks, by the career's stage and the version of the mods' road edits.
     pub(crate) free_roam: Memo<(PathBuf, u32, u64), ob_formats::formats::route_data::RouteFile>,
     /// [`encounter_routes`]'s routes.
@@ -99,7 +99,7 @@ pub(crate) fn encounter_routes(
 
 /// The typed track cameras of GLOBAL/InGameCommon.bun (0x8003B202, the
 /// camera manager +0x14: NOS, Jump, Speed, Corner, Burnout, PowerSlide).
-pub(crate) fn typed_cameras(caches: &Caches, root: &std::path::Path) -> std::sync::Arc<Vec<CameraGroup>> {
+pub fn typed_cameras(caches: &Caches, root: &std::path::Path) -> std::sync::Arc<Vec<CameraGroup>> {
     caches
         .typed_cameras
         .get_or_init(|| {

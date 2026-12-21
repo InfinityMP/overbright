@@ -2,25 +2,25 @@ use crate::*;
 
 /// The garage scene as loaded: the platform, its renderer and environment
 /// cube, and the shown car.
-pub(crate) struct GarageScene {
-    pub(crate) platform: ob_sim::garage::Platform,
-    pub(crate) renderer: Option<WorldRenderer>,
-    pub(crate) car: Option<(String, std::collections::BTreeMap<u8, u32>, Car, Option<CarRenderer>)>,
+pub struct GarageScene {
+    pub platform: ob_sim::garage::Platform,
+    pub renderer: Option<WorldRenderer>,
+    pub car: Option<(String, std::collections::BTreeMap<u8, u32>, Car, Option<CarRenderer>)>,
     /// The performance parts the FE car was loaded with.
     pub(crate) car_perf: std::collections::BTreeSet<u8>,
     /// The FE car's part animation channels and the open flags last
     /// applied to them.
-    pub(crate) channels: ob_assets::part_anim::Channels,
+    pub channels: ob_assets::part_anim::Channels,
     pub(crate) applied: [bool; 4],
     /// The channels' poses at the tick's request time (settled on
     /// the tick, `garage_car_tick`; drawn by `garage_car_animate`).
-    pub(crate) car_poses: Option<[[Option<ob_assets::part_anim::ChannelPose>; 2]; 4]>,
+    pub car_poses: Option<[[Option<ob_assets::part_anim::ChannelPose>; 2]; 4]>,
     /// The scene's particles (GarageMain's update 0x4D82D0 → 0x492E10):
     /// the system, the placed emitters and the front-end time last run.
-    pub(crate) fx: Option<(ob_assets::particles::System, Vec<ob_assets::particles::Emitter>, f32)>,
+    pub fx: Option<(ob_assets::particles::System, Vec<ob_assets::particles::Emitter>, f32)>,
     /// The FE car's hydraulics (0x4A6030) and the front-end time last run;
     /// the FE sounds its corners asked for since the game last took them.
-    pub(crate) hydro: Option<(ob_sim::hydraulics::Garage, f32)>,
+    pub hydro: Option<(ob_sim::hydraulics::Garage, f32)>,
     pub(crate) hydro_sounds: Vec<u8>,
     /// The FE car's purge smoke emitters (0x61FBB0's kinds 13 / 14) and
     /// its transform as the last tick placed it.
@@ -28,7 +28,7 @@ pub(crate) struct GarageScene {
     pub(crate) car_world: Option<glam::Mat4>,
     /// The FE car being built on a thread for a part change
     /// ([`GarageCarJob`]); the car shown stays drawn meanwhile.
-    pub(crate) car_job: Option<GarageCarJob>,
+    pub car_job: Option<GarageCarJob>,
     /// FE cars built ahead or shown before, newest first, with the
     /// Car Reflection Update Rate they were built for; and the builds ahead
     /// under way.
@@ -48,7 +48,7 @@ pub(crate) struct GarageScene {
     /// GarageMain's other FE car (+0x4C / +0x50 by +0x54): the car a car
     /// change's turn carries out on its own disc, shown until the turn
     /// ends (+0xB64 = 0 at 0x4D84CF).
-    pub(crate) outgoing: Option<OutgoingCar>,
+    pub outgoing: Option<OutgoingCar>,
     /// The developer harness's build delay (`dev_build_delay`): a car
     /// built in the tick, held back until this front-end time.
     #[cfg(any(test, feature = "dev-harness"))]
@@ -58,8 +58,8 @@ pub(crate) struct GarageScene {
 /// The car a car change's turn carries out (`GarageScene::outgoing`), with
 /// its hydraulics' corners and wheel drops, its hood / trunk / doors and
 /// its camber as they stood when the turn began.
-pub(crate) struct OutgoingCar {
-    pub(crate) key: GarageCarKey,
+pub struct OutgoingCar {
+    pub key: GarageCarKey,
     pub(crate) car: Car,
     pub(crate) renderer: Option<CarRenderer>,
     pub(crate) corner: [f32; 4],
@@ -108,7 +108,7 @@ pub(crate) type GarageCarKey = (String, std::collections::BTreeMap<u8, u32>, std
 /// uploaded) for the key, which `draw_garage` puts in place of the shown
 /// car once done. Off with [`GARAGE_ASYNC`] (the headless shots and
 /// checks): the change is built in the frame, as before.
-pub(crate) struct GarageCarJob {
+pub struct GarageCarJob {
     pub(crate) key: GarageCarKey,
     pub(crate) handle: std::thread::JoinHandle<Option<(Car, CarRenderer)>>,
 }
@@ -154,7 +154,7 @@ pub(crate) fn garage_car_job(
 /// ([`GarageCarJob`]); the deterministic headless modes (shots, the
 /// selftest, flows, the playthrough) and NFSU2_GARAGE_SYNC=1 build it in
 /// the frame.
-pub(crate) static GARAGE_ASYNC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static GARAGE_ASYNC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// The garage's FE car renderer: the car's, with the platform's cube as
 /// its environment (0x5B9920 copies the platform's XPOS … ZNEG into the
@@ -190,7 +190,7 @@ pub(crate) fn fe_cube_texels(faces: Option<&[ob_formats::formats::texture_data::
 }
 
 /// [`fe_cube_texels`] on a given cube, with the platform's faces decoded.
-pub(crate) fn fe_cube_copy(cube: &mut Option<(u32, Vec<u8>)>, faces: Option<(u32, Vec<u8>)>) -> Option<(u32, Vec<u8>)> {
+pub fn fe_cube_copy(cube: &mut Option<(u32, Vec<u8>)>, faces: Option<(u32, Vec<u8>)>) -> Option<(u32, Vec<u8>)> {
     let next = match faces {
         Some(t) => t,
         None => {
@@ -233,18 +233,18 @@ pub(crate) fn garage_platform(root: &std::path::Path, name: &str) -> Option<ob_s
 /// a frame dump sees the same latency at every frame rate.
 #[cfg(any(test, feature = "dev-harness"))]
 pub(crate) fn dev_build_delay_ms() -> Option<u64> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     if let Some(ms) = TEST_BUILD_DELAY_MS.get() {
         return Some(ms).filter(|&ms| ms > 0);
     }
     std::env::var("NFSU2_DEV_CAR_BUILD_DELAY_MS").ok()?.parse().ok().filter(|&ms| ms > 0)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
     /// A test's own build delay (`dev_build_delay_ms`), for the builds in
     /// its thread's ticks.
-    pub(crate) static TEST_BUILD_DELAY_MS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    pub static TEST_BUILD_DELAY_MS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 /// A car built in the tick for `key` at front-end time `now`, through the

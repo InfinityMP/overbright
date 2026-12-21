@@ -29,17 +29,17 @@ use std::collections::BTreeSet;
 
 /// What the game keeps of the chat for a session.
 #[derive(Default)]
-pub(crate) struct GameChat {
-    pub(crate) chat: RoomChat,
+pub struct GameChat {
+    pub chat: RoomChat,
     /// The players this game hides (a guest's mute), by player number.
-    pub(crate) hidden: BTreeSet<u32>,
+    pub hidden: BTreeSet<u32>,
     /// The players the host muted, as the server last said.
-    pub(crate) muted: Vec<u32>,
+    pub muted: Vec<u32>,
     log: Option<ob_net::chat_log::ChatLog>,
     /// The player's own word list (#761), read at the session's first line when "Filter chat words" is on.
     filter: Option<ob_net::chat_filter::WordFilter>,
     /// A room drawn with no session (the shots) shows chat as if the server offered it.
-    pub(crate) shot: bool,
+    pub shot: bool,
     /// When the last player's line came in (the shared world's strip fades out after a while, #761).
     pub(crate) last_line: Option<std::time::Instant>,
     /// The server refused chat as off (an older server's shared world): the strip stays away for the session.
@@ -54,7 +54,7 @@ fn unix_now() -> u64 {
 
 impl Game {
     /// Chat is on in this room: the server offers it and this game took it.
-    pub(crate) fn lan_room_chat_on(&self) -> bool {
+    pub fn lan_room_chat_on(&self) -> bool {
         if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
             // The Server Lobby's own channel (#774): on while its connection has chat.
             return self.online_play.hub.as_ref().map_or(self.online_play.chat.shot, |h| h.chat_on());
@@ -68,16 +68,16 @@ impl Game {
     }
 
     /// The chat box has the focus (typing).
-    pub(crate) fn lan_room_chat_focused(&self) -> bool {
+    pub fn lan_room_chat_focused(&self) -> bool {
         self.chat_screen() && self.lan_room_chat_on() && self.online_play.chat.chat.focused
     }
 
-    pub(crate) fn lan_room_chat_mode(&self) -> ChatMode {
+    pub fn lan_room_chat_mode(&self) -> ChatMode {
         if self.lan_room_chat_on() { self.online_play.chat.chat.mode() } else { ChatMode::Off }
     }
 
     /// The session ended: nothing of its chat stays, its log is closed.
-    pub(crate) fn lan_room_chat_reset(&mut self) {
+    pub fn lan_room_chat_reset(&mut self) {
         let shot = self.online_play.chat.shot;
         self.online_play.chat = GameChat { shot, ..GameChat::default() };
     }
@@ -91,7 +91,7 @@ impl Game {
     }
 
     /// One line into the box and, with the log on, into the file (the log keeps what the box shows).
-    pub(crate) fn lan_room_chat_line(&mut self, kind: ChatKind, who: &str, text: &str) {
+    pub fn lan_room_chat_line(&mut self, kind: ChatKind, who: &str, text: &str) {
         let text = if matches!(kind, ChatKind::Say | ChatKind::Mine) { self.chat_filtered(text) } else { text.to_string() };
         let Some(line) = self.online_play.chat.chat.push(kind, who, &text).cloned() else { return };
         if matches!(kind, ChatKind::Say | ChatKind::Mine) {
@@ -117,7 +117,7 @@ impl Game {
     }
 
     /// Chat events (the room's, or the Server Lobby's) into the box.
-    pub(crate) fn lan_room_chat_apply(&mut self, events: Vec<ChatIn>, me: Option<u32>) {
+    pub fn lan_room_chat_apply(&mut self, events: Vec<ChatIn>, me: Option<u32>) {
         for e in events {
             match e {
                 ChatIn::Line { player, name, text } => {
@@ -154,7 +154,7 @@ impl Game {
     }
 
     /// Whether a player's chat is muted here (by the host for the room, or hidden by this game).
-    pub(crate) fn lan_room_chat_muted(&self, id: u32) -> bool {
+    pub fn lan_room_chat_muted(&self, id: u32) -> bool {
         self.online_play.chat.muted.contains(&id) || self.online_play.chat.hidden.contains(&id)
     }
 
@@ -203,7 +203,7 @@ impl Game {
     }
 
     /// A key while the room is up and chat is on. True: the chat took it.
-    pub(crate) fn lan_room_chat_key(&mut self, key: Key) -> bool {
+    pub fn lan_room_chat_key(&mut self, key: Key) -> bool {
         if !self.lan_room_chat_on() {
             return false;
         }
@@ -314,7 +314,7 @@ impl Game {
     }
 
     /// The pad's top button erases while the on-screen keys are up.
-    pub(crate) fn lan_room_chat_erase(&mut self) {
+    pub fn lan_room_chat_erase(&mut self) {
         self.online_play.chat.chat.field.type_char('\u{8}');
     }
 
@@ -335,7 +335,7 @@ impl Game {
     }
 
     /// The room's chat as quads (the room's own pass draws the package).
-    pub(crate) fn lan_room_chat_quads(&self, now: f32) -> Vec<Quad> {
+    pub fn lan_room_chat_quads(&self, now: f32) -> Vec<Quad> {
         if !self.lan_room_chat_on() {
             return Vec::new();
         }
@@ -368,7 +368,7 @@ pub(crate) fn chat_refusal_words(why: ChatRefusal) -> Option<&'static str> {
 
 /// What the mouse did to the chat box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ChatMouse {
+pub enum ChatMouse {
     /// Not the chat's: the room takes the mouse.
     Free,
     /// The chat took it.
@@ -381,7 +381,7 @@ impl Game {
     /// The mouse on the room with chat on: the wheel over the area scrolls, a click on it gives it the focus (a second
     /// one shows the on-screen keys), a move over a key of the on-screen keys focuses it and a click types it, a click
     /// away from them closes them.
-    pub(crate) fn lan_room_chat_mouse(&mut self, p: Vec2, pressed: bool, wheel: f32) -> ChatMouse {
+    pub fn lan_room_chat_mouse(&mut self, p: Vec2, pressed: bool, wheel: f32) -> ChatMouse {
         if !self.lan_room_chat_on() {
             return ChatMouse::Free;
         }

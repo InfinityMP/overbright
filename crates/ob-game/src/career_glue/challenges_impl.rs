@@ -14,7 +14,7 @@ impl Game {
     /// The marker table's world-challenge entries (0x533320's last loop,
     /// type 15, 0x500DE0): each challenge on offer at the route trigger its
     /// +0x02 names (0x5D9C80 over kind 0xE000), none while one runs.
-    pub(crate) fn challenge_markers(&self) -> Vec<(usize, career::Trigger)> {
+    pub fn challenge_markers(&self) -> Vec<(usize, career::Trigger)> {
         self.challenges_on_offer()
             .into_iter()
             .filter_map(|i| self.sim.route_triggers.find(self.game_data.career.mag_triggers[i].marker).map(|t| (i, t)))
@@ -25,7 +25,7 @@ impl Game {
     /// (0x533320 with career +0xC08 → 0x515060 → 0x500EA0): its shop
     /// (0x4FFE20 by the goal hash) at the shop's trigger (+0x3C, 0x4FFC50),
     /// else its milestone (0x4FFF80) at the photo spot (+0x2C).
-    pub(crate) fn challenge_goal_marker(&self) -> Option<(MarkerTarget, career::Trigger)> {
+    pub fn challenge_goal_marker(&self) -> Option<(MarkerTarget, career::Trigger)> {
         let t = self.challenge_record()?;
         if let Some(s) = self.game_data.career.shops.iter().position(|s| s.hash == t.milestone) {
             return self.sim.route_triggers.find(self.game_data.career.shops[s].trigger).map(|tr| (MarkerTarget::Shop(s), tr));
@@ -52,7 +52,7 @@ impl Game {
     /// at the record's +0x10 seconds, its goal milestone offered (state +4
     /// = 2: the magazine offer), the marker table rebuilt (0x533320: only
     /// the goal's marker while it runs, 0x515060).
-    pub(crate) fn start_challenge(&mut self, index: usize) {
+    pub fn start_challenge(&mut self, index: usize) {
         let Some(t) = self.game_data.career.mag_triggers.get(index).cloned() else { return };
         self.career_world.gps = None;
         self.career_world.marker = None;
@@ -141,7 +141,7 @@ impl Game {
     /// on offer, not done. **Verified** under Wine (variants round,
     /// 2026-10-31): STAGE_2_SHOW_1 taken (0x85B948 set, 0x85BA5C = 1), the
     /// pause's Quit to Main Menu left both 0.
-    pub(crate) fn drop_challenge(&mut self) {
+    pub fn drop_challenge(&mut self) {
         let Some(c) = self.career_world.challenge.take() else { return };
         if let (Some(t), Some(p)) = (self.game_data.career.mag_triggers.get(c.index).cloned(), self.profile.as_mut()) {
             p.abandon_challenge(&t);
@@ -158,7 +158,7 @@ impl Game {
     /// photo shoot, 0x498E70 / 0x4CE770; 0x5419D0 from the unique-part
     /// screen): state 5, its name's flag +6 = 1, state 0, the record
     /// cleared, the markers rebuilt (0x533320).
-    pub(crate) fn finish_challenge(&mut self) {
+    pub fn finish_challenge(&mut self) {
         let Some(c) = self.career_world.challenge.take() else { return };
         if let (Some(t), Some(p)) = (self.game_data.career.mag_triggers.get(c.index), self.profile.as_mut()) {
             p.touch(t.name);

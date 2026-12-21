@@ -27,19 +27,19 @@ use ob_net_proto::{Activity, FinishStatus, RaceValue};
 
 /// HOOK(#751): the host's Restart starts the room's race again; until #751's start exists it is not offered (the
 /// help bar shows Continue alone, as on a client).
-pub(crate) const RESTART_WIRED: bool = false;
+pub const RESTART_WIRED: bool = false;
 
 /// A player of the room that sat the race out (#767's `RaceEvent::SatOut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SatOutLine {
-    pub(crate) name: String,
-    pub(crate) car: Option<u16>,
-    pub(crate) activity: Activity,
+pub struct SatOutLine {
+    pub name: String,
+    pub car: Option<u16>,
+    pub activity: Activity,
 }
 
 /// The screen's rows from the room's results: the racers in the server's order (place), then the players who sat
 /// out. Also the local player's row. `car_name` maps a car number to the car type's name (`None`: not this game's).
-pub(crate) fn result_rows(
+pub fn result_rows(
     lines: &[ResultLine],
     sat_out: &[SatOutLine],
     me: Option<u32>,
@@ -84,7 +84,7 @@ pub(crate) fn sat_out_words(a: Activity) -> String {
 impl Game {
     /// The room's results of a race started from the lobby arrived (`Game::online_lobby_results`, #751): opens Event
     /// Results.
-    pub(crate) fn lobby_results_open(&mut self, lines: &[ResultLine], sat_out: &[SatOutLine], now: f32) {
+    pub fn lobby_results_open(&mut self, lines: &[ResultLine], sat_out: &[SatOutLine], now: f32) {
         let (me, host) = match &self.online_play.net {
             Some(n) => (n.me, n.is_host()),
             None => (None, false),

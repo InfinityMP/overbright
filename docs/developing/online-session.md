@@ -43,7 +43,7 @@ started the game with a room, as before #745). The session file is written only 
 - `ob-net` `session::tests`: the variables round-trip, a second claim is refused and names the holder, a launcher's
   claim is adopted, a stale claim is taken over.
 - `ob-launcher` `online::tests::play_claims_the_one_session_…`.
-- `crates/ob-game/src/tests/online_session.rs` (needs the game files): online off leaves the LAN tab alone and opens no socket
+- `crates/ob-game-dev/src/tests/online_session.rs` (needs the game files): online off leaves the LAN tab alone and opens no socket
   (`network_attempts_here`); no socket until the player acts; the game menu hosts, the launcher's `start_env` is refused
   and names it, a second game-menu start is refused, Leave frees it, the launcher's claim is shown in the menu and adopted
   by the game; join by a typed code; the code box's paste and keys follow the setting; the privacy notice (#746) holds the
@@ -54,14 +54,14 @@ started the game with a room, as before #745). The session file is written only 
   `lan_create_refused`.
 - The Servers screen (#766, `crates/ob-game/src/menus/servers.rs`, `screens::Servers`; it reuses the lobby's package PC_OL_Lobby: Type = version mark,
   Racers = players, Course = address, Connection = answer time): shots `servers_empty`, `servers_list`, `servers_add`, `servers_add_keys`,
-  `servers_add_refused`, `servers_remove` at the resolution matrix; tests in `crates/ob-game/src/tests/servers.rs` (online off: the original's
+  `servers_add_refused`, `servers_remove` at the resolution matrix; tests in `crates/ob-game-dev/src/tests/servers.rs` (online off: the original's
   connect screen and no socket; add/remove/persist with no socket; Refresh asks once per row against loopback servers; keyboard, pad, mouse).
   The list is read from and written to `online.txt` beside the identity file, other lines kept. Connect calls #768's `online_server_connect` (a test checks it reaches the key check and that Back returns to the list); `online_servers_back` opens the list with `last_server` preselected.
-- `crates/ob-game/src/tests/lan_lobby.rs` (#747, needs the game files): online off, UI_Main's LAN is the original's list and
+- `crates/ob-game-dev/src/tests/lan_lobby.rs` (#747, needs the game files): online off, UI_Main's LAN is the original's list and
   opens nothing; online on, the tab is the lobby and asks once; a created game is listed in a second game (the real
   query over loopback), joined from the list and by Join code, the host's list counts both and names no joiner; tracks
   the game lacks are not listed; every button and the list answer keyboard, pad and mouse.
-- `crates/ob-game/src/tests/lan_create.rs` (#748, needs the game files): Create Game's screens in order (the notice, the name
+- `crates/ob-game-dev/src/tests/lan_create.rs` (#748, needs the game files): Create Game's screens in order (the notice, the name
   box, Race Mode Select with the lobby modes only, Track Select, Race Mode Options) and each Back; a lobby game hosted
   with each mode and the room holding what was picked; an empty name, a track the game lacks and a track that does not run
   the mode refused with a dialog and nothing hosted; the name box's keyboard, pad and mouse with the text entry setting
@@ -75,10 +75,10 @@ started the game with a room, as before #745). The session file is written only 
   and the second race ("race again"); go times, held ticks, the green, the crossing and the results list agree in both
   games. `lan-lobby-three` runs three games through the same screens (`OB_LOBBY_SCENARIO=race`), twice: host 30 and guests
   120 and 200 fps, then host 200 and guests 60 and 30 fps, every game's results list the same.
-- `crates/ob-game/src/tests/lan_lobby_checks.rs` (#754, needs the game files): the failure cases through the lobby's screens
+- `crates/ob-game-dev/src/tests/lan_lobby_checks.rs` (#754, needs the game files): the failure cases through the lobby's screens
   over loopback: a malformed code and a wrong secret join nothing and the right code then joins; a room of two refuses the
   third with "full" words; a host that quit is no longer listed and its code joins nothing.
-- `crates/ob-game/src/tests/lan_lobby_failures.rs` (#754, from #752; needs the game files): the failures of a session that was up,
+- `crates/ob-game-dev/src/tests/lan_lobby_failures.rs` (#754, from #752; needs the game files): the failures of a session that was up,
   driven through the screens (a real game joins by Join code, readies in the Game Room, races, reaches Event Results; the
   host is a bot with a server of the test's configuration). Each ends at the LAN Lobby under a one-button OK dialog of its
   own (`menus/lan_failure.rs`): **version mismatch** (a host that answers the join with another online version: the
@@ -133,7 +133,7 @@ room `Join` once the hello is in).
   (`RoomView::join_code`).
 - **No failover on a server game.** `Net::on_server` turns the host-handover takeover (#719) off: the server hands the
   room to the next player itself.
-- **Tests.** `crates/ob-game/src/tests/lan_internet.rs` (needs the game files; a real `ob-server` with game rooms on loopback):
+- **Tests.** `crates/ob-game-dev/src/tests/lan_internet.rs` (needs the game files; a real `ob-server` with game rooms on loopback):
   no lobby server leaves the tab and Create Game's rows as #748's and opens nothing; a game created on the server, listed,
   joined from the list and by code, left, the code's end, a typo caught before sending, a wrong code told, the countdown
   the server's on both games; an unreachable server told with nothing made elsewhere. `ob-net` `session::tests` (the

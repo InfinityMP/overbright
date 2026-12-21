@@ -1,13 +1,13 @@
 use crate::*;
 use ob_world::player::Drive;
 
-pub(crate) mod cars;
+pub mod cars;
 pub(crate) mod ghost;
 pub(crate) mod online;
 mod scene;
 mod view;
-pub(crate) use cars::*;
-pub(crate) use scene::*;
+pub use cars::*;
+pub use scene::*;
 pub(crate) use view::*;
 
 /// The HDR calibration pattern's rectangle on a `size` output (fractions,
@@ -15,7 +15,7 @@ pub(crate) use view::*;
 /// rows (`OptionsScreen::calibration_area`), nothing when the page has no
 /// room; `forced` (`NFSU2_HDR_PATTERN=1`) shows it off the page too, in
 /// the fixed band.
-pub(crate) fn hdr_pattern(
+pub fn hdr_pattern(
     mode: &Mode,
     settings: &options::Settings,
     assets: &ob_menus::frontend::Assets,
@@ -1386,7 +1386,7 @@ fn temporal_late<'c>(
 /// paused free roam's pixels outside the pause panel equal the unpaused
 /// frame's, no dim (docs/notes/front-end/fe-backdrops.md). The front end proper (no
 /// drive) is drawn alone.
-pub(crate) fn world_under(mode: &Mode, loaded: bool) -> bool {
+pub fn world_under(mode: &Mode, loaded: bool) -> bool {
     match mode {
         Mode::Explore | Mode::Race(_) => true,
         // UI_Sponsorship_new after UI_SponsorPopup (0x4C1340 → 0x4BFF80):
@@ -1419,6 +1419,6 @@ pub(crate) fn world_under(mode: &Mode, loaded: bool) -> bool {
 /// (`display::SCENE_CAP`): the garage behind the menus, or the
 /// showcase / shop-entry menus over the world. Driving, races, scenes
 /// and replays are not.
-pub(crate) fn fe_scene_capped(mode: &Mode, garage_drawn: bool) -> bool {
+pub fn fe_scene_capped(mode: &Mode, garage_drawn: bool) -> bool {
     garage_drawn || matches!(mode, Mode::Menu(Menu::Showcase(_) | Menu::ShopEngage(_)))
 }

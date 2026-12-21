@@ -12,7 +12,7 @@ impl Game {
     /// here), else UI_PerformanceDyno_MAIN (0x7906F0). Seen under Wine
     /// (menus112): Customize's Yes opens Mode Select over the car on the
     /// dyno.
-    pub(crate) fn enter_dyno(&mut self) -> Mode {
+    pub fn enter_dyno(&mut self) -> Mode {
         self.dyno.tuning_session = true;
         // Entering the dyno (0x50F800): the working settings are the car
         // object's (`tuning_entry`, for Quit Tuning's 0x50FD10).
@@ -44,7 +44,7 @@ impl Game {
     /// stands it on the dyno's grid (**inferred**: the track has no route,
     /// so the marker 0x431990 reads there is not traced). Enter skips it
     /// (agreed deviation, docs/playing/native-deviations.md "Skipping scenes").
-    pub(crate) fn enter_dyno_scene(&mut self) -> Mode {
+    pub fn enter_dyno_scene(&mut self) -> Mode {
         let menu = self.enter_dyno();
         self.dyno_enter_scene(menu)
     }
@@ -162,7 +162,7 @@ impl Game {
     }
 
     /// The dyno track 4706 with the car on its grid and the dyno camera.
-    pub(crate) fn load_dyno_track(&mut self) -> Result<()> {
+    pub fn load_dyno_track(&mut self) -> Result<()> {
         // The track has no paths file (no route): its grid is the
         // markers' ForwardStartingPosition slot 0 (0x5EB5E0), on the
         // rollers (TrackPosMarkersAll.bin of L4RG: (-1682.30, -1957.06,
@@ -270,7 +270,7 @@ impl Game {
     }
 
     /// Whether the drive is the dyno track's (its region).
-    pub(crate) fn on_dyno_track(&self) -> bool {
+    pub fn on_dyno_track(&self) -> bool {
         let region = self.game_data.career.tracks.get(&DYNO_TRACK).map(|t| t.region.as_str());
         self.sim.drive.as_ref().is_some_and(|d| Some(d.region.as_str()) == region) && self.sim.paused_race.is_none()
     }
@@ -281,7 +281,7 @@ impl Game {
     /// chart's lines (0x53D0B0) read the player racer's engine (0x8900AC
     /// [0x83A64C] → +0x4 → +0x20: idle +0x1F0, max +0x1F8, torque +0x200),
     /// the tuned car's, so they follow the ECU / turbo tuning.
-    pub(crate) fn dyno_chart(&self, now: f32) -> Mode {
+    pub fn dyno_chart(&self, now: f32) -> Mode {
         let Some(h) = self.dyno_handling() else { return self.icon_menu(MenuKind::Dyno) };
         let first = self.dyno.first.clone();
         let (name, _, perf) = self.player_car();
@@ -309,7 +309,7 @@ impl Game {
 
     /// The chart's frame: the pull runs on, and at its end the run is
     /// recorded (0x54A810 → 0x523340, once).
-    pub(crate) fn dyno_tick(&mut self, dt: f32) {
+    pub fn dyno_tick(&mut self, dt: f32) {
         let now = self.now();
         match &mut self.mode {
             Mode::Menu(Menu::DynoChart(chart)) => {

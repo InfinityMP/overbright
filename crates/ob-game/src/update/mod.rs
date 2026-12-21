@@ -21,7 +21,7 @@ pub(crate) struct TickControls {
 /// (the body's early `return`s, which skip the camera's velocity at its
 /// end).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Flow {
+pub enum Flow {
     Go,
     Stop,
 }
@@ -29,7 +29,7 @@ pub(crate) enum Flow {
 impl Game {
     /// A simulation update (`update_world`), and its state hash line when
     /// `NFSU2_STATE_HASH` is set (the parity harness's state gate; `state_hash`).
-    pub(crate) fn update(&mut self, dt: f32) -> Result<()> {
+    pub fn update(&mut self, dt: f32) -> Result<()> {
         let ran = self.update_begin(dt);
         // Online sprint: the race waits on its grid for the server's go time (never without Online).
         // The tick's collisions number their pairs and records from the

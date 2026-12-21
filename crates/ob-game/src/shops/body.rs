@@ -4,7 +4,7 @@ impl Game {
     /// The parts a body slot lists (0x5449D0): in a shop the stock, owned
     /// and unlocked ones; in the garage the stock and owned ones (mode 2,
     /// 0x515500). Carbon fibre and the rim brands are not in yet.
-    pub(crate) fn slot_parts(&self, slot: u8, carbon: bool) -> Vec<&ob_formats::formats::part_data::Part> {
+    pub fn slot_parts(&self, slot: u8, carbon: bool) -> Vec<&ob_formats::formats::part_data::Part> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         if slot == 0x5E {
             return Vec::new();
@@ -17,7 +17,7 @@ impl Game {
 
     /// A part as a browser lists it: hash, name, price, owned, installed. A mod pack's add-on part shows its own
     /// name: the attributes it shares with its source would name the source (docs/modding/add-on-parts.md).
-    pub(crate) fn browser_part(&self, slot: u8, part: &ob_formats::formats::part_data::Part) -> screens::BrowserPart {
+    pub fn browser_part(&self, slot: u8, part: &ob_formats::formats::part_data::Part) -> screens::BrowserPart {
         let profile = self.profile.as_ref();
         let added = self.game_data.parts.in_added_walk(part);
         let name = (!added)
@@ -56,7 +56,7 @@ impl Game {
     /// (0x545D40); opening on `category` and, when given, in it on `part`.
     /// Titled "Body Shop" in a shop and "Body Parts Storage" in the garage,
     /// "Rims", "Carbon Fiber" (0x545520).
-    pub(crate) fn parts_browser_in(&self, sub: Option<u8>, category: usize, part: Option<usize>) -> Mode {
+    pub fn parts_browser_in(&self, sub: Option<u8>, category: usize, part: Option<usize>) -> Mode {
         use screens::{BrowserCategory, CategoryAction};
         let profile = self.profile.as_ref();
         let car = self.sim.drive.as_ref().map(|d| d.car.car_type.clone()).or_else(|| {
@@ -161,13 +161,13 @@ impl Game {
         }))
     }
 
-    pub(crate) fn parts_browser(&self, category: usize, part: Option<usize>) -> Mode {
+    pub fn parts_browser(&self, category: usize, part: Option<usize>) -> Mode {
         self.parts_browser_in(None, category, part)
     }
 
     /// UI_GenericParts_Browser built anew (its constructor 0x55E830, or
     /// back from carbon fibre, 0x567830): the strip's locks taken now.
-    pub(crate) fn new_parts_browser(&self, category: usize) -> Mode {
+    pub fn new_parts_browser(&self, category: usize) -> Mode {
         self.shop.strip_locks.replace(None);
         self.parts_browser(category, None)
     }

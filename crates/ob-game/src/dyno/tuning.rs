@@ -43,7 +43,7 @@ impl Game {
     /// object's settings 0 (vtable +0xC, 0x516AC0: settings n to car
     /// +0x398, the tuning object +0x14), so before a mode is chosen they
     /// start as Circuit's; a mode's accept loads its settings (0x50FC60).
-    pub(crate) fn dyno_settings(&self) -> ob_assets::tuning::Settings {
+    pub fn dyno_settings(&self) -> ob_assets::tuning::Settings {
         self.dyno.tuning_object.or_else(|| self.profile.as_ref().map(|p| p.tuning[0])).unwrap_or_default()
     }
 
@@ -69,7 +69,7 @@ impl Game {
     /// Where Quit Tuning's Yes goes (0x55A7B3 by 0x83A640): the garage
     /// (Customize's categories in Customize), or UI_ChoosePerformanceCategory
     /// (0x790478) for the shop's session, on its first entry (Wine: Engine).
-    pub(crate) fn after_tuning(&self) -> Mode {
+    pub fn after_tuning(&self) -> Mode {
         if self.dyno.from == 1 && self.save_flow.customize.is_none() {
             self.perf_category_menu(0)
         } else {
@@ -78,7 +78,7 @@ impl Game {
     }
 
     /// The tuning session's menus, drawn over its track.
-    pub(crate) fn tuning_menu_over_world(&self) -> bool {
+    pub fn tuning_menu_over_world(&self) -> bool {
         self.dyno.tuning_session
             && self.sim.drive.is_some()
             && match &self.mode {
@@ -100,7 +100,7 @@ impl Game {
         self.dyno.tuning_object.is_some_and(|t| m < p.tuning.len() && p.tuning[m] != t) || p.tuning != self.dyno.tuning_entry
     }
 
-    pub(crate) fn quit_tuning(&mut self) {
+    pub fn quit_tuning(&mut self) {
         // The session ends (0x526980 clears 0x89E7E6) and its track goes:
         // the garage / Customize scene is the front end's again.
         if std::mem::take(&mut self.dyno.tuning_session) {
@@ -138,7 +138,7 @@ impl Game {
     }
 
     /// The graph screen of a category with its curve's inputs.
-    pub(crate) fn tune_graph(&self, category: usize, now: f32) -> screens::TuneGraph {
+    pub fn tune_graph(&self, category: usize, now: f32) -> screens::TuneGraph {
         let mut graph = screens::TuneGraph::new(category, now);
         graph.metric = self.settings.metric;
         graph.curve = self.curve_graph(graph.param);
@@ -193,7 +193,7 @@ impl Game {
 
     /// A tuning category's slider screen (UI_PerformanceTuning_Sliders,
     /// the drivetrain's own package): its tunable rows (0x549860).
-    pub(crate) fn tune_sliders(&self, category: usize, now: f32) -> Mode {
+    pub fn tune_sliders(&self, category: usize, now: f32) -> Mode {
         let fitted = |id: u8| self.profile.as_ref().is_some_and(|p| p.perf.contains(&id));
         let gears = self.tuned_gears();
         let rows = screens::tuning_rows(category)
@@ -220,7 +220,7 @@ impl Game {
     /// the dyno car tuned with the settings (`tuning::nudge`: the step,
     /// the clamps storing the sliders back, the gears pushed, the nitrous
     /// partner, a curve point's spreading).
-    pub(crate) fn nudge_slider(&mut self, param: u8, point: usize, dir: f32) {
+    pub fn nudge_slider(&mut self, param: u8, point: usize, dir: f32) {
         let records = self.tuning_records();
         let current = self.dyno_settings();
         let Some(p) = self.profile.as_ref() else { return };

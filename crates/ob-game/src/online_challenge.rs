@@ -16,13 +16,13 @@ use ob_net_proto::{
 
 /// What this game has going on in challenges (a field of `OnlinePlay`).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Challenges {
+pub struct Challenges {
     /// The player the race being picked on the Quick Race screens is for.
-    pub(crate) picking_for: Option<u32>,
+    pub picking_for: Option<u32>,
     /// This game's challenge the server passed on, waiting for the answer: (number, to).
-    pub(crate) sent: Option<(u32, u32)>,
+    pub sent: Option<(u32, u32)>,
     /// The accepted challenge whose race is loaded or run (its number), until its verdict.
-    pub(crate) racing: Option<u32>,
+    pub racing: Option<u32>,
     /// The sent challenge this game took back (once), waiting for the server's end.
     pub(crate) withdrawn: Option<u32>,
 }
@@ -46,7 +46,7 @@ pub(crate) fn nearest_first(ids: &[u32], here: Option<Vec3>, at: impl Fn(u32) ->
 }
 
 /// The mode's name string in UI_OL_Challenge (0x4A2680's GAMEMODE table).
-pub(crate) fn mode_label(mode: ob_net_proto::RaceMode) -> u32 {
+pub fn mode_label(mode: ob_net_proto::RaceMode) -> u32 {
     use ob_net_proto::RaceMode as M;
     match mode {
         M::Circuit => 0x93FD_EE74,
@@ -101,7 +101,7 @@ pub(crate) fn verdict_words(verdict: ChallengeVerdict, me: Option<u32>, name: im
 impl Game {
     /// The pause menu offers "Challenge": online, the server takes challenges, somebody else is in the room, this game
     /// is in no race and has no challenge open.
-    pub(crate) fn challenge_offered(&self) -> bool {
+    pub fn challenge_offered(&self) -> bool {
         let p = &self.online_play;
         p.net.as_ref().is_some_and(|n| n.challenges_on() && !n.challengeable().is_empty())
             && p.stage == crate::online_race::Stage::None
@@ -110,7 +110,7 @@ impl Game {
     }
 
     /// The players the pause menu's Challenge lists, nearest first.
-    pub(crate) fn challenge_candidates(&self) -> Vec<u32> {
+    pub fn challenge_candidates(&self) -> Vec<u32> {
         let Some(n) = self.online_play.net.as_ref() else { return Vec::new() };
         let here = self.sim.drive.as_ref().map(|d| d.state.position);
         nearest_first(&n.challengeable(), here, |id| {

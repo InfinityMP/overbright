@@ -9,7 +9,7 @@ use ob_world::traffic::Traffic;
 const ENCOUNTER_RACERS: usize = 3;
 
 impl Game {
-    pub(crate) fn explore(&mut self, at: Option<(Vec3, f32)>) -> Result<()> {
+    pub fn explore(&mut self, at: Option<(Vec3, f32)>) -> Result<()> {
         // A snapshot no save point took is stale in the city.
         self.drop_snapshot();
         // 0x4AF60F: the garage left for the city (0x836324 = 0).
@@ -322,7 +322,7 @@ impl Game {
     /// read car +0x60 / +0x64 / +0x68: the centre of mass, not the body's
     /// origin +0x50), which the placement (`CarState::placed`) puts back
     /// on the same point.
-    pub(crate) fn here(&self) -> Option<(Vec3, f32)> {
+    pub fn here(&self) -> Option<(Vec3, f32)> {
         self.sim.drive.as_ref().filter(|d| d.region == EXPLORE_REGION && d.barriers.free_roam).map(|d| {
             (
                 d.state.position + d.state.orientation * Vec3::from(d.car.car_type.handling.centre_of_mass),
@@ -360,7 +360,7 @@ impl Game {
     /// 0x4FFDD0) queues it (0x53D640: mode 1, "DriftTut" after "Scene20")
     /// on IG_PlayMovie, whose end starts the race (0x54AF90 case 1 →
     /// 0x499B10); else the race at once.
-    pub(crate) fn engage_accepted(&mut self, event: usize) -> Result<()> {
+    pub fn engage_accepted(&mut self, event: usize) -> Result<()> {
         let Some(movie) = self.game_data.career.events.get(event).map(|e| e.movie.clone()).filter(|m| !m.is_empty()) else {
             return self.start_race(event, false, false);
         };
@@ -434,7 +434,7 @@ impl Game {
     /// The end of Quit to Main Menu in game (0x4A3E80): the career race
     /// settled (0x54CA50), then 0x5139C0: career +0x8744 = 1 and, out of a
     /// race, the car's place kept (in memory, the save points write).
-    pub(crate) fn after_quit(&mut self) -> Result<()> {
+    pub fn after_quit(&mut self) -> Result<()> {
         // Game_QuitToMainMenu (0x4A3E80) and the pause's OK (0x4A7CF0)
         // both run 0x5139C0: a running world challenge is dropped.
         self.drop_challenge();
@@ -526,7 +526,7 @@ impl Game {
 
     /// Back to the paused race or free roam (0x5F4250(1)), as it was: no
     /// load, so the song goes on (observed).
-    pub(crate) fn resume_from_pause(&mut self, race: bool) -> Result<()> {
+    pub fn resume_from_pause(&mut self, race: bool) -> Result<()> {
         if race {
             self.mode = match self.sim.paused_race.take() {
                 Some(r) => Mode::Race(r),

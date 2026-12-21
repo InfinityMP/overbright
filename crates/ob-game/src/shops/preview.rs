@@ -6,7 +6,7 @@ impl Game {
     /// preview's, the car with the highlighted part or colour (the shop
     /// screens fit it on the preview ride, 0x55C180 / 0x55CC60, and refresh
     /// the widget, 0x55B1B0).
-    pub(crate) fn shop_rating_quads(&self, now: f32) -> Vec<Quad> {
+    pub fn shop_rating_quads(&self, now: f32) -> Vec<Quad> {
         let Mode::Menu(menu) = &self.mode else { return Vec::new() };
         self.shop_rating_quads_of(menu, now)
     }
@@ -76,7 +76,7 @@ impl Game {
     /// per slot) on the ride too: 0x55CEA0 → 0x55C470 fits each (0x631D30)
     /// after the setup, and 0x55D2E0 → 0x55C200 puts the highlighted swatch
     /// on the ride as it is.
-    pub(crate) fn preview_ride(
+    pub fn preview_ride(
         &self,
         installed: &std::collections::BTreeMap<u8, u32>,
     ) -> std::collections::BTreeMap<u8, u32> {
@@ -85,7 +85,7 @@ impl Game {
 
     /// [`Self::preview_ride`] with `item` highlighted (the garage's
     /// prefetch of the list's neighbours, `shop_preview_neighbours`).
-    pub(crate) fn preview_ride_with(
+    pub fn preview_ride_with(
         &self,
         installed: &std::collections::BTreeMap<u8, u32>,
         item: Option<(u8, u32)>,
@@ -103,7 +103,7 @@ impl Game {
         ob_assets::car::with_derived_slots(&ride, &self.game_data.parts, &car)
     }
 
-    pub(crate) fn preview_ride_parts(
+    pub fn preview_ride_parts(
         &self,
         installed: &std::collections::BTreeMap<u8, u32>,
         item: Option<(u8, u32)>,
@@ -209,7 +209,7 @@ impl Game {
         }
     }
 
-    pub(crate) fn shop_preview_item(&self) -> Option<(u8, u32)> {
+    pub fn shop_preview_item(&self) -> Option<(u8, u32)> {
         let menu = self.preview_menu()?;
         match menu {
             // The neon list previews its highlighted colour on the car
@@ -270,7 +270,7 @@ impl Game {
     /// list, UI_Paint's swatches), for the garage to build ahead of the
     /// step (`draw_garage`'s prefetch). Nothing for the strips and lists
     /// without a highlighted entry.
-    pub(crate) fn shop_preview_neighbours(&self) -> Vec<(u8, u32)> {
+    pub fn shop_preview_neighbours(&self) -> Vec<(u8, u32)> {
         let around = |i: usize, n: usize| -> Vec<usize> {
             if n < 2 {
                 return Vec::new();

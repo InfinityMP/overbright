@@ -1,7 +1,7 @@
 use crate::*;
 
 impl Game {
-    pub(crate) fn menu_quads(&self, now: f32) -> Vec<Quad> {
+    pub fn menu_quads(&self, now: f32) -> Vec<Quad> {
         let mut quads = self.menu_screen_quads(now);
         if !self.help_under_dialog() {
             quads.extend(self.help_bar_quads(now));
@@ -46,7 +46,7 @@ impl Game {
     }
 
     /// Follow a dimmed dialog to its answer (see [`Undim`]).
-    pub(crate) fn track_undim(&mut self) {
+    pub fn track_undim(&mut self) {
         let now = self.now();
         // A screen change pops the widget an overlay step pushed (0x55BCA0;
         // a dialog over the screen keeps it).
@@ -282,7 +282,7 @@ impl Game {
 
     /// The car lot's three rating bars (acceleration, top speed,
     /// handling) for the selected entry.
-    pub(crate) fn lot_stats(&self, lot: &CarLot) -> Option<[f32; 3]> {
+    pub fn lot_stats(&self, lot: &CarLot) -> Option<[f32; 3]> {
         // The three bars (0x497CD0 in the lots and Quick Race's and
         // Customize's car selects, 0x4962F0 in the crib's): the shops'
         // ratings of the list entry's ride (0x511E00 → +0x10 into

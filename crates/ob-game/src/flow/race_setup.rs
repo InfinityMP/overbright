@@ -105,7 +105,7 @@ impl Game {
         Ok(())
     }
 
-    pub(crate) fn start_race(&mut self, index: usize, quick: bool, from_map: bool) -> Result<()> {
+    pub fn start_race(&mut self, index: usize, quick: bool, from_map: bool) -> Result<()> {
         self.drop_snapshot();
         // A saved race's route belongs to a Quick Race only (or a map test run).
         if !quick {
@@ -533,7 +533,7 @@ impl Game {
     /// and the line-up (`start_round`: the line-up and the looks come
     /// before the world build, whose seed draw is after them), or None for
     /// an event not lined up this way.
-    pub(crate) fn predict_rivals(&self, index: usize) -> Option<Vec<RivalKey>> {
+    pub fn predict_rivals(&self, index: usize) -> Option<Vec<RivalKey>> {
         let (ai, d) = (self.sim.ai.as_ref()?, self.sim.drive.as_ref()?);
         let event = self.game_data.career.events.get(index)?;
         if self.quick.event == Some(index) || self.race_flow.game_mode == 8 {
@@ -554,7 +554,7 @@ impl Game {
     /// type, and the rating its race set-up gives it, `Car::set_race`);
     /// nothing draws on the shared generator between the car's pick and
     /// the line-up.
-    pub(crate) fn predict_quick_rivals(&self, index: usize) -> Option<Vec<RivalKey>> {
+    pub fn predict_quick_rivals(&self, index: usize) -> Option<Vec<RivalKey>> {
         let ai = self.sim.ai.as_ref()?;
         let name = self.quick.car.as_ref().filter(|_| self.quick.event == Some(index))?;
         let ty = self.game_data.car_types.iter().find(|t| t.name.eq_ignore_ascii_case(name))?;
@@ -754,7 +754,7 @@ impl Game {
     /// writes it; then the custom race on its base event's set-up (as a
     /// race outside the career: no progress, no reward) or free roam at the
     /// spot. The mod was chosen at the start (`tools::map::set_only`).
-    pub(crate) fn start_map_test(&mut self, t: &crate::shell::cli::MapTest) -> Result<()> {
+    pub fn start_map_test(&mut self, t: &crate::shell::cli::MapTest) -> Result<()> {
         self.map_focus(t)?;
         match self.profile.take() {
             // The focus's car (the save let go, as for the default).
@@ -785,7 +785,7 @@ impl Game {
 
     /// A generated test set (`ob_assets::qol::setup::is_test_set`, issue #92) has no menus: the game starts on the grid of
     /// the set's one event with its first car, as a Quick Race (no save, nothing written).
-    pub(crate) fn start_test_set(&mut self) -> Result<()> {
+    pub fn start_test_set(&mut self) -> Result<()> {
         self.profile = None;
         self.quick.parts = None;
         self.quick.car = Some(self.game_data.car_types.first().map(|c| c.name.clone()).context("the set has no car")?);
@@ -811,7 +811,7 @@ impl Game {
     /// props), then the race or spot as at the start. A run that cannot
     /// start (the race is gone, no road there) leaves the old drive as it
     /// was. Between two frames only (Studio's link).
-    pub(crate) fn restart_map_test(&mut self, t: &crate::shell::cli::MapTest) -> Result<()> {
+    pub fn restart_map_test(&mut self, t: &crate::shell::cli::MapTest) -> Result<()> {
         let old = (self.sim.drive.take(), self.sim.view.take());
         self.loads.preload = None;
         self.loads.kept_ahead = None;
@@ -889,8 +889,9 @@ pub(crate) fn map_race_event(career: &career::CareerData, race: &ob_map::tools::
     career.events.iter().filter(fits).find(same_kind).or_else(|| career.events.iter().find(fits)).map(|e| e.index)
 }
 
-#[cfg(test)]
-pub(crate) mod map_test_tests {
+#[cfg(any(test, feature = "test-hooks"))]
+#[cfg_attr(not(test), allow(dead_code))] // the tests' helpers (ob-game-dev's tests use `sprint_mod`)
+pub mod map_test_tests {
     use crate::*;
     use ob_map::tools::map::format::{CustomRace, MapMod, RaceKind};
     use ob_map::tools::map::store;
@@ -947,7 +948,7 @@ pub(crate) mod map_test_tests {
     /// is the test thread's sandbox (`test_isolation`, only with
     /// `dev-harness`): without it these tests would write into the
     /// player's maps folder, so they are ignored then.
-    pub(crate) fn sprint_mod(game: &Game, folder: &str) -> (CustomRace, career::Route) {
+    pub fn sprint_mod(game: &Game, folder: &str) -> (CustomRace, career::Route) {
         let event = game
             .game_data
             .career

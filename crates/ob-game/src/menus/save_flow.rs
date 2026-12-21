@@ -2,7 +2,7 @@ use crate::*;
 
 impl Game {
     /// The memory-card library's text `i` (`profiles::text`).
-    pub(crate) fn mc_text(&self, i: usize, arg: &str) -> String {
+    pub fn mc_text(&self, i: usize, arg: &str) -> String {
         profiles::text(&self.game_data.root, i, arg)
     }
 
@@ -11,14 +11,14 @@ impl Game {
         Mode::Menu(Menu::McMessage(m, vec![yes, no]))
     }
 
-    pub(crate) fn mc_tell(&self, text: &str, then: McAct) -> Mode {
+    pub fn mc_tell(&self, text: &str, then: McAct) -> Mode {
         let m = McMessage::tell(text, &self.mc_text(4, ""), self.now());
         Mode::Menu(Menu::McMessage(m, vec![then]))
     }
 
     /// MC_List of the profiles on disk ("No profiles were found.",
     /// 0xAB1F0E92, when there are none).
-    pub(crate) fn mc_list(&self, op: McOp) -> Mode {
+    pub fn mc_list(&self, op: McOp) -> Mode {
         let names = profiles::list();
         if names.is_empty() {
             let text = self.label(0xAB1F_0E92, "No profiles were found.");
@@ -49,7 +49,7 @@ impl Game {
     /// state 5), unasked when the Save option is at Autosave and the
     /// operation lacks 0x200 (0x4E8D30; the Profile Manager's 0x4A51 has
     /// it, so it always asks).
-    pub(crate) fn mc_save_question(&self, name: &str, back: MenuKind) -> Mode {
+    pub fn mc_save_question(&self, name: &str, back: MenuKind) -> Mode {
         let text = self.label(0x2A9B_A6F9, "Are you sure you want to save^the profile named %s?").replace("%s", name);
         self.mc_yes_no(&text, McAct::SaveAsk(name.to_string()), McAct::To(back))
     }
@@ -67,13 +67,13 @@ impl Game {
     }
 
     /// 0x5032C0: the snapshot dropped.
-    pub(crate) fn drop_snapshot(&self) {
+    pub fn drop_snapshot(&self) {
         self.save_flow.snapshot.borrow_mut().take();
     }
 
     /// 0x52A4D0: whether the profile differs from the snapshot (none: no);
     /// the snapshot is dropped.
-    pub(crate) fn changed_since_snapshot(&self) -> bool {
+    pub fn changed_since_snapshot(&self) -> bool {
         let Some(snap) = self.save_flow.snapshot.borrow_mut().take() else { return false };
         let Some(p) = self.profile.as_ref() else { return false };
         let _ = p.commit();
@@ -221,7 +221,7 @@ impl Game {
     /// The boot's profile step after the splash (**verified** in the
     /// original): one profile was loaded ("Load complete."), several are
     /// listed to pick from, none asks to create one (MC_Main operation 0x60).
-    pub(crate) fn boot_profile_step(&mut self) -> Mode {
+    pub fn boot_profile_step(&mut self) -> Mode {
         let now = self.now();
         // UG_LS_Splash's end (0x4C4F50) opens MC_Background.fng (0x537990)
         // when the memory-card state 0x836498 +0x20 is 0 or 0xB; the boot's
@@ -265,7 +265,7 @@ impl Game {
         std::mem::replace(&mut self.mode, Mode::Menu(Menu::LotDeal(LotDeal::QuitTuning)))
     }
 
-    pub(crate) fn mc_act(&mut self, act: McAct) -> Result<()> {
+    pub fn mc_act(&mut self, act: McAct) -> Result<()> {
         let act = match act {
             McAct::Continue(_)
             | McAct::Cover(..)
@@ -443,25 +443,25 @@ impl Game {
 /// The save points, the autosave and the customize session's unsaved
 /// state (were `Game` fields). Every field starts empty (`Default`).
 #[derive(Default)]
-pub(crate) struct SaveFlow {
+pub struct SaveFlow {
     /// Main-menu Customize under way: the profile it set aside for the
     /// unsaved one of the car being customized.
-    pub(crate) customize: Option<Option<Profile>>,
+    pub customize: Option<Option<Profile>>,
     /// MC_Main's create question opened by a save point with no profile
     /// current (0x4F33A0: operation 0x40 → 0x4E8D30(2)): where its answers
     /// go (only Customize's dyno entry, 0x55E5D0, is ported).
     pub(crate) mc_create_then: Option<AfterSave>,
     /// Main-menu Customize's My Cars record (its index) and whether the
     /// session made it from a stock car (0x839BC2, 0x552CD0).
-    pub(crate) customize_car: Option<(usize, bool)>,
+    pub customize_car: Option<(usize, bool)>,
     /// The save-point snapshot (0x83A9D0 +0x16778): the profile's payload
     /// as it was when a screen with a save point opened (0x52A470, only
     /// with save prompts on or forced), compared and dropped by the save
     /// point (0x52A4D0) or dropped (0x5032C0).
-    pub(crate) snapshot: std::cell::RefCell<Option<Vec<u8>>>,
+    pub snapshot: std::cell::RefCell<Option<Vec<u8>>>,
     /// 0x838540: a customize session changed the profile (set by its Back
     /// 0x55BE00, cleared by the car select's Back 0x4B22C0).
-    pub(crate) customize_changed: bool,
+    pub customize_changed: bool,
     /// The same for a customize session started with no profile
     /// (0x552CD0): the session car's parts and performance parts as it
     /// started.
@@ -474,7 +474,7 @@ pub(crate) struct SaveFlow {
     /// still asked "Do you want to overwrite previously saved game?" under
     /// Wine, the later ones wrote at once (**inferred** to be the memory
     /// card library's state +6 that 0x4E8D30's state 6 → 7 test reads).
-    pub(crate) autosaved: bool,
+    pub autosaved: bool,
     /// UI_PostRace's save point passed (its continuation runs the action).
     pub(crate) post_race_saved: bool,
     /// The quit question came from UI_PostRace.

@@ -15,12 +15,12 @@ use ob_render::render::postfx::Switches;
 
 /// The settings one tick reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct TickSettings {
+pub struct TickSettings {
     /// The screen passes' switches from the custom values (Light Glow,
     /// Horizon Fog, Motion Blur, ...), computed once.
     pub(crate) switches: Switches,
     /// Particles (0 Original, 1 High, 2 Ultra, 3 Cinematic).
-    pub(crate) particles: u8,
+    pub particles: u8,
     /// Sparks & Fire (0 Original).
     pub(crate) sparks_fire: u8,
     /// Motion Blur's clone tier (0 native).
@@ -53,14 +53,14 @@ pub(crate) struct TickSettings {
     pub(crate) fov_offset: f32,
     /// Free Nitrous Purge (opt-in; the player's car; forced off online by
     /// `Game::update_world`).
-    pub(crate) free_purge: bool,
+    pub free_purge: bool,
     /// Outrun Road Gap (opt-in; forced off online by `Game::update_world`).
-    pub(crate) outrun_road_gap: bool,
+    pub outrun_road_gap: bool,
 }
 
 impl TickSettings {
     /// The store's values now, each as its getter returns it.
-    pub(crate) fn take(custom: &[u8; 22]) -> TickSettings {
+    pub fn take(custom: &[u8; 22]) -> TickSettings {
         TickSettings {
             switches: Switches::from_custom(custom),
             particles: ob_settings::qol::particles(),

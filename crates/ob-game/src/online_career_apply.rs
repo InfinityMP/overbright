@@ -42,7 +42,7 @@ impl Game {
             return false;
         }
         let me = self.online_play.net.as_ref().and_then(|n| n.me);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         let me = me.or(self.online_play.test_me);
         let human: Vec<HumanLine> = lines
             .iter()
@@ -99,7 +99,7 @@ impl Game {
     }
 
     /// Tests: the room events due by this tick, handed in as the connection would.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn online_test_events(&mut self) {
         let tick = self.pacing.clocks.tick;
         let due: Vec<ob_online::net::NetEvent> = {

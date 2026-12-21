@@ -31,14 +31,14 @@ const ROW_CHARS: usize = 64;
 impl Game {
     /// In a server's shared world, driving, with chat on both sides.
     /// The shots draw it with no session (`online_world_chat`).
-    pub(crate) fn world_chat_on(&self) -> bool {
+    pub fn world_chat_on(&self) -> bool {
         let session = self.online_play.world.as_ref().is_some_and(|v| v.entered)
             && self.online_play.net.as_ref().is_some_and(|n| n.chat_on());
         matches!(self.mode, Mode::Explore) && (session || self.online_play.chat.shot) && !self.online_play.chat.refused_off
     }
 
     /// The typing line is open.
-    pub(crate) fn world_chat_typing(&self) -> bool {
+    pub fn world_chat_typing(&self) -> bool {
         self.world_chat_on() && self.online_play.chat.chat.focused
     }
 
@@ -55,7 +55,7 @@ impl Game {
     }
 
     /// A key in the world. True: the strip took it (it must not reach the car or the game).
-    pub(crate) fn world_chat_key(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) -> bool {
+    pub fn world_chat_key(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) -> bool {
         if !self.world_chat_on() {
             return false;
         }
@@ -95,7 +95,7 @@ impl Game {
     }
 
     /// The strip's rows as (text, colour), oldest first: nothing when it is not shown.
-    pub(crate) fn world_chat_rows(&self) -> Vec<(String, [f32; 4])> {
+    pub fn world_chat_rows(&self) -> Vec<(String, [f32; 4])> {
         if !self.world_chat_on() {
             return Vec::new();
         }
@@ -135,7 +135,7 @@ impl Game {
 
     /// A line typed in the world for the shots and tests (the connection's own path is `world_chat_key`'s).
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn world_chat_shot_line(&mut self, kind: ChatKind, who: &str, text: &str) {
+    pub fn world_chat_shot_line(&mut self, kind: ChatKind, who: &str, text: &str) {
         self.lan_room_chat_line(kind, who, text);
     }
 }

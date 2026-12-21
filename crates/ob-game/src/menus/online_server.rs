@@ -27,10 +27,10 @@ const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// A listed server as the Servers screen hands it over.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ServerEntry {
-    pub(crate) addr: SocketAddr,
+pub struct ServerEntry {
+    pub addr: SocketAddr,
     /// The pin the launcher passed (`OVERBRIGHT_ONLINE_VERIFIED`'s `@CERT`; None: not contacted yet).
-    pub(crate) cert: Option<[u8; 32]>,
+    pub cert: Option<[u8; 32]>,
 }
 
 /// What a finished connect hands to the Server Lobby.
@@ -46,7 +46,7 @@ pub(crate) struct Entered {
     pub(crate) player_key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>,
 }
 
-pub(crate) enum ServerPage {
+pub enum ServerPage {
     /// The key question is out.
     Connecting,
     /// Another key than the pinned one: the blocking question.
@@ -59,12 +59,12 @@ pub(crate) enum ServerPage {
     Said(String),
 }
 
-pub(crate) struct OnlineServer {
-    pub(crate) server: ServerEntry,
-    pub(crate) page: ServerPage,
+pub struct OnlineServer {
+    pub server: ServerEntry,
+    pub page: ServerPage,
     pub(crate) opened: f32,
     /// The dialog's focused button.
-    pub(crate) selected: usize,
+    pub selected: usize,
     /// The game's data folder (the choices file and the keys).
     pub(crate) dir: PathBuf,
     pub(crate) remembered: Remembered,
@@ -77,14 +77,14 @@ pub(crate) struct OnlineServer {
 
 impl OnlineServer {
     /// The flow for `server`, with the choices of the data folder `dir`; no question asked yet.
-    pub(crate) fn new(server: ServerEntry, dir: PathBuf, now: f32) -> OnlineServer {
+    pub fn new(server: ServerEntry, dir: PathBuf, now: f32) -> OnlineServer {
         let remembered = Remembered::load(&dir);
         let pin = remembered.pin_for(&server.addr.to_string(), server.cert);
         OnlineServer { server, page: ServerPage::Connecting, opened: now, selected: 0, dir, remembered, pin, cert: None, job: None }
     }
 
     /// A page shown with nothing read or remembered (the hand-over's message, the shots).
-    pub(crate) fn showing(server: ServerEntry, page: ServerPage, now: f32) -> OnlineServer {
+    pub fn showing(server: ServerEntry, page: ServerPage, now: f32) -> OnlineServer {
         let pin = server.cert;
         OnlineServer {
             server,
@@ -167,7 +167,7 @@ impl Game {
     }
 
     /// The server's answer to the key question.
-    pub(crate) fn online_server_answer(&mut self, r: Result<ob_net::verified::Probe, String>) {
+    pub fn online_server_answer(&mut self, r: Result<ob_net::verified::Probe, String>) {
         use ob_net::verified::Probe;
         let now = self.now();
         let Some(s) = self.online_server_mut() else { return };
@@ -362,7 +362,7 @@ impl Game {
     }
 
     /// The dialog a page shows (None: the list alone).
-    pub(crate) fn online_server_dialog(&self, s: &OnlineServer) -> Option<Dialog> {
+    pub fn online_server_dialog(&self, s: &OnlineServer) -> Option<Dialog> {
         let addr = s.addr();
         let (text, buttons): (String, Vec<String>) = match &s.page {
             ServerPage::Choose(_) => return None,

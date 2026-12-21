@@ -4,7 +4,7 @@ use ob_world::race::EXPLORE_REGION;
 
 impl Game {
     /// The player's car as `drive_in` loads it with tuning `tuning`.
-    pub(crate) fn car_key(&self, tuning: usize) -> CarKey {
+    pub fn car_key(&self, tuning: usize) -> CarKey {
         let (car_name, installed, perf) = self.player_car();
         let perf = self.with_uniques(&perf);
         let settings = if tuning == DYNO_SLIDERS {
@@ -74,7 +74,7 @@ impl Game {
     }
 
     /// A rival's car load (as `line_up_rivals` makes it) on a thread.
-    pub(crate) fn spawn_rival_load(&self, key: &RivalKey) -> std::thread::JoinHandle<Result<Car>> {
+    pub fn spawn_rival_load(&self, key: &RivalKey) -> std::thread::JoinHandle<Result<Car>> {
         let (root, packages, key) = (self.game_data.root.clone(), self.game_data.career.packages.clone(), key.clone());
         std::thread::Builder::new()
             .name("preload rival".into())
@@ -122,7 +122,7 @@ impl Game {
     /// when it is not the one driven, and the car as the race loads it,
     /// go on loading while the dialog is up. Driving (or racing) again,
     /// whatever is left is let go.
-    pub(crate) fn preload_frame(&mut self) {
+    pub fn preload_frame(&mut self) {
         if !Preload::enabled() || self.loads.loading.is_some() || self.platform.window.is_none() {
             return;
         }
@@ -144,7 +144,7 @@ impl Game {
     /// thread, so the save finds it made. A save before it is done makes it
     /// itself, as before (the same function of the part database, kept once
     /// made).
-    pub(crate) fn preload_owned_bits(&mut self) {
+    pub fn preload_owned_bits(&mut self) {
         let Some(p) = self.profile.as_ref() else { return };
         let cars = p.slot_cars();
         if self.loads.owned_bits.as_ref().is_some_and(|(c, _)| *c == cars) {

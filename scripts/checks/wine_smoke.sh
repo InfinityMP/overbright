@@ -385,7 +385,7 @@ check_selftest() { # EXE
   result selftest $ok "rc=$RC panic/validation=$BAD $SECS s: $(grep -v MESA "$O/selftest.log" | tail -1 | cut -c1-100)"
 }
 check_shops() { # EXE
-  # The shops' memory (`--bench shops`, crates/ob-game/src/dev/bench/soak.rs): the bench fails a screen whose resident
+  # The shops' memory (`--bench shops`, crates/ob-game-dev/src/dev/bench/soak.rs): the bench fails a screen whose resident
   # memory grows faster than NFSU2_SOAK_MAX_MB a second; the steps' previews are built on threads as in the window.
   WENV=(WGPU_BACKEND=vulkan NFSU2_SOAK_MAX_MB="${WINE_SHOPS_MAX_MB:-4}"); wrun shops 900 "$1" --bench shops 12
   local ok=ok; [ $RC = 0 ] && [ "$(grep -c '^SHOPS ' "$O/shops.log")" = 4 ] && [ "$BAD" = 0 ] || ok=no

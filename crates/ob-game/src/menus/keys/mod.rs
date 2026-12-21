@@ -19,7 +19,7 @@ mod tuning;
 use crate::*;
 
 impl Game {
-    pub(crate) fn menu_key(&mut self, key: Key) -> Result<()> {
+    pub fn menu_key(&mut self, key: Key) -> Result<()> {
         let now = self.now();
         if matches!(self.mode, Mode::Menu(Menu::Movie(_))) {
             self.movie_key(key);

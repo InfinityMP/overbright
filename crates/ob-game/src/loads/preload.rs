@@ -18,16 +18,16 @@ pub(crate) type CarKey =
 /// only when its key is the one it asks for (same call, same arguments),
 /// and loads any other itself, so what the race gets is the same either
 /// way.
-pub(crate) struct RivalsAhead {
-    pub(crate) event: usize,
+pub struct RivalsAhead {
+    pub event: usize,
     /// A Quick Race's car picked (`QuickRaceState::car` and `parts`) the
     /// line-up was predicted for; None for a career race (the drive's car).
-    pub(crate) car: Option<QuickCar>,
+    pub car: Option<QuickCar>,
     /// The random state the line-up was predicted from.
-    pub(crate) rng: u32,
+    pub rng: u32,
     /// Each car's load, and its renderer built on the same thread after it
     /// ([`CarRendererAhead`], as the race's first frame would build it).
-    pub(crate) loads: Vec<(RivalKey, std::thread::JoinHandle<Result<Car>>, Option<CarRendererAhead>)>,
+    pub loads: Vec<(RivalKey, std::thread::JoinHandle<Result<Car>>, Option<CarRendererAhead>)>,
 }
 
 /// A Quick Race's car as UI_QRCarSelect picked it: its name and, for a My
@@ -40,13 +40,13 @@ pub(crate) type QuickCar =
 /// a copy of the random numbers as free roam's set-up will make them, so
 /// the loads are the ones `Encounters::new` will ask for; it takes a load
 /// only for the same arguments.
-pub(crate) struct EncountersAhead {
+pub struct EncountersAhead {
     /// What the draws were made from.
     pub(crate) inputs: EncounterInputs,
     /// The predictions made on this run of menus (at most
     /// [`ENCOUNTER_PREDICTIONS`]).
     pub(crate) predictions: u32,
-    pub(crate) loads: Vec<(RivalKey, std::thread::JoinHandle<Result<Car>>)>,
+    pub loads: Vec<(RivalKey, std::thread::JoinHandle<Result<Car>>)>,
 }
 
 /// What free roam's encounter set-up (`Encounters::picks`) reads, as the
@@ -86,13 +86,13 @@ pub(crate) type PreloadedRenderer =
 /// same calls `drive_in` makes, so what it takes from here is what it
 /// would have loaded itself; it waits for one still running rather than
 /// load twice. `NFSU2_NO_PRELOAD=1` turns it off.
-pub(crate) struct Preload {
-    pub(crate) region: String,
-    pub(crate) world: Option<std::thread::JoinHandle<PreloadedWorld>>,
-    pub(crate) car: Option<(CarKey, CarJob)>,
+pub struct Preload {
+    pub region: String,
+    pub world: Option<std::thread::JoinHandle<PreloadedWorld>>,
+    pub car: Option<(CarKey, CarJob)>,
     /// The car's renderer, built on the car's thread once it is loaded
     /// ([`CarRendererAhead`]), for the drive that takes the car.
-    pub(crate) car_renderer: Option<CarRendererAhead>,
+    pub car_renderer: Option<CarRendererAhead>,
 }
 
 /// A preloaded car's renderer (`CarRenderer::new`, as `drive_in` builds
@@ -105,13 +105,13 @@ pub(crate) type CarRendererAhead =
 
 /// A car loading ahead on a thread, or its load joined once it was done
 /// (so the menus can read the car before `drive_in` takes it).
-pub(crate) enum CarJob {
+pub enum CarJob {
     Loading(std::thread::JoinHandle<Result<Car>>),
     Done(Result<Car>),
 }
 
 impl CarJob {
-    pub(crate) fn is_finished(&self) -> bool {
+    pub fn is_finished(&self) -> bool {
         match self {
             CarJob::Loading(h) => h.is_finished(),
             CarJob::Done(_) => true,

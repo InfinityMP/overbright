@@ -67,7 +67,7 @@ impl Game {
     }
 
     /// The key pressed: write the report, show where on the HUD line.
-    pub(crate) fn mark_spot(&mut self) {
+    pub fn mark_spot(&mut self) {
         let spot = self.mark_spot_now();
         let until = self.now() + 3000.0;
         match ob_sim::mark_spot::write(&spot) {

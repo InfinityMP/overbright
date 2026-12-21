@@ -12,13 +12,13 @@ use ob_sim::rng_sites;
 /// One attempt at a trial: what the server gave (the token binds the run to the trial and the key) and what the game
 /// chose (the car, the seed).
 #[derive(Clone, Debug)]
-pub(crate) struct Attempt {
-    pub(crate) trial: TrialInfo,
-    pub(crate) token: [u8; 32],
+pub struct Attempt {
+    pub trial: TrialInfo,
+    pub token: [u8; 32],
     /// The car, one of the trial's class.
-    pub(crate) car: String,
+    pub car: String,
     /// The run's seed: the generator's state at the process start (the header's `seed=`).
-    pub(crate) seed: u64,
+    pub seed: u64,
 }
 
 impl Attempt {
@@ -53,7 +53,7 @@ impl Game {
 
     /// Sets up `a`'s race on its grid (the loading screen as any race's), under a verified session's rules. The career
     /// save is let go for the load and handed back after, so nothing of it reaches the trial.
-    pub(crate) fn start_trial(&mut self, a: &Attempt) -> Result<()> {
+    pub fn start_trial(&mut self, a: &Attempt) -> Result<()> {
         if let Some(why) = self.trial_refusal(&a.trial) {
             anyhow::bail!(why);
         }
@@ -126,7 +126,7 @@ impl Game {
 
     /// The run file of `a`'s attempt starts to be written at `path` (inputs, the poses and the state hash of every
     /// tick, the portable-run words and the attempt's token in the header).
-    pub(crate) fn start_trial_recording(&mut self, a: &Attempt, path: &std::path::Path) -> Result<()> {
+    pub fn start_trial_recording(&mut self, a: &Attempt, path: &std::path::Path) -> Result<()> {
         let channels = ob_world::stream::Channels { drive: true, hash: true, inputs: true, ai: false };
         let t = crate::shell::cli::MapTest {
             race: Some(a.trial.route.clone()),

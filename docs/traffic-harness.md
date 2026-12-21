@@ -7,7 +7,7 @@ script computes the same statistics from both and prints them side by side with 
 
 | Part | What |
 |---|---|
-| `crates/ob-game/src/tests/traffic_harness.rs` | this game's side: the ignored test `tests::traffic_harness::traffic_harness` (dev-harness test binary), the route and the scripted player |
+| `crates/ob-game-dev/src/tests/traffic_harness.rs` | this game's side: the ignored test `tests::traffic_harness::traffic_harness` (dev-harness test binary), the route and the scripted player |
 | `tools/parity/trafh_native.py` | the original's side: boot, free roam or Quick Race, memory poll, the same scripted player through keys |
 | `tools/parity/trafbot.py` | the scripted player for the original (the same rules as the test's `Bot`) |
 | `tools/parity/trafh.py` | `run` (both sides, then the report) and `stats` (any tables) |
@@ -16,7 +16,7 @@ script computes the same statistics from both and prints them side by side with 
 
 ## Running it
 
-Build once: `cargo test --profile gate --features dev-harness -p ob-game --lib --no-run` and
+Build once: `cargo test --profile gate --features dev-harness -p ob-game-dev --lib --no-run` and
 `cargo build --profile gate -p devprobes --bin traffic_walk_lanes` (the scripts find both under
 `$CARGO_TARGET_DIR/gate` or `/release`; `TRAFH_LANES` names the probe binary directly).
 `NFSU2_ROOT` must name the game files (scripts/local.env).

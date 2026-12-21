@@ -47,7 +47,7 @@ use ob_sim::screen_tint::{ScreenTint, TintSample};
 
 /// The drive's visuals of one tick (part of S_n).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct DriveVis {
+pub struct DriveVis {
     /// The drive's car id (a new world: no blend across two drives).
     pub(crate) key: u64,
     /// Slot 3 as the tick's frame draws it (None: not sampled yet).
@@ -59,26 +59,26 @@ pub(crate) struct DriveVis {
     /// The blur's level and the camera's velocity.
     pub(crate) blur: BlurSnapshot,
     /// 0x82DAF0.
-    pub(crate) blink: bool,
+    pub blink: bool,
 }
 
 /// The drive's tick state of the visuals besides the effects' own
 /// (`Drive::tint`, `fog`, `horizon_fog`, `motion`, `flare_pools_clock`).
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DriveVisuals {
+pub struct DriveVisuals {
     /// S_n as the last tick left it.
-    pub(crate) out: DriveVis,
+    pub out: DriveVis,
     /// The tint sampled at this tick's camera, drawn from the next.
     tint_next: Option<TintSample>,
     /// 0x8358E4 and 0x82DAF0.
-    pub(crate) blink: FlareBlink,
+    pub blink: FlareBlink,
 }
 
 /// The overbright level's tick state.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Visuals {
+pub struct Visuals {
     /// 0x876848.
-    pub(crate) level: OverbrightLevel,
+    pub level: OverbrightLevel,
     /// S_n: the level tick n's frame draws with (before its step).
     pub(crate) drawn: OverbrightLevel,
     /// 0x89E850 as this game's drives last wrote it (the fog's mixed row,
@@ -86,25 +86,25 @@ pub(crate) struct Visuals {
     /// it (`Fog::frontend_from`). Process-wide in the original, where one
     /// game runs; kept per game so that another game in the same process
     /// (the tests run many) does not change this one's front end.
-    pub(crate) fog_row: Option<[f32; 5]>,
+    pub fog_row: Option<[f32; 5]>,
 }
 
 /// One drawn frame's values of the visuals.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FrameVis {
-    pub(crate) tint: ScreenTint,
-    pub(crate) fog: Option<ob_assets::fog::Fog>,
+pub struct FrameVis {
+    pub tint: ScreenTint,
+    pub fog: Option<ob_assets::fog::Fog>,
     /// The rain tint's colour (truncated, held at S_{n−1} between ticks).
-    pub(crate) rain_color: [f32; 3],
-    pub(crate) horizon: Option<f32>,
-    pub(crate) blur: BlurSnapshot,
-    pub(crate) blink: bool,
-    pub(crate) overbright: OverbrightLevel,
+    pub rain_color: [f32; 3],
+    pub horizon: Option<f32>,
+    pub blur: BlurSnapshot,
+    pub blink: bool,
+    pub overbright: OverbrightLevel,
 }
 
 impl FrameVis {
     /// The tick's own values (α = 1, or nothing to blend from).
-    pub(crate) fn live(drive: Option<&DriveVis>, overbright: OverbrightLevel) -> FrameVis {
+    pub fn live(drive: Option<&DriveVis>, overbright: OverbrightLevel) -> FrameVis {
         let d = drive.copied().unwrap_or_default();
         FrameVis {
             tint: TintSample::drawn(
@@ -151,7 +151,7 @@ impl FrameVis {
 /// view's controller): the nitrous stage 1–3, the speed +0x42C positive
 /// and 0x5ECDC0 giving 0 (at least 5 mph with the gas on,
 /// `carfx::purging`).
-pub(crate) fn nitrous_blur(state: &CarState) -> bool {
+pub fn nitrous_blur(state: &CarState) -> bool {
     let stage = state.drivetrain.as_ref().map_or(0, |t| t.nitrous);
     let speed = state.speed();
     (1..=3).contains(&stage) && speed > 0.0 && !ob_audio::audio::carfx::purging(stage, speed, state.gas())
@@ -207,7 +207,7 @@ pub(crate) fn drive_step(d: &Drive, v: &mut DriveView, s: Steps) {
 /// once at the drive's camera and drawn at once, as every frame did before
 /// the tick form (`gate_glow` false: the flares are always filled).
 #[cfg_attr(not(feature = "dev-harness"), allow(dead_code))] // the shots' only
-pub(crate) fn still_step(d: &Drive, v: &mut DriveView, settings: &ob_render::render::FrameSettings, gate_glow: bool) {
+pub fn still_step(d: &Drive, v: &mut DriveView, settings: &ob_render::render::FrameSettings, gate_glow: bool) {
     let switches = settings.switches;
     drive_step(
         d,
@@ -272,7 +272,7 @@ impl Game {
     /// The frame's visuals `alpha` of the way from S_{n−1} to S_n
     /// (a pure read): the tick's own at α ≥ 1, without S_{n−1}, across a
     /// new drive or a camera cut.
-    pub(crate) fn frame_vis(&self, alpha: f32) -> FrameVis {
+    pub fn frame_vis(&self, alpha: f32) -> FrameVis {
         let (prev, cur) = (&self.interp.prev, &self.interp.cur);
         let live = || FrameVis::live(self.sim.view.as_ref().map(|v| &v.vis.out), self.visuals.drawn);
         if !(alpha < 1.0) || prev.tick == 0 {

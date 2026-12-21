@@ -11,7 +11,7 @@ impl Game {
     /// controller's block, resaved by the original with only the keyboard
     /// attached, has zeros there). A controller that is not attached loses
     /// its map at the next save.
-    pub(crate) fn apply_pad_maps(&mut self) {
+    pub fn apply_pad_maps(&mut self) {
         // Controller Layout Auto: a pad with custom Original bindings
         // in this profile is presented as Original, so they keep working.
         self.platform.pads.set_saved_blocks(&self.settings.pad_blocks);
@@ -48,7 +48,7 @@ impl Game {
     }
 
     /// The Controls page's cells for the device shown.
-    pub(crate) fn controls_cells(&self, c: &screens::ControlsScreen) -> ([[String; 2]; 18], screens::ControlsPage) {
+    pub fn controls_cells(&self, c: &screens::ControlsScreen) -> ([[String; 2]; 18], screens::ControlsPage) {
         match c.device.checked_sub(1).and_then(|i| self.platform.pads.devices.get(i)) {
             Some(d) => {
                 let page = if d.caps.dev_type == ob_sim::pad::DevType::Driving {

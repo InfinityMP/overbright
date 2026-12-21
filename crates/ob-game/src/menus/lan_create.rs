@@ -31,8 +31,8 @@ use ob_net_proto::{Access, ErrorCode, LobbySetup, Validate};
 /// "Game name" (the original's string), the name box's label in Create Game.
 pub(crate) const GAME_NAME: u32 = 0xFD82_0BF3;
 /// "Race Mode Select" and "Track Select": the LAN Create Game titles of the Quick Race mode strip and track list.
-pub(crate) const RACE_MODE_SELECT: u32 = 0x47B2_76EF;
-pub(crate) const TRACK_SELECT: u32 = 0x766A_0EDF;
+pub const RACE_MODE_SELECT: u32 = 0x47B2_76EF;
+pub const TRACK_SELECT: u32 = 0x766A_0EDF;
 
 /// The modes a lobby game races in: every mode that races online (Drag and Drift joined with #753).
 pub(crate) fn lobby_mode(mode: screens::QrMode) -> bool {
@@ -41,10 +41,10 @@ pub(crate) fn lobby_mode(mode: screens::QrMode) -> bool {
 
 /// What Create Game has gathered so far, kept while its screens are up.
 #[derive(Clone, Debug)]
-pub(crate) struct CreateGame {
+pub struct CreateGame {
     /// The game's name as confirmed in the name box (the online name until the player types another).
-    pub(crate) name: String,
-    pub(crate) rows: LobbyRows,
+    pub name: String,
+    pub rows: LobbyRows,
     /// The lobby Create Game was opened from, and where Back and the created game return.
     pub(crate) lobby: Box<screens::LanLobby>,
     /// The Game Room whose game the host edits (#750: Online Race Mode Options): Back on the name box and the
@@ -89,7 +89,7 @@ impl Game {
 
     /// The name box over nothing but the garage (UI_PC_LAN), with the name kept from an earlier visit or the online
     /// name.
-    pub(crate) fn lan_create_name(&mut self, lobby: Box<screens::LanLobby>, now: f32) {
+    pub fn lan_create_name(&mut self, lobby: Box<screens::LanLobby>, now: f32) {
         self.mode = self.lan_create_name_mode(lobby, now);
     }
 
@@ -137,7 +137,7 @@ impl Game {
 
     /// Whether Create Game's screens are up (the Quick Race screens then run as Race Mode Select, Track Select and
     /// Race Mode Options).
-    pub(crate) fn lan_creating(&self) -> bool {
+    pub fn lan_creating(&self) -> bool {
         self.online_play.picking && self.online_play.create.is_some()
     }
 
@@ -151,7 +151,7 @@ impl Game {
     }
 
     /// Race Mode Options for the mode's Quick Race record, with Create Game's own rows.
-    pub(crate) fn lan_create_options(&self, mode: screens::QrMode, now: f32) -> Mode {
+    pub fn lan_create_options(&self, mode: screens::QrMode, now: f32) -> Mode {
         let mut rows = self.online_play.create.as_ref().map(|c| c.rows).unwrap_or_default();
         // "Play On" only with a lobby server set up (#764), and not when the host edits its room's game.
         rows.server_offered = self.lan_server_offered() && self.online_play.create.as_ref().is_some_and(|c| c.room.is_none());
@@ -164,13 +164,13 @@ impl Game {
 
     /// The lobby game the screens set up, or why this game cannot create it (the server's own checks: the track is in
     /// this game and runs the mode and direction; the laps fit the mode; 2 to 8 players; the name).
-    pub(crate) fn lan_create_setup(&self, mode: screens::QrMode, rows: LobbyRows) -> Result<LobbySetup, String> {
+    pub fn lan_create_setup(&self, mode: screens::QrMode, rows: LobbyRows) -> Result<LobbySetup, String> {
         let name = self.online_play.create.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         self.lan_create_setup_named(name, mode, rows)
     }
 
     /// [`Game::lan_create_setup`] for a game of this name (Quick match makes one without the name box).
-    pub(crate) fn lan_create_setup_named(&self, name: String, mode: screens::QrMode, rows: LobbyRows) -> Result<LobbySetup, String> {
+    pub fn lan_create_setup_named(&self, name: String, mode: screens::QrMode, rows: LobbyRows) -> Result<LobbySetup, String> {
         let refused = |why: &str| tx::fill("create.refused", &[("why", why)]);
         if !lobby_mode(mode) {
             return Err(refused(tx::get("create.mode")));
@@ -212,7 +212,7 @@ impl Game {
     }
 
     /// Continue on Race Mode Options: the game is hosted with its lobby game, or refused with a dialog over the options.
-    pub(crate) fn lan_create_finish(
+    pub fn lan_create_finish(
         &mut self,
         mode: screens::QrMode,
         options: ob_menus::frontend::quick_race::QrOptions,

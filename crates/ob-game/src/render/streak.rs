@@ -39,10 +39,10 @@ use ob_render::render::postfx::StreakFrame;
 
 /// The streak buffer's commit bookkeeping (render side).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct StreakTicks {
+pub struct StreakTicks {
     /// The newest slot committed (`GameClock::tick` of the draw that
     /// committed it).
-    pub(crate) seen: Option<u64>,
+    pub seen: Option<u64>,
 }
 
 impl StreakTicks {
@@ -81,14 +81,14 @@ impl StreakTicks {
 /// The streak buffer's state on the render side: the commits, the window's
 /// choice of form and what it is measured from.
 #[derive(Default)]
-pub(crate) struct StreakState {
-    pub(crate) ticks: StreakTicks,
+pub struct StreakState {
+    pub ticks: StreakTicks,
     pub(crate) gov: Governor,
     /// This drawn frame commits the cheap way (no probes): set per window
     /// frame ([`Governor::frame_probes`]); never in the harness unless forced.
     pub(crate) cheap_frame: bool,
     /// Probes drawn in this window frame.
-    pub(crate) probes: u32,
+    pub probes: u32,
     /// This window frame's probes: their wall time and, of it, their
     /// waits for the frame before (`settle`), s (the performance overlay).
     pub(crate) probe_wall: f32,
@@ -475,7 +475,7 @@ impl Game {
     /// frame of the newest tick drawn as a probe. At α = 0, as the frames
     /// of the window and of `ticks::Frames` are drawn at a tick (the
     /// harness's `draw()` on the tick, α = 1, takes no tick loop).
-    pub(crate) fn probe_between_ticks(&mut self) -> Result<()> {
+    pub fn probe_between_ticks(&mut self) -> Result<()> {
         self.streak_probe(0.0)
     }
 
@@ -541,7 +541,7 @@ impl Game {
     #[cfg(any(test, feature = "dev-harness"))]
     /// The harness's frames (`advance`, `ticks::Frames`): exact, unless the
     /// knob forces the cheap form (with `auto` the bench sets the form).
-    pub(crate) fn streak_harness_form(&mut self) {
+    pub fn streak_harness_form(&mut self) {
         if Self::streak_form_knob() == Some("auto") {
             return;
         }
@@ -597,7 +597,7 @@ impl Game {
     /// frame's wall time (offscreen, no vsync; the display period the
     /// schedule's) into the governor, then this frame's form.
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn streak_bench_frame(&mut self, last: Option<f32>, hz: f32) {
+    pub fn streak_bench_frame(&mut self, last: Option<f32>, hz: f32) {
         match Self::streak_form_knob() {
             Some("auto") => {}
             // A forced form: the probes counted for the summary.
@@ -633,7 +633,7 @@ impl Game {
     /// The bench's line on the governor (with `NFSU2_STREAK_FORM` set; the
     /// GPU time is the streak cost timer's, per scene render).
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn streak_bench_summary(&self) -> Option<String> {
+    pub fn streak_bench_summary(&self) -> Option<String> {
         Self::streak_form_knob()?;
         let s = &self.render.streak;
         Some(format!(

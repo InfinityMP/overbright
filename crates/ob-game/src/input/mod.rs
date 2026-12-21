@@ -4,34 +4,34 @@ mod dispatch;
 mod fe_repeat;
 mod hydraulics;
 mod keys;
-pub(crate) mod mouse;
+pub mod mouse;
 mod pads;
 mod pairs;
 mod queue;
-#[cfg(test)]
-pub(crate) use queue::TEST_CLIPBOARD;
+#[cfg(any(test, feature = "test-hooks"))]
+pub use queue::TEST_CLIPBOARD;
 mod replay_keys;
 
 pub(crate) use dispatch::reset_roads;
-pub(crate) use keys::*;
-pub(crate) use pairs::{Edge, Pairs};
-pub(crate) use queue::{InputEvent, InputQueue};
+pub use keys::*;
+pub use pairs::{Edge, Pairs};
+pub use queue::{InputEvent, InputQueue};
 
 /// Whether a force-feedback device is attached (0x5B8250 asks the input
 /// layer) for the developer shots and the selftest, which run without
 /// one: the Feedback option is disabled. The game asks its pads
 /// (`Host::force_feedback`).
-pub(crate) const FORCE_FEEDBACK: bool = false;
+pub const FORCE_FEEDBACK: bool = false;
 
 /// The Controls row of Look Back (DIACTION 9; keys B / K, 0x7FCAC0).
-pub(crate) const LOOK_BACK_ROW: usize = 9;
+pub const LOOK_BACK_ROW: usize = 9;
 
 impl Game {
     /// The player's driving inputs: the actions held on the keyboard and
     /// on the controllers, through the human input's JOY handlers
     /// (`ob_sim::pad::driving`: a digital steer wins over the stick, a
     /// digital pedal over the analog ones).
-    pub(crate) fn controls(&self) -> Controls {
+    pub fn controls(&self) -> Controls {
         if let Some(c) = dev_hooks::replay_controls(self) {
             return c;
         }
@@ -53,14 +53,14 @@ impl Game {
 
     /// A key let go: C (BUTTON1, its release 0xD871B0A4) ends the purge
     /// test in the Nitrous Purge list (0x568D40: +0x116 = 0, 0x458C40).
-    pub(crate) fn key_released(&mut self, code: KeyCode) {
+    pub fn key_released(&mut self, code: KeyCode) {
         if code == KeyCode::KeyC && self.purge_list_open() {
             self.purge_test_set(false);
         }
     }
 
     /// The actions held on the keyboard and the controllers.
-    pub(crate) fn held_actions(&self) -> u64 {
+    pub fn held_actions(&self) -> u64 {
         let mut held = self.platform.pads.held();
         for (row, &(_, a)) in screens::CONTROL_ROWS.iter().enumerate() {
             if self.platform.keys.iter().any(|&k| self.is_action(k, row)) {
@@ -86,7 +86,7 @@ impl Game {
     }
 
     /// The key is bound to this Controls row, primary or secondary.
-    pub(crate) fn is_action(&self, code: KeyCode, row: usize) -> bool {
+    pub fn is_action(&self, code: KeyCode, row: usize) -> bool {
         key_name(code).is_some_and(|n| self.settings.keys[row].iter().any(|k| k == n))
     }
 }

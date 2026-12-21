@@ -24,6 +24,8 @@ depends ob-menus
 depends ob-online
 # ob-game (the game program as a library) names no parser either; it needs ob-formats for the plain data types and the name hash
 depends ob-game
+# ob-game-dev (the developer harness and the game's tests over ob-game, moved out of it) the same
+depends ob-game-dev
 depends ob-render
 depends ob-sim
 depends ob-world

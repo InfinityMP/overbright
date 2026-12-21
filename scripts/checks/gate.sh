@@ -160,7 +160,7 @@ export RATE_FLOW_EVIDENCE_DIR=${RATE_FLOW_EVIDENCE_DIR:-$G/rate-evidence}
 # The game binaries' own data folders (std::env::temp_dir) under OUTDIR, not /tmp.
 mkdir -p "$GT"
 # The harness reads the maintainer's private set from $OB_PRIVATE, else from the source folder its binary was built
-# in (crates/ob-game/src/dev/private.rs). A base binary taken from the cache was built in another gate's folder, which may
+# in (crates/ob-game-dev/src/dev/private.rs). A base binary taken from the cache was built in another gate's folder, which may
 # be gone: both binaries read this gate's copy of the new tree unless the caller names a set.
 # A private fixture renamed since the base (scripts/checks/fixture-renames.txt): the base binary reads it under its old
 # name, so the parity's set has both names (a link OLD -> NEW). The links go into this gate's own copy: $G/src-b, or a

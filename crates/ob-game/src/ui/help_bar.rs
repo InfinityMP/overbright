@@ -8,7 +8,7 @@ impl Game {
     /// every screen's base constructor (0x551DF0) sets it to the screen
     /// record's mask (0x54E6F0). The in-game World Map draws its own
     /// (`InGameWorldMap::quads`).
-    pub(crate) fn help_screen(&self) -> Option<(u32, f32)> {
+    pub fn help_screen(&self) -> Option<(u32, f32)> {
         let Mode::Menu(menu) = &self.mode else { return None };
         let (mask, opened) = match menu {
             // UI_ChooseVinylLayer's refresh (0x5535E0): a layer with a

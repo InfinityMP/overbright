@@ -1,6 +1,6 @@
 //! Debug environment knobs of the game binary: every `NFSU2_*`
 //! (and the few older unprefixed aids) the game's own paths read, read in
-//! one place. The developer harness's own inputs (crates/ob-game/src/dev/**)
+//! one place. The developer harness's own inputs (crates/ob-game-dev/src/dev/**)
 //! read theirs where they are.
 //!
 //! When: once at the start (the first `debug_env()`), and again by each

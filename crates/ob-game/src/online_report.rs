@@ -23,7 +23,7 @@ use ob_menus::frontend::screens::{ChatKind, Dialog};
 
 /// Which connection a report goes out on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ReportVia {
+pub enum ReportVia {
     /// The session's (a game room or a world instance).
     Session,
     /// The Server Lobby's.
@@ -32,14 +32,14 @@ pub(crate) enum ReportVia {
 
 /// The Report question that is up: the player and the dialog's words (a later dialog with other words never sends it).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ReportAsk {
-    pub(crate) player: u32,
-    pub(crate) via: ReportVia,
-    pub(crate) text: String,
+pub struct ReportAsk {
+    pub player: u32,
+    pub via: ReportVia,
+    pub text: String,
 }
 
 /// The question's words for `name`.
-pub(crate) fn report_words(name: &str) -> String {
+pub fn report_words(name: &str) -> String {
     tx::fill("report.ask", &[("name", name)])
 }
 
@@ -50,7 +50,7 @@ impl Game {
     }
 
     /// The pause menu offers Report Player: a session that takes reports with somebody else in it.
-    pub(crate) fn report_offered(&self) -> bool {
+    pub fn report_offered(&self) -> bool {
         self.report_on_session() && !self.report_candidates().is_empty()
     }
 
@@ -93,7 +93,7 @@ impl Game {
 
     /// The Report question for `player` (`name`) over `back`, which both answers return to. Report (the first button)
     /// sends; Cancel is focused, and it and Back send nothing.
-    pub(crate) fn online_report_ask(&mut self, player: u32, name: &str, via: ReportVia, back: Mode) {
+    pub fn online_report_ask(&mut self, player: u32, name: &str, via: ReportVia, back: Mode) {
         let name = if name.trim().is_empty() { tx::get("report.someone").to_string() } else { name.trim().to_string() };
         let text = report_words(&name);
         let mut d = Dialog::new(
@@ -109,7 +109,7 @@ impl Game {
 
     /// A dialog was answered (`button`, its words `text`): the Report question's Report sends the report, once. Any other
     /// answer, or another dialog, sends nothing and forgets the question.
-    pub(crate) fn online_report_answered(&mut self, text: &str, button: usize) {
+    pub fn online_report_answered(&mut self, text: &str, button: usize) {
         let Some(ask) = self.online_play.report_ask.take() else { return };
         if ask.text != text || button != 0 {
             return;

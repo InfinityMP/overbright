@@ -1,7 +1,7 @@
 /// What a graphics-shop dialog button does (the screens' message
 /// handlers: 0x562C60, 0x56AB10, 0x563420, 0x56B3C0).
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum SetupStep {
+pub enum SetupStep {
     /// Put a paint in the setup ("Add this paint to your current
     /// selection?", 0xD05FC3A3 → 0x53B0D0) and stay on its swatch.
     Paint { slot: usize, finish: u32, part_slot: u8, hash: u32, selected: usize },

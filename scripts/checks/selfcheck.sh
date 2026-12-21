@@ -613,7 +613,7 @@ layering() {
   printf '# list\nqol\tcrates/ob-render/src/render/native/a.rs\tlet x = crate::qol::hdr_active();\twhy\nstate\tcrates/ob-render/src/render/native/a.rs\tstatic N: AtomicU8 = AtomicU8::new(0);\twhy\n' > "$t/scripts/checks/layering-allow.txt"
   printf 'fn f() {\n    let x = crate::qol::hdr_active();\n}\nstatic N: AtomicU8 = AtomicU8::new(0);\n#[cfg(test)]\nmod tests {\n    fn t() { crate::qol::Enhancements::default().apply(); }\n}\n' > "$t/crates/ob-render/src/render/native/a.rs"
   printf '#[cfg(all(test, feature = "dev-harness"))]\nmod tests;\n#[cfg(feature = "dev-harness")]\nuse crate::dev::x;\n' > "$t/crates/ob-game/src/hud/mod.rs"
-  printf 'fn t() { crate::dev::state_hash::v(); }\n' > "$t/crates/ob-game/src/hud/tests.rs"
+  printf 'fn t() { crate::dev::state_hash::v(); }\n' > "$t/crates/ob-game-dev/src/tests/hud_tick.rs"
   case $what in
     harness) printf 'fn g() { dev::shot::list(); }\n' >> "$t/crates/ob-game/src/hud/mod.rs" ;;
     test-mod) printf 'mod tests;\n' > "$t/crates/ob-game/src/hud/mod.rs" ;;

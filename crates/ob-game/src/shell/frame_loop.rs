@@ -246,7 +246,7 @@ impl Game {
     /// while it waits), and the sound let go. Keep running and Draw less
     /// never pause. Only the window's event loop asks (the headless runs
     /// have no focus to lose).
-    pub(crate) fn background_pause(&mut self) -> bool {
+    pub fn background_pause(&mut self) -> bool {
         let away = !self.pacing.focused || self.pacing.occluded;
         let pause = away && ob_settings::extras::background() == ob_settings::extras::BACKGROUND_PAUSE;
         if pause != self.pacing.background_paused {
@@ -383,12 +383,12 @@ impl Game {
     /// A drawn frame counted (`frame_count`, presentation only; the env
     /// faces follow the ticks). The world counter counts ticks, in `Game::update`
     /// (`Pacing::clocks`).
-    pub(crate) fn frame_drawn(&mut self) {
+    pub fn frame_drawn(&mut self) {
         self.pacing.frame_count = self.pacing.frame_count.wrapping_add(1);
     }
 
     /// A frame's simulation: the game, its sounds and particles.
-    pub(crate) fn step(&mut self, dt: f32) -> Result<()> {
+    pub fn step(&mut self, dt: f32) -> Result<()> {
         profiling::scope!("step");
         self.step_begin(dt);
         let span = ob_core::prof::acc::span("tick: update");
@@ -454,7 +454,7 @@ impl Game {
     }
 
     /// A frame's drawing on the newest tick (α = 1), presented.
-    pub(crate) fn draw(&mut self) -> Result<()> {
+    pub fn draw(&mut self) -> Result<()> {
         self.draw_at(1.0)
     }
 
@@ -463,7 +463,7 @@ impl Game {
     /// anything of the frame runs), presented. Photo mode swaps its
     /// view in for the frame and puts the game's back; its camera is the
     /// frame's then.
-    pub(crate) fn draw_at(&mut self, alpha: f32) -> Result<()> {
+    pub fn draw_at(&mut self, alpha: f32) -> Result<()> {
         // A Graphics row changed since the drive's programs were made (the
         // options behind the pause menu): made now, before this frame draws
         // with them (docs/developing/first-use-builds.md).

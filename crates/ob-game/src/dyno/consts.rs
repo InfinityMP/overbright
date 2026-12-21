@@ -39,9 +39,9 @@ pub(crate) const DYNO_TRACK: u16 = 4706;
 /// car; +0xC4 = 8000.
 /// The dyno camera's distance range (0x44F300 keeps +0x3C's product
 /// within 5.0 … 7.2; it starts at the far end).
-pub(crate) const DYNO_DISTANCE: (f32, f32) = (5.0, 7.2);
+pub const DYNO_DISTANCE: (f32, f32) = (5.0, 7.2);
 
-pub(crate) fn dyno_camera(position: Vec3, orientation: glam::Quat, distance: f32) -> ob_render::render::Camera {
+pub fn dyno_camera(position: Vec3, orientation: glam::Quat, distance: f32) -> ob_render::render::Camera {
     let turn = |b: u16| b as i16 as f32 * std::f32::consts::TAU / 65536.0;
     let yaw = turn(0xE270);
     let pitch = turn(0x70A0u16.wrapping_add(0x8000));

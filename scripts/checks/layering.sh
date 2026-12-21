@@ -9,9 +9,9 @@
 #   outside test code (`*_tests.rs`, `tests.rs`, `tests/`, a `#[cfg(test)]` module: tests set the store up),
 #   on a line not in scripts/checks/layering-allow.txt (`<rule><TAB><file><TAB><trimmed text><TAB><reason>`,
 #   rule `enh`, `qol` or `state`; the hits left, each with why; a fixed one is taken off it).
-# The game's production modules (src/bin/game.rs and crates/ob-game/src/** outside dev/, tests/ and the
-# `tests.rs` test modules, whose `mod tests;` must sit under a `#[cfg(...test...)]`) must not
-#   3. name the developer harness (`dev::` paths, `mod dev;`) outside `#[cfg(feature = "dev-harness")]`
+# The game's production modules (src/bin/game.rs and crates/ob-game/src/** outside the `tests.rs` test modules, whose
+# `mod tests;` must sit under a `#[cfg(...test...)]`; the harness and the game's tests are the crate ob-game-dev) must not
+#   3. name the developer harness (`dev::` paths, `mod dev;`, `ob_game_dev`) outside `#[cfg(feature = "dev-harness")]`
 #      (or `#[cfg(all(test, feature = "dev-harness"))]`) on the item itself (the shipping
 #      binary leaves the harness out; the game's paths call it through `dev_hooks`).
 # The simulation's session (crates/ob-game/src/sim/session/**: `Session::step`, docs/developing/sim-session.md) must not
@@ -33,14 +33,14 @@ fail=0
 # it (`#[...]`, skipping `#[path ...]`) include the feature's cfg.
 game=()
 [ -f src/bin/game.rs ] && game+=(src/bin/game.rs)
-[ -d crates/ob-game/src ] && while IFS= read -r f; do game+=("$f"); done < <(find crates/ob-game/src -name '*.rs' -not -path 'crates/ob-game/src/dev/*' -not -path 'crates/ob-game/src/tests/*' -not -name tests.rs | sort)
+[ -d crates/ob-game/src ] && while IFS= read -r f; do game+=("$f"); done < <(find crates/ob-game/src -name '*.rs' -not -name tests.rs | sort)
 if [ ${#game[@]} -gt 0 ]; then
   hits=$(awk '
     FNR == 1 { gated = 0 }
     /^[[:space:]]*\/\// { next }
     /^[[:space:]]*#\[cfg\((all\(test, )?feature = "dev-harness"\)?\)\][[:space:]]*$/ { gated = 1; next }
     /^[[:space:]]*#\[/ { next }
-    (/(^|[^A-Za-z0-9_])dev::/ || /^[[:space:]]*(pub(\([a-z]+\))? )?mod dev;/) && !gated { print FILENAME ":" FNR ": " $0 }
+    (/(^|[^A-Za-z0-9_])dev::/ || /ob_game_dev/ || /^[[:space:]]*(pub(\([a-z]+\))? )?mod dev;/) && !gated { print FILENAME ":" FNR ": " $0 }
     { gated = 0 }' "${game[@]}")
   # The test modules left out above: each `mod tests;` behind a cfg naming `test` (never in the shipping build).
   hits+=$(awk '

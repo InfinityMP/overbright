@@ -15,7 +15,7 @@ impl Game {
     /// Settle a career race's outcome (0x54C950; see [`RaceResult`]): a
     /// win runs the win handler 0x541430 (cash and reputation only when it
     /// pays), a loss 0x528510 (the visit entry +6 = 4 unless won; Rachel).
-    pub(crate) fn settle_race(&mut self) {
+    pub fn settle_race(&mut self) {
         let Some(r) = self.race_flow.result.take() else { return };
         let Some(event) = self.game_data.career.events.get(r.event).cloned() else { return };
         let Some(p) = self.profile.as_mut() else { return };
@@ -27,7 +27,7 @@ impl Game {
     /// standings and stats pages, the track record, then the next round,
     /// or the event's outcome and the post-race screens; the ending scene
     /// (called from `update_world`).
-    pub(crate) fn finish_race(&mut self, outcome: ob_world::race::RaceOutcome) -> Flow {
+    pub fn finish_race(&mut self, outcome: ob_world::race::RaceOutcome) -> Flow {
         // The world ended the race (`Race::finish`): the racers still running stopped, the places.
         let ob_world::race::RaceOutcome { time, order, places, board } = outcome;
         if let Some(flow) = self.online_race_finished(time) {
@@ -172,7 +172,7 @@ impl Game {
 }
 
 /// A racer's results row source: name, car, progress.
-pub(crate) type Run<'a> = (String, String, &'a Progress);
+pub type Run<'a> = (String, String, &'a Progress);
 
 /// The race's ending scene (`race_ending`): its place, the winner (0 the
 /// player), the winner's handling, an AI winner's scene car.

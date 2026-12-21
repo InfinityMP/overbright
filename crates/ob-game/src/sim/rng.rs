@@ -48,7 +48,7 @@ impl Game {
     /// Trax's first pick, then the main menu's car render info (0x6383A5,
     /// [`Game::menu_car_draw`]). Made again when the window reseeds the
     /// generator from the clock.
-    pub(crate) fn boot_draws(&mut self) {
+    pub fn boot_draws(&mut self) {
         // The impact sounds' round-robin counters are process globals (0x82CBxx): at 0 as the process starts.
         ob_audio::audio::collision::reset_round_robin();
         self.sim.traffic_paints = ob_sim::rng_sites::traffic_paints(&self.game_data.parts, &self.game_data.car_types);
@@ -98,7 +98,7 @@ impl Game {
     /// CARSFX_Stereo's rolls, Traffic_AssignModels (0x412C9A),
     /// SfxCtlEngine's draws and the placed traffic cars' render infos again
     /// ([`Game::traffic_models_draws`]).
-    pub(crate) fn world_build(&mut self) -> ob_core::game_rng::GameRng {
+    pub fn world_build(&mut self) -> ob_core::game_rng::GameRng {
         let mut world = ob_sim::rng_sites::world_seed(&mut self.rng);
         ob_sim::rng_sites::model_slots(&mut self.rng, Some(&mut world), &self.sim.traffic_paints);
         if let Some(d) = self.sim.drive.as_mut() {

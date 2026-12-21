@@ -3,7 +3,7 @@ use crate::*;
 impl Game {
     /// UI_CareerWorldMap opens on stage 1 (the constructor 0x4EE690 sets
     /// +0x224 to 1).
-    pub(crate) fn world_map(&mut self) -> Mode {
+    pub fn world_map(&mut self) -> Mode {
         self.world_map_stage(1, None)
     }
 
@@ -45,7 +45,7 @@ impl Game {
 
     /// The World Map's selected event's track (0x498600: track record
     /// +0x8A).
-    pub(crate) fn world_map_track(&self, map: &WorldMap) -> Option<u16> {
+    pub fn world_map_track(&self, map: &WorldMap) -> Option<u16> {
         if map.region {
             return screens::world_map_region_track(map.stage);
         }

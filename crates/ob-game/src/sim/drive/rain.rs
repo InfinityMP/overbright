@@ -5,13 +5,13 @@ use ob_world::player::Drive;
 /// at (1.0 s in the game), to see the rain at a given time; a `--shot`
 /// also steps the weather up to it. The sky cycle (0x60FAB0) starts as
 /// it would be that long after a load.
-pub(crate) fn rain_clock() -> Option<f32> {
+pub fn rain_clock() -> Option<f32> {
     debug_env().rain_clock.clone().and_then(|v| v.parse::<f32>().ok()).or_else(crate::dev_hooks::rain_clock_override)
 }
 
 /// What the frame draws of the drive's rain: the particle pass's quads and the screen passes. The drive is the
 /// world crate's (`ob_world::player::Drive`); the drawing side stays here.
-pub(crate) trait DriveRain {
+pub trait DriveRain {
     fn rain_quads_at(
         &self,
         camera: &Camera,

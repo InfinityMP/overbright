@@ -1,2 +1,2 @@
 mod rain;
-pub(crate) use rain::*;
+pub use rain::*;

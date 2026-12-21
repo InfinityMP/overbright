@@ -2,21 +2,21 @@ use crate::*;
 
 impl Game {
     /// The player's car: its point (+0x60) and forward row (+0x90) in x, y.
-    pub(crate) fn car_pose(&self) -> Option<(Vec3, Vec2)> {
+    pub fn car_pose(&self) -> Option<(Vec3, Vec2)> {
         self.sim.drive.as_ref().map(|d| {
             let f = d.state.forward();
             (d.state.position, Vec2::new(f.x, f.y))
         })
     }
 
-    pub(crate) fn label(&self, hash: u32, fallback: &str) -> String {
+    pub fn label(&self, hash: u32, fallback: &str) -> String {
         self.game_data.assets.strings.get(hash).unwrap_or(fallback).to_string()
     }
 
     /// UI_CareerCarLot (0x4F9930): the stock cars on offer (list mode 1),
     /// the first one selected, in the state the player's slots call for
     /// (0x495F00).
-    pub(crate) fn career_lot(&self) -> Mode {
+    pub fn career_lot(&self) -> Mode {
         let Some(p) = self.profile.as_ref() else { return self.icon_menu(MenuKind::Career) };
         let cars = p
             .lot_cars(&self.game_data.career, &self.game_data.car_types)
@@ -44,7 +44,7 @@ impl Game {
 
     /// UI_QRTrackSelect for a mode on its record's track (0x4CDED0), the
     /// tracks' maps loaded (the widget loads TRACKMAP<n> as it shows it).
-    pub(crate) fn quick_track_select(&mut self, mode: screens::QrMode, now: f32) -> Option<QuickRace> {
+    pub fn quick_track_select(&mut self, mode: screens::QrMode, now: f32) -> Option<QuickRace> {
         let ty = ob_menus::frontend::quick_race::race_type(mode);
         let (data, profile) = (&self.game_data.career, self.profile.as_ref());
         let won = |e: &career::Event| profile.is_some_and(|p| p.won(data, e.unlock));
@@ -64,7 +64,7 @@ impl Game {
     }
 
     /// UI_QRModeOptions for the mode's record.
-    pub(crate) fn quick_options_screen(&self, mode: screens::QrMode, now: f32) -> Mode {
+    pub fn quick_options_screen(&self, mode: screens::QrMode, now: f32) -> Mode {
         let ty = ob_menus::frontend::quick_race::race_type(mode);
         let r = &self.settings.qr[ty];
         let rows =
@@ -74,7 +74,7 @@ impl Game {
 
     /// The options of the host's online race pick: laps and direction, as Quick Race shows them; `None` when the mode
     /// and track have neither.
-    pub(crate) fn online_options_screen(&self, mode: screens::QrMode, now: f32) -> Option<Mode> {
+    pub fn online_options_screen(&self, mode: screens::QrMode, now: f32) -> Option<Mode> {
         let ty = ob_menus::frontend::quick_race::race_type(mode);
         let r = &self.settings.qr[ty];
         let rows = ob_menus::frontend::quick_race::online_rows(
@@ -92,7 +92,7 @@ impl Game {
     /// reuses): its opponents' names (0x4FE970) and skill rows (0x4FED00
     /// at the record's difficulty) drawn now; drift tracks with +0x80 = 1
     /// race alone (0x4CD7A0: 0x89E7C4 = 0).
-    pub(crate) fn quick_event(&mut self, mode: screens::QrMode) -> usize {
+    pub fn quick_event(&mut self, mode: screens::QrMode) -> usize {
         // A plain Quick Race never runs a saved race's route.
         self.clear_saved_race();
         let ty = ob_menus::frontend::quick_race::race_type(mode);
@@ -136,7 +136,7 @@ impl Game {
     // prov: inferred game.qr_cars
     /// the My Cars records (bit 2) — garage order (**inferred**: the list's
     /// walk is not traced).
-    pub(crate) fn qr_cars(&self, filter: u32) -> Vec<CarChoice> {
+    pub fn qr_cars(&self, filter: u32) -> Vec<CarChoice> {
         let fresh = Profile::new("Player");
         let p = self.profile.as_ref().unwrap_or(&fresh);
         let mut cars: Vec<CarChoice> = Vec::new();
@@ -210,7 +210,7 @@ impl Game {
     /// holds the sponsor cars whose codes were typed at the title
     /// (`Game::sponsor_cars`); Career 4 and Ranked 0x10 have no records here.
     /// `event` None is Free Run.
-    pub(crate) fn quick_car_select(&self, event: Option<usize>) -> Mode {
+    pub fn quick_car_select(&self, event: Option<usize>) -> Mode {
         self.quick_car_select_filtered(event, self.quick.filter)
     }
 
@@ -239,7 +239,7 @@ impl Game {
     /// (UICareerCribCarSelect, 0x4FC110 → 0x4F9AD0; 0x4E0160 lists every
     /// slot, locked and empty ones as placeholders), or the car lot's state 5 (0x4DF9C0 in list mode 4)
     /// trading one of them for `stock`.
-    pub(crate) fn own_cars(&self, stock: Option<String>) -> Mode {
+    pub fn own_cars(&self, stock: Option<String>) -> Mode {
         let Some(p) = self.profile.as_ref() else { return self.icon_menu(MenuKind::Career) };
         let cars: Vec<CarChoice> = if stock.is_some() {
             p.car_slots().into_iter().map(|(i, c)| CarChoice::new(&self.game_data.assets, &c, Some(i))).collect()
@@ -290,13 +290,13 @@ impl Game {
 }
 
 /// The Quick Race set-up and its car select (were `Game` fields).
-pub(crate) struct QuickRaceState {
+pub struct QuickRaceState {
     /// The car UI_QRCarSelect picked for a Quick Race or Free Run, and the
     /// track list it came from.
-    pub(crate) car: Option<String>,
+    pub car: Option<String>,
     /// UI_QRCarSelect's filter (0x7F444C, starts at 3, All Cars).
-    pub(crate) filter: u32,
-    pub(crate) tracks: Option<QuickRace>,
+    pub filter: u32,
+    pub tracks: Option<QuickRace>,
     /// UI_QRModeOptions as left for the car select (its Back returns there).
     pub(crate) options: Option<ob_menus::frontend::quick_race::QrOptions>,
     /// The event slot a Quick Race races on (see `quick_event`) and the
@@ -308,7 +308,7 @@ pub(crate) struct QuickRaceState {
     pub(crate) customize: Option<CarLot>,
     /// The chosen Quick Race car's parts and performance parts when it is
     /// a My Cars record.
-    pub(crate) parts: Option<(std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>)>,
+    pub parts: Option<(std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>)>,
     /// The saved race (a mod's race preset) the car select is for; its route is in `sim.map_race`.
     pub(crate) saved: Option<usize>,
 }

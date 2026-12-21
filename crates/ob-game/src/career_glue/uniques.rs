@@ -1,6 +1,6 @@
 /// An option of UI_ChooseUniquePart (0x533D30's list).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum UniqueItem {
+pub enum UniqueItem {
     /// A unique part for a slot.
     Part { slot: u8, hash: u32 },
     /// A performance unique, 0..8 (0x502240's index).

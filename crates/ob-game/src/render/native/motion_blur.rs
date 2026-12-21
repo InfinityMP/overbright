@@ -4,7 +4,7 @@ use crate::*;
 /// the view's controller is on (0x5DBE90) while the nitrous stage is 1–3,
 /// the speed +0x42C is positive and 0x5ECDC0 gives 0 (at least 5 mph
 /// with the gas on, `carfx::purging`).
-pub(crate) fn motion_blur_frame(
+pub fn motion_blur_frame(
     blur: &ob_assets::motion_blur::BlurSnapshot,
     camera: &Camera,
 ) -> Option<ob_assets::motion_blur::Blur> {

@@ -1,14 +1,14 @@
 use crate::*;
 
 mod markers;
-pub(crate) use markers::*;
+pub use markers::*;
 
 /// The particle effects ([`ob_assets::particles`]): the contact bursts the
 /// physics posts, the cars' ground effects (tyre smoke, spray, bottom-out)
 /// and the free-roam marker effects.
-pub(crate) struct Effects {
-    pub(crate) system: ob_assets::particles::System,
-    pub(crate) rng: ob_assets::particles::Rng,
+pub struct Effects {
+    pub system: ob_assets::particles::System,
+    pub rng: ob_assets::particles::Rng,
     /// The surface table's emitter lists the ground effects fire (0x5E0630,
     /// the object at 0x883E68: one list per (event, surface), the named
     /// group's templates cloned, each with its own axes), made when first
@@ -16,13 +16,13 @@ pub(crate) struct Effects {
     pub(crate) ground: std::collections::HashMap<(usize, u8), Vec<(glam::Mat4, ob_assets::particles::Emitter)>>,
     /// Per car: the ground effects' skid timers (0x5F5740) and the query
     /// for the surface under the car.
-    pub(crate) ground_cars: std::collections::HashMap<usize, (ob_assets::particles::GroundFx, ob_assets::ground::GroundQuery)>,
+    pub ground_cars: std::collections::HashMap<usize, (ob_assets::particles::GroundFx, ob_assets::ground::GroundQuery)>,
     /// The nitrous flames' emitters, per (car, description, exhaust).
-    pub(crate) flames: std::collections::HashMap<(usize, usize, usize), ob_assets::particles::Emitter>,
+    pub flames: std::collections::HashMap<(usize, usize, usize), ob_assets::particles::Emitter>,
     /// The twelve marker effects (0x890130, 0x30 bytes each; see
     /// [`MARKER_EFFECTS`]): where each stands (+0x10) and its emitters
     /// (+0x28), or off.
-    pub(crate) markers: [Option<(Vec3, Vec<ob_assets::particles::Emitter>)>; 12],
+    pub markers: [Option<(Vec3, Vec<ob_assets::particles::Emitter>)>; 12],
     /// The track's placed emitters (chunk 0x35020), started once the
     /// world is known (0x491C70 → 0x48BC50), with the switch each needs.
     pub(crate) placed: Option<Vec<(u32, ob_assets::particles::Emitter)>>,
@@ -38,7 +38,7 @@ pub(crate) struct Effects {
     pub(crate) attached: std::collections::BTreeMap<usize, Vec<ob_assets::particles::Emitter>>,
     /// This update's knocked props and their poses
     /// (`smackable::Props::knocked_poses`), set by the tick before the step.
-    pub(crate) knocked: Vec<(usize, glam::Mat4)>,
+    pub knocked: Vec<(usize, glam::Mat4)>,
     /// The cars' purge smoke emitters (kinds 13 / 14), per car.
     pub(crate) purges: std::collections::HashMap<usize, PurgeSmoke>,
     /// The turbo's flame pops (0x5EBE10 at a shift, 0x5F5F5F revving in
@@ -46,7 +46,7 @@ pub(crate) struct Effects {
     pub(crate) pops: std::collections::HashMap<usize, ob_sim::carfx_pops::Pops>,
     /// Seconds of world updates (the pops' 0.5 s gate reads the game's
     /// clock 0x865188 for this).
-    pub(crate) clock: f32,
+    pub clock: f32,
     /// Particles High / Ultra: the native smoke's births, detailed
     /// on the GPU (`render::gpu_particles`). Original: unused.
     pub(crate) detail: ob_render::render::gpu_particles::Detail,
@@ -54,13 +54,13 @@ pub(crate) struct Effects {
     /// smoke's births as billows and haze at a reduced resolution.
     pub(crate) cinematic: ob_render::render::smoke_cinematic::Cinematic,
     /// Animated Water (docs/notes/graphics/water.md): the water's mesh and GPU half.
-    pub(crate) water: ob_render::render::water::Water,
+    pub water: ob_render::render::water::Water,
     /// Sparks & Fire (docs/notes/graphics/sparks-fire.md): the native spark births as
     /// thrown fragments, the flames and their lights. Original: unused.
-    pub(crate) sparks_fire: ob_render::render::sparks_fire::SparksFire,
+    pub sparks_fire: ob_render::render::sparks_fire::SparksFire,
     /// What the owner hands [`Effects::step`] and the window's draw:
     /// [`EffectsOrder::NATIVE`] but in the nitro comparison tests.
-    pub(crate) order: EffectsOrder,
+    pub order: EffectsOrder,
     /// The rain's amount at this tick (weather +0x1F0), set by the
     /// tick before the step: Cinematic smooths its effect on new smoke per
     /// tick (`Feeder::wet`).
@@ -71,7 +71,7 @@ pub(crate) struct Effects {
 /// cloned template of each kind's group (0x48B8B0), recoloured once into
 /// a colour slot (0x48B920).
 #[derive(Default)]
-pub(crate) struct PurgeSmoke {
+pub struct PurgeSmoke {
     pub(crate) emitters: [Vec<ob_assets::particles::Emitter>; 2],
     /// The groups the emitters were made for (a part change remakes them).
     pub(crate) groups: [u32; 2],
@@ -84,7 +84,7 @@ impl PurgeSmoke {
     /// (their own axes with the point's mirror flags applied, at the
     /// point) and the car's velocity, then burst −1.0 (0x491E50 with the
     /// owner key).
-    pub(crate) fn burst(
+    pub fn burst(
         &mut self,
         system: &mut ob_assets::particles::System,
         library: &ob_assets::particles::Library,
@@ -227,7 +227,7 @@ impl Effects {
     /// The game steps through [`Effects::step_in_order`] (the drive's
     /// `order`); this native-order form is the harness's and the tests'.
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn step(
+    pub fn step(
         &mut self,
         world: &ob_assets::world::World,
         view: Vec3,
@@ -243,7 +243,7 @@ impl Effects {
     /// fire against the particle update ([`EffectsOrder::NATIVE`]
     /// everywhere but the tests that compare the behaviour before the
     /// fixes).
-    pub(crate) fn step_in_order(
+    pub fn step_in_order(
         &mut self,
         world: &ob_assets::world::World,
         view: Vec3,
@@ -615,20 +615,20 @@ impl Effects {
 /// behaviour before the 2026-11-04 fixes, which the nitro tests compare
 /// against (it replaced the tests' thread-local switches).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EffectsOrder {
+pub struct EffectsOrder {
     /// The car effects emitted before the particle update (the native
     /// order is after it, 0x609CF0).
-    pub(crate) emit_before_update: bool,
+    pub emit_before_update: bool,
     /// The carried particles drawn where emitted instead of with their
     /// owner's blend (`draw_between`).
-    pub(crate) unblended_particles: bool,
+    pub unblended_particles: bool,
 }
 
 impl EffectsOrder {
-    pub(crate) const NATIVE: EffectsOrder = EffectsOrder { emit_before_update: false, unblended_particles: false };
-    #[cfg(test)]
-    pub(crate) const BEFORE_FIXES: EffectsOrder = EffectsOrder { emit_before_update: true, unblended_particles: true };
+    pub const NATIVE: EffectsOrder = EffectsOrder { emit_before_update: false, unblended_particles: false };
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub const BEFORE_FIXES: EffectsOrder = EffectsOrder { emit_before_update: true, unblended_particles: true };
 }
 
 /// The clone's owner keys for the cars' carried particles.
-pub(crate) const FLAME_KEY: u32 = 0x4E4F_0000;
+pub const FLAME_KEY: u32 = 0x4E4F_0000;

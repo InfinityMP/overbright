@@ -21,8 +21,6 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 #[cfg_attr(not(feature = "dev-harness"), allow(unused_imports))] // used by the dev harness only
 use glam::{Quat, Vec2, Vec3};
-#[cfg(test)]
-use ob_formats::formats::road_data::Locator;
 use ob_formats::formats::camera_data::CameraGroup;
 use ob_audio::audio::fe;
 use ob_audio::audio::mixer::Mixer;
@@ -33,7 +31,6 @@ use ob_sim::drive::{CarState, Controls};
 
 use ob_assets::fog::FogState;
 use ob_sim::screen_tint::ScreenTintState;
-use ob_sim::sky::TimeOfDay;
 use ob_menus::frontend::career;
 use ob_menus::frontend::career::{CareerData, Profile};
 use ob_menus::frontend::dday;
@@ -65,8 +62,8 @@ use winit::window::{Window, WindowId};
 
 // `struct Game` (state.rs).
 #[path = "state.rs"]
-mod state;
-pub(crate) use state::Game;
+pub mod state;
+pub use state::Game;
 
 /// The game's build id (build_support/build_id.rs): the asset caches its
 /// code makes are named and checked by it.
@@ -74,180 +71,115 @@ pub const BUILD_ID: ob_core::cache::BuildId = ob_core::cache::BuildId::from_hex(
 
 // The game's allocator (allocator.rs).
 #[cfg(feature = "mimalloc")]
-mod allocator;
+pub mod allocator;
 
-/// The developer harness (`dev-harness` only); the `game` program installs
-/// its hooks (`dev::hooks::table`) at start.
-#[cfg(feature = "dev-harness")]
-#[path = "dev/mod.rs"]
-pub mod dev;
 #[path = "enh/mod.rs"]
-mod enh;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::{first_drag, first_race, parity, playthrough, post_race, state_hash};
-pub(crate) use enh::{mark, photo};
+pub mod enh;
+pub use enh::{mark, photo};
 
-// The dev hooks' facade (stubs without `dev-harness`).
+// The dev hooks' facade (stubs without `dev-harness`); the developer harness
+// is the crate `ob-game-dev` over this one (docs/developing/game-crate-split.md, step 3).
 #[path = "dev_hooks.rs"]
 pub mod dev_hooks;
 #[cfg(feature = "dev-harness")]
-pub(crate) use dev::hooks::SHOT_RAIN_CLOCK;
+pub use dev_hooks::SHOT_RAIN_CLOCK;
 
-#[cfg(all(test, feature = "dev-harness"))]
-#[path = "tests/mod.rs"]
-mod tests;
-#[cfg(all(test, feature = "dev-harness"))]
-pub(crate) use tests::test_isolation;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::shot::shot;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::shot::hdr::{fake_hdr, hdr_shot};
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::shot::fit::{install_fit_list, install_shot_fit, install_shot_hydraulics, install_shot_neon, install_shot_vinyl};
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::free_roam::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::menus::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::profile_manager::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::showcase::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::customize::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::drift::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::garage::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::audio_lines::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::dday_paths::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::selftest::resume::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::drivers::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::util::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::common::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::outrun::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::rain::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::resume::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::intro_nag::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::soak::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::flow::engine::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::audio_capture::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::bench::{bench, env::*, latency::*, rims::*, scene::*, transitions::*};
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::checks::shops::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::headless::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::intro_replay::*;
-#[cfg(feature = "dev-harness")]
-pub(crate) use dev::misc::*;
+/// The unit tests' isolation (their sandboxes and holds on the process's
+/// settings): this crate's own tests and `ob-game-dev`'s (`test-hooks`).
+#[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
+#[path = "test_isolation.rs"]
+pub mod test_isolation;
 #[path = "menus/mod.rs"]
-mod menus;
+pub mod menus;
 #[path = "career_glue/mod.rs"]
-mod career_glue;
+pub mod career_glue;
 #[path = "flow/mod.rs"]
-mod flow;
+pub mod flow;
 #[path = "shops/mod.rs"]
-mod shops;
+pub mod shops;
 #[path = "loads/mod.rs"]
-mod loads;
-pub(crate) use menus::{dialogs::*, keys::online::*, model::*};
-pub(crate) use career_glue::{challenges::*, uniques::*};
-pub(crate) use flow::{ChainStep, movies::*, race_end::*};
-pub(crate) use shops::{graphics::*, performance::*};
-pub(crate) use loads::{loading_screen::*, preload::*};
+pub mod loads;
+pub use menus::{dialogs::*, keys::online::*, model::*};
+pub use career_glue::{challenges::*, uniques::*};
+pub use flow::{ChainStep, movies::*, race_end::*};
+pub use shops::{graphics::*, performance::*};
+pub use loads::{loading_screen::*, preload::*};
 #[path = "sim/mod.rs"]
-mod sim;
-pub(crate) use render::drive_view::DriveView;
-pub(crate) use render::state::RenderState;
-pub(crate) use sim::drive::*;
-pub(crate) use sim::effects::*;
-pub(crate) use sim::event_camera::*;
-pub(crate) use loads::cache::*;
+pub mod sim;
+pub use render::drive_view::DriveView;
+pub use render::state::RenderState;
+pub use sim::drive::*;
+pub use sim::effects::*;
+pub use sim::event_camera::*;
+pub use loads::cache::*;
 #[path = "shell/mod.rs"]
 pub mod shell;
-pub(crate) use shell::cli::*;
+pub use shell::cli::*;
 pub(crate) use shell::first_run::*;
-pub(crate) use shell::window::*;
-pub(crate) use shell::debug_env::*;
+pub use shell::window::*;
+pub use shell::debug_env::*;
 #[path = "audio/mod.rs"]
-mod audio;
-pub(crate) use audio::Audio;
+pub mod audio;
+pub use audio::Audio;
 pub(crate) use audio::soundfx::*;
-pub(crate) use audio::engine::sound_rpm;
+pub use audio::engine::sound_rpm;
 #[path = "input/mod.rs"]
-mod input;
-pub(crate) use input::*;
+pub mod input;
+pub use input::*;
 #[path = "render/mod.rs"]
-mod render;
+pub mod render;
 pub(crate) use render::enh::frame_inputs::*;
 pub(crate) use render::enh::post::*;
 #[cfg_attr(not(feature = "dev-harness"), allow(unused_imports))] // used by the dev harness only
-pub(crate) use render::frame::*;
-pub(crate) use render::native::car_lod::*;
+pub use render::frame::*;
+pub use render::native::car_lod::*;
 pub(crate) use render::native::cars::*;
-pub(crate) use render::native::cover::*;
+pub use render::native::cover::*;
 pub(crate) use render::native::flares::*;
 pub(crate) use render::native::fog::*;
-pub(crate) use render::native::glows::*;
-pub(crate) use render::native::markers::*;
-pub(crate) use render::native::motion_blur::*;
+pub use render::native::glows::*;
+pub use render::native::markers::*;
+pub use render::native::motion_blur::*;
 pub(crate) use render::native::particles::*;
 pub(crate) use render::native::rear_view::*;
 pub(crate) use render::native::shadows::*;
 #[path = "garage/mod.rs"]
-mod garage;
-pub(crate) use garage::{draw::*, request::*, rig::*, scene::*};
+pub mod garage;
+pub use garage::{draw::*, request::*, scene::*};
+pub(crate) use garage::rig::*;
 #[path = "hud/mod.rs"]
-mod hud_glue;
+pub mod hud_glue;
 #[path = "ui/mod.rs"]
-mod ui;
+pub mod ui;
 #[path = "dyno/mod.rs"]
-mod dyno;
+pub mod dyno;
 #[path = "car_build.rs"]
-mod car_build;
-pub(crate) use dyno::consts::*;
+pub mod car_build;
+pub use dyno::consts::*;
 #[path = "effects_glue.rs"]
-mod effects_glue;
+pub mod effects_glue;
 #[path = "update/mod.rs"]
-mod update;
+pub mod update;
 #[path = "online_presence.rs"]
-mod online_presence;
+pub mod online_presence;
 #[path = "online_lobby.rs"]
-mod online_lobby;
+pub mod online_lobby;
 #[path = "online_race.rs"]
-mod online_race;
+pub mod online_race;
 #[path = "online_session.rs"]
-mod online_session;
+pub mod online_session;
 #[path = "online_career_apply.rs"]
-mod online_career_apply;
+pub mod online_career_apply;
 #[path = "online_challenge.rs"]
-mod online_challenge;
+pub mod online_challenge;
 #[path = "online_report.rs"]
-mod online_report;
+pub mod online_report;
 #[path = "online_traffic.rs"]
-mod online_traffic;
+pub mod online_traffic;
 #[path = "online_world.rs"]
-mod online_world;
+pub mod online_world;
 #[path = "online_world_chat.rs"]
-mod online_world_chat;
+pub mod online_world_chat;
 #[path = "trials/mod.rs"]
-mod trials;
+pub mod trials;
 

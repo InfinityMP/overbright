@@ -15,7 +15,7 @@ impl Game {
     /// the garage's part / turn / swing sounds and the hydraulics' go out
     /// with the tick that made them, and the tick's sounds hear the dyno's
     /// held camera (after the sounds they would be one tick late).
-    pub(crate) fn fe_tick_before_sounds(&mut self) {
+    pub fn fe_tick_before_sounds(&mut self) {
         self.icon_forward_tick();
         self.parts_forward_tick();
         self.garage_tick();
@@ -27,7 +27,7 @@ impl Game {
     /// frame's draw ran them (photo mode's close first in `draw`, then
     /// `prepare_frame`'s layout). Neither posts a sound: photo mode is the
     /// clone's (no native step), the hit map is a layout.
-    pub(crate) fn fe_tick(&mut self) {
+    pub fn fe_tick(&mut self) {
         let now = self.now();
         if let Mode::Menu(Menu::Parts(b)) = &mut self.mode {
             b.step(now);
@@ -59,7 +59,7 @@ impl Game {
 
     /// How long until a parts browser's pending FORWARD ends (ms; None:
     /// none pending).
-    pub(crate) fn parts_forward_left(&self) -> Option<f32> {
+    pub fn parts_forward_left(&self) -> Option<f32> {
         let Mode::Menu(Menu::Parts(b)) = &self.mode else { return None };
         let start = b.leaving()?;
         let wait = self.game_data.assets.package(b.package).and_then(ob_menus::frontend::screens::forward_ms).unwrap_or(0.0);
@@ -68,14 +68,14 @@ impl Game {
 
     /// A parts browser's Back after its FORWARD: UI_CustomNeonMain back to
     /// the specialties strip on Neon (0x55BE00 on 0xE1FDE1D1).
-    pub(crate) fn parts_forward_finish(&mut self) -> Result<()> {
+    pub fn parts_forward_finish(&mut self) -> Result<()> {
         let at = screens::SPECIALTIES.iter().position(|c| c.0 == 0x9E).unwrap_or(0);
         self.mode = self.specialties_browser(at, None);
         Ok(())
     }
 
     /// How long until a pending FORWARD's end (ms; None: none pending).
-    pub(crate) fn icon_forward_left(&self) -> Option<f32> {
+    pub fn icon_forward_left(&self) -> Option<f32> {
         let Mode::Menu(Menu::Icons(m, kind)) = &self.mode else { return None };
         let (start, _) = m.forward?;
         let wait = self.game_data.assets.package(kind.package()).and_then(ob_menus::frontend::screens::forward_ms).unwrap_or(0.0);
@@ -83,7 +83,7 @@ impl Game {
     }
 
     /// A pending FORWARD's end: the option's action.
-    pub(crate) fn icon_forward_finish(&mut self) {
+    pub fn icon_forward_finish(&mut self) {
         let Mode::Menu(Menu::Icons(m, kind)) = &mut self.mode else { return };
         let Some((_, action)) = m.forward else { return };
         let (kind, at) = (*kind, m.selected);
@@ -130,7 +130,7 @@ impl Game {
     /// and their sounds (`garage_update`), then the scene stepped to it
     /// (`garage_scene_tick`: loads, the builds on threads taken when done,
     /// hydraulics, hood / trunk / doors, particles).
-    pub(crate) fn garage_tick(&mut self) {
+    pub fn garage_tick(&mut self) {
         self.garage_update();
         self.garage_ahead_take();
         let gpu = self.platform.window.as_ref().map(|w| (&*w.gpu, w.config.format));

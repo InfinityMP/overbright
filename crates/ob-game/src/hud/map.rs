@@ -7,7 +7,7 @@ impl Game {
     /// free roam with no race, outrun or engage under way it raises state
     /// 0x13, and 0x6068D5 (game state ≥ 4) opens UI_Status_Master, whose
     /// factory fills the statistics first (0x4E1B80 → 0x528A70).
-    pub(crate) fn status_screen(&self) -> Option<Mode> {
+    pub fn status_screen(&self) -> Option<Mode> {
         use ob_menus::frontend::status::{CareerStats, StatusScreen, career_rows};
         let career = self.profile.is_some() && !self.race_flow.quick_free_run;
         if !career
@@ -41,7 +41,7 @@ impl Game {
         Some(Mode::Menu(Menu::Status(Box::new(StatusMenu { screen, stats, rows }))))
     }
 
-    pub(crate) fn in_game_map(&mut self) -> Option<Mode> {
+    pub fn in_game_map(&mut self) -> Option<Mode> {
         let career = self.profile.is_some() && !self.race_flow.quick_free_run;
         if !career
             || !matches!(self.mode, Mode::Explore)
@@ -93,7 +93,7 @@ impl Game {
     /// each at its trigger box's centre (0x4B0670); then the active AI
     /// cars (car +0x550, 0x4B0740); then the player (0x8900AC's car, its
     /// +0x60 / +0x64 and heading +0x40C).
-    pub(crate) fn map_icons(&self) -> Vec<screens::MapIcon> {
+    pub fn map_icons(&self) -> Vec<screens::MapIcon> {
         use screens::{MapIcon, map_event_kind, map_group, map_shop_kind};
         let mut icons = Vec::new();
         let Some(p) = self.profile.as_ref() else { return icons };
@@ -204,7 +204,7 @@ impl Game {
     /// the route trigger), None for a car.
     /// The fifth field is a sponsor event (+0x34 = 1), whose minimap item
     /// takes the cross texture (0x4AC460, called per item by 0x4CA840).
-    pub(crate) fn world_entries(
+    pub fn world_entries(
         &self,
     ) -> Vec<(&'static str, glam::Vec2, Option<f32>, Option<(u32, career::Trigger)>, bool)> {
         let icons =
@@ -316,7 +316,7 @@ impl Game {
     /// MARKER_GPS_AID's point (0x5F3CC0): in free roam (no race state, so
     /// not in an outrun) with the chase camera (no scene playing) and the
     /// player's follower in state 1 or 2, the kept look-ahead point.
-    pub(crate) fn gps_aid_target(&self) -> Option<Vec3> {
+    pub fn gps_aid_target(&self) -> Option<Vec3> {
         if !matches!(self.mode, Mode::Explore)
             || self.sim.scene.is_some()
             || self.sim.encounters.as_ref().is_some_and(|e| e.outrun.is_some())
@@ -344,7 +344,7 @@ impl Game {
     /// The in-game HUD: HUD_SingleRace as the game drives it.
     /// The minimap's frame and markers: the race's track and its start
     /// line, or free roam's map (track 4000) with the stage's events.
-    pub(crate) fn map_view(&mut self) -> Option<hud::MapView> {
+    pub fn map_view(&mut self) -> Option<hud::MapView> {
         let (number, icons, range) = match &self.mode {
             Mode::Race(r) => {
                 // The round's own track: each round of a URL tournament

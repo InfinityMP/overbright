@@ -4,15 +4,21 @@
 //! no check variable is set, so the shipped game runs the same and has no
 //! harness code. With the feature each hook calls through [`DevHooks`], a table
 //! of function pointers the `game` program fills at its start
-//! ([`install`], from `crate::dev::hooks::table`); an empty table (a program
-//! that installed none) answers as the stubs do. The unit tests fill it on
-//! first use.
+//! ([`install`], from `ob_game_dev::dev::hooks::table`, the harness's crate over
+//! this one); an empty table (a program that installed none) answers as the
+//! stubs do. The harness's unit tests fill it at their start.
 #[cfg(not(feature = "dev-harness"))]
 pub(crate) use stubs::*;
 #[cfg(feature = "dev-harness")]
 pub(crate) use table::*;
 #[cfg(feature = "dev-harness")]
 pub use table::{DevHooks, install};
+
+/// The world clock `--shot explore_rain` sets (as NFSU2_RAIN_CLOCK=162,
+/// the bench's rain scene), as f32 bits; 0 = none. Only a shot sets it (the
+/// harness, `ob-game-dev`; here so the unit tests' isolation puts it back).
+#[cfg(feature = "dev-harness")]
+pub static SHOT_RAIN_CLOCK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The game's own command line (`unknown_flag`'s message).
 pub(crate) const USAGE: &str = "usage: game [--no-boot] [--editor] [--language <name>] | (--map-mod <folder> | --map-file <path>) (--map-race <id> | --map-at x,y,z,heading) [--map-result <file>] [--looks-live <folder>] [--studio-link <folder>] [--map-car <name>] [--map-clock <seconds>] [--map-mem-cap <MiB>] [--simulate | --simulate-world] [--stream <file>|-] [--sim-seed N] [--sim-seconds S] | --check-game [game folder] | --set-root <game folder> | --verify-cache [track ...] | --prepare | --crash-test | --support-file [folder] | --version | --help";
@@ -91,27 +97,27 @@ mod table {
     use crate::{Controls, Game};
     use glam::Vec2;
 
-    /// The harness's hooks (`crate::dev::hooks::table`), one field per hook
+    /// The harness's hooks (`ob_game_dev::dev::hooks::table`), one field per hook
     /// below; each does what its stub's doc names when the harness is there.
     pub struct DevHooks {
-        pub(crate) instant_forward: fn() -> bool,
-        pub(crate) rain_clock_override: fn() -> Option<f32>,
-        pub(crate) rng_pin: fn(&mut Game, &str),
-        pub(crate) record_state: fn(&Game, f32),
-        pub(crate) check_tick_dt: fn(&Game, f32),
-        pub(crate) teleport: fn(&mut Game),
-        pub(crate) traffic_out: fn(&[(f64, Vec<ob_world::traffic::shared::SharedCarState>)]),
-        pub(crate) traffic_in: fn(&[(f64, Vec<ob_net_proto::SharedCar>)]),
-        pub(crate) replay_controls: fn(&Game) -> Option<Controls>,
-        pub(crate) parity_grid: fn(&Game) -> Option<Vec2>,
-        pub(crate) headless_size: fn() -> Option<(u32, u32)>,
-        pub(crate) audio_capture_frame: fn(&mut Game, f32),
-        pub(crate) audio_tick_end: fn(&mut Game),
-        pub(crate) frame_trace: fn(&Game, &crate::render::snapshot::FramePoses),
-        pub(crate) unknown_flag: for<'a> fn(&'a [String]) -> Option<&'a str>,
-        pub(crate) print_shot_list: fn(),
-        pub(crate) playthrough_all: fn(Option<&str>) -> anyhow::Result<()>,
-        pub(crate) run_command: fn(&mut Game, &Command) -> Option<anyhow::Result<()>>,
+        pub instant_forward: fn() -> bool,
+        pub rain_clock_override: fn() -> Option<f32>,
+        pub rng_pin: fn(&mut Game, &str),
+        pub record_state: fn(&Game, f32),
+        pub check_tick_dt: fn(&Game, f32),
+        pub teleport: fn(&mut Game),
+        pub traffic_out: fn(&[(f64, Vec<ob_world::traffic::shared::SharedCarState>)]),
+        pub traffic_in: fn(&[(f64, Vec<ob_net_proto::SharedCar>)]),
+        pub replay_controls: fn(&Game) -> Option<Controls>,
+        pub parity_grid: fn(&Game) -> Option<Vec2>,
+        pub headless_size: fn() -> Option<(u32, u32)>,
+        pub audio_capture_frame: fn(&mut Game, f32),
+        pub audio_tick_end: fn(&mut Game),
+        pub frame_trace: fn(&Game, &crate::render::snapshot::FramePoses),
+        pub unknown_flag: for<'a> fn(&'a [String]) -> Option<&'a str>,
+        pub print_shot_list: fn(),
+        pub playthrough_all: fn(Option<&str>) -> anyhow::Result<()>,
+        pub run_command: fn(&mut Game, &Command) -> Option<anyhow::Result<()>>,
     }
 
     static HOOKS: std::sync::OnceLock<DevHooks> = std::sync::OnceLock::new();
@@ -122,12 +128,10 @@ mod table {
         let _ = HOOKS.set(hooks);
     }
 
-    /// The installed table; the unit tests install the harness's on first use.
+    /// The installed table (the `game` program's; the harness's unit tests,
+    /// `ob-game-dev`, install it at their start; this crate's own have none).
     #[inline]
     fn hooks() -> Option<&'static DevHooks> {
-        #[cfg(all(test, feature = "dev-harness"))]
-        return Some(HOOKS.get_or_init(crate::dev::hooks::table));
-        #[cfg(not(test))]
         HOOKS.get()
     }
 
@@ -176,6 +180,11 @@ mod table {
     }
 
     pub(crate) fn replay_controls(game: &Game) -> Option<Controls> {
+        // This crate's own unit tests have no table: the harness's hook reads the same field.
+        #[cfg(test)]
+        if hooks().is_none() {
+            return game.dev.replay_controls;
+        }
         hooks().and_then(|h| (h.replay_controls)(game))
     }
 
@@ -235,7 +244,7 @@ mod table {
 /// The developer harness's and the tests' own state (were `Game`
 /// fields; empty without `dev-harness` and outside tests).
 #[derive(Default)]
-pub(crate) struct DevState {
+pub struct DevState {
     /// Check aid (not native, the parity flow only): the original's player
     /// place at the green; the player takes the grid slot nearest it
     /// instead of its own draw, so it settles there as the original's did
@@ -243,18 +252,37 @@ pub(crate) struct DevState {
     /// that slot's roll, rear loads 2.382 / 2.400 against the original's
     /// symmetric 2.391).
     #[cfg(feature = "dev-harness")]
-    pub(crate) parity_grid_at: Option<glam::Vec2>,
+    pub parity_grid_at: Option<glam::Vec2>,
     /// G35 (was the static REPLAY_CONTROLS): the pedals and steering of
     /// the frame being replayed from a log of the original (INTRO_FRAMES
     /// lines with the analog values), instead of the keyboard's: the Wine
     /// setup's idle pedals read 1/255.
     #[cfg(feature = "dev-harness")]
-    pub(crate) replay_controls: Option<crate::Controls>,
+    pub replay_controls: Option<crate::Controls>,
     /// The FE sound ids played (tests).
-    #[cfg(test)]
-    pub(crate) fe_played: Vec<u8>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fe_played: Vec<u8>,
     /// `fe_played`'s length at each tick's sounds (`audio_frame`; tests:
     /// a sound played after it goes out with the next tick's).
-    #[cfg(test)]
-    pub(crate) fe_heard: Vec<usize>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fe_heard: Vec<usize>,
 }
+
+/// Whether this process is the game's unit tests: this crate's own test
+/// build, or a test binary over it that said so at its start
+/// (`test_isolation::unit_tests_start`, the `test-hooks` feature). The test
+/// paths in the game's code (each test thread's sandbox, the tests'
+/// clipboard, the FE sounds' record) run only then, so a `game` program built
+/// beside the tests (one `cargo test` turns `test-hooks` on for every crate it
+/// builds) runs as it does without them.
+#[inline]
+pub fn unit_tests() -> bool {
+    #[cfg(feature = "test-hooks")]
+    return cfg!(test) || UNIT_TESTS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(feature = "test-hooks"))]
+    cfg!(test)
+}
+
+/// [`unit_tests`]: set by a test binary over this crate at its start.
+#[cfg(feature = "test-hooks")]
+pub(crate) static UNIT_TESTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

@@ -84,7 +84,7 @@ pub(crate) fn airborne_pick(lod: Option<u8>, cr: &CarRenderer, state: &CarState)
 }
 
 /// [`airborne_pick`] with the last draw's underside byte given.
-pub(crate) fn airborne_pick_seen(lod: Option<u8>, underside_seen: bool, state: &CarState) -> Option<u8> {
+pub fn airborne_pick_seen(lod: Option<u8>, underside_seen: bool, state: &CarState) -> Option<u8> {
     lod.map(|l| ob_assets::car::airborne_lod(l, state.wheels_down() as u32, underside_seen))
 }
 
@@ -108,14 +108,14 @@ pub(crate) fn note_underside(
 
 /// 0x60C330's underside test in game for an eye in the world, the car's
 /// matrix and its four wheel centres.
-pub(crate) fn underside_from(eye: Vec3, car_world: glam::Mat4, wheels: [Vec3; 4]) -> bool {
+pub fn underside_from(eye: Vec3, car_world: glam::Mat4, wheels: [Vec3; 4]) -> bool {
     ob_assets::car::underside_visible(car_world.inverse().transform_point3(eye), wheels, true)
 }
 
 /// The car draw's LOD for a car at `at` seen by `camera` (0x48ACB0's screen
 /// size at view +0x0C = 256 / tan(fov / 2), then [`ob_assets::car::pick_lod`]
 /// from the Car Geometry Detail's start LOD, 0x5D28E0: Low 1, High 0).
-pub(crate) fn car_lod(
+pub fn car_lod(
     camera: &ob_render::render::camera::Camera,
     settings: &options::Settings,
     at: Vec3,

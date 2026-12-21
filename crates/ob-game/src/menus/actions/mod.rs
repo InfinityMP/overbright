@@ -8,7 +8,7 @@ use crate::*;
 
 impl Game {
     /// The option actions (each option's vtable action; see screens).
-    pub(crate) fn act(&mut self, action: Action, kind: MenuKind) -> Result<()> {
+    pub fn act(&mut self, action: Action, kind: MenuKind) -> Result<()> {
         // The pause menu's Photo Mode (opt-in), over the paused world.
         if action == Action::OnlineRace {
             self.online_pick_open();

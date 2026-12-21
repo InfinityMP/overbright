@@ -29,7 +29,7 @@ const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 
 /// Where this game is in the room's sprint.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum Stage {
+pub enum Stage {
     #[default]
     None,
     /// Loaded, waiting for the go time. `lead` is the seconds from the race's first tick to its green.
@@ -58,7 +58,7 @@ pub(crate) enum Stage {
 /// What a player in the room is doing (`Game::online_doing`). Only free roam and its pause can be loaded into the
 /// room's race; every other activity is busy, and a busy player sits the race out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Doing {
+pub enum Doing {
     /// Driving free roam.
     FreeRoam,
     /// Free roam's own pause, its World Map or its statistics: free roam is held under it.
@@ -78,12 +78,12 @@ pub(crate) enum Doing {
 impl Doing {
     /// Busy: a load of the room's race is not answered. The room's own race is not busy (a second load is ignored by
     /// the race itself).
-    pub(crate) fn busy(self) -> bool {
+    pub fn busy(self) -> bool {
         !matches!(self, Doing::FreeRoam | Doing::Paused | Doing::OnlineRace)
     }
 
     /// The words for a note: "you are {words}".
-    pub(crate) fn words(self) -> &'static str {
+    pub fn words(self) -> &'static str {
         match self {
             Doing::FreeRoam => "in free roam",
             Doing::Paused => "paused",
@@ -96,7 +96,7 @@ impl Doing {
     }
 
     /// What the room is told (#767): the room's own race is `Racing`, the rest one for one.
-    pub(crate) fn activity(self) -> Activity {
+    pub fn activity(self) -> Activity {
         match self {
             Doing::FreeRoam => Activity::FreeRoam,
             Doing::Paused => Activity::Paused,
@@ -109,7 +109,7 @@ impl Doing {
     }
 
     /// What a player of the room is doing, from the activity it told (the words of a note about it).
-    pub(crate) fn of_activity(a: Activity) -> Doing {
+    pub fn of_activity(a: Activity) -> Doing {
         match a {
             Activity::FreeRoam => Doing::FreeRoam,
             Activity::Paused => Doing::Paused,
@@ -124,76 +124,76 @@ impl Doing {
 
 /// The online part of the game (a field of [`Game`]).
 #[derive(Default)]
-pub(crate) struct OnlinePlay {
+pub struct OnlinePlay {
     /// The first-use privacy notice was confirmed in this run (the profile's mark is on disk, #746; with no profile
     /// loaded this is all there is).
-    pub(crate) notice_seen: bool,
-    pub(crate) net: Option<Net>,
-    pub(crate) stage: Stage,
+    pub notice_seen: bool,
+    pub net: Option<Net>,
+    pub stage: Stage,
     /// The host is choosing a race through the Quick Race screens.
-    pub(crate) picking: bool,
-    pub(crate) results: Option<(Vec<ResultLine>, Instant)>,
+    pub picking: bool,
+    pub results: Option<(Vec<ResultLine>, Instant)>,
     /// The go time of the race being run (server microseconds).
-    pub(crate) go_at_us: Option<u64>,
+    pub go_at_us: Option<u64>,
     notice: Option<(String, Instant)>,
     /// The record Quick Race keeps for the picked mode (its race type), put back after the online race.
     saved_qr: Option<(usize, ob_menus::frontend::quick_race::QrRecord)>,
     /// The race being run: its setup and the racers' ids in the server's order (a racer's index is its grid slot).
-    pub(crate) setup: Option<RaceSetup>,
+    pub setup: Option<RaceSetup>,
     /// The last race's setup (kept after it ends, for the harness's report).
-    pub(crate) last_setup: Option<RaceSetup>,
+    pub last_setup: Option<RaceSetup>,
     racers: Vec<u32>,
     /// The other racers' runs on the track (worked out here from their poses) and the live order.
-    pub(crate) order: RaceOrder,
+    pub order: RaceOrder,
     /// Where free roam was when the sprint began.
     pub(crate) back_to: Option<(Vec3, f32)>,
     /// The last car index told to the room.
     car: Option<u16>,
     /// The drift score this game reported at its finish (score races only), for the HUD's line.
-    pub(crate) reported_score: Option<u32>,
+    pub reported_score: Option<u32>,
     /// The race time this game reported at its finish (ms), kept for the harness's report: the results may arrive in
     /// the frame after the report (the last finisher's, over a fast link), before a tick shows `Stage::Finished`.
-    pub(crate) reported_time_ms: Option<u32>,
+    pub reported_time_ms: Option<u32>,
     /// The player is in the lobby (#751): the room's race may also be loaded from the lobby's screens in the front end
     /// (`Game::online_lobby_screen`), not only from free roam. Set by `Game::online_lobby_enter` (the Game Room calls
     /// it when it opens, #749), cleared by `online_lobby_exit` and when the session ends. Off by default.
     pub(crate) lobby: bool,
     /// The race being run was loaded from the lobby's screens: it ends back in the lobby (`online_after_race`), and it
     /// shows the Waiting panel while held.
-    pub(crate) from_lobby: bool,
+    pub from_lobby: bool,
     /// The player left the held race before its go time was known: the room is told when it comes (#751).
-    pub(crate) left_unsaid: bool,
+    pub left_unsaid: bool,
     /// The lobby's Start countdown as this game runs it (#751): released on a simulation tick.
-    pub(crate) lobby_countdown: Option<crate::online_lobby::LobbyCountdown>,
+    pub lobby_countdown: Option<crate::online_lobby::LobbyCountdown>,
     /// What the player chose for online play, when Online is on (the launcher's Online page sets it; `None`, the
     /// default, with Online off: the LAN tab is the original's and nothing opens). A session starts only when the
     /// player acts: the launcher's Play with a room chosen, or Host Game / Join Game in the LAN tab.
-    pub(crate) settings: Option<ob_net::session::Settings>,
+    pub settings: Option<ob_net::session::Settings>,
     /// The one session this game holds ([`crate::online_session`]).
     pub(crate) hold: Option<crate::online_session::SessionHold>,
     /// When the session file was last refreshed.
     pub(crate) last_beat: Option<Instant>,
     /// What the race on screen means for this player's career (#787): set when the room says it is a career event
     /// of the host's, `None` for every other race. Shown on the loading line.
-    pub(crate) career_line: Option<career::online::CareerLine>,
+    pub career_line: Option<career::online::CareerLine>,
     /// The race on screen counts for this player's career (#788): the event's hash and the room's setup, kept from the
     /// room's word until its results apply it (`Game::online_career_apply`). `None` for a plain race.
-    pub(crate) career_pick: Option<(u32, RaceSetup)>,
+    pub career_pick: Option<(u32, RaceSetup)>,
     /// What the last counted race did to the career, for the results' HUD lines.
-    pub(crate) career_note: Option<String>,
+    pub career_note: Option<String>,
     /// A counted win with save prompts on: the native post-race save point runs once the player is back in free roam.
-    pub(crate) career_save_due: bool,
+    pub career_save_due: bool,
     /// The simulation tick the last counted result was applied on (`pacing.clocks.tick`).
-    pub(crate) career_applied_at: Option<u64>,
+    pub career_applied_at: Option<u64>,
     /// The host left during the race on screen and the room was carried on (#790): what this game knows of it. Cleared
     /// by the next race's load.
-    pub(crate) takeover: Option<Takeover>,
+    pub takeover: Option<Takeover>,
     /// Tests: room events handed in on a given simulation tick, as if the connection had brought them then.
-    #[cfg(test)]
-    pub(crate) test_events: Vec<(u64, NetEvent)>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub test_events: Vec<(u64, NetEvent)>,
     /// Tests without a connection: this game's player id in the room.
-    #[cfg(test)]
-    pub(crate) test_me: Option<u32>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub test_me: Option<u32>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
     /// The same players as the results screen lists them (#752's Event Results after a lobby race).
@@ -201,61 +201,61 @@ pub(crate) struct OnlinePlay {
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     /// The Servers screen's Refresh running (#766): one question per listed server, answers still to come.
     /// The Server Lobby screen's connection (#773), while the screen is up.
-    pub(crate) hub: Option<crate::menus::server_lobby::HubSession>,
+    pub hub: Option<crate::menus::server_lobby::HubSession>,
     /// The players the Server Lobby's Invite asked for (number, name): invited once the lobby it makes is open (#774).
     pub(crate) pending_invite: Vec<(u32, String)>,
     /// The friend whose lobby Join friend is joining (name), for the words of a failure (#774).
     pub(crate) friend: Option<String>,
     /// The mode and rows of the last lobby this run made or joined from the Server Lobby (what Quick match goes by, #776).
-    pub(crate) quick_last: Option<(ob_menus::frontend::screens::LobbyMode, ob_menus::frontend::screens::qr_options::LobbyRows)>,
+    pub quick_last: Option<(ob_menus::frontend::screens::LobbyMode, ob_menus::frontend::screens::qr_options::LobbyRows)>,
     /// The words Quick match shows on the status dialog of the game it starts.
     pub(crate) quick_note: Option<String>,
-    pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
+    pub servers_refresh: Option<crate::menus::servers::RefreshRun>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
-    pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
+    pub lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
     /// The lobby server's games being looked up for the LAN lobby's list (#764); `None` without a lobby server and
     /// once the list is in.
-    pub(crate) browse: Option<ob_online::internet::Browse>,
+    pub browse: Option<ob_online::internet::Browse>,
     /// What the last network search and the last server look-up gave, as list rows (kept apart so each can come first).
     pub(crate) lan_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
     pub(crate) server_rows: Vec<ob_menus::frontend::screens::LobbyRow>,
     /// Why the lobby server's games are not in the list (shown over it).
-    pub(crate) server_failed: Option<String>,
+    pub server_failed: Option<String>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
     pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
     /// The Game Room the car select was opened from (#749): the select's pick or Back returns to it.
     pub(crate) room_car: Option<Box<screens::GameRoom>>,
     /// A fixed room and the player it is shown to, for a Game Room drawn with no session (the shots).
-    pub(crate) room_shot: Option<(ob_net_proto::RoomState, u32)>,
+    pub room_shot: Option<(ob_net_proto::RoomState, u32)>,
     /// The join code a shot's room shows (#764).
-    pub(crate) room_shot_code: Option<String>,
+    pub room_shot_code: Option<String>,
     /// Create Game's screens are up (#748): the name, the options' own rows, the lobby to return to.
-    pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
+    pub create: Option<crate::menus::lan_create::CreateGame>,
     /// The Game Room's chat box and what goes with it (#757).
-    pub(crate) chat: crate::menus::room_chat::GameChat,
+    pub chat: crate::menus::room_chat::GameChat,
     /// The host took this player out of the room (#750): the room says so over the lobby when the session is gone.
-    pub(crate) kicked: bool,
+    pub kicked: bool,
     /// A visit to a server's shared world (#771), from its entry until the player leaves or the server is lost.
-    pub(crate) world: Option<crate::online_world::WorldVisit>,
+    pub world: Option<crate::online_world::WorldVisit>,
     /// Player challenges (#779).
-    pub(crate) challenges: crate::online_challenge::Challenges,
+    pub challenges: crate::online_challenge::Challenges,
     /// The Report question that is up (#761): sent only when its own dialog is answered Report.
-    pub(crate) report_ask: Option<crate::online_report::ReportAsk>,
+    pub report_ask: Option<crate::online_report::ReportAsk>,
     /// A shot draws Report as a server that takes reports would (no session).
-    pub(crate) report_shot: bool,
+    pub report_shot: bool,
 }
 
 /// What a game knows of a takeover of its room after the host left (#790): only a taken-over race whose results this game
 /// can tell came from the room, not from a room of its own, counts for the career.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Takeover {
+pub struct Takeover {
     /// The host's server said it was stopping: it is the host that left, not this game's own link.
     pub(crate) goodbye: bool,
     /// The takeover is done; this game hosts the room now.
     pub(crate) hosting: bool,
     /// The takeover is done and another player of the room is in it with this game (a game that joined the successor
     /// has it: the successor's server is the room).
-    pub(crate) others_back: bool,
+    pub others_back: bool,
 }
 
 impl Takeover {
@@ -269,7 +269,7 @@ impl Takeover {
 
 impl OnlinePlay {
     /// The notice now on screen, if any.
-    pub(crate) fn notice_text(&self) -> Option<String> {
+    pub fn notice_text(&self) -> Option<String> {
         self.notice.as_ref().map(|(t, _)| t.clone())
     }
 
@@ -279,12 +279,12 @@ impl OnlinePlay {
 
     /// A note for a shot (#775): stamped an hour ahead, so a slow render does not outlast its six seconds.
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn note_for_shot(&mut self, text: impl Into<String>) {
+    pub fn note_for_shot(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), Instant::now() + Duration::from_secs(3600)));
     }
 
     /// The notice on screen now (its text), if any.
-    pub(crate) fn notice(&self) -> Option<&str> {
+    pub fn notice(&self) -> Option<&str> {
         self.notice.as_ref().filter(|n| n.1.elapsed() < NOTICE_SHOWN).map(|n| n.0.as_str())
     }
 
@@ -302,7 +302,7 @@ impl OnlinePlay {
 impl Game {
     /// Online play from the environment (the launcher's Online page sets it): connects, or hosts and connects. A
     /// failure is a notice on screen; the game plays on, offline. Does nothing unless asked.
-    pub(crate) fn online_net_start(&mut self) {
+    pub fn online_net_start(&mut self) {
         self.online_play.settings = ob_net::session::Settings::from_vars(|k| std::env::var(k).ok());
         match OnlineConfig::from_env() {
             None => {}
@@ -324,7 +324,7 @@ impl Game {
         }
     }
 
-    pub(crate) fn online_net_begin(&mut self, cfg: OnlineConfig) {
+    pub fn online_net_begin(&mut self, cfg: OnlineConfig) {
         let names: Vec<String> = self.game_data.car_types.iter().map(|t| t.name.clone()).collect();
         let car = self.local_car_index().unwrap_or(0);
         let tracks = self.online_track_table();
@@ -344,14 +344,14 @@ impl Game {
         }
     }
 
-    pub(crate) fn local_car_index(&self) -> Option<u16> {
+    pub fn local_car_index(&self) -> Option<u16> {
         let name = self.sim.drive.as_ref().map(|d| d.car.car_type.name.clone()).or_else(|| self.quick.car.clone())?;
         self.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16)
     }
 
     /// How the local player's tuned car looks, for the room (#791): the car the game builds and draws for it
     /// (`player_car`, the one `drive_in` loads), as numbers of the game's tables. None without a car.
-    pub(crate) fn local_look(&self, idx: Option<u16>) -> Option<ob_net_proto::CarLook> {
+    pub fn local_look(&self, idx: Option<u16>) -> Option<ob_net_proto::CarLook> {
         let car = idx?;
         let (name, installed, perf) = self.player_car();
         // The car in the drive is the one the room was told; while another is being loaded there is no look to give.
@@ -397,7 +397,7 @@ impl Game {
     /// Once per simulation tick (`Game::update`): the connection's events in, the local car out at the server's
     /// rate, the sprint flow stepped. Not per drawn frame, so it is the same at any frame rate.
     pub(crate) fn online_net_tick(&mut self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         self.online_test_events();
         self.online_career_save_point();
         if self.online_play.net.is_none() {
@@ -475,7 +475,7 @@ impl Game {
     /// no world loaded and no race paused under it (a Quit to Main Menu from the race's pause, #751; before it only
     /// the first was seen, so a quit to the front end left the stage running and the room was never told). A race's
     /// own pause, its photo mode and its menus keep the race (`sim.paused_race`) or the drive.
-    pub(crate) fn online_left_race(&self) -> bool {
+    pub fn online_left_race(&self) -> bool {
         if !matches!(self.online_play.stage, Stage::Ready { .. } | Stage::Armed { .. } | Stage::Running) {
             return false;
         }
@@ -526,7 +526,7 @@ impl Game {
     /// slow frame, or in the harness's long spans, many), so each stands for a moment before the frame began, and
     /// reading "now" inside it would also count the time the ticks before took to run; counting the hold from
     /// either would start the race early.
-    pub(crate) fn online_tick_time_us(&self) -> u64 {
+    pub fn online_tick_time_us(&self) -> u64 {
         let now = self.online_play.net.as_ref().map_or(0, Net::server_time_us);
         let since_frame_us = u64::try_from(self.pacing.frame_began.elapsed().as_micros()).unwrap_or(u64::MAX);
         let behind_us = self.pacing.cadence.acc.max(0) as u64 * 1_000_000 / ob_core::frame_clock::UNITS as u64;
@@ -535,7 +535,7 @@ impl Game {
 
     /// What this game's own copy of the game data says about each race track, for the server it hosts: the route
     /// length (the shortest believable time) and whether the track runs both ways.
-    pub(crate) fn online_track_table(&self) -> TrackTable {
+    pub fn online_track_table(&self) -> TrackTable {
         TrackTable(
             self.game_data
                 .career
@@ -552,7 +552,7 @@ impl Game {
     /// Whether this game is in free roam (or its own pause / map / statistics over it) and so can be loaded into an
     /// online race. A career or Quick Race, a shop and its scenes, the garage, a dialog, a movie, a message and
     /// every other screen are busy: loading would throw that away (`online_doing`).
-    pub(crate) fn online_free_roam(&self) -> bool {
+    pub fn online_free_roam(&self) -> bool {
         // The lobby's screens in the front end, no world loaded: the load is Quick Race's own from its car select.
         if self.online_lobby_screen() {
             return true;
@@ -564,14 +564,14 @@ impl Game {
     /// What the room is told this player is doing (#767): `online_doing`'s activity, except that the lobby's screens
     /// count as free roam (`online_lobby_screen`), so the server loads a ready player there as the game's own check
     /// does. Inside protocol 4: no new activity.
-    pub(crate) fn online_activity(&self) -> Activity {
+    pub fn online_activity(&self) -> Activity {
         let doing = self.online_doing();
         if doing.busy() && self.online_free_roam() { Activity::FreeRoam } else { doing.activity() }
     }
 
     /// What this player is doing, as the room's busy rule and the notes name it. Reads the mode and the screen only:
     /// nothing of the simulation is changed or read for it beyond what is shown.
-    pub(crate) fn online_doing(&self) -> Doing {
+    pub fn online_doing(&self) -> Doing {
         if self.online_play.stage != Stage::None {
             return Doing::OnlineRace;
         }
@@ -627,7 +627,7 @@ impl Game {
         }
     }
 
-    pub(crate) fn online_event(&mut self, e: NetEvent) {
+    pub fn online_event(&mut self, e: NetEvent) {
         match e {
             // A player busy in a career race, a shop, the garage or a scene is never pulled in: the game does not
             // answer the load, the server counts it out after the load time-out as any non-loader, and the results
@@ -771,7 +771,7 @@ impl Game {
 
     /// The host's open career events the room can race (#787): the World Map's list of the host's stage, the open ones,
     /// the modes that race online, and only those whose track this game's room can run. Event indices, record order.
-    pub(crate) fn online_career_list(&self) -> Vec<usize> {
+    pub fn online_career_list(&self) -> Vec<usize> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         let career = &self.game_data.career;
         let root = &self.game_data.root;
@@ -789,7 +789,7 @@ impl Game {
 
     /// The room's race setup for a career event's race: its mode, track, laps and (on a track that runs both ways) its
     /// direction. `None` where the room has no such mode.
-    pub(crate) fn online_career_setup(&self, r: &career::online::OnlineRace) -> Option<RaceSetup> {
+    pub fn online_career_setup(&self, r: &career::online::OnlineRace) -> Option<RaceSetup> {
         use career::online::OnlineKind;
         let mode = match r.kind {
             OnlineKind::Sprint => RaceMode::Sprint,
@@ -809,7 +809,7 @@ impl Game {
     }
 
     /// The strip of the host's career events: each titled with its kind and track, with its mode's icon.
-    pub(crate) fn online_career_menu(&self) -> Mode {
+    pub fn online_career_menu(&self) -> Mode {
         let list = self.online_career_list();
         if list.is_empty() {
             return self.icon_menu(MenuKind::QrMode);
@@ -856,7 +856,7 @@ impl Game {
     }
 
     /// What the loaded race, a career event of the host's, is for this player (see `career::online::career_line`).
-    pub(crate) fn online_career_line(&self, event: u32, setup: RaceSetup) -> Option<career::online::CareerLine> {
+    pub fn online_career_line(&self, event: u32, setup: RaceSetup) -> Option<career::online::CareerLine> {
         use career::online::OnlineKind;
         let kind = match setup.mode {
             RaceMode::Sprint => OnlineKind::Sprint,
@@ -904,7 +904,7 @@ impl Game {
     }
 
     /// The host's pick is complete (the track chosen, and the options of a lapped or two-way race): tells the room.
-    pub(crate) fn online_pick_done(&mut self, mode: screens::QrMode) {
+    pub fn online_pick_done(&mut self, mode: screens::QrMode) {
         self.online_play.picking = false;
         // A challenge's race (#779): it goes to the one player, not the room.
         if let Some(to) = self.online_play.challenges.picking_for.take() {
@@ -1074,7 +1074,7 @@ impl Game {
 
     /// `finish_race`'s first step: an online race reports the player's time and returns to free roam (the post-race
     /// screens are the single-player game's). `Some` when it took the race over.
-    pub(crate) fn online_race_finished(&mut self, time: f32) -> Option<crate::update::Flow> {
+    pub fn online_race_finished(&mut self, time: f32) -> Option<crate::update::Flow> {
         // A lobby race already reported stands at its end until the room's results (never the offline post-race screens).
         if self.online_lobby_waits_for_results() {
             return Some(crate::update::Flow::Stop);
@@ -1110,7 +1110,7 @@ impl Game {
     }
 
     /// Tells the room this player's race ended without a finish and returns to free roam to wait for the results.
-    pub(crate) fn online_report_did_not_finish(&mut self) -> crate::update::Flow {
+    pub fn online_report_did_not_finish(&mut self) -> crate::update::Flow {
         if let Some(n) = self.online_play.net.as_ref() {
             n.did_not_finish();
         }
@@ -1122,7 +1122,7 @@ impl Game {
 
     /// The status, notice, waiting text and results as HUD text (top left), only while online or with something to
     /// say. Placed by pixels like the name labels, so it holds at every size and aspect.
-    pub(crate) fn online_hud(&self, size: (u32, u32), out: &mut Vec<Quad>) {
+    pub fn online_hud(&self, size: (u32, u32), out: &mut Vec<Quad>) {
         let p = &self.online_play;
         if size.0 == 0 || size.1 == 0 || !matches!(self.mode, Mode::Explore | Mode::Race(_)) {
             return;
@@ -1220,7 +1220,7 @@ pub(crate) fn qr_mode(mode: RaceMode) -> Option<screens::QrMode> {
 }
 
 /// The online race mode of a Quick Race mode.
-pub(crate) fn race_mode(mode: screens::QrMode) -> Option<RaceMode> {
+pub fn race_mode(mode: screens::QrMode) -> Option<RaceMode> {
     match mode {
         screens::QrMode::Sprint => Some(RaceMode::Sprint),
         screens::QrMode::Circuit => Some(RaceMode::Circuit),
@@ -1233,7 +1233,7 @@ pub(crate) fn race_mode(mode: screens::QrMode) -> Option<RaceMode> {
 }
 
 /// 1st, 2nd, 3rd ...
-pub(crate) fn ordinal(n: u8) -> String {
+pub fn ordinal(n: u8) -> String {
     let suffix = match (n % 100, n % 10) {
         (11..=13, _) => "th",
         (_, 1) => "st",
@@ -1246,7 +1246,7 @@ pub(crate) fn ordinal(n: u8) -> String {
 
 /// The racers in order, first to last: the ones across the line first by their time at it, then the rest by how
 /// far round they are. Each entry is (id, progress in laps, the race time at the line).
-pub(crate) fn rank_racers(runs: &[(u32, f32, Option<f32>)]) -> Vec<u32> {
+pub fn rank_racers(runs: &[(u32, f32, Option<f32>)]) -> Vec<u32> {
     let mut v: Vec<&(u32, f32, Option<f32>)> = runs.iter().collect();
     v.sort_by(|a, b| match (a.2, b.2) {
         (Some(x), Some(y)) => x.total_cmp(&y),
@@ -1258,19 +1258,19 @@ pub(crate) fn rank_racers(runs: &[(u32, f32, Option<f32>)]) -> Vec<u32> {
 }
 
 /// The id the live order gives this game's own player.
-pub(crate) const ME: u32 = u32::MAX;
+pub const ME: u32 = u32::MAX;
 
 /// The others' runs on the track and the live order, kept from their poses (the order a player sees; the final
 /// order is the server's results).
 #[derive(Default)]
-pub(crate) struct RaceOrder {
-    pub(crate) runs: BTreeMap<u32, Progress>,
+pub struct RaceOrder {
+    pub runs: BTreeMap<u32, Progress>,
     pub(crate) names: Vec<(u32, String)>,
     /// The order now, first to last ([`ME`] for this game's player).
-    pub(crate) order: Vec<u32>,
+    pub order: Vec<u32>,
     /// This game's place now (1-based), and the place it had the moment it crossed the line.
-    pub(crate) me_place: Option<u8>,
-    pub(crate) at_line: Option<u8>,
+    pub me_place: Option<u8>,
+    pub at_line: Option<u8>,
     /// The lap this game's player is on.
     pub(crate) lap: u8,
 }
@@ -1323,7 +1323,7 @@ impl RaceOrder {
 
 /// The results list's heading: a score race's scores come from each game and are held only to a ceiling, and the
 /// heading says so.
-pub(crate) fn results_title(lines: &[ResultLine]) -> &'static str {
+pub fn results_title(lines: &[ResultLine]) -> &'static str {
     if lines.iter().any(|r| matches!(r.value, Some(RaceValue::Score(_)))) {
         "Race results - score not checked"
     } else {

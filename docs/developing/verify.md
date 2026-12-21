@@ -175,4 +175,4 @@ worker runs it in a locked-down process of its own ([verify-worker.md](verify-wo
 - **Keyboard Steering.** The ramp changes what the car gets from the recorded controls; it is not one of the
   `settings=` words (#706), so a run driven with it re-simulates only on a source that sets the same ramp.
 - **The game's trials against the operator's source.** Proven (#734): a time trial the window game records at 30, 60, 120
-  and 200 fps verifies `Identical` on `ob_operator::OperatorSource` (`crates/ob-game/src/tests/trial_parity.rs`).
+  and 200 fps verifies `Identical` on `ob_operator::OperatorSource` (`crates/ob-game-dev/src/tests/trial_parity.rs`).

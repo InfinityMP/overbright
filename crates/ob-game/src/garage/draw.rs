@@ -7,7 +7,7 @@ use crate::*;
 /// True when it drew.
 #[cfg(feature = "dev-harness")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_garage(
+pub fn draw_garage(
     request: Option<GarageRequest>,
     root: &std::path::Path,
     caches: &Caches,
@@ -114,7 +114,7 @@ pub(crate) fn garage_scene_tick(
 /// (`Game::frame_garage`), drawn in place of the tick's view, car place,
 /// wheel drops, part poses, camber, flares and particles; None: the tick's.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_garage(
+pub fn render_garage(
     request: Option<GarageRequest>,
     root: &std::path::Path,
     caches: &Caches,

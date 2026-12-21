@@ -28,27 +28,27 @@ use ob_menus::frontend::online_text as tx;
 
 /// What the Online Main Menu knows about the server it is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct OnlineMainState {
+pub struct OnlineMainState {
     /// The server's address as the player's list shows it.
-    pub(crate) server: String,
+    pub server: String,
     /// The players on the server, once known.
-    pub(crate) players: Option<u16>,
+    pub players: Option<u16>,
     /// The profile brought to this server (Choose profile, #768).
-    pub(crate) profile: String,
+    pub profile: String,
     /// The connection is up. The connection layer clears it; the next tick leaves the screen.
-    pub(crate) connected: bool,
+    pub connected: bool,
     /// Where the server is and the key it proved (the pin of the key check, #768): the shared world's connection
     /// (#771) goes there. `None` in the shots and tests that need no connection.
-    pub(crate) link: Option<ServerLink>,
+    pub link: Option<ServerLink>,
 }
 
 /// A server entered from the Servers screen: its address, the certificate key accepted for it and the player's key
 /// for that server key (#768; `None`: it could not be read or made, the connection then proves a key of its own).
 #[derive(Clone, Debug)]
-pub(crate) struct ServerLink {
-    pub(crate) addr: std::net::SocketAddr,
-    pub(crate) cert: [u8; 32],
-    pub(crate) key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>,
+pub struct ServerLink {
+    pub addr: std::net::SocketAddr,
+    pub cert: [u8; 32],
+    pub key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>,
 }
 
 impl PartialEq for ServerLink {
@@ -64,7 +64,7 @@ impl Eq for ServerLink {}
 impl ServerLink {
     /// The certificate pin a connection checks: the first bytes of the accepted key's SHA-256, as the key check's
     /// (`ob_net::verified::probe`).
-    pub(crate) fn pin(&self) -> [u8; ob_net::FINGERPRINT_LEN] {
+    pub fn pin(&self) -> [u8; ob_net::FINGERPRINT_LEN] {
         let mut p = [0u8; ob_net::FINGERPRINT_LEN];
         p.copy_from_slice(&self.cert[..ob_net::FINGERPRINT_LEN]);
         p
@@ -90,7 +90,7 @@ impl Game {
     }
 
     /// The end of Servers and Choose profile: the Online Main Menu for `server`. HOOK for #766 / #768.
-    pub(crate) fn online_main_enter(&mut self, server: OnlineMainState) -> Mode {
+    pub fn online_main_enter(&mut self, server: OnlineMainState) -> Mode {
         self.fe.online_main = Some(server);
         self.icon_menu(MenuKind::OnlineMain)
     }
@@ -106,14 +106,14 @@ impl Game {
     }
 
     /// The server's name or count changed (the Server Lobby's presence, #772, calls this).
-    pub(crate) fn online_main_note_players(&mut self, players: u16) {
+    pub fn online_main_note_players(&mut self, players: u16) {
         if let Some(s) = self.fe.online_main.as_mut() {
             s.players = Some(players);
         }
     }
 
     /// The connection to the server ended (the connection layer calls this); the tick takes the player out.
-    pub(crate) fn online_main_connection_lost(&mut self) {
+    pub fn online_main_connection_lost(&mut self) {
         if let Some(s) = self.fe.online_main.as_mut() {
             s.connected = false;
         }
@@ -141,7 +141,7 @@ impl Game {
     }
 
     /// The status line: the server with its player count once known.
-    pub(crate) fn online_main_status(&self) -> Option<String> {
+    pub fn online_main_status(&self) -> Option<String> {
         let s = self.fe.online_main.as_ref()?;
         Some(match s.players {
             Some(n) => tx::fill("online_main.status_count", &[("server", &s.server), ("players", &n.to_string())]),

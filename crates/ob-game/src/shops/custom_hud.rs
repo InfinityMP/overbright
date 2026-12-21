@@ -2,7 +2,7 @@ use crate::*;
 
 impl Game {
     /// A Custom Gauges part's HUDINDEX (0x311151F8; 0 for the stock one).
-    pub(crate) fn gauge_hud_index(&self, hash: u32) -> u32 {
+    pub fn gauge_hud_index(&self, hash: u32) -> u32 {
         let car = self.profile.as_ref().map_or("", |p| p.car.as_str());
         self.game_data.parts
             .find(car, 0xA3, Some(hash), None)
@@ -20,7 +20,7 @@ impl Game {
 
     /// A colour slot's fitted part (slots 0xA4..0xA6) and its RED / GREEN /
     /// BLUE (0x4F5100, 0x50F650).
-    pub(crate) fn gauge_colour(&self, slot: u8) -> Option<(u32, [u8; 3])> {
+    pub fn gauge_colour(&self, slot: u8) -> Option<(u32, [u8; 3])> {
         let p = self.profile.as_ref()?;
         let &hash = p.installed.get(&slot)?;
         let part = self.game_data.parts.find(&p.car, slot as usize, Some(hash), None)?;
@@ -31,7 +31,7 @@ impl Game {
     /// UI_ChooseCustomHUD on the backing colour (0xFD7C68D8 → 0x549290(0)):
     /// each step's swatches from its slot's parts (0x5449D0), the picks
     /// starting from the fitted colour parts (0x50F650).
-    pub(crate) fn choose_custom_hud(&self, category: usize, part: usize) -> Mode {
+    pub fn choose_custom_hud(&self, category: usize, part: usize) -> Mode {
         use ob_menus::frontend::custom_hud::{ChooseCustomHud, STEPS, Swatch};
         let car = self.profile.as_ref().map_or(String::new(), |p| p.car.clone());
         let palette = |slot: u8| {
@@ -66,7 +66,7 @@ impl Game {
     }
 
     /// The specialties category's nth part's hash.
-    pub(crate) fn specialties_gauge(&self, category: usize, part: usize) -> u32 {
+    pub fn specialties_gauge(&self, category: usize, part: usize) -> u32 {
         match self.specialties_browser(category, Some(part)) {
             Mode::Menu(Menu::Parts(b)) => b.categories.get(category).and_then(|c| c.parts.get(part)).map_or(0, |p| p.0),
             _ => 0,

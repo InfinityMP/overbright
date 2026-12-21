@@ -17,7 +17,7 @@ impl Game {
     }
 
     /// A race's ending scene is playing (behind the post-race screens).
-    pub(crate) fn ending_scene(&self) -> bool {
+    pub fn ending_scene(&self) -> bool {
         self.sim.scene.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_)))
     }
 
@@ -55,7 +55,7 @@ impl Game {
         out
     }
 
-    pub(crate) fn reset_car_sound_context(&mut self) {
+    pub fn reset_car_sound_context(&mut self) {
         if let Some(a) = self.audio.as_mut() {
             // Decoded GIN assets survive; the native car sound context does not.
             if let Some((entry, h, _)) = a.engine.as_mut() {
@@ -75,7 +75,7 @@ impl Game {
     /// EE bank "CAR" event plays the steady layers from the chain's
     /// per-frame block. level[0] is the mix map's (section 1; under Wine
     /// 18236 idle, 6477 while Rachel speaks: soundcmp).
-    pub(crate) fn engine_sound(&mut self, dt: f32) {
+    pub fn engine_sound(&mut self, dt: f32) {
         use ob_audio::audio::engine;
         self.mix_sounds(dt);
         let perf = self.driven_perf();
@@ -133,7 +133,7 @@ impl Game {
     /// The engine entry's recording loaded into the mixer's two engine voices
     /// when the car's entry changed (`engine_sound`).
     /// `assigned`: a mod pack's recordings for the car (accel, decel), loaded in place of the entry's.
-    pub(crate) fn engine_load(a: &mut Audio, root: &std::path::Path, entry: usize, assigned: Option<(String, Option<String>)>) {
+    pub fn engine_load(a: &mut Audio, root: &std::path::Path, entry: usize, assigned: Option<(String, Option<String>)>) {
         use ob_audio::audio::{engine, gin, hybrid};
         if a.engine.as_ref().is_none_or(|e| e.0 != entry) || a.engine_assigned != assigned {
             a.scripted_pattern = Default::default();
@@ -349,6 +349,6 @@ impl Game {
 /// was never stepped (placed for a scene or the dyno screens) has no
 /// drivetrain yet and idles (under Wine its context's rpm reads 1000 on
 /// the dyno screen: the idle).
-pub(crate) fn sound_rpm(state: &CarState, idle_rpm: f32) -> f32 {
+pub fn sound_rpm(state: &CarState, idle_rpm: f32) -> f32 {
     if state.drivetrain.is_some() { state.shown_rpm() } else { state.rpm().max(idle_rpm) }
 }

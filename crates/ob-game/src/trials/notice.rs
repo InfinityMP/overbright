@@ -12,16 +12,16 @@ use std::path::{Path, PathBuf};
 pub(crate) const NOTICE_VERSION: u32 = 2;
 
 /// What the first dialog and the second say. Plain words, short lines (the dialog shows about six).
-pub(crate) const SENT: &str = "Verified play sends the server your name, a key made on this PC for that server, the runs you submit and, while you drive a trial, its controls as you drive. It sends no e-mail, no account and no game files.";
-pub(crate) const KEPT: &str = "The server keeps your key, name and runs; its operator can also see your address while you connect. Ask the operator to export or delete them, with the fingerprint of your key from the launcher's Online page.";
+pub const SENT: &str = "Verified play sends the server your name, a key made on this PC for that server, the runs you submit and, while you drive a trial, its controls as you drive. It sends no e-mail, no account and no game files.";
+pub const KEPT: &str = "The server keeps your key, name and runs; its operator can also see your address while you connect. Ask the operator to export or delete them, with the fingerprint of your key from the launcher's Online page.";
 
 /// Where the player's yes is kept: a file beside the keys' folder, so the folder holds keys only.
-pub(crate) fn seen_path(keys: &Path) -> PathBuf {
+pub fn seen_path(keys: &Path) -> PathBuf {
     keys.with_file_name(format!("online-notice-{NOTICE_VERSION}"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Notice {
+pub enum Notice {
     /// Not looked at yet this session.
     Unchecked,
     /// The player has agreed (now or earlier): nothing is shown.
@@ -59,12 +59,12 @@ impl Game {
         self.mode = self.notice_first();
     }
 
-    pub(crate) fn notice_first(&self) -> Mode {
+    pub fn notice_first(&self) -> Mode {
         self.notice_page(SENT, "Continue", "Not now", self.notice_second(), self.icon_menu(self.trials_home()))
     }
 
     /// The second dialog (what a server keeps): I agree asks the server, Not now goes back.
-    pub(crate) fn notice_second(&self) -> Mode {
+    pub fn notice_second(&self) -> Mode {
         self.notice_page(KEPT, "I agree", "Not now", self.trials_notice_accept_mode(), self.icon_menu(self.trials_home()))
     }
 

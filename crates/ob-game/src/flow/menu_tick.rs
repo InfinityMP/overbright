@@ -2,7 +2,7 @@ use crate::*;
 
 impl Game {
     /// The screens that move on by themselves.
-    pub(crate) fn menu_tick(&mut self) {
+    pub fn menu_tick(&mut self) {
         let now = self.now();
         let real = self.real_now();
         if self.fe.mc_background

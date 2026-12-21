@@ -205,7 +205,7 @@ impl Link {
 /// Do `c` (an apply or restart): the aim it names (else the run's own), the mod read again for
 /// `Apply` (free roam then goes on from where the car is), the run started
 /// over. The run's aim changes only when it started.
-pub(crate) fn apply(
+pub fn apply(
     game: &mut Game,
     test: &mut super::cli::MapTest,
     c: &link::Command,

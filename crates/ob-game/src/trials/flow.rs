@@ -15,7 +15,7 @@ pub(super) const WAIT_LIST: &str = "Asking the server for its trials...";
 
 impl Game {
     /// The set-up from the environment (the launcher's verified play): nothing at all unless it names a server.
-    pub(crate) fn trials_start(&mut self) {
+    pub fn trials_start(&mut self) {
         self.trials = super::config::Config::from_env().map(Trials::new);
     }
 
@@ -170,7 +170,7 @@ impl Game {
 
     /// The board screen: the rows as place and name, time and how it was checked; the row of the ghost last fetched
     /// selected, else the player's own.
-    pub(crate) fn trial_board_mode(&self) -> Mode {
+    pub fn trial_board_mode(&self) -> Mode {
         let Some(tr) = self.trials.as_ref() else { return self.icon_menu(MenuKind::QrMode) };
         let Some(b) = tr.board.as_ref() else { return self.icon_menu(self.trial_board_back()) };
         let title = self.picked_trial().map_or_else(String::new, |t| self.trial_title(&t));
@@ -213,7 +213,7 @@ impl Game {
     }
 
     /// The Time Trials entry and its screens: true when `action` was one of theirs (or Restart in a trial).
-    pub(crate) fn trials_action(&mut self, action: Action) -> Result<bool> {
+    pub fn trials_action(&mut self, action: Action) -> Result<bool> {
         match action {
             Action::OnlineChallenges => {
                 self.trials_online_entry(Entry::Challenges);
@@ -334,7 +334,7 @@ impl Game {
 
     /// Once per update tick, and nothing at all without a server listed: the server's answers, the run's end, the
     /// verdict.
-    pub(crate) fn trials_after_tick(&mut self) {
+    pub fn trials_after_tick(&mut self) {
         if self.trials.is_none() {
             return;
         }
@@ -583,7 +583,7 @@ impl Game {
 }
 
 /// A board row's cells: the place and name (`(you)` for the player's own), the time and how it was checked.
-pub(crate) fn board_cells(r: &ob_net_proto::verified::BoardRow, me: &[u8; 8]) -> screens::BoardText {
+pub fn board_cells(r: &ob_net_proto::verified::BoardRow, me: &[u8; 8]) -> screens::BoardText {
     let mark = match r.mark {
         Mark::Verified => "verified",
         Mark::Witnessed => "witnessed",

@@ -14,7 +14,7 @@ impl Game {
     /// (performance) the unique 0x502240(n) when the car does not have it
     /// yet (car record +0x2F4 + 4n). The parts are free (0x514280 prices
     /// level 4 at 0).
-    pub(crate) fn unique_reward(&self) -> Vec<UniqueItem> {
+    pub fn unique_reward(&self) -> Vec<UniqueItem> {
         let (Some(t), Some(p)) = (self.challenge_record(), self.profile.as_ref()) else { return Vec::new() };
         let car = p.car.clone();
         let car_type = self.career_car_type();
@@ -112,7 +112,7 @@ impl Game {
     /// 0x1FAB5998 stays). Either way +0x150 is set, and the next tick
     /// (0xC98356BA) commits the car (0x54FD50) and leaves for the game
     /// (0x5404B0).
-    pub(crate) fn unique_part_screen(&self) -> Mode {
+    pub fn unique_part_screen(&self) -> Mode {
         let categories = self
             .unique_reward()
             .into_iter()
@@ -159,7 +159,7 @@ impl Game {
     /// LANGUAGEHASH string or the name. The brand's name is 0x50E960's
     /// (`screens::rim_brand_name`, **verified** at run time): the
     /// career brand table's name ("5ZIGEN") first, else the brand label.
-    pub(crate) fn unique_part_name(&self, slot: u8, hash: u32) -> String {
+    pub fn unique_part_name(&self, slot: u8, hash: u32) -> String {
         let Some(p) = self.profile.as_ref().and_then(|p| self.game_data.parts.find(&p.car, slot as usize, Some(hash), None))
         else {
             return String::new();

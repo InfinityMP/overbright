@@ -95,8 +95,9 @@ shots, saves).
    compile-time facade into a table of function pointers the `game` program fills when it is built with the
    harness), the tests' reach into private fields and `pub(crate)` items (3,121 `pub(crate)` lines outside `dev/`
    and `tests/`; the compiler's list decides which become `pub`), and the inline test modules of 67 shipped files,
-   which stay `ob-game`'s own unit tests (a small second compile). Each of these is its own sub-step: (a) the hook
-   table, gated on its own; (b) `dev/` out; (c) `tests/` out.
+   which stay `ob-game`'s own unit tests (a second compile of `ob-game` with `cfg(test)`). Each of these is its own
+   sub-step: (a) the hook table, gated on its own; (b) `dev/` out; (c) `tests/` out. Done ((b) and (c) as one step);
+   see "Step 3a" and "Step 3b and 3c" below.
 4. **Game-free leaves**, each a small step that can go any time: `trials/net.rs` and `trials/config.rs` (the
    verified-play client's thread and its settings, with `ob-online`), `input/pairs.rs`, `shell/probe.rs`,
    `shell/oom.rs`, `career_glue/uniques.rs`, `sim/effects/` (the parts that do not name `Game`).
@@ -269,3 +270,80 @@ of the files under `tests/` and in two shipped files' inline tests (`hud/tests.r
 the harness (`state_hash`, `ticks`, the flows' drivers, the crate root's `dev::…::*` imports). The tests are
 `ob-game`'s own test target, which cannot reach a crate above `ob-game`, so `dev/` cannot leave before the tests that
 use it: the harness and those tests move in one step (the two inline test modules move into the tests).
+
+## Step 3b and 3c: the harness and the tests out
+
+What moved, unchanged apart from paths and visibility:
+
+- `crates/ob-game/src/dev/` → `crates/ob-game-dev/src/dev/` (30,600 lines) and `crates/ob-game/src/tests/` →
+  `crates/ob-game-dev/src/tests/` (37,000 lines), with the inline tests of `hud/tests.rs` (now `tests/hud_tick.rs`)
+  and `flow/live_apply.rs` (now `tests/live_apply.rs`). `ob-game` is 59,900 lines.
+- The crate root (`crates/ob-game-dev/src/lib.rs`) reads the game as the moved files did inside it:
+  `pub(crate) use ob_game::*` and the game's root modules by name (so a `crate::menus::…` path is the game's
+  `menus`, and a module of the harness with the same name brought by a glob does not shadow it), the game root's
+  own imports the files read through `use crate::*` (only those they use; each on `reexports-allow.txt`), and the
+  harness's globs that were at the game's root (`dev::selftest::*`, `dev::flow::*` …).
+- The 7 `impl Game` blocks of the harness (`dev/hooks.rs`, `misc.rs`, `mouse_shots.rs`, `selftest/session.rs`,
+  `teleport.rs`, `ticks.rs` (two)) are extension traits (`GameAudioCaptureExt`, `GameMiscExt`, `GameMouseExt`,
+  `GameSessionExt`, `GameTeleportExt`, `GameTicksExt`) implemented for `Game`, in scope through the crate root, so
+  every call `game.advance_for(…)` reads as before.
+- Visibility: about 1,400 items, fields, methods and modules of `ob-game` went from `pub(crate)` (or private) to
+  `pub`, each one an error of the compiler's in a build of the harness and the tests (privacy, an inaccessible
+  name, a glob that exported nothing); the root's module declarations and its globs are `pub`. A glob whose items
+  the harness does not name stays `pub(crate)` (the compiler warns on a `pub` glob that exports nothing).
+- The unit tests' isolation (`tests/test_isolation.rs`) stays in the game, as `crates/ob-game/src/test_isolation.rs`
+  (`Game::new` enters it and `ob-game`'s own inline tests use it); its own tests, which read the game's test files,
+  moved to `crates/ob-game-dev/src/tests/test_isolation.rs`. The shot rain clock (`SHOT_RAIN_CLOCK`, put back by
+  the isolation) moved from `dev/hooks.rs` to `dev_hooks.rs`; the online tests' slot count (`ONLINE_SLOTS_HERE`)
+  from `tests/online_e2e.rs` to `test_isolation.rs`.
+- The test paths in the game's code (the tests' clipboard, ports, room events, the waits' capture, the FE sounds'
+  record, `Game::new`'s sandbox and patient waits, the tests' helpers `map_test_tests`, `EffectsOrder::BEFORE_FIXES`,
+  `TEST_BUILD_DELAY_MS`) were `cfg(test)` and are `cfg(any(test, feature = "test-hooks"))`: `ob-game-dev`'s
+  dev-dependency turns ob-game's new `test-hooks` feature on (with `ob-online`'s), as step 1 did for the online
+  client. Since one `cargo test` turns a dev-dependency's feature on for every crate it builds, also for a `game`
+  program built beside the tests, the paths that would change what such a program does (the sandbox and patience in
+  `Game::new`, the clipboard, the FE sounds' record) run only when `dev_hooks::unit_tests()` is true: in
+  `ob-game`'s own test build, and in a test binary that says so at its start (`ob-game-dev`'s tests, from the ELF's
+  init array, with `RADV_DEBUG=nodcc` and the hook table: `test_isolation::unit_tests_start`).
+- `ob-game-dev` is a default member of the workspace and is empty without its `dev-harness` feature
+  (`#![cfg(feature = "dev-harness")]`), so a plain build turns nothing on in `ob-game` and the shipped game has none
+  of it; the game package's `dev-harness` turns it on (`dep:ob-game-dev`, `ob-game-dev/dev-harness`) and
+  `src/bin/game.rs` installs `ob_game_dev::dev::hooks::table()`. Its `mimalloc` feature follows the game's (the bench
+  and the soak report the allocator's statistics).
+- The checks: `crate-layers.txt` (package order, no egui), `original-readers.txt`, `test_cache.py` (exempt like the
+  game), the scoped test run's `ob-game-dev/dev-harness`, `crate_tests.sh`, the determinism lint's roots and
+  packages, the traffic harness's test binary (`deps/ob_game_dev-*`), the shot list's fallback parse, layering rule 3
+  (also `ob_game_dev` outside the feature), the paths in the scripts, docs and allow lists.
+
+The game's tests are `cargo test -p ob-game-dev --features dev-harness`; the shipped files' own inline tests (65
+files) stay `cargo test -p ob-game --features dev-harness`.
+`ob-game`'s own test build installs no hook table: the one hook its tests drive through, `replay_controls` (the
+recorded runs of `enh/sim_stream.rs`), reads `DevState::replay_controls` itself there, as the harness's hook does;
+the command line's harness flags are parsed in `ob-game-dev`'s `tests::command`.
+
+Build times (same commands as above: `loop` the `game` binary; `test` the test build of every game test, before
+`cargo test --profile gate --features dev-harness --no-run -p ob-game --lib`, after `-p ob-game -p ob-game-dev --lib`
+with both crates' `dev-harness`), seconds, median of 3, on master 7588cb340 (before) and the branch (after). The
+machine was busy with other units' builds (1-minute load 12-30 before, with one run at 213, and 20-41 after), so single
+runs spread widely:
+
+| file changed | loop before | loop after | test before | test after |
+|---|---:|---:|---:|---:|
+| `state.rs` (`Game`, ob-game) | 19.3 | 23.9 | 18.9 | 32.9 |
+| `dev/headless.rs` (harness) | 23.7 | 25.4 | 50.5 | 28.6 |
+| `tests/traffic.rs` (tests) | 19.3 | 0.3 | 38.0 | 11.4 |
+
+- An edit in a test no longer rebuilds the game: the `game` binary is not rebuilt at all (0.3 s), and the test build
+  compiles only `ob-game-dev`'s tests (11 s instead of 38).
+- An edit in the harness rebuilds `ob-game-dev` (twice: the library for the `game` binary and its test build) and
+  not the game.
+- An edit in `ob-game` costs more in the test build than before: `ob-game` is built once as a library, then its own
+  inline tests (`cfg(test)`, the whole crate again) and `ob-game-dev` (library and tests) on top. The inline tests of
+  the shipped files are the remaining second compile of the game; moving them to `ob-game-dev` too (step 4 below)
+  makes `ob-game` a single compile.
+
+The gate's test step (`scripts/checks/gate.sh`, scope all, local slot): 719 s for 5,560 tests in 197 binaries, against
+681 s (5,559 tests, 195 binaries) and 831 s for the last two gates on master's base before it; the step mostly waits on
+running the tests, not on building them, so the split does not show in it yet. One test more: `tests::command`
+(the harness flags' half of `shell::command`'s parse test); two binaries more: `ob-game-dev`'s library tests and its
+doc tests.

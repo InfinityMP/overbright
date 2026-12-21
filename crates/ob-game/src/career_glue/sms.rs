@@ -4,7 +4,7 @@ impl Game {
     /// Game state 0xD (0x606740 → 0x4976B0): with exactly one message
     /// unread (0x514D30(0)) UI_EngageMessageDialog on it (0x514CF0), else
     /// UI_SMS_Mailbox on the Inbox (0x7F4434 = 1).
-    pub(crate) fn sms_open(&mut self) -> Option<Mode> {
+    pub fn sms_open(&mut self) -> Option<Mode> {
         use ob_menus::frontend::sms::{Mailbox, Viewer};
         let now = self.now();
         let p = self.profile.as_mut()?;
@@ -38,7 +38,7 @@ impl Game {
     }
 
     /// 0x525A00: whether Rachel may speak (no audio: always).
-    pub(crate) fn speech_free(&self) -> bool {
+    pub fn speech_free(&self) -> bool {
         self.audio.as_ref().is_none_or(|a| a.streams.speech_free(&a.mixer))
     }
 
@@ -53,7 +53,7 @@ impl Game {
     /// and goes back to the game (0x5F4250(1)). The clone writes the save
     /// here so the read state keeps (the game keeps it in the career block
     /// its save points write, 0x5014F0).
-    pub(crate) fn sms_close(&mut self) {
+    pub fn sms_close(&mut self) {
         // Flow event 2 in state 0xD (0x6069C4 → 0x497730): the script
         // notes the screens closed.
         self.career_world.dday.on_sms_closed();

@@ -90,7 +90,7 @@ impl Game {
     /// key or d-pad ramps the digital steer in and out on the fixed tick
     /// (`ob_sim::pad::ramp`). A stick or a wheel steering, the original
     /// level or no drive: the value stays as the driving input made it.
-    pub(crate) fn kb_steer_controls(&mut self, controls: Controls, dt: f32) -> Controls {
+    pub fn kb_steer_controls(&mut self, controls: Controls, dt: f32) -> Controls {
         let times = self.settings.enh.pad.kb_steer_times();
         let held = self.feed_held().unwrap_or_else(|| self.held_actions());
         let Some(d) = self.sim.drive.as_mut() else { return controls };

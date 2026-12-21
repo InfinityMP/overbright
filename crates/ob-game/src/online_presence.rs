@@ -58,10 +58,10 @@ fn activity_of(n: u8) -> Option<Activity> {
 }
 
 /// A remote player as shown this frame.
-pub(crate) struct RemoteCar {
-    pub(crate) name: String,
+pub struct RemoteCar {
+    pub name: String,
     /// The tag under the name: what the player is doing (#785), none while driving free roam or the room's race.
-    pub(crate) tag: Option<&'static str>,
+    pub tag: Option<&'static str>,
     /// In a shop, the garage, a car lot or a scene: only the name and tag are shown, no car, light, sound or dot.
     pub(crate) hidden: bool,
     pub(crate) car: Option<String>,
@@ -71,7 +71,7 @@ pub(crate) struct RemoteCar {
     /// [`RemoteCars::resolve_looks`].
     pub(crate) fit: Option<Arc<Fit>>,
     /// The model this car wants (the car type's name, and with a look a hash of the fit): see [`Fit::key`].
-    pub(crate) want: Option<String>,
+    pub want: Option<String>,
     /// The model drawn now: the wanted one once it is loaded, until then the one drawn before (a car does not
     /// vanish while its new look loads).
     pub(crate) drawn_with: Option<String>,
@@ -84,14 +84,14 @@ pub(crate) struct RemoteCar {
 
 /// The game's view of the remote players: empty and inert unless a feed is attached.
 #[derive(Default)]
-pub(crate) struct RemoteCars {
+pub struct RemoteCars {
     players: RemotePlayers,
     /// This frame's shown players by id (none during the local player's own career race).
-    pub(crate) cars: BTreeMap<u32, RemoteCar>,
+    pub cars: BTreeMap<u32, RemoteCar>,
     /// Car models by key (the type's name, or with a look the name and a hash of its fit, [`Fit::key`]), loaded on a
     /// worker thread one at a time; a failed load stays `None`. Models no car wants any more are dropped past
     /// [`MODELS_KEPT`].
-    pub(crate) models: HashMap<String, Option<Arc<Car>>>,
+    pub models: HashMap<String, Option<Arc<Car>>>,
     loading: Option<(String, std::thread::JoinHandle<Result<Car>>)>,
     /// The model each player was last drawn with, kept while it stays loaded.
     shown: HashMap<u32, String>,
@@ -108,7 +108,7 @@ pub(crate) struct RemoteCars {
 
 impl RemoteCars {
     /// Whether any feed or player exists.
-    pub(crate) fn active(&self) -> bool {
+    pub fn active(&self) -> bool {
         self.players.active() || self.has_bot()
     }
 
@@ -189,7 +189,7 @@ impl RemoteCars {
 
     /// Decides which loaded model each car is drawn with and drops the models nobody wants (called every frame, after
     /// the loads).
-    pub(crate) fn settle(&mut self) {
+    pub fn settle(&mut self) {
         let loaded = |m: &HashMap<String, Option<Arc<Car>>>, k: &str| m.get(k).is_some_and(Option::is_some);
         self.shown.retain(|id, k| self.cars.contains_key(id) && loaded(&self.models, k));
         for (id, c) in self.cars.iter_mut() {
@@ -213,7 +213,7 @@ impl RemoteCars {
 
     /// Loads every model the players name, on this thread (the dev shots, which draw one frame).
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn load_models_now(&mut self, root: &std::path::Path, db: &ob_formats::formats::part_data::PartDb, packages: &[ob_assets::performance::Package]) {
+    pub fn load_models_now(&mut self, root: &std::path::Path, db: &ob_formats::formats::part_data::PartDb, packages: &[ob_assets::performance::Package]) {
         self.resolve_looks(db);
         let wanted: Vec<(String, String, Option<Arc<Fit>>)> =
             self.cars.values().filter_map(|p| Some((p.want.clone()?, p.car.clone()?, p.fit.clone()))).collect();
@@ -265,7 +265,7 @@ impl RemoteCars {
     }
 
     /// The cars to draw: each shown remote player with a loaded model, not in a shop or scene.
-    pub(crate) fn drawn(&self) -> impl Iterator<Item = (u32, &Arc<Car>, &RemoteCar)> + '_ {
+    pub fn drawn(&self) -> impl Iterator<Item = (u32, &Arc<Car>, &RemoteCar)> + '_ {
         self.cars.iter().filter(|(_, p)| !p.hidden).filter_map(|(id, p)| {
             let model = self.models.get(p.drawn_with.as_ref()?)?.as_ref()?;
             Some((*id, model, p))
@@ -274,7 +274,7 @@ impl RemoteCars {
 
     /// The players with a name label: each drawn car, and each player in a shop or scene (its name and tag where it
     /// went in).
-    pub(crate) fn labelled(&self) -> impl Iterator<Item = &RemoteCar> + '_ {
+    pub fn labelled(&self) -> impl Iterator<Item = &RemoteCar> + '_ {
         let drawn: Vec<u32> = self.drawn().map(|d| d.0).collect();
         self.cars.iter().filter(move |(id, p)| p.hidden || drawn.contains(id)).map(|(_, p)| p)
     }
@@ -293,7 +293,7 @@ impl RemoteCars {
 
     /// The nearest remote cars for the minimap: (position, heading, name), at most [`MAP_DOTS_MAX`], by distance to
     /// `from`. Any remote with a drawn state counts, whether its model has loaded or not.
-    pub(crate) fn map_dots(&self, from: Vec3) -> Vec<(Vec2, f32, &str)> {
+    pub fn map_dots(&self, from: Vec3) -> Vec<(Vec2, f32, &str)> {
         let mut v: Vec<(f32, Vec2, f32, &str)> = self
             .cars
             .values()
@@ -348,7 +348,7 @@ fn remote_car(d: &DrawnPlayer) -> RemoteCar {
 impl Game {
     /// Once per drawn frame, when a feed is attached: its values in, the cars' drawn states, remote models loaded.
     /// Reads the game; writes only `self.online`.
-    pub(crate) fn online_frame(&mut self) {
+    pub fn online_frame(&mut self) {
         if !self.online.active() {
             return;
         }
@@ -367,7 +367,7 @@ impl Game {
     /// The name labels over the remote cars (canvas quads), for the frame's camera. The canvas is the centred 4:3
     /// one; a car beside it on a wide (or tall) screen gets a label placed by the HUD's side anchor, so it is neither
     /// offset nor clipped at any resolution, aspect ratio or HUD layout.
-    pub(crate) fn online_labels(&self, cam: &Camera, size: (u32, u32), out: &mut Vec<Quad>) {
+    pub fn online_labels(&self, cam: &Camera, size: (u32, u32), out: &mut Vec<Quad>) {
         if !self.online.active() || !matches!(self.mode, Mode::Explore | Mode::Race(_)) || size.0 == 0 || size.1 == 0 {
             return;
         }
@@ -421,7 +421,7 @@ fn label_text(assets: &Assets, font: &ob_formats::formats::fe_font_data::Font, f
 }
 
 /// One remote car's engine for the game's own AI-racer sound chain (`audio::world`, `audio::mix`).
-pub(crate) struct RemoteVoice {
+pub struct RemoteVoice {
     pub(crate) fields: ob_audio::audio::mixmap::CarFields,
     pub(crate) input: ob_audio::audio::traffic::AiInput,
 }
@@ -431,7 +431,7 @@ impl Game {
     /// through the native AI engine (`audio::others`) and the mix map's AI copies, so its level follows the
     /// distance, the azimuth and the game's own sound options like every other car's. At most [`AUDIBLE_MAX`],
     /// stable slots.
-    pub(crate) fn remote_voices(&self) -> Vec<RemoteVoice> {
+    pub fn remote_voices(&self) -> Vec<RemoteVoice> {
         if !self.online.active() || !matches!(self.mode, Mode::Explore) {
             return Vec::new();
         }
@@ -541,7 +541,7 @@ impl Bot {
 #[cfg(feature = "dev-harness")]
 impl RemoteCars {
     /// `n` synthetic players driving circles round the local car, fed through a channel (no network).
-    pub(crate) fn start_bot(&mut self, n: usize, models: Vec<String>) {
+    pub fn start_bot(&mut self, n: usize, models: Vec<String>) {
         let (tx, rx) = ob_presence::feed();
         self.players.attach(rx);
         self.bot = Some(Bot { tx, n, models, last: f64::NEG_INFINITY, joined: false });
@@ -570,7 +570,7 @@ impl RemoteCars {
     /// The dev shot: bots driving along the player's heading beside and ahead of it (`origin`, unit `fwd` and
     /// `side`), bot `i` doing `doing[i]` (free roam where not given), fed `seconds` of a 20 Hz stream on a manual
     /// clock, then stepped once (no real time in it, so the picture repeats).
-    pub(crate) fn shot_feed(&mut self, cars: &[String], looks: &[Option<ob_presence::Look>], doing: &[Activity], origin: Vec3, fwd: Vec3, side: Vec3, seconds: f64) {
+    pub fn shot_feed(&mut self, cars: &[String], looks: &[Option<ob_presence::Look>], doing: &[Activity], origin: Vec3, fwd: Vec3, side: Vec3, seconds: f64) {
         let (tx, rx) = ob_presence::feed();
         self.players.attach(rx);
         for (i, car) in cars.iter().enumerate() {

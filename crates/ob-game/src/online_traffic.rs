@@ -27,7 +27,7 @@ pub(crate) fn car_in(c: &SharedCar) -> SharedCarState {
     }
 }
 
-pub(crate) fn car_out(c: &SharedCarState) -> SharedCar {
+pub fn car_out(c: &SharedCarState) -> SharedCar {
     let flags = if c.hit { car_flags::HIT } else { 0 }
         | if c.brake { car_flags::BRAKE } else { 0 }
         | if c.headlights { car_flags::HEADLIGHTS } else { 0 };

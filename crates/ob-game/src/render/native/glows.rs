@@ -90,7 +90,7 @@ pub(crate) fn tube_view(camera: &ob_render::render::Camera, aspect: f32) -> ob_a
 /// (`view_leaves_out_player`), so its neon tubes are not drawn either (the
 /// car list 0x8A30F0 the tubes walk lacks it).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn glow_quads(
+pub fn glow_quads(
     d: &Drive,
     v: &DriveView,
     camera: &Camera,

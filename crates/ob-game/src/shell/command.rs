@@ -5,7 +5,7 @@
 /// What the command line asks for (the first argument; `--no-boot` may
 /// stand anywhere).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Command {
+pub enum Command {
     /// `--version`: the version line.
     Version,
     /// `--help` / `-h`: the usage, exit code 0 (in every build, so asking
@@ -72,7 +72,7 @@ impl Command {
     /// The command line (without the program name), in the order the start
     /// tested it: `--version`, `--help` and `--probe` first, then any flag this
     /// build does not know, then the first argument.
-    pub(crate) fn parse(args: &[String]) -> Command {
+    pub fn parse(args: &[String]) -> Command {
         let first = args.first().map(String::as_str);
         let arg = |i: usize| args.get(i).cloned();
         match first {
@@ -123,7 +123,7 @@ impl Command {
     /// state must repeat (the bench and the photo check left out), which
     /// build the garage's part changes in the frame.
     #[cfg(feature = "dev-harness")]
-    pub(crate) fn headless(&self, deterministic: bool) -> bool {
+    pub fn headless(&self, deterministic: bool) -> bool {
         match self {
             Command::Shot(_)
             | Command::Selftest
@@ -171,14 +171,8 @@ mod tests {
         assert_eq!(parse(&["--check-game"]), Command::CheckGame(None));
         assert_eq!(parse(&["--verify-cache", "a", "b"]), Command::VerifyCache(vec!["a".into(), "b".into()]));
         assert_eq!(parse(&["--crash-test"]), Command::CrashTest);
-        #[cfg(feature = "dev-harness")]
-        {
-            assert_eq!(parse(&["--bench", "race"]), Command::Bench(Some("race".into()), None));
-            assert!(parse(&["--shot", "main", "o.png"]).headless(true));
-            assert!(!parse(&["--bench"]).headless(true) && parse(&["--bench"]).headless(false));
-            assert!(!parse(&["--no-boot"]).headless(false));
-        }
-        #[cfg(not(feature = "dev-harness"))]
+        // This crate's own tests have no harness table: its flags are unknown here (the harness's
+        // `tests::command` parses them).
         assert_eq!(parse(&["--shot", "main"]), Command::Unknown("--shot".into()));
     }
 }

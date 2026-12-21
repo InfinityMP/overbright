@@ -3,7 +3,7 @@ use crate::*;
 impl Game {
     /// The rim brands for the car (0x546530): SUVs (car type +0x88A) have
     /// their own.
-    pub(crate) fn rim_brands(&self) -> &'static [(u32, u32, u32)] {
+    pub fn rim_brands(&self) -> &'static [(u32, u32, u32)] {
         if self.career_car_type().is_some_and(|c| c.suv) { &screens::SUV_RIM_BRANDS } else { &screens::RIM_BRANDS }
     }
 
@@ -30,7 +30,7 @@ impl Game {
     /// brand, seeded with the fitted rim's brand (slot 0x1D, attribute
     /// 0xEBB03E66) when it has none (Wine, the finished-career save's O.Z. rims: the
     /// strip opened on O.Z.); the first entry without one.
-    pub(crate) fn fitted_rim_brand(&self) -> usize {
+    pub fn fitted_rim_brand(&self) -> usize {
         let Some(p) = self.profile.as_ref() else { return 0 };
         let Some(h) = self.effective(0x1D) else { return 0 };
         let Some(part) = self.game_data.parts.find(&p.car, 0x1D, Some(h), None) else { return 0 };
@@ -38,7 +38,7 @@ impl Game {
         self.rim_brands().iter().position(|b| b.0 == brand).unwrap_or(0)
     }
 
-    pub(crate) fn rim_brand_menu(&self, selected: usize) -> Mode {
+    pub fn rim_brand_menu(&self, selected: usize) -> Mode {
         let options = self
             .rim_brands()
             .iter()
@@ -61,7 +61,7 @@ impl Game {
     /// into styles on the strip (icon 0x0294D2A3, label the name's hash),
     /// each style's sizes down the column; it opens on the fitted rim's
     /// style when it is the brand's.
-    pub(crate) fn rims_browser(&self, brand: usize, style: Option<usize>, part: Option<usize>) -> Mode {
+    pub fn rims_browser(&self, brand: usize, style: Option<usize>, part: Option<usize>) -> Mode {
         let (hash, _, _) = self.rim_brands()[brand];
         self.styles_browser("UI_Rims_Browser", hash, Some(brand as u8), style, part)
     }
@@ -74,7 +74,7 @@ impl Game {
     /// — styles by name on OPTION_MASTER (icon 0x0294D2A3), each style's
     /// sizes down MINI_MASTER, opening on the fitted rim's style when it is a
     /// spinner. Back returns to UI_ICEMAIN (0x520A90, 0x838998 = 0).
-    pub(crate) fn spinner_browser(&self, style: Option<usize>, part: Option<usize>) -> Mode {
+    pub fn spinner_browser(&self, style: Option<usize>, part: Option<usize>) -> Mode {
         self.styles_browser("UI_ChooseSpinner", ob_formats::formats::hash::bin_hash("SPINNER"), None, style, part)
     }
 

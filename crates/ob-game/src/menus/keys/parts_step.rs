@@ -253,7 +253,7 @@ impl Game {
     ///   0x56787C / 0x567884 over kind − 0x0E, 0..0x0C).
     ///
     /// Otherwise the revert question: 0xA645A29E (trunk), 0x660BDF52 (kits).
-    pub(crate) fn carbon_question(&self, slot: u8) -> u32 {
+    pub fn carbon_question(&self, slot: u8) -> u32 {
         const NONE: u32 = 0xC8D3_13AC;
         let fitted = self.profile.as_ref().and_then(|p| p.installed.get(&slot).copied()).unwrap_or(NONE);
         let unowned = self.profile.as_ref().is_some_and(|p| !p.scratch && !p.owned.contains(&(slot, fitted)));
@@ -287,7 +287,7 @@ impl Game {
     /// 0x34DC1BEC; the browser plays MENUFADEOUT (0x537C10, 0x79BE40) and
     /// the list opens under it (0x55EDE0); OK ends in UNDIM (0x5674D8 with
     /// the list open, 0x79031C). None without such a vinyl.
-    pub(crate) fn carbon_hood_warning(&self) -> Option<u32> {
+    pub fn carbon_hood_warning(&self) -> Option<u32> {
         let part = |s: u8| self.fitted(s).and_then(|h| self.car_part(s, h));
         let hood_vinyl = (0x40..0x44).filter_map(part).any(|p| p.kind & 0x1F == 0x14);
         if !hood_vinyl {

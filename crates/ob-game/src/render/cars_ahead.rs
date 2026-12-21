@@ -17,7 +17,7 @@ use crate::*;
 /// Texture Filtering row and the anisotropy) and the texture packs'
 /// generation.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct BuildKey {
+pub struct BuildKey {
     device: u64,
     format: wgpu::TextureFormat,
     filter: wgpu::FilterMode,
@@ -64,14 +64,14 @@ pub(crate) fn build(
 }
 
 /// Off (true) for a test comparing against the work done in place.
-#[cfg(test)]
-pub(crate) fn set_with_loads_off(off: bool) {
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn set_with_loads_off(off: bool) {
     OFF.store(off, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The renderers built ahead and the worker building them.
 #[derive(Default)]
-pub(crate) struct CarsAhead {
+pub struct CarsAhead {
     /// The worker's batch, when one runs.
     job: Option<std::thread::JoinHandle<Built>>,
     /// The cars asked for (built, being built, or taken), by id key, with
@@ -80,13 +80,13 @@ pub(crate) struct CarsAhead {
     /// Built and not yet taken.
     ready: std::collections::HashMap<u64, (BuildKey, CarRenderer)>,
     /// How many a frame took (a measuring aid; the tests read it).
-    pub(crate) taken: u64,
+    pub taken: u64,
 }
 
 impl CarsAhead {
     /// Whether a renderer built ahead waits for the car `id`.
-    #[cfg(test)]
-    pub(crate) fn has_ready(&self, id: u64) -> bool {
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn has_ready(&self, id: u64) -> bool {
         self.ready.contains_key(&id)
     }
 
@@ -130,8 +130,8 @@ impl CarsAhead {
     }
 
     /// How many are built and waiting (for the tests).
-    #[cfg(test)]
-    pub(crate) fn ready_count(&self) -> usize {
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn ready_count(&self) -> usize {
         self.ready.len()
     }
 }

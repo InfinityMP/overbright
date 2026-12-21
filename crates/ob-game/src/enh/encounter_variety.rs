@@ -23,14 +23,14 @@ impl Game {
     /// random numbers (the game's are not touched), avoiding the car
     /// types out now. Loaded on a thread; swapped in only while that slot
     /// is still parked and no outrun runs.
-    pub(crate) fn outrun_variety_frame(&mut self, e: &mut Encounters, d: &Drive, ai: &AiData) {
+    pub fn outrun_variety_frame(&mut self, e: &mut Encounters, d: &Drive, ai: &AiData) {
         if ob_settings::qol::outrun_variety() {
             self.outrun_variety_racers(e, d, ai);
         }
     }
 
     /// [`Game::outrun_variety_frame`] with the row on, on the game's own free-roam state.
-    pub(crate) fn outrun_variety_step(&mut self) {
+    pub fn outrun_variety_step(&mut self) {
         if self.sim.encounters.is_none() || self.sim.drive.is_none() || self.sim.ai.is_none() {
             return;
         }

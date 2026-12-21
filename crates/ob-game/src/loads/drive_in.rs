@@ -91,7 +91,7 @@ impl Game {
 
     /// The drive is over (its car changed, a new career, …): its world and
     /// renderer stay at hand for the next load of the region.
-    pub(crate) fn drop_drive(&mut self) {
+    pub fn drop_drive(&mut self) {
         self.reset_car_sound_context();
         // A race over with the drive: its rivals' cars kept to race again go.
         self.loads.raced_cars.clear();
@@ -116,7 +116,7 @@ impl Game {
         }
     }
 
-    pub(crate) fn loading_quads(&self, now: f32) -> Vec<Quad> {
+    pub fn loading_quads(&self, now: f32) -> Vec<Quad> {
         self.loads.loading.map(|l| l.quads(&self.game_data.assets, now)).unwrap_or_default()
     }
 

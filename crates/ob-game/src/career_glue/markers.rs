@@ -2,7 +2,7 @@ use crate::*;
 
 impl Game {
     /// The offered photo shoots and where they wait.
-    pub(crate) fn shoots(&self) -> Vec<(u32, career::Trigger)> {
+    pub fn shoots(&self) -> Vec<(u32, career::Trigger)> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         let mut spots = self.sim.spots.borrow_mut();
         p.offered
@@ -16,7 +16,7 @@ impl Game {
 
     /// Each open event's marker trigger (event +0x28), found again when the
     /// open events change.
-    pub(crate) fn refresh_event_triggers(&mut self) {
+    pub fn refresh_event_triggers(&mut self) {
         let open = self.profile.as_ref().map_or_else(Vec::new, |p| p.open.clone());
         if self.career_world.event_starts.as_ref().is_none_or(|(o, _)| *o != open) {
             let starts = self
@@ -32,7 +32,7 @@ impl Game {
     /// The open shops in the career and where they stand (0x533320): for
     /// each kind 13–15 route trigger, the first shop naming it (+0x3C),
     /// when open (0x513110).
-    pub(crate) fn open_shops(&self) -> Vec<(usize, career::Trigger)> {
+    pub fn open_shops(&self) -> Vec<(usize, career::Trigger)> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         self.sim.route_triggers
             .iter()
@@ -63,7 +63,7 @@ impl Game {
 
     /// Whether a marker can be engaged (0x527900): an event still open
     /// (0x5007E0), a shop open (0x513110), a milestone on offer (0x501150).
-    pub(crate) fn marker_open(&self, m: MarkerTarget) -> bool {
+    pub fn marker_open(&self, m: MarkerTarget) -> bool {
         let Some(p) = self.profile.as_ref() else { return false };
         match m {
             MarkerTarget::Event(e) => p.open.contains(&self.game_data.career.events[e].unlock),
@@ -156,7 +156,7 @@ impl Game {
     /// 5), a shop's by 0x4ABFE0 (+0x50: garage 0xC, graphics 0xF, body
     /// 0xD, performance 0xE, car lot 0xB, specialties 0x10, other 1), a
     /// photo shoot 0x11.
-    pub(crate) fn prompt_kind(&self, m: MarkerTarget) -> u8 {
+    pub fn prompt_kind(&self, m: MarkerTarget) -> u8 {
         match m {
             MarkerTarget::Event(e) => {
                 let e = &self.game_data.career.events[e];
@@ -203,7 +203,7 @@ impl Game {
     /// The showcase switches them off and on (0x501290, `markers_off`):
     /// its leave turns the update back on, and back in free roam this
     /// places them again.
-    pub(crate) fn marker_effects(&mut self) {
+    pub fn marker_effects(&mut self) {
         let mut wanted: [Option<(Vec3, f32)>; 12] = [None; 12];
         if let (Some(p), Some(d), false) = (self.profile.as_ref(), self.sim.drive.as_ref(), self.race_flow.quick_free_run) {
             let player = d.state.position.truncate();
@@ -291,7 +291,7 @@ impl Game {
     /// UI_EngageShopDialog for a shop, UI_EngageEventDialog for a photo
     /// shoot (not in the clone: it takes the shot, 0x533690, and shows the
     /// cover's title).
-    pub(crate) fn engage(&mut self) -> bool {
+    pub fn engage(&mut self) -> bool {
         let Some(m) = self.career_world.marker.filter(|&m| self.career_world.marker_trigger.is_some() && self.marker_open(m)) else {
             return false;
         };
@@ -354,7 +354,7 @@ impl Game {
 
     /// The milestone dialog's Continue (0x498F00 on 0xB8A7C6CE → 0x5010E0,
     /// 0x498E70): the photo shoot of milestone `h`.
-    pub(crate) fn shoot_accept(&mut self, h: u32) {
+    pub fn shoot_accept(&mut self, h: u32) {
         let rating = self.visual_rating();
         // The milestone's engage (0x498E70 / the showcase 0x4CE770):
         // the reward (0x541940 → 0x541220: cash, then the cover at

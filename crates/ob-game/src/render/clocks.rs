@@ -39,35 +39,35 @@ use crate::*;
 
 /// The draw's clocks as one tick leaves them (s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct TickClocks {
+pub struct TickClocks {
     /// The shaders' clock: [`Game::seconds`] (the package clock over 1000,
     /// or the harness's pinned clock), as f64 (exact).
-    pub(crate) seconds: f64,
+    pub seconds: f64,
     /// The world time stepped (`Pacing::world_time`).
-    pub(crate) world_time: f64,
+    pub world_time: f64,
     /// The drive's world clock (0x7FB718, `Drive::clock`); None without a
     /// drive.
-    pub(crate) world: Option<f64>,
+    pub world: Option<f64>,
 }
 
 /// One drawn frame's clocks: the only time the draw reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DrawClocks {
+pub struct DrawClocks {
     /// The shaders' clock (s): the neon's pulse (0x6227DE), the car lights,
     /// the world's and the cars' animated textures, the garage's scene.
-    pub(crate) seconds: f32,
+    pub seconds: f32,
     /// The world's time at the drawn poses (s; the motion blur's
     /// shutter and FSR 2's blur).
-    pub(crate) blur: f64,
+    pub blur: f64,
     /// The world clock as drawn (s): the water's surface, the wet roads'
     /// ripples, the Next-Gen atmosphere. None without a drive.
-    pub(crate) world: Option<f32>,
+    pub world: Option<f32>,
 }
 
 impl DrawClocks {
     /// A still's clocks (a shot: the shaders' clock at `seconds`, the
     /// blur's time `blur`, the world clock as the drive stands).
-    pub(crate) fn still(seconds: f32, blur: f64, world: Option<f32>) -> DrawClocks {
+    pub fn still(seconds: f32, blur: f64, world: Option<f32>) -> DrawClocks {
         DrawClocks { seconds, blur, world }
     }
 
@@ -108,7 +108,7 @@ impl Game {
     /// tick draws ([`ob_core::game_clock::fe_lead_ms`] at the next tick's
     /// rate; a pure read): `Game::now` at α = 0 (a steady 60 Hz display),
     /// the harness's pinned clock as it is.
-    pub(crate) fn fe_draw_ms(&self, alpha: f32) -> f32 {
+    pub fn fe_draw_ms(&self, alpha: f32) -> f32 {
         let now = self.now();
         if self.pacing.clock.is_some() {
             return now;
@@ -125,7 +125,7 @@ impl Game {
     /// (it is the frame's own time already), no S_{n−1} yet (the first
     /// tick) → S_n; under smooth slow motion the tick clock's α, not the
     /// replay's (the clocks run at the ticks' pace).
-    pub(crate) fn draw_clocks(&self, alpha: f32) -> DrawClocks {
+    pub fn draw_clocks(&self, alpha: f32) -> DrawClocks {
         let alpha = self.pacing.slow_tick_alpha.unwrap_or(alpha);
         let live = self.tick_clocks();
         let (prev, cur) = (&self.interp.prev, &self.interp.cur);

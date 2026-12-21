@@ -21,4 +21,4 @@ load	crates/ob-settings/src	settings and saves
 load	crates/ob-core/src/game_fs.rs	the game's files
 load	crates/ob-core/src/game_fs	the game's files
 load	crates/ob-game/src	the game
-load-skip	crates/ob-game/src/dev	the developer harness
+load-skip	crates/ob-game-dev/src/dev	the developer harness

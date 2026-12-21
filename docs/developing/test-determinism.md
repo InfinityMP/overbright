@@ -64,7 +64,7 @@ in force; regression test
   set/clear/update_current` use them on that thread only. The folder is
   removed when the thread ends. Never entered by the game: outside a
   sandbox the code paths are the old ones (one thread-local lookup).
-* **Game tests** (`crates/ob-game/src/tests/test_isolation.rs`, `cfg(test)`):
+* **Game tests** (`crates/ob-game/src/test_isolation.rs`, `cfg(test)`):
   `Game::new` enters the sandbox for its test thread (once) and takes a
   *shared* hold on the process-wide settings (an `RwLock`, held in a
   thread-local until the test's thread ends, also after a panic). A test

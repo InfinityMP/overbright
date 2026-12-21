@@ -1,7 +1,5 @@
 pub(crate) mod map;
-pub(crate) mod views;
-#[cfg(all(test, feature = "dev-harness"))]
-mod tests;
+pub mod views;
 
 use crate::*;
 
@@ -12,7 +10,7 @@ impl Game {
     /// the first HUD frame) and the image resources of its package
     /// (`hud::package_for`), sorted, once each. Read at the load so the HD
     /// UI pack's art for them is made behind the loading screen.
-    pub(crate) fn hud_textures(&mut self, race: RaceMode, track: i32) -> Vec<u32> {
+    pub fn hud_textures(&mut self, race: RaceMode, track: i32) -> Vec<u32> {
         let mut list = Vec::new();
         if let Ok(number) = u16::try_from(track) {
             list.extend(self.game_data.assets.track_map(&self.game_data.root, number));
@@ -80,7 +78,7 @@ impl Game {
     /// ([`Game::hud_layout`]). The game runs the update on the tick and the
     /// sounds with the tick's audio (docs/original/uncapped-fps.md "HUD on ticks").
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn hud(&mut self, now: f32) -> Vec<Quad> {
+    pub fn hud(&mut self, now: f32) -> Vec<Quad> {
         self.hud_update(now);
         self.hud_sounds_update();
         self.hud_layout(now)
@@ -378,7 +376,7 @@ impl Game {
     /// sounds posted at once and `overlay_layout` (what the window's frame
     /// did in one call before the HUD moved onto the tick).
     #[cfg(any(test, feature = "dev-harness"))]
-    pub(crate) fn overlay_quads(&mut self, now: f32) -> Vec<Quad> {
+    pub fn overlay_quads(&mut self, now: f32) -> Vec<Quad> {
         self.overlay_update(now);
         self.hud_sounds_update();
         self.overlay_layout(now)
@@ -388,7 +386,7 @@ impl Game {
     /// control bar; nothing under a menu. A pure read of the state the
     /// last tick's `overlay_update` left: drawn between ticks, the
     /// last tick's HUD (stepped).
-    pub(crate) fn overlay_layout(&self, now: f32) -> Vec<Quad> {
+    pub fn overlay_layout(&self, now: f32) -> Vec<Quad> {
         match &self.mode {
             Mode::Menu(_) => Vec::new(),
             Mode::Race(r) if r.replay.playback.is_some() => {
@@ -513,17 +511,17 @@ impl HudState {
 /// The HUD's running state (were `Game` fields). Every field starts
 /// empty (`Default`).
 #[derive(Default)]
-pub(crate) struct HudState {
+pub struct HudState {
     /// A message shown on the HUD until this time (ms).
-    pub(crate) toast: Option<(String, f32)>,
+    pub toast: Option<(String, f32)>,
     /// HUD_SingleRace's running state.
-    pub(crate) hud: Hud,
+    pub hud: Hud,
     /// A photo shoot's HUD cash popup (0x541220 → 0x4AC170: 0x8364A8 the
     /// milestone's kind, 0x8364A0 + 0x8364A4 the cash, 0x8364AC = 4 HUD
     /// updates to wait, 0x83649C set).
-    pub(crate) cash_popup: Option<(u8, i32, u8)>,
+    pub cash_popup: Option<(u8, i32, u8)>,
     /// The last HUD update asked for the rear-view mirror (HUD_FEATURE_RVM)
     /// and view 1's mover is not a chase kind (0x5C21F0: screen layout 2,
     /// view 3 drawn).
-    pub(crate) rear_view_on: bool,
+    pub rear_view_on: bool,
 }

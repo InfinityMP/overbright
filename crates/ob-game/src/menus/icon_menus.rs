@@ -4,7 +4,7 @@ impl Game {
     /// What UI_PauseOptions' builders test (0x4C38F0, 0x4C4740): a career's
     /// free roam (0x500B60), a drag race (0x89E7D8 / 0x890108), the dyno's
     /// test run (0x89E7E6).
-    pub(crate) fn pause_context(&self, race: bool) -> options::Pause {
+    pub fn pause_context(&self, race: bool) -> options::Pause {
         let r = if race { self.sim.paused_race.as_ref() } else { None };
         options::Pause {
             race,
@@ -22,7 +22,7 @@ impl Game {
         self.settings.enh.pad.pause_controls && (!race || !self.pause_context(true).test_run)
     }
 
-    pub(crate) fn icon_menu(&self, kind: MenuKind) -> Mode {
+    pub fn icon_menu(&self, kind: MenuKind) -> Mode {
         let now = self.now();
         // The saved profile (a whole native decode) only for the menus that
         // read it.

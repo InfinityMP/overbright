@@ -17,7 +17,7 @@
 use crate::*;
 
 /// The worker making a kept world ready for its next drive.
-pub(crate) struct KeptAhead {
+pub struct KeptAhead {
     pub(crate) region: String,
     job: std::thread::JoinHandle<Kept>,
 }
@@ -41,7 +41,7 @@ pub(crate) struct Kept {
 
 /// What the kept world's load takes besides the world and its renderer
 /// (`drive_in_loaded`).
-pub(crate) struct KeptExtras {
+pub struct KeptExtras {
     /// The renderer's instances are reset; the emitters are left to set.
     pub(crate) emitters: Vec<ob_render::render::lamps::Lamp>,
     /// The smoke's GPU halves, built for the settings in force at the load.
@@ -57,7 +57,7 @@ impl KeptAhead {
 
     /// The worker has ended (the developer harness waits for it).
     #[cfg_attr(not(feature = "dev-harness"), allow(dead_code))]
-    pub(crate) fn is_finished(&self) -> bool {
+    pub fn is_finished(&self) -> bool {
         self.job.is_finished()
     }
 }
