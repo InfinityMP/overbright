@@ -243,6 +243,11 @@ fn a_proof_replayed_on_a_second_connection_is_refused() {
     let mut first = Raw::open(&h);
     let c1 = first.hello();
     let proof1 = first.proof(&lead, first.link.export(), c1);
+    // The proof is good where it was made. It is sent first: a connection that has said hello and then waits more
+    // than AUTH_TIMEOUT_SECS (5 s) for the proof is closed by the server, and on a loaded machine the two refusals
+    // below can take that long.
+    first.send(&proof1);
+    assert_eq!(first.recv(), Some(AdminDown::SignedIn { role: Role::Moderate }));
     // The first connection's proof on a second connection (its own challenge differs, its TLS session too).
     let mut second = Raw::open(&h);
     let c2 = second.hello();
@@ -255,9 +260,6 @@ fn a_proof_replayed_on_a_second_connection_is_refused() {
     let relayed = third.proof(&lead, first.link.export(), c3);
     third.send(&relayed);
     assert_eq!(third.recv(), Some(AdminDown::Refused { id: None, why: AdminRefusal::BadProof }));
-    // The proof was good where it was made.
-    first.send(&proof1);
-    assert_eq!(first.recv(), Some(AdminDown::SignedIn { role: Role::Moderate }));
     first.send(&AdminUp::Status { id: 1 });
     assert!(matches!(first.recv(), Some(AdminDown::Status { id: 1, .. })));
     // A second Prove on an open session is out of order.

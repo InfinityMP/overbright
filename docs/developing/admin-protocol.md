@@ -118,7 +118,7 @@ How the server does it (`crates/ob-server/src/admin/remote.rs`, `keys.rs`; `ob_n
   game's settings exactly as before. The server's handshake limit per address applies first, and an admin connection
   counts against the address's connections while it lasts.
 - **The keys file** is read at the start (a file or a line that does not read stops the start, naming the line) and
-  again every half second; when its bytes changed and it reads, the new list holds, otherwise the last good one does
+  again every quarter second; when its bytes changed and it reads, the new list holds, otherwise the last good one does
   (`HealthWarning::AdminKeysUnreadable`). `until=` is the last day the key holds, UTC. At most `MAX_KEYS` keys, each
   once. A signed-in session ends with `Refused { id: None, why: BadProof }` and the connection closes as soon as its
   key leaves the file, passes its `until=` or gets another role (it signs in again with the new one). A reload writes

@@ -783,7 +783,7 @@ async fn serve(
                     }
                 }
                 hub.admin_clock(now(&origin), unix_ms());
-                // The operator keys file (the key way): read again every half second; a revoked key's sessions are
+                // The operator keys file (the key way): read again every quarter second; a revoked key's sessions are
                 // told to end at once. Their audit lines wait for the next tick, so the sessions' tasks run first
                 // and a slow disk under the audit log never holds a revocation up.
                 if let Some(d) = &admin_door {
@@ -792,8 +792,11 @@ async fn serve(
                     for (act, k) in key_lines.drain(..) {
                         hub.admin_key_line(Actor::Server, act, &k.key, Some(k.note), t);
                     }
-                    if Instant::now() >= keys_due {
-                        keys_due = Instant::now() + Duration::from_millis(500);
+                    let at = Instant::now();
+                    if at >= keys_due {
+                        // A fixed beat (no drift by the tick's own length), so a revoked key's sessions end within
+                        // a quarter second plus a tick, far inside the promised 2 s even on a busy machine.
+                        keys_due = (keys_due + Duration::from_millis(250)).max(at);
                         if let Some((added, removed)) = d.poll() {
                             key_lines.extend(added.into_iter().map(|k| (Act::KeyAdded, k)));
                             key_lines.extend(removed.into_iter().map(|k| (Act::KeyRemoved, k)));
