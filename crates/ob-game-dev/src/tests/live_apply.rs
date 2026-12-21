@@ -3,7 +3,7 @@
 use crate::flow::live_apply::*;
 use crate::*;
 use ob_map::tools::map::format::MapMod;
-use crate::flow::race_setup::map_test_tests::sprint_mod;
+use crate::tests::unit::flow::race_setup::sprint_mod;
 use ob_map::tools::map::ops::PropKey;
 use ob_menus::tools::map::{PropLook, TextureSwap};
 use ob_map::tools::map::format::{CollisionEdit, PropEdit};

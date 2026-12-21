@@ -111,7 +111,8 @@ The developer harness (`--shot`, `--selftest`, `--flow`, `--bench`, `--playthrou
 game's tests are the crate `ob-game-dev` over `ob-game` (`crates/ob-game-dev/src/dev/` and `src/tests/`), built only
 with `dev-harness` (the `game` program installs `ob_game_dev::dev::hooks::table()` at its start), so a test build
 compiles `ob-game` once as a library and the harness and the tests on top. The game's tests are
-`cargo test -p ob-game-dev` (and the shipped files' own inline tests `cargo test -p ob-game --features dev-harness`).
+`cargo test -p ob-game-dev`, the shipped files' own unit tests among them (`src/tests/unit/`, one module per file of
+`ob-game` at the same path); `ob-game` has no test build of its own (`[lib] test = false`).
 
 Studio's binary, which hosts the map editor, is `crates/ob-studio-gui/src/bin/overbright-studio.rs`. Other binaries in `src/bin/`:
 `overbright` (the launcher), `overbright-upscale` (texture-pack generator) and

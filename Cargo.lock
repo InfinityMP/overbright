@@ -2839,7 +2839,6 @@ dependencies = [
  "ob-server",
  "ob-settings",
  "ob-sim",
- "ob-testkit",
  "ob-verify",
  "ob-world",
  "pollster 0.4.0",

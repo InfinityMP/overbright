@@ -238,19 +238,6 @@ pub(crate) fn traffic_drawn(c: &TrafficCar) -> bool {
     drawn(c.placed(), c.active)
 }
 
-fn drawn(placed: bool, active: bool) -> bool {
+pub fn drawn(placed: bool, active: bool) -> bool {
     placed && active
-}
-
-#[cfg(test)]
-mod tests {
-    /// 0x6317A2 (World_DrawCars): `mov al,[esi+0x550]; test al,al; je skip`
-    /// — an inactive car is not drawn, placed or not.
-    #[test]
-    fn world_draw_cars_skips_an_inactive_car() {
-        assert!(super::drawn(true, true));
-        assert!(!super::drawn(true, false));
-        assert!(!super::drawn(false, true));
-        assert!(!super::drawn(false, false));
-    }
 }

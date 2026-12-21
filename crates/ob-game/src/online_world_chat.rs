@@ -26,7 +26,7 @@ pub(crate) const SHOWN: Duration = Duration::from_secs(15);
 /// The key that opens the typing line.
 pub(crate) const CHAT_KEY: KeyCode = KeyCode::KeyG;
 /// Characters of a strip row (a longer line wraps at a space).
-const ROW_CHARS: usize = 64;
+pub const ROW_CHARS: usize = 64;
 
 impl Game {
     /// In a server's shared world, driving, with chat on both sides.
@@ -134,14 +134,14 @@ impl Game {
     }
 
     /// A line typed in the world for the shots and tests (the connection's own path is `world_chat_key`'s).
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn world_chat_shot_line(&mut self, kind: ChatKind, who: &str, text: &str) {
         self.lan_room_chat_line(kind, who, text);
     }
 }
 
 /// `text` in rows of at most `max` characters, broken at spaces (a longer word is cut).
-fn wrap(text: &str, max: usize) -> Vec<String> {
+pub fn wrap(text: &str, max: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut cur = String::new();
     for word in text.split(' ') {
@@ -166,18 +166,4 @@ fn wrap(text: &str, max: usize) -> Vec<String> {
         rows.push(cur);
     }
     rows
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rows_wrap_at_spaces_and_cut_long_words() {
-        assert_eq!(wrap("a b c", 3), ["a b", "c"]);
-        assert_eq!(wrap(&"x".repeat(10), 4), ["xxxx", "xxxx", "xx"]);
-        assert_eq!(wrap("", 4), [""]);
-        let long = "w ".repeat(60);
-        assert!(wrap(long.trim(), ROW_CHARS).iter().all(|r| r.chars().count() <= ROW_CHARS));
-    }
 }

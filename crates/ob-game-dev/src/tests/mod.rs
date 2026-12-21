@@ -3,6 +3,8 @@ use crate::*;
 // The test kit for the harness's own test modules (src/bin/game/dev/).
 #[path = "../../../../tests/common/mod.rs"]
 pub(crate) mod testkit;
+// ob-game's own unit tests (were its inline test modules).
+mod unit;
 mod basics;
 #[cfg(test)]
 mod online_e2e;

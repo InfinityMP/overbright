@@ -196,7 +196,7 @@ impl Game {
 
     /// The camera photo mode draws from: the rig held by the radius and
     /// the world's collision.
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn photo_camera(&self) -> Option<ob_render::render::Camera> {
         self.photo_camera_with(None)
     }
@@ -269,7 +269,7 @@ impl Game {
 /// folder made first) on the writer thread. A failure (a full disk, a
 /// read-only or missing folder) is the thread's error, logged when it is
 /// joined ([`written`]); the game goes on either way.
-fn write_picture(dir: &std::path::Path, stamp: &str, pixels: &[u8], size: (u32, u32)) -> Result<std::path::PathBuf> {
+pub fn write_picture(dir: &std::path::Path, stamp: &str, pixels: &[u8], size: (u32, u32)) -> Result<std::path::PathBuf> {
     // The encoder panics on a buffer of another size (image 0.25's
     // `write_image`), after making the file: checked first. The read-back
     // gives exactly this size, so this is a guard only.
@@ -296,7 +296,7 @@ fn write_picture(dir: &std::path::Path, stamp: &str, pixels: &[u8], size: (u32, 
 
 /// A writer thread's picture, or None with the reason logged (the write
 /// failed or the thread died).
-fn written(h: std::thread::JoinHandle<Result<std::path::PathBuf>>) -> Option<std::path::PathBuf> {
+pub fn written(h: std::thread::JoinHandle<Result<std::path::PathBuf>>) -> Option<std::path::PathBuf> {
     match h.join() {
         Ok(Ok(path)) => Some(path),
         Ok(Err(e)) => {
@@ -307,38 +307,5 @@ fn written(h: std::thread::JoinHandle<Result<std::path::PathBuf>>) -> Option<std
             log::warn!("photo mode: the picture's writer stopped");
             None
         }
-    }
-}
-
-/// A capture's write into a folder that cannot be made
-/// or written is an error the joining side logs, never a panic.
-#[cfg(test)]
-mod write_tests {
-    use super::*;
-
-    #[test]
-    fn a_picture_goes_to_the_first_free_name_or_fails_cleanly() {
-        let d = std::env::temp_dir().join(format!("nfsu2-photo-write-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        let px = [10u8, 20, 30, 255].repeat(4);
-        let a = write_picture(&d.join("Screenshots"), "20261105-120000", &px, (2, 2)).unwrap();
-        let b = write_picture(&d.join("Screenshots"), "20261105-120000", &px, (2, 2)).unwrap();
-        assert_ne!(a, b, "the second takes the next name");
-        assert_eq!(image::open(&b).unwrap().to_rgba8().into_raw(), px);
-        // A file where the folder goes.
-        std::fs::write(d.join("blocked"), b"in the way").unwrap();
-        let h = std::thread::spawn({
-            let dir = d.join("blocked");
-            let px = px.clone();
-            move || write_picture(&dir, "20261105-120000", &px, (2, 2))
-        });
-        assert!(written(h).is_none());
-        // Too few pixels for the size: the encoder's error, not a panic.
-        assert!(write_picture(&d.join("Screenshots"), "x", &px, (64, 64)).is_err());
-        // A writer thread that died.
-        let dead =
-            std::thread::spawn(|| -> Result<std::path::PathBuf> { panic!("a writer panic (expected by this test)") });
-        assert!(written(dead).is_none());
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

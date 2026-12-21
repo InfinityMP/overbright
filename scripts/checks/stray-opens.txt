@@ -92,6 +92,7 @@ crates/ob-assets/src/texture_mods.rs	3	the player's packs, mods and importers (u
 crates/ob-assets/src/tpf_import.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/upscale_pack.rs	5	the player's packs, mods and importers (user-chosen paths)
 crates/ob-game/src/shell/studio_link.rs	1	system files (/proc: the run's own resident memory for its memory cap) and the mod's own texture folders (the opt-in what-did-the-game-load count)
+crates/ob-game/src/test_isolation.rs	1	system files (/proc/meminfo: the available memory for the unit tests' memory slots); test-only, built with the test-hooks feature for the game's tests in ob-game-dev
 crates/ob-launcher/src/launcher/update_check.rs	1	the program's own files: the downloaded archive is read to check its checksum
 crates/ob-launcher/src/launcher/update_swap.rs	7	the program's own install folder: the update note, the swap journal and the backup, and the files of the unpacked release moved into place (only names in the release)
 crates/ob-game/src/enh/ghost.rs	1	the run file named on the command line (--ghost): the player's own recording, not a game file

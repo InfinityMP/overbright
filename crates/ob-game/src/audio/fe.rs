@@ -117,7 +117,7 @@ impl Game {
         if self.platform.mouse_state.mute {
             return;
         }
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(feature = "test-hooks")]
         if crate::dev_hooks::unit_tests() {
             self.dev.fe_played.push(id);
         }

@@ -174,7 +174,7 @@ impl Game {
     /// the weather sim (spray, camera velocity, trail map), the lens drops,
     /// Ambient Detail, the sky's queued ticks, Wet Car (every car's last
     /// tick), Sparks & Fire, the smoke feeders' clocks and rain.
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub fn enh_digest(&self) -> [u64; 8] {
         let mut out = [0u64; 8];
         if let Some(r) = self.render.world.as_ref() {

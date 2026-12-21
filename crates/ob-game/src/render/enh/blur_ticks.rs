@@ -23,7 +23,7 @@ const KEEP: usize = 4;
 
 /// One tick's state as the blur reads it, and its noise phase.
 #[derive(Clone, Debug)]
-pub(crate) struct BlurTick {
+pub struct BlurTick {
     pub(crate) tick: u64,
     /// The drawn state at the tick (`aspect` is the frame's, set there).
     pub(crate) at: Last,

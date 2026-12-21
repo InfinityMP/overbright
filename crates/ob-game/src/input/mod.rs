@@ -3,16 +3,16 @@ use crate::*;
 mod dispatch;
 mod fe_repeat;
 mod hydraulics;
-mod keys;
+pub mod keys;
 pub mod mouse;
 mod pads;
-mod pairs;
-mod queue;
-#[cfg(any(test, feature = "test-hooks"))]
+pub mod pairs;
+pub mod queue;
+#[cfg(feature = "test-hooks")]
 pub use queue::TEST_CLIPBOARD;
 mod replay_keys;
 
-pub(crate) use dispatch::reset_roads;
+pub use dispatch::reset_roads;
 pub use keys::*;
 pub use pairs::{Edge, Pairs};
 pub use queue::{InputEvent, InputQueue};

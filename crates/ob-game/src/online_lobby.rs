@@ -42,7 +42,7 @@ pub struct LobbyCountdown {
 
 impl LobbyCountdown {
     /// The seconds to show ("Race Countdown: %d", rounded up; 0 once released).
-    pub(crate) fn seconds(&self) -> u32 {
+    pub fn seconds(&self) -> u32 {
         self.ticks_left.div_ceil(60)
     }
 }
@@ -306,25 +306,5 @@ impl Game {
             text(&r.car, car, y, TEXT, out);
             text(r.status.words(), status, y, TEXT, out);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_countdown_shows_whole_seconds_rounded_up() {
-        let c = |t| LobbyCountdown { number: 1, release_us: 0, ticks_left: t, released: t == 0 };
-        assert_eq!(
-            (c(300).seconds(), c(241).seconds(), c(240).seconds(), c(1).seconds(), c(0).seconds()),
-            (5, 5, 4, 1, 0)
-        );
-    }
-
-    #[test]
-    fn without_a_net_the_lobby_stays_shut() {
-        let p = crate::online_race::OnlinePlay::default();
-        assert!(!p.lobby && !p.from_lobby && p.lobby_countdown.is_none());
     }
 }

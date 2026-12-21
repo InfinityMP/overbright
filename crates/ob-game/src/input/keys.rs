@@ -14,7 +14,7 @@ use crate::*;
 /// keyboard's key beside Right Shift, JIS's Ro (DIK_ABNT_C1 0x73), its
 /// numpad's point (DIK_ABNT_C2 0x7E) and the JIS keys. No name in
 /// [`LAYOUT_KEYS`] has a space: `key_label` lines use them.
-pub(crate) fn key_name(code: KeyCode) -> Option<&'static str> {
+pub fn key_name(code: KeyCode) -> Option<&'static str> {
     use KeyCode::*;
     Some(match code {
         KeyA => "A",
@@ -131,7 +131,7 @@ pub(crate) fn key_name(code: KeyCode) -> Option<&'static str> {
 
 /// The keys whose print the keyboard layout decides, by their name in the
 /// settings, with their scan code (DIK_ code).
-const LAYOUT_KEYS: [(&str, u8); 51] = [
+pub const LAYOUT_KEYS: [(&str, u8); 51] = [
     ("1", 0x02),
     ("2", 0x03),
     ("3", 0x04),
@@ -197,7 +197,7 @@ const LAYOUT_KEYS: [(&str, u8); 51] = [
 /// ([`learn`]), else the one `saved` with the binding); one the game's
 /// fonts cannot draw (they hold Latin letters) keeps the settings' name,
 /// as the other keys do.
-pub(crate) fn shown_name(name: &str, learned: &BTreeMap<String, String>, saved: &BTreeMap<String, String>) -> String {
+pub fn shown_name(name: &str, learned: &BTreeMap<String, String>, saved: &BTreeMap<String, String>) -> String {
     let Some(&(_, scan)) = LAYOUT_KEYS.iter().find(|k| k.0 == name) else {
         return name.to_string();
     };
@@ -246,83 +246,4 @@ pub fn learn(labels: &mut BTreeMap<String, String>, code: KeyCode, typed: &Key) 
     let upper = typed.to_uppercase();
     let label = if upper.chars().count() == 1 { upper } else { typed };
     labels.insert(name.to_string(), if drawable(&label) { label } else { name.to_string() });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const fn typed(c: &'static str) -> Key {
-        Key::Character(winit::keyboard::SmolStr::new_static(c))
-    }
-
-    /// Every key of a keyboard that only some layouts have is bindable,
-    /// under a name of its own; the names saved before are unchanged.
-    #[test]
-    fn every_key_has_its_own_name() {
-        use KeyCode::*;
-        for (code, name) in [
-            (Slash, "/"),
-            (Semicolon, ";"),
-            (Period, "."),
-            (Backquote, "Grave"),
-            (IntlBackslash, "OEM_102"),
-            (IntlRo, "ABNT_C1"),
-            (NumpadComma, "ABNT_C2"),
-            (IntlYen, "Yen"),
-            (KanaMode, "Kana"),
-            (Convert, "Convert"),
-            (NonConvert, "NoConvert"),
-            (Numpad5, "Num 5"),
-        ] {
-            assert_eq!(key_name(code), Some(name));
-        }
-        let names: Vec<&str> = LAYOUT_KEYS.iter().map(|k| k.0).collect();
-        for (i, n) in names.iter().enumerate() {
-            assert!(!n.contains(' ') && !names[..i].contains(n), "{n}");
-        }
-    }
-
-    /// The names of an ABNT2 keyboard's keys, learned from their presses.
-    #[test]
-    #[cfg(not(windows))]
-    fn the_layouts_names_are_shown() {
-        use KeyCode::*;
-        let (mut l, none) = (BTreeMap::new(), BTreeMap::new());
-        assert_eq!(shown_name("/", &l, &none), "/", "nothing learned yet");
-        for (code, key) in [
-            (Slash, typed(";")),
-            (IntlRo, typed("/")),
-            (Semicolon, typed("ç")),
-            (IntlBackslash, typed("\\")),
-            (Quote, Key::Dead(Some('~'))),
-            (KeyA, typed("a")),
-            (KeyB, typed("и")),
-            (NumpadComma, typed(".")),
-            (Space, typed(" ")),
-        ] {
-            learn(&mut l, code, &key);
-        }
-        for (name, shown) in [
-            ("/", ";"),
-            ("ABNT_C1", "/"),
-            (";", "Ç"),
-            ("OEM_102", "\\"),
-            ("'", "~"),
-            ("A", "A"),
-            ("B", "B"),
-            ("ABNT_C2", "ABNT_C2"),
-            ("Space", "Space"),
-            ("Left Shift", "Left Shift"),
-            ("", ""),
-        ] {
-            assert_eq!(shown_name(name, &l, &none), shown, "{name}");
-        }
-        // Saved with the binding, in the next session; then back on a US
-        // layout.
-        assert_eq!(shown_name("/", &none, &l), ";");
-        let mut now = BTreeMap::new();
-        learn(&mut now, Slash, &typed("/"));
-        assert_eq!(shown_name("/", &now, &l), "/");
-    }
 }

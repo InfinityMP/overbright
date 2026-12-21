@@ -30,7 +30,7 @@ mod showcase;
 
 /// G35: the front end mouse's own state (were thread-locals), on
 /// `Platform::mouse_state`.
-pub(crate) struct MouseState {
+pub struct MouseState {
     /// The held button has acted this press (`MouseCtx::held_once`).
     pub(crate) held_fired: bool,
     /// Whether the front end's sounds are held back (a silent mouse step).
@@ -134,7 +134,7 @@ const ARROW_GATE_UNITS: u64 = 250;
 
 /// [`ARROW_GATE_UNITS`]: whether an arrow press at real-time clock `real`
 /// acts after the last arrow click at `last`.
-pub(crate) fn arrow_gate_open(real: u64, last: Option<u64>) -> bool {
+pub fn arrow_gate_open(real: u64, last: Option<u64>) -> bool {
     last.is_none_or(|l| real.saturating_sub(l) > ARROW_GATE_UNITS)
 }
 
@@ -333,7 +333,7 @@ pub(crate) fn mouse_input(event: &WindowEvent) -> Option<crate::InputEvent> {
 /// the mouse is sampled once a tick (`Game::fe_mouse`, as 0x5BF870 polls
 /// DirectInput once a frame), so moves coalesce to the newest point; a
 /// press keeps the point it came at (`MouseState::press_at`).
-pub(crate) fn apply_mouse(mouse: &mut Mouse, state: &mut MouseState, event: &crate::InputEvent, now: f32) {
+pub fn apply_mouse(mouse: &mut Mouse, state: &mut MouseState, event: &crate::InputEvent, now: f32) {
     use crate::InputEvent;
     match *event {
         InputEvent::CursorMoved(p) => {
@@ -365,7 +365,7 @@ pub(crate) fn apply_mouse(mouse: &mut Mouse, state: &mut MouseState, event: &cra
 /// The tick's sample of the mouse (`Game::fe_mouse`): a press acts at the
 /// point it came at; the cursor's newer point is then the next tick's move
 /// (`last` after `end_frame`).
-pub(crate) fn sample_mouse(mouse: &mut Mouse, state: &mut MouseState) -> Mouse {
+pub fn sample_mouse(mouse: &mut Mouse, state: &mut MouseState) -> Mouse {
     let mut m = *mouse;
     mouse.end_frame();
     if let Some(p) = state.press_at.take().filter(|_| m.pressed) {

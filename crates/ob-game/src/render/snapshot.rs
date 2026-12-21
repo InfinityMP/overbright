@@ -56,9 +56,9 @@ pub struct TickSnapshot {
     /// The camera mover (`Game::view_history_key`).
     pub mover: u32,
     /// The scene crowd's frame.
-    pub(crate) crowd: Option<f32>,
+    pub crowd: Option<f32>,
     /// The tick's dt (s).
-    pub(crate) dt: f32,
+    pub dt: f32,
     /// A cut between the previous tick and this one: the camera's mover
     /// changed (the crash / jump camera, a scene's shot, the chase camera
     /// back). The frames between the two draw the camera and the crowd at
@@ -69,7 +69,7 @@ pub struct TickSnapshot {
     /// The drive the fields below are of (its car's id key; 0
     /// without a drive): a frame blends them only within one drive (a
     /// world load starts the particle ids and the placements anew).
-    pub(crate) drive_key: u64,
+    pub drive_key: u64,
     /// The drive's particles (in their system's order, ids ascending).
     pub particles: Vec<ob_assets::particles::Particle>,
     /// The particle owners' transforms, by owner index
@@ -80,9 +80,9 @@ pub struct TickSnapshot {
     /// The moved placements (`Drive::posed`), by placement.
     pub posed: Vec<(usize, glam::Mat4)>,
     /// Photo mode's rig.
-    pub(crate) photo: Option<ob_sim::photo::Rig>,
+    pub photo: Option<ob_sim::photo::Rig>,
     /// The dyno's rollers' angles.
-    pub(crate) rollers: Option<[f32; 4]>,
+    pub rollers: Option<[f32; 4]>,
     /// The drive's native visuals (`render::visuals`; None: no
     /// drive) and the overbright level the tick's frame draws with.
     pub vis: Option<crate::render::visuals::DriveVis>,
@@ -92,7 +92,7 @@ pub struct TickSnapshot {
     /// The settings the tick stepped with (`sim::TickSettings`): the
     /// draw shows the tick-stepped state with these, not with a value
     /// changed since (docs/developing/frame-settings.md).
-    pub(crate) settings: crate::sim::TickSettings,
+    pub settings: crate::sim::TickSettings,
 }
 
 /// The two-slot ring of tick snapshots (S_{n−1}, S_n).
@@ -106,10 +106,10 @@ pub struct Snapshots {
     pub env: [Option<EnvEye>; 6],
     /// The last few ticks as the tick-stepped enhancement effects
     /// read them (`render::enh::tick_views`), oldest first.
-    pub(crate) recent: std::collections::VecDeque<ob_render::render::enh::tick_views::TickRecord>,
+    pub recent: std::collections::VecDeque<ob_render::render::enh::tick_views::TickRecord>,
     /// The motion blur's state of the last few ticks
     /// (`render::enh::blur_ticks`), oldest first.
-    pub(crate) blur: std::collections::VecDeque<crate::render::enh::blur_ticks::BlurTick>,
+    pub blur: std::collections::VecDeque<crate::render::enh::blur_ticks::BlurTick>,
 }
 
 /// docs/original/uncapped-fps.md, "Environment cube on ticks": where tick
@@ -186,7 +186,7 @@ pub struct FramePoses {
     pub(crate) env: EnvFrame,
     /// The particles as drawn (None: the drive's own, as the
     /// tick left them) and their size factors (empty: all 1).
-    particles: Option<Vec<ob_assets::particles::Particle>>,
+    pub particles: Option<Vec<ob_assets::particles::Particle>>,
     particle_scale: Vec<f32>,
     /// The rain as drawn (None: the drive's own).
     rain: Option<ob_sim::weather::RainSnapshot>,
@@ -275,7 +275,7 @@ impl FramePoses {
 
     /// The frame's camera: `live` (the drive's) when something wrote it
     /// after the tick (`late`: photo mode's camera for the frame), else the blend between the ticks, else the tick's.
-    pub(crate) fn camera_for(&self, live: &Camera, late: bool) -> Camera {
+    pub fn camera_for(&self, live: &Camera, late: bool) -> Camera {
         if late { *live } else { self.camera.unwrap_or(*live) }
     }
 
@@ -307,7 +307,7 @@ impl FramePoses {
 }
 
 /// Every field of two cameras bit for bit (`Camera` has no `PartialEq`).
-fn same_camera(a: &Camera, b: &Camera) -> bool {
+pub fn same_camera(a: &Camera, b: &Camera) -> bool {
     let bits = |c: &Camera| {
         (
             [c.position.x, c.position.y, c.position.z, c.yaw, c.pitch, c.fov_y, c.up.x, c.up.y, c.up.z, c.near, c.far]
@@ -658,69 +658,5 @@ impl Game {
         if let (Some(a), Some(r)) = (prev.rollers, self.dyno.rollers.as_ref()) {
             f.rollers = Some(r.angles_at(&a, alpha, f.dt));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pose(x: f32) -> CarPose {
-        CarPose::of(&CarState::new(Vec3::new(x, 0.0, 0.0), 0.0))
-    }
-
-    fn ring(prev: &[(u64, f32)], cur: &[(u64, f32)]) -> Snapshots {
-        let snap = |cars: &[(u64, f32)]| TickSnapshot {
-            keys: cars.iter().map(|c| c.0).collect(),
-            poses: cars.iter().map(|c| pose(c.1)).collect(),
-            dt: 1.0 / 60.0,
-            ..Default::default()
-        };
-        Snapshots { prev: snap(prev), cur: snap(cur), env: Default::default(), recent: Default::default(), blur: Default::default() }
-    }
-
-    /// The frame's camera: a late write (photo mode's) wins;
-    /// else the blend; else the tick's.
-    #[test]
-    fn late_camera_writes_win() {
-        let mut f = FramePoses::live(None, None);
-        let live = Camera::new(Vec3::ONE, 0.2, 0.0);
-        assert!(same_camera(&f.camera_for(&live, false), &live));
-        f.camera = Some(Camera::new(Vec3::ZERO, 0.1, 0.0));
-        assert!(same_camera(&f.camera_for(&live, false), &f.camera.unwrap()));
-        assert!(same_camera(&f.camera_for(&live, true), &live));
-    }
-
-    /// The ring's slots swap at each capture: S_n becomes S_{n−1}.
-    #[test]
-    fn ring_keeps_the_last_two_ticks() {
-        let r = ring(&[(1, 0.0)], &[(1, 1.0)]);
-        assert_eq!(r.prev.poses[0].position.x, 0.0);
-        assert_eq!(r.cur.poses[0].position.x, 1.0);
-    }
-
-    /// The frame's own particles, when there are any; else the live ones.
-    #[test]
-    fn drawn_particles_are_the_frames_own() {
-        let mut f = FramePoses::live(None, None);
-        let live = vec![ob_assets::particles::Particle {
-            description: 0,
-            palette: 0,
-            key: 0,
-            life: 0,
-            angle: 0,
-            speed: 0,
-            carried: 0,
-            position: Vec3::ZERO,
-            direction: [0; 3],
-            frame: 0,
-            id: 0,
-        }];
-        assert!(std::ptr::eq(f.particles(&live), live.as_slice()));
-        let mut moved = live.clone();
-        moved[0].position = Vec3::X;
-        f.particles = Some(moved);
-        assert_eq!(f.particles(&live)[0].position, Vec3::X);
-        assert_eq!(live[0].position, Vec3::ZERO);
     }
 }

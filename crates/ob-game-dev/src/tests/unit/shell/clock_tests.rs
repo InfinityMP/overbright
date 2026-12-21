@@ -1,9 +1,8 @@
 //! The front end on the tick clock and game time from ticks, through
-//! the window's cadence (`Game::advance`) at 30 / 60 / 120 / 200 Hz.
+//! the window's cadence (`Game::advance`) at 30 / 60 / 120 / 200 Hz (was
+//! `crates/ob-game/src/shell/clock_tests.rs`; docs/developing/game-crate-split.md, step 4).
+use crate::tests::testkit;
 use crate::*;
-// The test kit (tests/common/mod.rs, docs/developing/testing.md).
-#[path = "../../../../tests/common/mod.rs"]
-mod testkit;
 
 /// Exact display frames of `hz` (1/36 000 s units, as the rate gate's).
 fn frame(game: &mut Game, hz: f32) {
@@ -83,7 +82,8 @@ fn clocks_across_menu_world_pause_menu() {
     run(&mut game, 30, &mut steps);
     assert_eq!(game.pacing.clocks.world_counter, 30);
     game.mode = game.icon_menu(MenuKind::ExplorePause);
-    let (counter, sim, real) = (game.pacing.clocks.world_counter, game.pacing.clocks.sim_clock, game.pacing.clocks.real);
+    let (counter, sim, real) =
+        (game.pacing.clocks.world_counter, game.pacing.clocks.sim_clock, game.pacing.clocks.real);
     run(&mut game, 30, &mut steps);
     assert_eq!((game.pacing.clocks.world_counter, game.pacing.clocks.sim_clock), (counter, sim), "frozen in the pause");
     assert_eq!(game.pacing.clocks.real - real, 2000, "the real-time clock runs: 30 ticks = 0.5 s");

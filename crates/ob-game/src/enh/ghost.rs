@@ -19,7 +19,7 @@ pub struct GhostCar {
 impl GhostCar {
     /// The ghost of the run text, for a test of `race` (None: free roam) on `track`. Refused, in words, when the
     /// run is incomplete, of another race or track, or its car cannot be built.
-    pub(crate) fn from_text(root: &std::path::Path, text: &str, race: Option<&str>, track: Option<u16>) -> Result<GhostCar> {
+    pub fn from_text(root: &std::path::Path, text: &str, race: Option<&str>, track: Option<u16>) -> Result<GhostCar> {
         let run = GhostRun::read(text).map_err(|e| anyhow::anyhow!("{e}"))?;
         run.fits(race, track).map_err(|e| anyhow::anyhow!("{e}"))?;
         let parts = run.look.parts.iter().copied().collect();

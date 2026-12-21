@@ -205,7 +205,7 @@ pub fn draw_cover(mode: &Mode, shot: &mut Option<CoverShot>, picture: &mut Optio
 /// The supersampling factor `want` as the device and memory allow for a
 /// `base` screen: each side within `max_dim`, at most 25 M pixels (a
 /// 100 MB read-back), at least 1.
-fn cover_factor(base: (u32, u32), want: u32, max_dim: u32) -> u32 {
+pub fn cover_factor(base: (u32, u32), want: u32, max_dim: u32) -> u32 {
     let mut k = want.max(1);
     while k > 1 && (base.0 * k > max_dim || base.1 * k > max_dim || u64::from(base.0 * k) * u64::from(base.1 * k) > 25_000_000) {
         k -= 1;
@@ -216,7 +216,7 @@ fn cover_factor(base: (u32, u32), want: u32, max_dim: u32) -> u32 {
 /// The `size` rectangle (output pixels) at `origin` (the big image's
 /// pixels) of a top-down RGBA image `width` wide drawn `k` times bigger: each output pixel the mean of
 /// its k × k samples (alpha too, as the capture keeps it).
-fn box_down(all: &[u8], width: u32, origin: (u32, u32), size: (u32, u32), k: u32) -> Vec<u8> {
+pub fn box_down(all: &[u8], width: u32, origin: (u32, u32), size: (u32, u32), k: u32) -> Vec<u8> {
     let (w, k) = (width as usize, k as usize);
     let n = (k * k) as u32;
     let mut out = Vec::with_capacity((size.0 * size.1 * 4) as usize);
@@ -242,41 +242,6 @@ fn box_down(all: &[u8], width: u32, origin: (u32, u32), size: (u32, u32), k: u32
 /// One texel of the reward's read-back as RGBA, the shot's own alpha kept
 /// (0x5C3130: StretchRect of the back buffer into the
 /// A8R8G8B8 capture target copies the alpha too; the clone wrote 255).
-fn cover_texel(p: &[u8], bgra: bool) -> [u8; 4] {
+pub fn cover_texel(p: &[u8], bgra: bool) -> [u8; 4] {
     if bgra { [p[2], p[1], p[0], p[3]] } else { [p[0], p[1], p[2], p[3]] }
-}
-
-#[cfg(test)]
-mod cover_texel_tests {
-    /// 0x5C3130: the capture keeps the back buffer's alpha.
-    #[test]
-    fn the_cover_read_back_keeps_the_shots_alpha() {
-        assert_eq!(super::cover_texel(&[1, 2, 3, 77], true), [3, 2, 1, 77]);
-        assert_eq!(super::cover_texel(&[1, 2, 3, 0], false), [1, 2, 3, 0]);
-    }
-
-    /// #238: the shot is taken from the supersampled screen and filtered
-    /// down to the window-sized rectangle, each pixel its samples' mean.
-    #[test]
-    fn the_cover_shot_is_box_filtered_from_its_supersampled_screen() {
-        // A 4 × 2 image at k = 2: two output pixels, the left half's
-        // samples 0 and 255 (an edge), the right's all 40.
-        let px = |v: u8| [v, v, v, 255];
-        let rows = [[px(0), px(255), px(40), px(40)], [px(255), px(0), px(40), px(40)]];
-        let all: Vec<u8> = rows.iter().flatten().flatten().copied().collect();
-        assert_eq!(super::box_down(&all, 4, (0, 0), (2, 1), 2), [128, 128, 128, 255, 40, 40, 40, 255]);
-        assert_eq!(super::box_down(&all, 4, (2, 0), (1, 1), 2), [40, 40, 40, 255]);
-        assert_eq!(super::box_down(&all, 4, (0, 0), (4, 2), 1), all);
-    }
-
-    /// The factor stays within the device's texture size and the read-back
-    /// budget, never below 1.
-    #[test]
-    fn the_cover_factor_fits_the_device() {
-        assert_eq!(super::cover_factor((1440, 1080), 2, 8192), 2);
-        assert_eq!(super::cover_factor((2880, 2160), 4, 16384), 2);
-        assert_eq!(super::cover_factor((2880, 2160), 3, 8192), 2);
-        assert_eq!(super::cover_factor((1440, 1080), 4, 4096), 2);
-        assert_eq!(super::cover_factor((640, 480), 0, 8192), 1);
-    }
 }

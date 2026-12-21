@@ -104,7 +104,7 @@ impl Game {
         #[allow(unused_mut)]
         let mut vars = settings.to_env(Some(&room));
         // Tests host on a port of their own, not the default one.
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(feature = "test-hooks")]
         if let Some(p) = TEST_PORT.with(|c| c.get()) {
             vars.push((ob_online::net::env::PORT.to_string(), p.to_string()));
         }
@@ -201,7 +201,7 @@ impl Game {
     }
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(feature = "test-hooks")]
 thread_local! {
     pub static TEST_PORT: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
 }

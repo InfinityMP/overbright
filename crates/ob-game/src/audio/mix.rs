@@ -434,7 +434,7 @@ fn car_fields(car: &Car, st: &CarState, slew: i32, skid: i32) -> ob_audio::audio
 /// plays without it when it is missing), unless it failed for `k` before:
 /// the frame asks every frame, so a missing or broken file is read once
 /// until the race kind changes (`FailedLoads`, one kept).
-pub(crate) fn load_mix(
+pub fn load_mix(
     failed: &mut ob_core::failed_load::FailedLoads<usize>,
     root: &std::path::Path,
     k: usize,
@@ -446,28 +446,6 @@ pub(crate) fn load_mix(
             .ok_or_else(|| format!("SOUND/MixMaps/{} missing or unreadable", MixMap::file_name(k)))
     })
 }
-
-#[cfg(test)]
-mod failed_mix_tests {
-    /// A missing mix map is read once across the frames, and
-    /// again once the race kind changes.
-    #[test]
-    fn a_missing_mix_map_is_read_once_until_the_race_kind_changes() {
-        let mut failed = ob_core::failed_load::FailedLoads::new(1);
-        let root = std::path::Path::new("/nonexistent/ob-failed-mix-map");
-        for _ in 0..120 {
-            assert!(super::load_mix(&mut failed, root, 0).is_none());
-        }
-        assert_eq!(failed.attempts(), 1, "one read across 120 frames");
-        for _ in 0..120 {
-            assert!(super::load_mix(&mut failed, root, 2).is_none());
-        }
-        assert_eq!(failed.attempts(), 2, "the drag's map read once");
-        assert!(super::load_mix(&mut failed, root, 0).is_none());
-        assert_eq!(failed.attempts(), 3, "back to kind 0: read again once");
-    }
-}
-
 
 /// The values `mix_sounds` works out before the scene (`mix_scene`).
 struct MixIn {

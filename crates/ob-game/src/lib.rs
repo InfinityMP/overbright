@@ -85,8 +85,8 @@ pub mod dev_hooks;
 pub use dev_hooks::SHOT_RAIN_CLOCK;
 
 /// The unit tests' isolation (their sandboxes and holds on the process's
-/// settings): this crate's own tests and `ob-game-dev`'s (`test-hooks`).
-#[cfg(any(all(test, feature = "dev-harness"), feature = "test-hooks"))]
+/// settings): the game's tests in `ob-game-dev` (`test-hooks`).
+#[cfg(feature = "test-hooks")]
 #[path = "test_isolation.rs"]
 pub mod test_isolation;
 #[path = "menus/mod.rs"]

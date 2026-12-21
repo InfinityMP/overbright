@@ -1,6 +1,6 @@
 pub mod car_lod;
 pub(crate) mod cars;
-pub(crate) mod cover;
+pub mod cover;
 pub(crate) mod flares;
 pub(crate) mod fog;
 pub mod glows;

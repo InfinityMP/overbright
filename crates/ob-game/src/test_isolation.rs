@@ -1,6 +1,6 @@
 //! Test isolation for the game's unit tests (docs/developing/test-determinism.md;
-//! test-only: this crate's `cfg(test)` and, through the `test-hooks` feature, the
-//! game's tests in `ob-game-dev`, whose test binary turns it on at its start, [`unit_tests_start`]).
+//! test-only: through the `test-hooks` feature, the game's tests in `ob-game-dev`,
+//! whose test binary turns it on at its start, [`unit_tests_start`]).
 //!
 //! libtest runs every test on a thread of its own, all in one process, so
 //! whatever lives process-wide is shared between tests that run at the same
@@ -35,7 +35,7 @@
 //!   the multisampled scene draws one or two edge pixels of an identical
 //!   frame differently about once in a thousand draws (an alpha-tested palm
 //!   edge in `streak_ticks`), which the light trails then carry into later
-//!   frames. The test binary starts with `RADV_DEBUG=nodcc` ([`NODCC`]), as
+//!   frames. The test binary starts with `RADV_DEBUG=nodcc` ([`nodcc`]), as
 //!   the checks and parity gates do; a `RADV_DEBUG` already set is kept
 //!   (`RADV_DEBUG=` keeps DCC on).
 
@@ -60,12 +60,6 @@ pub extern "C" fn nodcc() {
         NODCC_SET.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
-
-/// [`nodcc`] at this crate's own test binary's start.
-#[cfg(all(test, target_os = "linux"))]
-#[used]
-#[unsafe(link_section = ".init_array")]
-static NODCC: extern "C" fn() = nodcc;
 
 /// The start of a test binary over this crate (`ob-game-dev`'s, from its init
 /// array, before `main`): [`nodcc`], and from now on the process is the unit

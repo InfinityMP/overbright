@@ -2,7 +2,7 @@
 //! presets only while one is supplied, the list plays one as a Quick Race, and no path of it touches a
 //! career profile.
 use super::*;
-use crate::flow::race_setup::map_test_tests::sprint_mod;
+use crate::tests::unit::flow::race_setup::sprint_mod;
 
 const NEEDS: &str = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox (it writes a map mod)";
 

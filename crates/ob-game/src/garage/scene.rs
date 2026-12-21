@@ -51,7 +51,7 @@ pub struct GarageScene {
     pub outgoing: Option<OutgoingCar>,
     /// The developer harness's build delay (`dev_build_delay`): a car
     /// built in the tick, held back until this front-end time.
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub(crate) delayed: Option<(GarageCarKey, Option<Car>, f32)>,
 }
 
@@ -93,14 +93,14 @@ impl GarageScene {
             car_failed: ob_core::failed_load::FailedLoads::new(GARAGE_CARS_FAILED),
             incoming: None,
             outgoing: None,
-            #[cfg(any(test, feature = "dev-harness"))]
+            #[cfg(feature = "dev-harness")]
             delayed: None,
         }
     }
 }
 
 /// The garage's FE car, its parts and performance parts.
-pub(crate) type GarageCarKey = (String, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>);
+pub type GarageCarKey = (String, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>);
 
 /// A part change's FE car built off the main thread (clone deviation: the
 /// frame rate dropped sharply while picking different rims): the car
@@ -138,7 +138,7 @@ pub(crate) fn garage_car_job(
         .name(thread.into())
         .spawn(move || {
             let _t = ob_core::prof::span("garage: car (thread)");
-            #[cfg(any(test, feature = "dev-harness"))]
+            #[cfg(feature = "dev-harness")]
             if let Some(ms) = dev_build_delay_ms() {
                 std::thread::sleep(std::time::Duration::from_millis(ms));
             }
@@ -204,13 +204,13 @@ pub fn fe_cube_copy(cube: &mut Option<(u32, Vec<u8>)>, faces: Option<(u32, Vec<u
 
 /// The FE car keys a visit keeps as failed (the shown car, a part change
 /// and the builds ahead, [`GARAGE_PREFETCH`]).
-pub(crate) const GARAGE_CARS_FAILED: usize = GARAGE_PREFETCH + 2;
+pub const GARAGE_CARS_FAILED: usize = GARAGE_PREFETCH + 2;
 
 /// The garage platform whose load failed (one: the request's name), kept
 /// until the name changes or the garage closes (`draw_garage`). Outside
 /// [`GarageScene`]: a failed platform leaves no scene. Per thread: the
 /// garage is drawn on the main thread, and each test thread has its own.
-pub(crate) fn garage_platform_failed<T>(f: impl FnOnce(&mut ob_core::failed_load::FailedLoads<String>) -> T) -> T {
+pub fn garage_platform_failed<T>(f: impl FnOnce(&mut ob_core::failed_load::FailedLoads<String>) -> T) -> T {
     thread_local! {
         static FAILED: std::cell::RefCell<ob_core::failed_load::FailedLoads<String>> =
             const { std::cell::RefCell::new(ob_core::failed_load::FailedLoads::new(1)) };
@@ -222,7 +222,7 @@ pub(crate) fn garage_platform_failed<T>(f: impl FnOnce(&mut ob_core::failed_load
 /// nothing without it), unless the same name failed this visit: the frame
 /// asks every frame, so a missing or broken platform is read and logged
 /// once.
-pub(crate) fn garage_platform(root: &std::path::Path, name: &str) -> Option<ob_sim::garage::Platform> {
+pub fn garage_platform(root: &std::path::Path, name: &str) -> Option<ob_sim::garage::Platform> {
     garage_platform_failed(|f| f.load(name.to_string(), "garage", || ob_sim::garage::Platform::load(root, name)))
 }
 
@@ -231,16 +231,16 @@ pub(crate) fn garage_platform(root: &std::path::Path, name: &str) -> Option<ob_s
 /// a thread sleeps; a build in the tick (the deterministic headless modes)
 /// is held back n ms of front-end time (`dev_build_delay`), so a test or
 /// a frame dump sees the same latency at every frame rate.
-#[cfg(any(test, feature = "dev-harness"))]
+#[cfg(feature = "dev-harness")]
 pub(crate) fn dev_build_delay_ms() -> Option<u64> {
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "test-hooks")]
     if let Some(ms) = TEST_BUILD_DELAY_MS.get() {
         return Some(ms).filter(|&ms| ms > 0);
     }
     std::env::var("NFSU2_DEV_CAR_BUILD_DELAY_MS").ok()?.parse().ok().filter(|&ms| ms > 0)
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(feature = "test-hooks")]
 thread_local! {
     /// A test's own build delay (`dev_build_delay_ms`), for the builds in
     /// its thread's ticks.
@@ -257,7 +257,7 @@ pub(crate) fn dev_build_delay(
     now: f32,
     load: impl FnOnce(&mut GarageScene) -> Option<Car>,
 ) -> Option<Option<Car>> {
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     if let Some(ms) = dev_build_delay_ms() {
         if g.delayed.as_ref().is_none_or(|(k, ..)| k != key) {
             let car = load(g);
@@ -272,7 +272,7 @@ pub(crate) fn dev_build_delay(
 
 /// The FE car built in the frame (no thread), unless its key failed this
 /// visit; a failure is kept and logged once.
-pub(crate) fn load_garage_car(
+pub fn load_garage_car(
     failed: &mut ob_core::failed_load::FailedLoads<GarageCarKey>,
     root: &std::path::Path,
     packages: &[ob_assets::performance::Package],
@@ -280,48 +280,4 @@ pub(crate) fn load_garage_car(
 ) -> Option<Car> {
     let k = key.clone();
     failed.load(key, "garage car", || Car::load_upgraded(root, &k.0, &k.1, packages, &|id| k.2.contains(&id)))
-}
-
-#[cfg(test)]
-mod failed_garage_tests {
-    use super::*;
-
-    /// A missing FE car is built once across the frames, and
-    /// a changed key once; the next visit (`forget`) tries it again.
-    #[test]
-    fn a_missing_garage_car_is_loaded_once_per_key_and_visit() {
-        let root = std::path::Path::new("/nonexistent/ob-failed-garage");
-        let mut failed = ob_core::failed_load::FailedLoads::new(GARAGE_CARS_FAILED);
-        let key = |n: &str| -> GarageCarKey { (n.to_string(), Default::default(), Default::default()) };
-        for _ in 0..120 {
-            if !failed.remembers(&key("NOCAR")) {
-                assert!(load_garage_car(&mut failed, root, &[], key("NOCAR")).is_none());
-            }
-        }
-        assert_eq!(failed.attempts(), 1, "one build across 120 frames");
-        assert!(load_garage_car(&mut failed, root, &[], key("NOCAR2")).is_none());
-        assert_eq!(failed.attempts(), 2, "a new key built once");
-        assert!(load_garage_car(&mut failed, root, &[], key("NOCAR")).is_none());
-        assert_eq!(failed.attempts(), 2, "the first still kept this visit");
-        failed.forget();
-        assert!(load_garage_car(&mut failed, root, &[], key("NOCAR")).is_none());
-        assert_eq!(failed.attempts(), 3, "the next visit tries it again");
-    }
-
-    /// A missing platform is read once across the frames; a
-    /// new name, and the same name after the garage closed, again.
-    #[test]
-    fn a_missing_garage_platform_is_read_once_per_name_and_visit() {
-        let root = std::path::Path::new("/nonexistent/ob-failed-garage");
-        let start = garage_platform_failed(|f| f.attempts());
-        for _ in 0..120 {
-            assert!(garage_platform(root, "OB_NO_PLATFORM").is_none());
-        }
-        assert_eq!(garage_platform_failed(|f| f.attempts()) - start, 1, "one read across 120 frames");
-        assert!(garage_platform(root, "OB_NO_PLATFORM_2").is_none());
-        assert_eq!(garage_platform_failed(|f| f.attempts()) - start, 2, "a new name read once");
-        garage_platform_failed(|f| f.forget());
-        assert!(garage_platform(root, "OB_NO_PLATFORM_2").is_none());
-        assert_eq!(garage_platform_failed(|f| f.attempts()) - start, 3, "the next visit reads it again");
-    }
 }

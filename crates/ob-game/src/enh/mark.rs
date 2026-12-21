@@ -4,7 +4,7 @@
 use crate::*;
 
 /// The Mark Spot Key row's index for a key (`mark_spot::KEYS`), 0 none.
-pub(crate) fn key_index(code: KeyCode) -> u8 {
+pub fn key_index(code: KeyCode) -> u8 {
     match code {
         KeyCode::F9 => 1,
         KeyCode::F10 => 2,
@@ -81,18 +81,5 @@ impl Game {
                 self.hud_state.toast = Some(("SPOT NOT MARKED (SEE LOG)".into(), until));
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_offered_keys_mark() {
-        assert_eq!(key_index(KeyCode::F9), 1);
-        assert_eq!(key_index(KeyCode::F12), 4);
-        assert_eq!(key_index(KeyCode::F3), 0);
-        assert_eq!(ob_settings::extras::MARK_KEYS[usize::from(key_index(KeyCode::F10))], "F10");
     }
 }

@@ -22,7 +22,7 @@ pub struct GarageAhead {
 
 impl GarageAhead {
     /// The scene is made (or its making ended).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     pub fn is_done(&self) -> bool {
         self.job.is_finished()
     }

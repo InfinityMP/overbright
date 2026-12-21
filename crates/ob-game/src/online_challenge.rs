@@ -29,7 +29,7 @@ pub struct Challenges {
 
 /// The players offered to challenge, nearest first: (id, name). `here` is this game's car; a player not drawn (no
 /// pose yet) comes after the drawn ones, in the room's order.
-pub(crate) fn nearest_first(ids: &[u32], here: Option<Vec3>, at: impl Fn(u32) -> Option<Vec3>) -> Vec<u32> {
+pub fn nearest_first(ids: &[u32], here: Option<Vec3>, at: impl Fn(u32) -> Option<Vec3>) -> Vec<u32> {
     let mut v: Vec<(u32, f32, usize)> = ids
         .iter()
         .enumerate()
@@ -86,7 +86,7 @@ pub(crate) fn end_words(why: ChallengeEnd, other: &str, mine: bool) -> String {
 }
 
 /// The verdict's words.
-pub(crate) fn verdict_words(verdict: ChallengeVerdict, me: Option<u32>, name: impl Fn(u32) -> String) -> String {
+pub fn verdict_words(verdict: ChallengeVerdict, me: Option<u32>, name: impl Fn(u32) -> String) -> String {
     match verdict {
         ChallengeVerdict::Won { winner } if Some(winner) == me => "You won the challenge".into(),
         ChallengeVerdict::Won { winner } => format!("{} won the challenge", name(winner)),
@@ -347,31 +347,5 @@ impl Game {
     #[allow(dead_code)]
     pub(crate) fn challenge_mode_listed(mode: ob_net_proto::RaceMode) -> bool {
         qr_mode(mode).and_then(race_mode).is_some()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_nearest_player_comes_first_and_undrawn_ones_last_in_room_order() {
-        let at = |id: u32| match id {
-            1 => Some(Vec3::new(100.0, 0.0, 0.0)),
-            2 => Some(Vec3::new(10.0, 0.0, 0.0)),
-            _ => None,
-        };
-        assert_eq!(nearest_first(&[3, 1, 4, 2], Some(Vec3::ZERO), at), vec![2, 1, 3, 4]);
-        assert_eq!(nearest_first(&[3, 1, 2], None, at), vec![3, 1, 2]);
-    }
-
-    #[test]
-    fn every_verdict_has_words() {
-        let n = |id: u32| format!("P{id}");
-        assert_eq!(verdict_words(ChallengeVerdict::Won { winner: 7 }, Some(7), n), "You won the challenge");
-        assert_eq!(verdict_words(ChallengeVerdict::Won { winner: 3 }, Some(7), n), "P3 won the challenge");
-        for nc in [NotCounted::NotSeen, NotCounted::NoFinish, NotCounted::Flagged] {
-            assert!(verdict_words(ChallengeVerdict::NotCounted(nc), None, n).starts_with("Challenge not counted"));
-        }
     }
 }

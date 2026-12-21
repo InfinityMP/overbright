@@ -55,7 +55,7 @@ pub struct Game {
     pub trials: Option<crate::trials::Trials>,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
-    pub(crate) feed: Option<crate::enh::replay::Feed>,
+    pub feed: Option<crate::enh::replay::Feed>,
     /// The front end's state between screens ([`menus::FeState`]).
     pub fe: menus::FeState,
     /// The save points and customize session ([`menus::save_flow::SaveFlow`]).

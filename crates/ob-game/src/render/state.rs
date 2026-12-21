@@ -30,7 +30,7 @@ impl<T> Keyed<T> {
     }
 
     /// By the id's key (`DrawId::key`).
-    #[cfg(any(test, feature = "dev-harness"))]
+    #[cfg(feature = "dev-harness")]
     pub(crate) fn get_key(&self, key: u64) -> Option<&T> {
         self.map.get(&key).and_then(|s| s.1.as_ref())
     }
