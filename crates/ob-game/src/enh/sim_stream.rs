@@ -840,10 +840,6 @@ mod tests {
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn a_mod_enabled_by_another_test_does_not_change_the_run_file() {
-        std::thread::Builder::new().stack_size(64 << 20).spawn(a_mod_enabled_body).unwrap().join().unwrap();
-    }
-
-    fn a_mod_enabled_body() {
         let (first, _, _) = telemetered(1.0, true, false);
         sprint_mod_with(&Game::new().unwrap(), "hash-other", Vec::new(), Vec::new());
         let (second, _, _) = telemetered(1.0, true, false);

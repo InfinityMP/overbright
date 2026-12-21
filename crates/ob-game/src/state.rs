@@ -17,21 +17,21 @@ pub struct Game {
     pub profile: Option<Profile>,
     pub mode: Mode,
     /// The simulation's session ([`sim::SimSession`]).
-    pub sim: sim::SimSession,
+    pub sim: Box<sim::SimSession>,
     /// The render-side state ([`render::state::RenderState`]): the
     /// drive's, cars', kept region's, crowd's and garage's GPU objects.
-    pub render: render::state::RenderState,
+    pub render: Box<render::state::RenderState>,
     /// The window and input devices ([`shell::window::Platform`]).
-    pub platform: shell::window::Platform,
+    pub platform: Box<shell::window::Platform>,
     /// The frame clock and cadence ([`shell::cadence::Pacing`]).
     pub pacing: shell::cadence::Pacing,
     /// The loads in progress and ahead ([`loads::Loads`]).
-    pub loads: loads::Loads,
+    pub loads: Box<loads::Loads>,
     /// The harness's and the tests' state ([`dev_hooks::DevState`]).
     #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))] // empty in the shipping build
     pub dev: dev_hooks::DevState,
     /// The tick snapshots S_{n−1}, S_n ([`shell::cadence::Interp`]).
-    pub interp: shell::cadence::Interp,
+    pub interp: Box<shell::cadence::Interp>,
     /// The overbright level on the tick ([`render::visuals::Visuals`]).
     pub visuals: render::visuals::Visuals,
     /// The HUD's state ([`hud_glue::HudState`]).
@@ -50,7 +50,7 @@ pub struct Game {
     /// Other players' cars (`online_presence`): inert unless a feed is attached; never in the sim.
     pub online: crate::online_presence::RemoteCars,
     /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
-    pub online_play: crate::online_race::OnlinePlay,
+    pub online_play: Box<crate::online_race::OnlinePlay>,
     /// Verified time trials (#734): None unless the launcher set verified play up with a server listed.
     pub trials: Option<crate::trials::Trials>,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
@@ -61,7 +61,7 @@ pub struct Game {
     /// The save points and customize session ([`menus::save_flow::SaveFlow`]).
     pub save_flow: menus::save_flow::SaveFlow,
     /// The dyno and tuning ([`dyno::DynoTuning`]).
-    pub dyno: dyno::DynoTuning,
+    pub dyno: Box<dyno::DynoTuning>,
     /// The career's free roam ([`career_glue::CareerWorld`]).
     pub career_world: career_glue::CareerWorld,
     /// The options (the profile's options block), saved beside the career.
@@ -72,7 +72,7 @@ pub struct Game {
     pub shop: shops::ShopState,
     pub rng: ob_core::game_rng::GameRng,
     /// The scenes playing ([`flow::scenes::Scenes`]).
-    pub(crate) scenes: flow::scenes::Scenes,
+    pub(crate) scenes: Box<flow::scenes::Scenes>,
     /// The front end's garage ([`garage::GarageFe`]).
     pub garage_fe: garage::GarageFe,
     /// Photo mode (docs/playing/photo-mode.md), up over the pause menu.
@@ -86,16 +86,23 @@ pub struct Game {
     /// Rumble: the wheels' suspension compression at the last tick.
     pub rumble_travel: Option<[f32; 4]>,
     /// Show Off and the cover shots ([`career_glue::covers::Showcase`]).
-    pub showcase: career_glue::covers::Showcase,
+    pub showcase: Box<career_glue::covers::Showcase>,
     /// The game's sounds: opened with the window, so headless runs
     /// (`--shot`, `--selftest`) stay silent.
-    pub audio: Option<Audio>,
+    pub audio: Option<Box<Audio>>,
     /// The rules a verified session runs under ([`ob_world::SessionRules`]); off, and never switched on, in
     /// single-player: the offline game is unchanged.
     pub session_rules: ob_world::SessionRules,
     /// Whether the run kept to those rules (never marked while they are off).
     pub(crate) session_verdict: ob_world::Verdict,
 }
+
+/// `Game` stays small: its big owners (`sim`, `render`, `platform`, `loads`, `scenes`, `dyno`, …) and the sounds are
+/// on the heap. Unoptimized (debug) builds keep a stack slot for each by-value copy of a `Game` (the `Result` from
+/// `Game::new`, its `unwrap`, the binding): at 220 KB a few nested frames holding a game ran a 2 MB test thread out of
+/// stack (`tests::kept_world::lamp_layers_follow_a_kept_drives_barriers`, the nightly of 2026-12-21). A field that
+/// grows this past the bound belongs in a `Box`.
+const _: () = assert!(std::mem::size_of::<Game>() <= 32 * 1024, "Game is too big for the stack: box its large fields");
 
 /// The game's data read at the start (read-only after boot; were
 /// `Game` fields; `career` was `data`).
@@ -273,9 +280,9 @@ impl Game {
             },
             profile: Profile::load(),
             mode: Mode::Menu(Menu::Icons(menu, MenuKind::Main)),
-            sim: sim::SimSession::new(route_triggers, ai),
+            sim: Box::new(sim::SimSession::new(route_triggers, ai)),
             render: Default::default(),
-            platform: shell::window::Platform::new(perf_overlay),
+            platform: Box::new(shell::window::Platform::new(perf_overlay)),
             pacing: shell::cadence::Pacing::new(started),
             loads: Default::default(),
             dev: Default::default(),

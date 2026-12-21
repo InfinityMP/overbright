@@ -402,7 +402,7 @@ pub struct RaceExtra {
     /// Each rival's last think's target speed and aim (the run file's `AiView`), in entry order.
     pub rival_views: Vec<crate::ai::AiView>,
     /// The replay's recording so far (None before the green light).
-    pub recording: Option<super::record::Recording>,
+    pub recording: Option<Box<super::record::Recording>>,
 }
 
 impl WorldSnapshot {
