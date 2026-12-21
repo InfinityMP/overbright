@@ -2,7 +2,7 @@
   "id": "overbright",
   "name": "Need for Speed Underground 2",
   "short_name": "Underground 2",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "server_game": "overbright",
   "rooms": { "join": { "OVERBRIGHT_INFINITY_JOIN": "{room}" }, "records": "https://overbright.infinitymp.dev" },
   "reads_copy": true,
@@ -23,11 +23,11 @@
   "update_rebuilds": false,
   "packages": {
     "windows-x64": [
-      { "repo": "InfinityMP/overbright", "tag": "v0.15.0", "name": "overbright-0.15.0-windows-x86_64.zip", "size": 53182913, "sha256": "efffb6b4643f4d62fd4bf7a642db12f204485b584f4bbde5bf423ff3d368f2fe",
+      { "repo": "InfinityMP/overbright", "tag": "v0.16.0", "name": "overbright-0.16.0-windows-x86_64.zip", "size": 54854162, "sha256": "da603015b3b756a1e7cb8afb9697881284c4fb56da6d56bbcf5d03955affe206",
         "kind": "zip", "strip": "*/", "avx2": false }
     ],
     "linux-x64": [
-      { "repo": "InfinityMP/overbright", "tag": "v0.15.0", "name": "overbright-0.15.0-linux-x86_64.zip", "size": 61912734, "sha256": "0bc65828136803babf3f718ab4f49d88b21cfa4d440a4619b3f861c70dc5e275",
+      { "repo": "InfinityMP/overbright", "tag": "v0.16.0", "name": "overbright-0.16.0-linux-x86_64.zip", "size": 63881422, "sha256": "e7abc8bed77d8ad4a221d733b77f99afeb0bb4ebee0e15c811dbd0a2a13c3516",
         "kind": "zip", "strip": "*/", "avx2": false }
     ]
   }
