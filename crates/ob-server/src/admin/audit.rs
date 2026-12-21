@@ -8,8 +8,8 @@
 //! - **Write-ahead**: [`Audit::append`] returns only once the line is on disk (`fdatasync`). The caller writes the line
 //!   first and changes its state only on `Ok`; on `Err` it refuses the action with `AdminRefusal::AuditFailing` and
 //!   changes nothing. A write that fails halfway is cut back to the last whole line.
-//!   One append is one small write and one `fdatasync` on the caller's thread; actions are rate limited, so the hub
-//!   can afford it in its own step.
+//!   One append is one small write and one `fdatasync` on the caller's thread: in the server that is the admin
+//!   writer thread ([`super::writer`]), never the loop that serves the players.
 //! - **Anchors**: at every start, every [`ANCHOR_EVERY`]th line and once a day the head (`seq` and hash) goes to the
 //!   server's own log (the journal) as `admin audit head SEQ HASH`, a place a moderator cannot write.
 //!   [`Audit::verify`] walks the chain and compares it with such anchors.

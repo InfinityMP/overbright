@@ -253,7 +253,12 @@ impl OperatorId {
 pub struct Admin {
     pub(crate) cfg: AdminConfig,
     pub(crate) state: State,
-    pub(crate) audit: Option<Box<dyn super::audit::Audit>>,
+    pub(crate) audit: Option<super::writer::SharedAudit>,
+    /// The writer thread (the server's loop; [`crate::Hub::admin_start_writer`]): lines and state files go there.
+    /// Without one (tests, a hub driven in-process) they are written in the caller's step.
+    pub(crate) writer: Option<super::writer::Writer>,
+    /// What waits on the writer's results, oldest first (they come back in this order).
+    pub(crate) pending: VecDeque<super::core::Pending>,
     /// The audit chain's last check (`AuditVerify`).
     pub(crate) last_check: Option<AuditCheck>,
     pub(crate) rankings: Option<Box<dyn RankingsBans>>,
@@ -282,6 +287,8 @@ impl Admin {
             cfg,
             state,
             audit: None,
+            writer: None,
+            pending: VecDeque::new(),
             last_check: None,
             rankings: None,
             conn_mutes: HashMap::new(),
@@ -310,7 +317,7 @@ impl Admin {
 
     /// The audit log every action writes first. Without one every action is refused `AuditFailing`.
     pub fn with_audit(mut self, audit: Box<dyn super::audit::Audit>) -> Self {
-        self.audit = Some(audit);
+        self.audit = Some(std::sync::Arc::new(std::sync::Mutex::new(audit)));
         self
     }
 
@@ -328,7 +335,28 @@ impl Admin {
     /// memory holds.
     pub(crate) fn save(&mut self) {
         let Some(path) = self.cfg.state.clone() else { return };
-        match write_state(&path, &self.state) {
+        if let Some(w) = &self.writer {
+            // Off the loop: the text is made now (the state as it is), the writer thread puts it on disk.
+            let r = match state_text(&self.state) {
+                Ok(text) => {
+                    if w.state(path.clone(), text) {
+                        self.pending.push_back(super::core::Pending::State);
+                        return;
+                    }
+                    Err("the writer thread is gone".to_string())
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            self.state_written(r);
+            return;
+        }
+        self.state_written(write_state(&path, &self.state).map_err(|e| e.to_string()));
+    }
+
+    /// A state file write's result: the health warning set or cleared, a failure logged once.
+    pub(crate) fn state_written(&mut self, r: Result<(), String>) {
+        let Some(path) = self.cfg.state.clone() else { return };
+        match r {
             Ok(()) => {
                 if self.state_failing {
                     log::info!("admin state {}: written again", path.display());
@@ -354,6 +382,17 @@ impl Admin {
 
     /// The case of a key, opened (or reopened) now.
     pub(crate) fn touch_case(&mut self, key: &[u8; 32], name: Option<&str>, unix_ms: u64) -> u32 {
+        self.touch_case_as(key, name, unix_ms, None)
+    }
+
+    /// [`Admin::touch_case`]; a new case takes the number `number` when given (one an action's line already named).
+    pub(crate) fn touch_case_as(
+        &mut self,
+        key: &[u8; 32],
+        name: Option<&str>,
+        unix_ms: u64,
+        number: Option<u32>,
+    ) -> u32 {
         if let Some(c) = self.state.cases.iter_mut().find(|c| c.key == *key) {
             c.open = true;
             c.updated_ms = unix_ms;
@@ -362,8 +401,8 @@ impl Admin {
             }
             return c.case;
         }
-        let case = self.state.next_case.max(1);
-        self.state.next_case = case + 1;
+        let case = number.unwrap_or(self.state.next_case.max(1));
+        self.state.next_case = self.state.next_case.max(case + 1);
         self.state.cases.push(Case {
             case,
             key: *key,
@@ -465,8 +504,17 @@ pub(crate) fn read_state(path: &Path) -> Result<Option<State>, String> {
 
 /// Writes the state atomically: a temporary file beside it (mode 0600), fsync, rename, fsync of the folder.
 pub(crate) fn write_state(path: &Path, s: &State) -> std::io::Result<()> {
+    write_state_text(path, &state_text(s)?)
+}
+
+/// The state file's text.
+pub(crate) fn state_text(s: &State) -> std::io::Result<String> {
+    serde_json::to_string(s).map_err(std::io::Error::other)
+}
+
+/// Writes a state file's text atomically ([`write_state`]; the writer thread's half).
+pub(crate) fn write_state_text(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let text = serde_json::to_string(s).map_err(std::io::Error::other)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "moderation.json".into());
     let tmp = path.with_file_name(format!(".{name}.tmp"));
     let mut o = std::fs::OpenOptions::new();

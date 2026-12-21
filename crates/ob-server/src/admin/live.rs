@@ -272,8 +272,8 @@ impl Live {
     }
 }
 
-/// What an admin session's task tells the hub's loop. The loop answers at once (a `oneshot`), never waiting on the
-/// session; the session's task waits on the loop, as a player's connection does.
+/// What an admin session's task tells the hub's loop. The loop answers (a `oneshot`) at once, or for an action once its
+/// audit line is written (the writer thread), never waiting on the session; the session's task waits on the loop.
 pub enum AdminEv {
     /// A session is open (after its `Hello`): the loop writes `session-open`, keeps its update queue and answers the
     /// `Welcome`.

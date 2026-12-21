@@ -11,6 +11,7 @@
 //! - [`remote`]: the key way (remote operators on the game's port, off by default) and [`keys`], its keys file.
 //! - [`cli`]: `ob-server admin …`, the operator's command line (through the `ob-admin` client); [`repair`]: its
 //!   `state repair`, the state file rebuilt from the audit log.
+//! - [`writer`]: the thread that writes audit lines and the state file off the server's loop.
 
 pub mod audit;
 pub mod cli;
@@ -24,10 +25,12 @@ pub mod repair;
 pub mod session;
 pub mod socket;
 mod stream;
+pub mod writer;
 #[cfg(test)]
 mod tests;
 
 pub use self::core::AdminCaller;
+pub(crate) use self::core::AdminStep;
 #[cfg(feature = "store")]
 pub use moderation::StoreRankings;
 pub use moderation::{Admin, AdminConfig, RankingsBans};
