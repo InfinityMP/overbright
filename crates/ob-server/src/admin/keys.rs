@@ -116,7 +116,7 @@ pub fn parse(text: &str) -> Result<Vec<OperatorKey>, String> {
     Ok(out)
 }
 
-/// The keys file as the server last read it: looked at every half second, taken again when its bytes changed.
+/// The keys file as the server last read it: looked at every quarter second, taken again when its bytes changed.
 #[derive(Debug)]
 pub struct KeyFile {
     pub path: PathBuf,

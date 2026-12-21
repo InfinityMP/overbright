@@ -14,7 +14,7 @@
 //! - **Lockouts**: [`limits::PROOF_FAILURES`] failed sign-ins from one address (an IPv6 address's /64) lock it out
 //!   for [`limits::PROOF_LOCKOUT_SECS`] (`LockedOut`); [`limits::SERVER_PROOF_FAILURES`] a minute server-wide close
 //!   the ALPN for [`limits::SERVER_LOCKOUT_SECS`] (logged once, without an address).
-//! - **Revocation**: the keys file is read again every half second ([`AdminDoor::poll`]); a session whose key left the
+//! - **Revocation**: the keys file is read again every quarter second ([`AdminDoor::poll`]); a session whose key left the
 //!   file, ran past its `until=` or changed its role is ended with `Refused { BadProof }` and closed.
 //! - At most [`limits::REMOTE_SESSIONS`] signed-in sessions at once (`Busy`).
 
@@ -293,7 +293,7 @@ impl AdminDoor {
         self.inner.signed_in.load(Ordering::SeqCst)
     }
 
-    /// Reads the keys file again (every half second, from the server's tick) and ends every session whose key is no
+    /// Reads the keys file again (every quarter second, from the server's tick) and ends every session whose key is no
     /// longer in force with the role it signed in with (removed, past its `until=`, another role). Returns the keys
     /// the file gained and lost (with their notes) when it changed, for the audit log.
     pub fn poll(&self) -> Option<(Vec<OperatorKey>, Vec<OperatorKey>)> {
