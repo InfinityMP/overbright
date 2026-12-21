@@ -45,6 +45,7 @@ pub(crate) fn calm_net() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         ob_net::set_test_idle(Some(PATIENCE));
+        ob_net::verified::set_test_witness_stall(Some(PATIENCE));
         CALM.store(true, std::sync::atomic::Ordering::SeqCst);
     });
 }
@@ -71,6 +72,7 @@ pub(crate) struct RealTiming;
 pub(crate) fn real_timing() -> RealTiming {
     calm_net();
     ob_net::set_test_idle(None);
+    ob_net::verified::set_test_witness_stall(None);
     CALM.store(false, std::sync::atomic::Ordering::SeqCst);
     RealTiming
 }
@@ -78,6 +80,7 @@ pub(crate) fn real_timing() -> RealTiming {
 impl Drop for RealTiming {
     fn drop(&mut self) {
         ob_net::set_test_idle(Some(PATIENCE));
+        ob_net::verified::set_test_witness_stall(Some(PATIENCE));
         CALM.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
