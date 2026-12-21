@@ -146,7 +146,8 @@ fn usage() -> ! {
          --admin-undo-minutes N, --admin-actions-per-minute N, --admin-actions-per-hour N  the undo window (default 10) and\n                     the admin's action limits (10 a minute per operator after a burst of 10; 120 an hour in all)\n  \
          --admin-socket PATH  the local admin socket (Linux, macOS; default $RUNTIME_DIRECTORY/admin.sock, else\n                     $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock; off: none). Only the server's user and root reach it\n  \
          --admin-group G    members of group G may moderate through the socket; --admin-watch-group G: may watch\n  \
-         --admin-sessions N  admin sessions on the socket at once (default 8)"
+         --admin-sessions N  admin sessions on the socket at once (default 8)\n  \
+         --admin-remote --admin-keys FILE [--admin-from CIDR,...]  operators with keys reach the admin protocol on this\n                     server's own port (off by default; keys file: ed25519:<64 hex> watch|moderate [until=YYYY-MM-DD] NOTE)"
     );
     std::process::exit(2)
 }
@@ -231,6 +232,9 @@ fn main() {
     let mut admin_group: Option<String> = None;
     let mut admin_watch_group: Option<String> = None;
     let mut admin_sessions: usize = ob_net_proto::admin::limits::LOCAL_SESSIONS;
+    let mut admin_keys: Option<std::path::PathBuf> = None;
+    let mut admin_remote = false;
+    let mut admin_from: Vec<ob_server::admin::remote::Cidr> = Vec::new();
     let mut game_dir: Option<std::path::PathBuf> = std::env::var_os("OVERBRIGHT_SERVER_GAME_DIR").filter(|v| !v.is_empty()).map(Into::into);
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "sandbox-check") {
@@ -464,6 +468,15 @@ fn main() {
             "--admin-socket" => admin_socket = Some(val()),
             "--admin-group" => admin_group = Some(val()),
             "--admin-watch-group" => admin_watch_group = Some(val()),
+            "--admin-keys" => admin_keys = Some(val().into()),
+            "--admin-remote" => admin_remote = true,
+            "--admin-from" => match ob_server::admin::remote::Cidr::parse_list(&val()) {
+                Ok(v) => admin_from.extend(v),
+                Err(e) => {
+                    eprintln!("ob-server: {e}");
+                    std::process::exit(2);
+                }
+            },
             "--admin-sessions" => admin_sessions = val().parse().ok().filter(|n| (1..=64).contains(n)).unwrap_or_else(|| usage()),
             "--admin-undo-minutes" => {
                 admin.undo_secs = val().parse::<u32>().ok().filter(|n| (1..=1440).contains(n)).unwrap_or_else(|| usage()) * 60
@@ -548,6 +561,25 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // The key way (#1079): on only with both a keys file and admin-remote; a keys file that does not read stops the start.
+    let remote = match (admin_remote, admin_keys) {
+        (false, None) if admin_from.is_empty() => None,
+        (true, Some(path)) => match ob_server::admin::keys::KeyFile::open(&path) {
+            Ok(keys) => Some(ob_server::admin::remote::RemoteConfig { keys, from: std::mem::take(&mut admin_from) }),
+            Err(e) => {
+                eprintln!("ob-server: {e}");
+                std::process::exit(1);
+            }
+        },
+        (true, None) => {
+            eprintln!("ob-server: admin-remote needs admin-keys = FILE (the operator keys allowed in)");
+            std::process::exit(2);
+        }
+        (false, _) => {
+            println!("admin: admin-keys or admin-from is set but admin-remote is not on: the key way stays off");
+            None
+        }
+    };
     if check_config {
         for line in ob_server::config::report(&cfg, &limits, connections_per_address.unwrap_or(8)) {
             println!("{line}");
@@ -556,6 +588,7 @@ fn main() {
         for line in ob_server::config::admin_lines(&admin, audit_base.as_deref(), socket.as_ref()) {
             println!("{line}");
         }
+        println!("{}", ob_server::config::admin_remote_line(remote.as_ref()));
         println!("config: ok");
         return;
     }
@@ -591,6 +624,10 @@ fn main() {
                 None => a,
             };
             server.admin = Some(a);
+            if let Some(r) = remote {
+                println!("{}", ob_server::config::admin_remote_line(Some(&r)));
+                server.admin_remote = Some(r);
+            }
             match &socket {
                 Some(s) => server.admin_socket = Some(s.clone()),
                 None => println!("admin: no admin socket (set admin-socket = PATH, or run under systemd or a desktop session)"),

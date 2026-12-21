@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const USAGE: &str = "\
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH]] [--json] COMMAND
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]]
+                [--json] COMMAND
   status                                   the health numbers and warnings
   sessions | players [--in SESSION] [--find TEXT]      SESSION: room:N, game:N, world:N or hub
   player FP|KEY|conn:N
@@ -36,8 +37,24 @@ ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH]] [--json
   A key is 64 hex digits; a fingerprint (0123-4567-89ab-cdef) must name exactly one key the server knows.
   The socket by default: $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock (--port N, default 27020), else the service's
   /run/ob-server/admin.sock. --ssh starts `ssh -N -L` itself; ssh does the authentication.
+  --remote signs in with an operator key over the server's own port (its admin-remote must be on and the key in its
+  admin-keys): --pin is the server's fingerprint (its long code's 32 hex digits); --key the key file, by default the
+  only one in ~/.config/overbright/operator-keys.
   Exit codes: 0 done, 2 refused, 1 could not connect.
 ";
+
+/// The operator key when `--key` is not given: the only key file in the default folder.
+fn only_key() -> Result<PathBuf, String> {
+    let dir = ob_admin::keys::default_dir().ok_or("give --key FILE (no folder for operator keys: HOME is not set)")?;
+    let keys: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "key")).collect())
+        .unwrap_or_default();
+    match keys.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err(format!("give --key FILE (no operator key in {}; make one with `ob-server admin key new`)", dir.display())),
+        _ => Err(format!("give --key FILE ({} operator keys in {})", keys.len(), dir.display())),
+    }
+}
 
 /// The words a client says in its hello.
 fn client_words() -> String {
@@ -102,8 +119,20 @@ impl Args {
     }
 
     fn way(&self) -> Result<Way, String> {
-        if self.remote.is_some() {
-            return Err("--remote (an operator key over the game's port) comes in a later version; use --ssh".into());
+        if let Some(addr) = &self.remote {
+            if self.socket.is_some() || self.ssh.is_some() {
+                return Err("--remote with --socket or --ssh: give one way".into());
+            }
+            let pin = self.opt("--pin").ok_or("--remote needs --pin CODE (the server's fingerprint)")?;
+            let pin = ob_admin::client::parse_pin(pin).map_err(|e| format!("--pin: {e}"))?;
+            let key = match self.opt("--key") {
+                Some(k) => PathBuf::from(k),
+                None => only_key()?,
+            };
+            return Ok(Way::Remote(ob_admin::RemoteWay { addr: addr.clone(), pin, key }));
+        }
+        if self.opt("--pin").is_some() && self.word(0) != Some("key") {
+            return Err("--pin goes with --remote".into());
         }
         if let Some(d) = &self.ssh {
             if self.socket.is_some() {
@@ -959,7 +988,18 @@ mod tests {
         assert!(e.contains("there is none") || e.contains("its folder"), "{e}");
         let (code, _, e) = run_words(&["--remote", "h:1", "status"]);
         assert_eq!(code, 1);
-        assert!(e.contains("later version"), "{e}");
+        assert!(e.contains("--pin"), "{e}");
+        let (code, _, e) = run_words(&["--remote", "h:1", "--pin", "abc", "status"]);
+        assert_eq!(code, 1);
+        assert!(e.contains("32 hex digits"), "{e}");
+        let (code, _, e) = run_words(&["--remote", "h:1", "--ssh", "op@h", "--pin", &"ab".repeat(16), "status"]);
+        assert_eq!(code, 1);
+        assert!(e.contains("give one way"), "{e}");
+        // A key file that is not there is said before anything goes on the network.
+        let (code, _, e) =
+            run_words(&["--remote", "192.0.2.1:9", "--pin", &"ab".repeat(16), "--key", "/nonexistent/k.key", "status"]);
+        assert_eq!(code, 1);
+        assert!(e.contains("/nonexistent/k.key"), "{e}");
         let (code, _, e) = run_words(&["--ssh", "-oProxyCommand=x", "status"]);
         assert_eq!(code, 1);
         assert!(e.contains("option of ssh"), "{e}");

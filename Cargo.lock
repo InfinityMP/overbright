@@ -2688,6 +2688,7 @@ name = "ob-admin"
 version = "0.15.0"
 dependencies = [
  "libc",
+ "ob-net",
  "ob-net-proto",
  "ring",
  "serde",

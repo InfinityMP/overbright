@@ -52,7 +52,7 @@ ob-admin = { path = "../ob-admin" }
 ob-operator = { path = "../ob-operator" }
 log.workspace = true
 env_logger.workspace = true
-tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "signal"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "signal", "io-util"] }
 getrandom = "0.3"
 sha2.workspace = true
 # The admin audit log's lines (#1079).

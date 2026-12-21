@@ -287,6 +287,11 @@ pub enum AdminEv {
     Request { sid: u64, req: AdminUp, reply: tokio::sync::oneshot::Sender<AdminDown> },
     /// The session ended; `reads`: the read requests it made (the `session-close` line counts them).
     Close { sid: u64, reads: u32 },
+    /// A remote operator said hello (the key way, [`super::remote`]): the loop answers the welcome's fields (as a
+    /// watch session's; the remote session sends it with a challenge and no role). Nothing is written or kept.
+    Info { reply: tokio::sync::oneshot::Sender<AdminDown> },
+    /// A remote proof failed: the loop writes `auth-failed` naming the key it claimed (never the address).
+    AuthFailed { key: [u8; 32], note: String },
 }
 
 /// Whether a request is an action (written to the audit log one by one) rather than a read.

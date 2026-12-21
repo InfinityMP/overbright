@@ -9,14 +9,13 @@
 //! of the stream closes the session.
 
 use super::AdminCaller;
-use super::live::{AdminEv, EVENT_QUEUE, is_action};
-use super::moderation::Tokens;
+use super::live::{AdminEv, EVENT_QUEUE};
+use super::stream::{next_up, request_id, write_frame};
 use super::socket::{HELLO_SECS, Peer, SocketConfig, groups_of, role_for, server_uid, user_words};
 use ob_net_proto::admin::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::time::Duration;
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot};
 
@@ -65,40 +64,12 @@ pub async fn listen(listener: std::os::unix::net::UnixListener, cfg: SocketConfi
     }
 }
 
-async fn write_frame(w: &mut tokio::net::unix::OwnedWriteHalf, msg: &AdminDown) -> bool {
-    match encode(msg) {
-        Ok(f) => w.write_all(&f).await.is_ok(),
-        Err(e) => {
-            log::warn!("admin: an answer does not encode: {e:?}");
-            false
-        }
-    }
-}
-
-/// Reads the next message (None: the stream ended, or broke the protocol).
-async fn next_up(
-    r: &mut tokio::net::unix::OwnedReadHalf,
-    frames: &mut ob_net_proto::codec::FrameReader,
-    buf: &mut [u8],
-) -> Option<AdminUp> {
-    loop {
-        match frames.next_frame() {
-            Ok(Some(p)) => return decode_up(&p, limits::MAX_FRAME).ok(),
-            Ok(None) => {}
-            Err(_) => return None,
-        }
-        match r.read(buf).await {
-            Ok(0) | Err(_) => return None,
-            Ok(n) => frames.push(&buf[..n]),
-        }
-    }
-}
-
 async fn session(stream: UnixStream, sid: u64, caller: AdminCaller, busy: bool, hub: mpsc::Sender<AdminEv>) {
     let (mut r, mut w) = stream.into_split();
     let mut frames = frame_reader(limits::MAX_FRAME);
     let mut buf = vec![0u8; 8192];
-    let hello = tokio::time::timeout(Duration::from_secs(HELLO_SECS), next_up(&mut r, &mut frames, &mut buf)).await;
+    let hello =
+        tokio::time::timeout(Duration::from_secs(HELLO_SECS), next_up(&mut r, &mut frames, &mut buf, limits::MAX_FRAME)).await;
     let refuse = |id, why| AdminDown::Refused { id, why };
     match hello {
         Ok(Some(AdminUp::Hello { version, .. })) if version != ADMIN_VERSION => {
@@ -117,7 +88,7 @@ async fn session(stream: UnixStream, sid: u64, caller: AdminCaller, busy: bool, 
         let _ = write_frame(&mut w, &refuse(None, AdminRefusal::Busy)).await;
         return;
     }
-    let (ev_tx, mut ev_rx) = mpsc::channel::<AdminEvent>(EVENT_QUEUE);
+    let (ev_tx, ev_rx) = mpsc::channel::<AdminEvent>(EVENT_QUEUE);
     let (tx, rx) = oneshot::channel();
     if hub.send(AdminEv::Open { sid, caller, events: ev_tx, reply: tx }).await.is_err() {
         return;
@@ -127,67 +98,5 @@ async fn session(stream: UnixStream, sid: u64, caller: AdminCaller, busy: bool, 
         let _ = hub.send(AdminEv::Close { sid, reads: 0 }).await;
         return;
     }
-    // The writer: answers in request order, updates between them. It ends when the reader ends.
-    let (ans_tx, mut ans_rx) = mpsc::channel::<AdminDown>(4);
-    let writer = tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                biased;
-                a = ans_rx.recv() => match a {
-                    Some(a) => if !write_frame(&mut w, &a).await { break },
-                    None => break,
-                },
-                e = ev_rx.recv() => match e {
-                    Some(e) => if !write_frame(&mut w, &AdminDown::Event(e)).await { break },
-                    None => break,
-                },
-            }
-        }
-        let _ = w.shutdown().await;
-    });
-    let start = Instant::now();
-    let us = || start.elapsed().as_micros() as u64;
-    let mut budget = Tokens::new(limits::REQUEST_BURST, limits::REQUESTS_PER_SEC * 60, us());
-    let mut reads = 0u32;
-    while let Some(req) = next_up(&mut r, &mut frames, &mut buf).await {
-        let answer = match req {
-            AdminUp::Bye => break,
-            AdminUp::Hello { .. } | AdminUp::Prove { .. } => refuse(None, AdminRefusal::OutOfOrder),
-            req => match budget.ready(us()) {
-                Err(secs) => refuse(request_id(&req), AdminRefusal::RateLimited { limit: Limit::Requests, secs }),
-                Ok(()) => {
-                    budget.take(us());
-                    if !is_action(&req) {
-                        reads = reads.saturating_add(1);
-                    }
-                    let (tx, rx) = oneshot::channel();
-                    if hub.send(AdminEv::Request { sid, req, reply: tx }).await.is_err() {
-                        break;
-                    }
-                    match rx.await {
-                        Ok(a) => a,
-                        Err(_) => break,
-                    }
-                }
-            },
-        };
-        if ans_tx.send(answer).await.is_err() {
-            break;
-        }
-    }
-    drop(ans_tx);
-    let _ = hub.send(AdminEv::Close { sid, reads }).await;
-    // Let the writer hand over what is queued, unless the peer does not read.
-    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
-}
-
-fn request_id(req: &AdminUp) -> Option<u32> {
-    use AdminUp::*;
-    match req {
-        Hello { .. } | Prove { .. } | Bye => None,
-        Status { id } | Sessions { id, .. } | Players { id, .. } | Player { id, .. } | Bans { id, .. } => Some(*id),
-        Mutes { id, .. } | Audit { id, .. } | Reports { id, .. } | Cases { id, .. } | Subscribe { id, .. } => Some(*id),
-        Kick { id, .. } | Mute { id, .. } | Unmute { id, .. } | Ban { id, .. } | Unban { id, .. } => Some(*id),
-        Undo { id, .. } | CaseNote { id, .. } | Keys { id } | AuditVerify { id } | Case { id, .. } => Some(*id),
-    }
+    super::stream::run(r, w, frames, sid, hub, ev_rx, None).await;
 }

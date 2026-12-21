@@ -25,6 +25,63 @@ pub enum Way {
     Socket(PathBuf),
     /// Through `ssh -L` to the server's socket on another machine (`--ssh USER@HOST`).
     Ssh(crate::ssh::SshWay),
+    /// With an operator key over the server's own port (`--remote HOST:PORT --pin CODE --key FILE`; the server's
+    /// `admin-remote` must be on and the key in its keys file).
+    Remote(RemoteWay),
+}
+
+/// The key way: where the server is, the certificate it must show, and the operator key that signs in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteWay {
+    /// `HOST:PORT` (a name, an IPv4 address, or `[IPv6]:PORT`); the port is the game's (default 27020).
+    pub addr: String,
+    /// The server certificate's fingerprint: its long code's 16 bytes or the whole 32-byte SHA-256.
+    pub pin: Vec<u8>,
+    /// The operator key file (`ob-server admin key new`).
+    pub key: PathBuf,
+}
+
+/// How long the key way's connection may take.
+pub const REMOTE_CONNECT_WAIT: Duration = Duration::from_secs(10);
+
+impl RemoteWay {
+    /// The server's address: `addr` resolved, the game's default port when none is given.
+    pub fn resolve(&self) -> Result<std::net::SocketAddr, Error> {
+        use std::net::ToSocketAddrs;
+        let a = self.addr.trim();
+        let with_port = if a.parse::<std::net::SocketAddr>().is_ok() {
+            a.to_string()
+        } else if a.parse::<std::net::IpAddr>().is_ok() {
+            std::net::SocketAddr::new(a.parse().unwrap(), 27020).to_string()
+        } else if a.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) {
+            a.to_string()
+        } else {
+            format!("{a}:27020")
+        };
+        with_port
+            .to_socket_addrs()
+            .map_err(|e| Error::Connect(format!("{}: {e}", self.addr)))?
+            .next()
+            .ok_or_else(|| Error::Connect(format!("{}: no address", self.addr)))
+    }
+}
+
+/// A pin as the operator types it: 32 or 64 hex digits, groups of four joined by `-` allowed (`3f2a-9c01-…`, the way
+/// the server shows its fingerprint).
+pub fn parse_pin(s: &str) -> Result<Vec<u8>, String> {
+    let h: String = s.trim().chars().filter(|c| *c != '-' && *c != ':' && !c.is_whitespace()).collect();
+    if (h.len() != 32 && h.len() != 64) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("a pin is the server's fingerprint: 32 hex digits (its long code's), or the certificate's 64".into());
+    }
+    Ok((0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect())
+}
+
+/// What signs a key way's challenge: the operator key, and this connection's binding (its TLS exporter and the
+/// server certificate's hash).
+pub struct Signer<'a> {
+    pub key: &'a crate::keys::OperatorKey,
+    pub export: [u8; 32],
+    pub cert_hash: [u8; 32],
 }
 
 impl Way {
@@ -33,6 +90,7 @@ impl Way {
         match self {
             Way::Socket(_) => "this machine".into(),
             Way::Ssh(s) => format!("through ssh {}", s.dest),
+            Way::Remote(r) => format!("with an operator key at {}", r.addr),
         }
     }
 }
@@ -54,6 +112,12 @@ pub struct Welcome {
 pub trait Stream: Read + Write + Send {
     /// A read that waits at most this long (None: forever).
     fn set_read_timeout(&self, t: Option<Duration>) -> io::Result<()>;
+}
+
+impl Stream for ob_net::admin_remote::AdminLink {
+    fn set_read_timeout(&self, t: Option<Duration>) -> io::Result<()> {
+        ob_net::admin_remote::AdminLink::set_read_timeout(self, t)
+    }
 }
 
 #[cfg(unix)]
@@ -171,11 +235,32 @@ impl Client {
                 t.forget_path();
                 Client::hello(s, client, Some(t))
             }
+            Way::Remote(r) => {
+                // The key first: a missing or wrong file is said before anything goes on the network.
+                let key = crate::keys::OperatorKey::load(&r.key).map_err(Error::Connect)?;
+                let addr = r.resolve()?;
+                let link = ob_net::admin_remote::AdminLink::connect(addr, &r.pin, REMOTE_CONNECT_WAIT)
+                    .map_err(|e| Error::Connect(format!("{}: {e}", r.addr)))?;
+                let signer = Signer { key: &key, export: link.export(), cert_hash: link.server_cert_hash() };
+                Client::hello_signed(Box::new(link), client, None, Some(signer))
+            }
         }
     }
 
     /// Says hello on an open stream (the transports above; tests).
     pub fn hello(stream: Box<dyn Stream>, client: &str, tunnel: Option<Tunnel>) -> Result<Client, Error> {
+        Client::hello_signed(stream, client, tunnel, None)
+    }
+
+    /// [`Client::hello`] that answers a key way's challenge with `signer` (the server's `Welcome` carries a challenge
+    /// and no role; `Prove` → `SignedIn`). With a signer, a welcome without a challenge is refused: the key way's
+    /// server must ask for the proof.
+    pub fn hello_signed(
+        stream: Box<dyn Stream>,
+        client: &str,
+        tunnel: Option<Tunnel>,
+        signer: Option<Signer<'_>>,
+    ) -> Result<Client, Error> {
         let mut words = admin_text_clean(client, limits::CLIENT_CHARS);
         if words.is_empty() {
             words = "ob-admin".into();
@@ -211,12 +296,32 @@ impl Client {
                 undo_secs,
                 server_name,
             }) => {
-                let role = match (role, challenge) {
-                    (Some(r), None) => r,
-                    (None, Some(_)) => {
+                let role = match (role, challenge, signer) {
+                    (Some(r), None, None) => r,
+                    (Some(_), None, Some(_)) => {
+                        return Err(Error::Protocol("the server gave a role without asking for the key's proof".into()));
+                    }
+                    (None, Some(_), None) => {
                         return Err(Error::Protocol(
-                            "the server asks for an operator key's proof; that way in comes in a later version".into(),
+                            "the server asks for an operator key's proof; connect with --remote and --key".into(),
                         ));
+                    }
+                    (None, Some(nonce), Some(s)) => {
+                        let public = s.key.public();
+                        let sig = s.key.sign(&sign_in_message(&s.export, &s.cert_hash, &nonce, &public));
+                        let mut a = [0u8; 32];
+                        let mut b = [0u8; 32];
+                        a.copy_from_slice(&sig[..32]);
+                        b.copy_from_slice(&sig[32..]);
+                        c.send(&AdminUp::Prove { key: public, sig: Signature(a, b) })?;
+                        match c.recv_until(Instant::now() + HELLO_WAIT)? {
+                            Some(AdminDown::SignedIn { role }) => role,
+                            Some(AdminDown::Refused { why, .. }) => return Err(Error::Refused(why)),
+                            Some(other) => {
+                                return Err(Error::Protocol(format!("the server's answer to the proof: {other:?}")));
+                            }
+                            None => return Err(Error::Closed),
+                        }
                     }
                     _ => {
                         return Err(Error::Protocol("a welcome with both or neither of a role and a challenge".into()));

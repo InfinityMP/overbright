@@ -12,10 +12,11 @@
 //! - [`fixture`]: a recorded set of answers ([`fixture::Fixture`], `ob-server admin record FILE`) that Studio draws
 //!   from without a server (`--live-fixture FILE`).
 //! - [`target`]: the command line's words for targets and durations; [`json`]: the `--json` form of an answer.
-//! - [`keys`]: operator keys (`ob-server admin key new`); the key way that uses them comes in a later part.
+//! - [`keys`]: operator keys (`ob-server admin key new`), which sign in on the key way ([`Way::Remote`]: a QUIC
+//!   connection to the server's own port, its certificate pinned, `ob_net::admin_remote`).
 //!
 //! Platforms: the socket and the SSH way are Unix (Linux, macOS). On Windows the crate builds, and both say they are
-//! not available there; Windows reaches a server with an operator key (a later part of #1079).
+//! not available there; Windows reaches a server with an operator key ([`Way::Remote`]).
 
 pub mod client;
 pub mod fixture;
@@ -26,7 +27,7 @@ pub mod live;
 pub mod ssh;
 pub mod target;
 
-pub use client::{Client, Way, Welcome};
+pub use client::{Client, RemoteWay, Way, Welcome};
 
 /// Why a session could not be opened or a request did not go through.
 #[derive(Clone, Debug, PartialEq, Eq)]
