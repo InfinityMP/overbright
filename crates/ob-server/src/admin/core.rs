@@ -109,6 +109,60 @@ impl Hub {
         std::mem::take(&mut self.admin.events)
     }
 
+    /// The welcome of a session on the local socket (#1079 L4): the peer's role, no challenge.
+    pub fn admin_welcome(&self, role: Role) -> AdminDown {
+        let w = |server_name: String| AdminDown::Welcome {
+            version: ADMIN_VERSION,
+            server_build: admin_text_clean(&format!("ob-server {}", env!("CARGO_PKG_VERSION")), limits::CLIENT_CHARS),
+            room_protocol: ob_net_proto::PROTOCOL_VERSION,
+            features: self.cfg.offered_features(),
+            role: Some(role),
+            challenge: None,
+            undo_secs: self.admin.cfg.undo_secs,
+            server_name,
+        };
+        // A name the server-info query would not tell is not told here either.
+        let named = w(self.cfg.name.clone().unwrap_or_default());
+        if named.validate().is_ok() { named } else { w(String::new()) }
+    }
+
+    /// Every player row and session row now, for the live updates (`Joined`/`Left`, `Session`/`SessionEnded`).
+    pub fn admin_live_rows(&self, now: u64) -> (Vec<PlayerRow>, Vec<SessionRow>) {
+        (self.admin_players(&PlayerFilter::default()), self.admin_sessions(now))
+    }
+
+    /// Writes a session's `session-open` or `session-close` line (the close line's note counts its reads). A log that
+    /// cannot be written is logged; a session is never refused for it (reads change nothing).
+    pub fn admin_session_line(&mut self, who: &AdminCaller, act: Act, note: Option<String>, now: u64) {
+        let unix = self.unix_ms(now);
+        let Some(audit) = self.admin.audit.as_mut() else { return };
+        let row = AuditRow {
+            seq: 0,
+            time_ms: unix,
+            actor: who.actor.clone(),
+            act,
+            target: None,
+            scope: None,
+            for_secs: None,
+            reason: None,
+            note,
+            case: None,
+            undo_of: None,
+            undo_until_ms: None,
+            affected: 0,
+            undone_by: None,
+        };
+        match audit.append(row) {
+            Ok(_) => self.admin.audit_failing = false,
+            Err(e) => {
+                if !self.admin.audit_failing {
+                    log::warn!("admin: the audit log cannot be written ({e}); actions are refused until it can");
+                }
+                self.admin.audit_failing = true;
+            }
+        }
+    }
+
     /// Answers one request of an open admin session: its answer, or `Refused` with its id.
     pub fn admin_request(&mut self, who: &AdminCaller, req: AdminUp, now: u64) -> AdminDown {
         let id = id_of(&req);

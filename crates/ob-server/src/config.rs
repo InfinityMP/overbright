@@ -60,6 +60,11 @@ pub const VALUE_KEYS: &[&str] = &[
     "admin-undo-minutes",
     "admin-actions-per-minute",
     "admin-actions-per-hour",
+    // The local admin socket (#1079).
+    "admin-socket",
+    "admin-group",
+    "admin-watch-group",
+    "admin-sessions",
     // Challenges and rankings on the same address (#991): verified play's store and its trial settings.
     "store",
     "max-run",
@@ -167,6 +172,37 @@ pub fn verified_line(store: Option<&Path>, game_data: bool) -> String {
             f.display()
         ),
     }
+}
+
+/// The `--check-config` lines of the admin (#1079): its state file, its audit log, its limits and its local socket.
+pub fn admin_lines(
+    admin: &crate::admin::AdminConfig,
+    audit: Option<&Path>,
+    socket: Option<&crate::admin::socket::SocketConfig>,
+) -> Vec<String> {
+    let mut v = vec![
+        match &admin.state {
+            Some(p) => format!("admin state: {}", p.display()),
+            None => "admin state: kept in memory (give identity or admin-state to keep it)".to_string(),
+        },
+        match audit {
+            Some(p) => format!("admin audit log: {} (one file a month)", p.display()),
+            None => "admin audit log: none: moderation actions are refused (give identity or admin-state)".to_string(),
+        },
+        format!(
+            "admin actions: undo within {} minute(s); {} a minute per operator after a burst of {}; {} an hour in all",
+            admin.undo_secs / 60,
+            admin.actions_per_minute,
+            ob_net_proto::admin::limits::ACTION_BURST,
+            admin.actions_per_hour
+        ),
+    ];
+    match socket {
+        Some(s) if cfg!(unix) => v.extend(s.describe()),
+        Some(s) => v.push(format!("admin socket: {}: not on this system yet (a named pipe comes later)", s.path.display())),
+        None => v.push("admin socket: off (set admin-socket = PATH, or run under systemd or a desktop session)".to_string()),
+    }
+    v
 }
 
 /// What a server started with these settings will do, in plain lines (`ob-server --check-config`).
@@ -278,6 +314,24 @@ mod tests {
         // A config file may turn them on: the store and the trial settings are settings like any other.
         let args = args_from_config("store = /r\nretain-days = 30\nweak-sandbox\n").unwrap();
         assert_eq!(args, ["--store", "/r", "--retain-days", "30", "--weak-sandbox"]);
+    }
+
+    #[test]
+    fn the_admin_lines_say_where_and_who() {
+        let mut a = crate::admin::AdminConfig::default();
+        let off = admin_lines(&a, None, None);
+        assert_eq!(off[0], "admin state: kept in memory (give identity or admin-state to keep it)");
+        assert!(off[1].contains("actions are refused"));
+        assert!(off[2].starts_with("admin actions: undo within 10 minute(s); 10 a minute"));
+        assert!(off[3].starts_with("admin socket: off"));
+        a.state = Some("/var/lib/ob-server/moderation.json".into());
+        let mut s = crate::admin::socket::SocketConfig::new("/run/ob-server/admin.sock".into());
+        s.group = Some(crate::admin::socket::Group { name: "obmods".into(), gid: 900 });
+        let on = admin_lines(&a, Some(Path::new("/var/lib/ob-server/admin-audit.jsonl")), Some(&s));
+        assert_eq!(on[0], "admin state: /var/lib/ob-server/moderation.json");
+        assert!(on.iter().any(|l| l == "admin socket: /run/ob-server/admin.sock"), "{on:?}");
+        assert!(on.iter().any(|l| l.contains("group obmods (moderate); at most 8 sessions")), "{on:?}");
+        assert!(on.iter().any(|l| l == "admin socket: folder 750, socket 660"), "{on:?}");
     }
 
     #[test]
