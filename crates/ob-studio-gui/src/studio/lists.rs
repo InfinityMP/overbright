@@ -74,6 +74,64 @@ pub(super) enum Item {
     Bar { line: Option<Line>, mark: Mark, name: String, value: String, button: Option<String> },
     /// A row of boxes (Live's health numbers): label, value and a lamp when the value is a verdict.
     Tiles(Vec<(String, String, Option<Mark>)>),
+    /// Live's players table: a row of cells; the columns that do not fit are dropped in the order of their `drop`
+    /// (1 first), `head` makes it the column heads.
+    Cells { line: Option<Line>, mark: Mark, head: bool, cells: Vec<Cell> },
+    /// Chips with a label at their left, on the row's own line (Live's action panel: Why, For, Where).
+    Pick { line: Line, label: String },
+}
+
+/// One column of a [`Item::Cells`] row.
+#[derive(Clone, Debug)]
+pub(super) struct Cell {
+    pub text: String,
+    /// The width it asks for.
+    pub w: f32,
+    /// 0: kept; 1, 2, 3: dropped first, second, third when the row is too narrow.
+    pub drop: u8,
+    /// Draws a lamp instead of the text.
+    pub lamp: Option<Mark>,
+    /// Takes a share of the room left over.
+    pub flex: bool,
+}
+
+const CELL_GAP: f32 = 10.0;
+/// The least width of a chip in the action panel.
+const PICK_MIN_W: f32 = 80.0;
+
+/// Where each cell goes in `avail` points (None: dropped): columns leave in the order of their `drop`, then the room
+/// that is left goes to the flexible ones.
+pub(super) fn cell_places(cells: &[Cell], avail: f32) -> Vec<Option<(f32, f32)>> {
+    let mut keep: Vec<bool> = vec![true; cells.len()];
+    let used = |keep: &[bool]| {
+        let n = keep.iter().filter(|k| **k).count();
+        cells.iter().zip(keep).filter(|(_, k)| **k).map(|(c, _)| c.w).sum::<f32>() + CELL_GAP * n.saturating_sub(1) as f32
+    };
+    for level in 1..=3u8 {
+        if used(&keep) > avail {
+            for (c, k) in cells.iter().zip(keep.iter_mut()) {
+                if c.drop == level {
+                    *k = false;
+                }
+            }
+        }
+    }
+    let flex = cells.iter().zip(&keep).filter(|(c, k)| **k && c.flex).count().max(1) as f32;
+    let extra = (avail - used(&keep)).max(0.0) / flex;
+    let mut x = 0.0;
+    cells
+        .iter()
+        .zip(&keep)
+        .map(|(c, k)| {
+            if !*k {
+                return None;
+            }
+            let w = c.w + if c.flex { extra } else { 0.0 };
+            let at = (x, w);
+            x += w + CELL_GAP;
+            Some(at)
+        })
+        .collect()
 }
 
 /// The page's state in one window.
@@ -108,6 +166,8 @@ pub struct Page {
     pub cars: cars::State,
     /// The Live page's state.
     pub live: live::State,
+    /// A text the page asks the window to put on the clipboard (the shell takes it).
+    pub copy: Option<String>,
 }
 
 /// What was drawn where (for the tests' clip check).
@@ -151,11 +211,16 @@ fn tile_rows(n: usize, width: f32) -> usize {
 /// Where a row's chips go, from the row's left edge and top: side by side, on to a further line of 34 points when the
 /// next one would pass `width`.
 fn chip_places(p: &egui::Painter, names: &[&str], width: f32) -> Vec<Rect> {
+    chip_places_min(p, names, width, 104.0)
+}
+
+/// [`chip_places`] with a least chip width of its own (the action panel's choices are snugger).
+fn chip_places_min(p: &egui::Painter, names: &[&str], width: f32, min_w: f32) -> Vec<Rect> {
     let (mut x, mut y) = (0.0, 2.0);
     names
         .iter()
         .map(|name| {
-            let w = (p.layout_no_wrap(name.to_string(), font("body", 14.0), egui::Color32::WHITE).size().x + 28.0).max(104.0);
+            let w = (p.layout_no_wrap(name.to_string(), font("body", 14.0), egui::Color32::WHITE).size().x + 28.0).max(min_w);
             if x > 0.0 && x + w > width {
                 (x, y) = (0.0, y + 34.0);
             }
@@ -164,6 +229,11 @@ fn chip_places(p: &egui::Painter, names: &[&str], width: f32) -> Vec<Rect> {
             at
         })
         .collect()
+}
+
+/// Where a [`Item::Pick`]'s chips start, from the row's left edge: after its label column.
+fn pick_x0(label_w: f32, w: f32) -> f32 {
+    (label_w + 40.0).min(w * 0.4).max(96.0)
 }
 
 impl Page {
@@ -190,7 +260,32 @@ impl Page {
             saves: saves::State::new(),
             cars: cars::State::new(),
             live: live::State::new(),
+            copy: None,
         }
+    }
+
+    /// Moves the focus to the row the Live page asked for (a panel opened or closed). True when it did.
+    fn live_focus(&mut self) -> bool {
+        let Some(id) = self.live.want.take() else { return false };
+        if let Some(i) = self.lines().iter().position(|l| *l == Line::Live(id)) {
+            self.focus = i;
+            self.choice = self.default_chip();
+        }
+        true
+    }
+
+    /// Ⓧ on the Live page: the action panel of the focused row, on the chip chosen.
+    pub fn live_panel(&mut self) {
+        if let Some(Line::Live(id)) = self.line() {
+            let choice = self.choice;
+            self.live.open_panel_on(id, choice);
+            self.live_focus();
+        }
+    }
+
+    /// Ⓨ on the Live page: undo the newest action still inside its window.
+    pub fn live_undo_newest(&mut self) {
+        self.note = self.live.undo_newest();
     }
 
     /// Install into and list this folder instead of Studio's own (tests).
@@ -291,6 +386,14 @@ impl Page {
         }
     }
 
+    /// Whether chip `k` of a row is shown as not available (Live's Apply while the reason is short).
+    fn chip_off(&self, l: Line, k: usize) -> bool {
+        match l {
+            Line::Live(id) => self.live.chip_off(id, k),
+            _ => false,
+        }
+    }
+
     pub fn step_focus(&mut self, d: i32) -> bool {
         if self.editing.is_some() {
             return false;
@@ -321,7 +424,7 @@ impl Page {
             if n > 0 {
                 self.choice = (self.choice as i32 + d).clamp(0, n as i32 - 1) as usize;
                 // Live's tab chips walk the tabs as they are reached.
-                if l == Line::Live(live::Id::Tab) {
+                if l == Line::Live(live::Id::Tab) && self.choice < live::Tab::ALL.len() {
                     self.live.tab = self.choice;
                 }
             }
@@ -357,6 +460,10 @@ impl Page {
                 Line::Conflict(i) => self.resolve(i, "value", Some(text)),
                 Line::Save(id) => self.note = self.saves.commit_text(id, &text),
                 Line::Car(id) => self.note = self.cars.commit_text(id, &text),
+                Line::Live(id) => {
+                    self.note = self.live.commit_text(id, &text);
+                    self.live_focus();
+                }
                 _ => {}
             }
             return true;
@@ -383,13 +490,21 @@ impl Page {
                 cars::Act::Note(n) => self.note = n,
             },
             Line::Live(id) => {
-                let live::Act::Note(n) = self.live.activate(id, self.choice);
-                self.note = n;
+                match self.live.activate(id, self.choice) {
+                    live::Act::Note(n) => self.note = n,
+                    live::Act::Text(seed) => self.editing = Some(seed),
+                    live::Act::Copy(text) => {
+                        self.copy = Some(text);
+                    }
+                }
                 // The page changed under the focus (the servers list, a connection): start at the top.
                 if std::mem::take(&mut self.live.reset) {
                     self.focus = 0;
                     self.choice = 0;
                     self.scroll = 0.0;
+                    return true;
+                }
+                if self.live_focus() {
                     return true;
                 }
             }
@@ -524,12 +639,87 @@ impl Page {
         self.last_read = f32::NEG_INFINITY;
     }
 
+    /// Draws the chips of line `l` from `origin`, wrapping at `width`; a click is noted in `clicked`. Live's tab row
+    /// may end in a Find field (typed in place) and a chip may be shown as not available.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_chips(
+        &mut self,
+        ui: &mut egui::Ui,
+        clipper: &egui::Painter,
+        p: &egui::Painter,
+        l: Line,
+        origin: egui::Pos2,
+        width: f32,
+        focused: bool,
+        focus_line: Option<Line>,
+        drawn: &mut Drawn,
+        clicked: &mut Option<(Line, Option<usize>)>,
+    ) {
+        let t = tokens();
+        let here = focus_line == Some(l);
+        let labels = self.chip_labels(l);
+        let field = match l {
+            Line::Live(id) => self.live.field_chip(id),
+            _ => None,
+        };
+        let names: Vec<&str> = labels.iter().enumerate().filter(|(k, _)| Some(*k) != field).map(|(_, n)| n.as_str()).collect();
+        let places = chip_places_min(p, &names, width, if matches!(l, Line::Live(live::Id::PanelWhy | live::Id::PanelFor | live::Id::PanelWhere | live::Id::PanelGo)) { PICK_MIN_W } else { 104.0 });
+        let mut at = places.into_iter();
+        for (k, name) in labels.iter().enumerate() {
+            let b = if Some(k) == field {
+                let fw = (width - 12.0).clamp(120.0, 260.0);
+                Rect::from_min_size(pos2(origin.x + width - fw, origin.y + 2.0), vec2(fw, 30.0))
+            } else {
+                at.next().unwrap_or(Rect::NOTHING).translate(origin.to_vec2())
+            };
+            drawn.chips.push(b);
+            let hit = draw::named(ui.interact(b, egui::Id::new(("lists-chip", self.which as u8, format!("{l:?}"), k)), egui::Sense::click()), name.as_str());
+            let main = self.chip_main(l, k);
+            let off = self.chip_off(l, k);
+            if Some(k) == field {
+                clipper.rect_filled(b, 6.0, theme::over(t.field, t.slab.over(t.page)));
+                clipper.rect_stroke(b, 6.0, Stroke::new(1.0, theme::over(t.field_edge, t.slab.over(t.page))), StrokeKind::Inside);
+                if here && self.choice == k && let Some(text) = self.editing.clone() {
+                    let mut text = text;
+                    let resp = ui.put(b.shrink2(vec2(8.0, 4.0)), egui::TextEdit::singleline(&mut text).frame(egui::Frame::NONE).font(font("body", 14.0)));
+                    resp.request_focus();
+                    self.editing = Some(text);
+                } else {
+                    let mut c = clipper.clone();
+                    c.set_clip_rect(b.shrink(2.0));
+                    c.text(pos2(b.left() + 10.0, b.center().y), Align2::LEFT_CENTER, name, font("body", 14.0), rgb(t.ink));
+                }
+            } else {
+                let fill = if main { rgb(t.play) } else { theme::over(t.button_fill, t.slab.over(t.page)) };
+                clipper.rect_filled(b, 6.0, fill);
+                let ink = if off { rgb(t.dim) } else if main { rgb(t.on_play) } else { rgb(t.ink) };
+                clipper.text(b.center(), Align2::CENTER_CENTER, name, font("body", 14.0), ink);
+            }
+            if here && focused && self.choice == k {
+                clipper.rect_stroke(b.expand(3.0), 8.0, Stroke::new(2.0, rgb(t.lime)), StrokeKind::Outside);
+                drawn.focus = Some(b);
+            }
+            if hit.clicked() {
+                *clicked = Some((l, Some(k)));
+            }
+        }
+    }
+
     /// Draw the page into the slab's `inner` rect.
     pub fn draw(&mut self, ui: &mut egui::Ui, inner: Rect, focused: bool, time: f32) -> bool {
         self.poll();
         if self.which == Which::Live {
             self.live.load();
+            self.live.wide = inner.width() >= live::WIDE_FROM;
+            self.live.at = match self.line() {
+                Some(Line::Live(id)) => Some(id),
+                _ => None,
+            };
             self.live.poll();
+            if let Some(n) = self.live.said.take() {
+                self.note = Some(n);
+            }
+            self.live_focus();
             if self.live.connected() {
                 // The session runs on its own thread: look again for what it brought.
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
@@ -667,6 +857,13 @@ impl Page {
                     chip_places(&p, &names, chips_w).last().map_or(34.0, |b| b.bottom() + 2.0)
                 }
                 Item::Tiles(v) => tile_rows(v.len(), w - 12.0) as f32 * (TILE_H + TILE_GAP) + 6.0,
+                Item::Cells { head, .. } => if *head { 26.0 } else { row_h },
+                Item::Pick { line, .. } => {
+                    let labels = self.chip_labels(*line);
+                    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+                    let x0 = pick_x0(label_w, w);
+                    chip_places_min(&p, &names, (chips_w - (x0 - 32.0)).max(120.0), PICK_MIN_W).last().map_or(34.0, |b| b.bottom() + 4.0)
+                }
             };
             placed.push((y, h));
             y += h;
@@ -676,14 +873,18 @@ impl Page {
         if ui.rect_contains_pointer(body) {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
         }
-        let focus_at = items.iter().position(|it| matches!(it, Item::Row { line: Some(l), .. } | Item::Bar { line: Some(l), .. } if Some(*l) == focus_line));
+        let focus_at = items.iter().position(|it| match it {
+            Item::Row { line: Some(l), .. } | Item::Bar { line: Some(l), .. } | Item::Cells { line: Some(l), .. } => Some(*l) == focus_line,
+            Item::Pick { line, .. } => Some(*line) == focus_line,
+            _ => false,
+        });
         if let Some(i) = focus_at {
             let (a, h) = placed[i];
             // The row's own lines and chips stay with it.
             let tail: f32 = items[i + 1..]
                 .iter()
                 .zip(&placed[i + 1..])
-                .take_while(|(it, _)| !matches!(it, Item::Row { .. } | Item::Bar { .. } | Item::Head(_)))
+                .take_while(|(it, _)| !matches!(it, Item::Row { .. } | Item::Bar { .. } | Item::Head(_) | Item::Cells { .. } | Item::Pick { .. }))
                 .map(|(_, (_, h))| *h)
                 .sum();
             if a + h + tail - self.scroll > body.height() {
@@ -691,6 +892,22 @@ impl Page {
             }
             if a - self.scroll < 0.0 {
                 self.scroll = a;
+            }
+        }
+        // Live's action panel stays whole in the view while the focus is inside it: its bottom edge first (Apply and
+        // the sentence under it), then its header when the whole panel fits.
+        if let Some(Line::Live(live::Id::PanelWhy | live::Id::PanelReason | live::Id::PanelFor | live::Id::PanelWhere | live::Id::PanelGo)) = focus_line
+            && let Some(first) = items.iter().position(|it| matches!(it, Item::Pick { line: Line::Live(live::Id::PanelWhy), .. }))
+            && let Some(last) = items.iter().position(|it| matches!(it, Item::Pick { line: Line::Live(live::Id::PanelGo), .. }))
+        {
+            let top = placed[first.saturating_sub(1)].0;
+            let end = if matches!(items.get(last + 1), Some(Item::Text { .. })) { last + 1 } else { last };
+            let bottom = placed[end].0 + placed[end].1;
+            if bottom - self.scroll > body.height() {
+                self.scroll = bottom - body.height();
+            }
+            if top < self.scroll {
+                self.scroll = top;
             }
         }
         self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
@@ -741,27 +958,61 @@ impl Page {
                     }
                 }
                 Item::Chips(l) => {
-                    let here = focus_line == Some(*l);
-                    let labels = self.chip_labels(*l);
-                    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
-                    let places = chip_places(&p, &names, chips_w);
-                    for (k, (name, at)) in names.into_iter().zip(places).enumerate() {
-                        let b = at.translate(vec2(r.left() + 32.0, r.top()));
-                        drawn.chips.push(b);
-                        let hit = draw::named(ui.interact(b, egui::Id::new(("lists-chip", self.which as u8, format!("{l:?}"), k)), egui::Sense::click()), name);
-                        let main = self.chip_main(*l, k);
-                        clipper.rect_filled(b, 6.0, if main { rgb(t.play) } else { theme::over(t.button_fill, t.slab.over(t.page)) });
-                        clipper.text(b.center(), Align2::CENTER_CENTER, name, font("body", 14.0), if main { rgb(t.on_play) } else { rgb(t.ink) });
-                        if here && focused && self.choice == k {
-                            clipper.rect_stroke(b.expand(3.0), 8.0, Stroke::new(2.0, rgb(t.lime)), StrokeKind::Outside);
-                            drawn.focus = Some(b);
+                    self.paint_chips(ui, &clipper, &p, *l, pos2(r.left() + 32.0, r.top()), chips_w, focused, focus_line, drawn, &mut clicked);
+                    if whole {
+                        drawn.rows.push(r);
+                    }
+                }
+                Item::Pick { line, label } => {
+                    let x0 = pick_x0(label_w, w);
+                    clipper.text(pos2(r.left() + 32.0, r.top() + 17.0), Align2::LEFT_CENTER, label, font("body", 15.0), rgb(t.dim));
+                    self.paint_chips(ui, &clipper, &p, *line, pos2(r.left() + x0, r.top()), (chips_w - (x0 - 32.0)).max(120.0), focused, focus_line, drawn, &mut clicked);
+                    if whole {
+                        drawn.rows.push(r);
+                    }
+                }
+                Item::Cells { line, mark, head, cells } => {
+                    let avail = w - 32.0 - 12.0;
+                    let places = cell_places(cells, avail);
+                    if *head {
+                        for (c, at) in cells.iter().zip(&places) {
+                            if let Some((x, cw)) = at {
+                                clipper.text(pos2(r.left() + 32.0 + x, r.bottom() - 6.0), Align2::LEFT_BOTTOM, &c.text, font("body", 12.0), rgb(t.dim));
+                                let _ = cw;
+                            }
                         }
-                        if hit.clicked() {
-                            clicked = Some((*l, Some(k)));
-                        }
+                        continue;
                     }
                     if whole {
                         drawn.rows.push(r);
+                    }
+                    let is_focus = *line == focus_line && line.is_some();
+                    draw::lamp(&clipper, pos2(r.left() + 14.0, r.center().y), 11.0, *mark, time);
+                    for (c, at) in cells.iter().zip(&places) {
+                        let Some((x, cw)) = at else { continue };
+                        let cx = r.left() + 32.0 + x;
+                        if let Some(m) = c.lamp {
+                            draw::lamp(&clipper, pos2(cx + 8.0, r.center().y), 11.0, m, time);
+                        } else {
+                            let f = font("body", 15.0);
+                            let shown = draw::elide(&p, &c.text, f.clone(), *cw, true);
+                            let mut cc = clipper.clone();
+                            cc.set_clip_rect(Rect::from_min_max(pos2(cx, r.top()), pos2(cx + cw, r.bottom())).intersect(body));
+                            cc.text(pos2(cx, r.center().y), Align2::LEFT_CENTER, shown, f, rgb(t.ink));
+                        }
+                    }
+                    clipper.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, draw::rule()));
+                    if is_focus && focused {
+                        let thin = !self.chips(line.unwrap_or(Line::From)).is_empty();
+                        clipper.rect_stroke(r.expand2(vec2(2.0, 0.0)), 6.0, Stroke::new(if thin { 1.0 } else { 2.0 }, rgb(t.lime)), StrokeKind::Inside);
+                        if !thin {
+                            drawn.focus = Some(r);
+                        }
+                    }
+                    if let Some(l) = line
+                        && draw::named(ui.interact(r.intersect(body), egui::Id::new(("lists-row", self.which as u8, format!("{l:?}"))), egui::Sense::click()), cells.first().map(|c| c.text.clone()).unwrap_or_default()).clicked()
+                    {
+                        clicked = Some((*l, None));
                     }
                 }
                 Item::Bar { line, mark, name, value, button } => {
@@ -811,9 +1062,17 @@ impl Page {
                     let name_w = p.layout_no_wrap(name.clone(), font("body", 15.0), rgb(t.dim)).size().x;
                     let cell_x = r.left() + (label_w + 40.0).max(32.0 + name_w + 16.0).min(w * 0.6);
                     let cell = Rect::from_min_max(pos2(cell_x, r.top() + 3.0), r.max - vec2(6.0, 3.0));
+                    // Live's text rows (the panel's reason, a case's note) are fields: the same frame as the Find field.
+                    let field = matches!(line, Some(Line::Live(live::Id::PanelReason | live::Id::CaseNote | live::Id::Find)));
+                    let cell = if field { Rect::from_min_max(cell.min + vec2(0.0, 1.0), pos2(cell.max.x.min(cell.min.x + 520.0), cell.max.y - 1.0)) } else { cell };
+                    if field {
+                        clipper.rect_filled(cell, 6.0, theme::over(t.field, t.slab.over(t.page)));
+                        clipper.rect_stroke(cell, 6.0, Stroke::new(1.0, theme::over(t.field_edge, t.slab.over(t.page))), StrokeKind::Inside);
+                    }
+                    let cell = if field { cell.shrink2(vec2(10.0, 0.0)) } else { cell };
                     if is_focus && let Some(text) = self.editing.clone() {
                         let mut text = text;
-                        let resp = ui.put(cell, egui::TextEdit::singleline(&mut text).font(font("body", 15.0)));
+                        let resp = ui.put(cell, egui::TextEdit::singleline(&mut text).frame(egui::Frame::NONE).font(font("body", 15.0)));
                         resp.request_focus();
                         self.editing = Some(text);
                     } else {

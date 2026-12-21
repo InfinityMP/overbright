@@ -66,7 +66,7 @@ impl Dialog {
             }
             WayKind::Key => {
                 v.push((t(words::ADDRESS), t(words::LIVE_KEY_ADDRESS_HINT), 120));
-                v.push((t(words::LIVE_KEY_PIN), "", 80));
+                v.push((t(words::LIVE_KEY_PIN), t(words::LIVE_KEY_PIN_HINT), 80));
                 v.push((t(words::LIVE_KEY_FILE), "", 200));
             }
         }

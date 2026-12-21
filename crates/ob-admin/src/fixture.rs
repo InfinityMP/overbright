@@ -139,6 +139,7 @@ impl Fixture {
             recent: self.audit.rows.iter().take(crate::live::RECENT).cloned().collect(),
             audit_checked: self.audit.checked.clone(),
             reports: self.reports.iter().take(crate::live::REPORTS).cloned().collect(),
+            cases: self.cases.clone(),
             changes: 1,
             missed: 0,
         }

@@ -9,7 +9,7 @@
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--live-tab overview|players|cases|audit] [--live-case N] [--live-panel kick|mute|unmute|ban[:N]] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -36,7 +36,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves|live] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
+const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves|live] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--live-tab overview|players|cases|audit] [--live-case N] [--live-panel kick|mute|unmute|ban[:N]] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
 
 #[derive(Default)]
 struct Cli {
@@ -121,6 +121,11 @@ struct Cli {
     live_fixture: Option<String>,
     live_servers: Option<String>,
     live_view: Option<String>,
+    /// The Live page's tab, an open case (its number in the list), and an open action panel (`kick|mute|unmute|ban`
+    /// for the first player, or the open case; `kick:N` for player N), as a picture asks.
+    live_tab: Option<String>,
+    live_case: Option<usize>,
+    live_panel: Option<String>,
     saves_work: Option<String>,
     saves_open: Option<String>,
     saves_section: Option<String>,
@@ -234,6 +239,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--live-fixture" => c.live_fixture = Some(val("--live-fixture")?),
             "--live-servers" => c.live_servers = Some(val("--live-servers")?),
             "--live-view" => c.live_view = Some(val("--live-view")?),
+            "--live-tab" => c.live_tab = Some(val("--live-tab")?),
+            "--live-case" => c.live_case = Some(val("--live-case")?.parse()?),
+            "--live-panel" => c.live_panel = Some(val("--live-panel")?),
             "--saves-profiles" => c.saves_profiles = Some(val("--saves-profiles")?),
             "--saves-work" => c.saves_work = Some(val("--saves-work")?),
             "--saves-open" => c.saves_open = Some(val("--saves-open")?),
@@ -508,6 +516,38 @@ fn run_shot(cli: &Cli) -> Result<()> {
                     s.live_form = Some(ob_studio_gui::studio::live_form::Dialog::new(way, s.live.live.store.servers.clone()));
                 }
                 Some(v) => bail!("--live-view {v}?"),
+            }
+            if let Some(t) = &cli.live_tab {
+                use ob_studio_gui::studio::live::Tab;
+                let tab = match t.as_str() {
+                    "overview" => Tab::Overview,
+                    "players" => Tab::Players,
+                    "cases" => Tab::Cases,
+                    "audit" => Tab::Audit,
+                    v => bail!("--live-tab {v}?"),
+                };
+                s.live.live.tab = Tab::ALL.iter().position(|x| *x == tab).unwrap_or(0);
+            }
+            if let Some(i) = cli.live_case {
+                use ob_studio_gui::studio::live::Id;
+                s.live.live.poll();
+                let _ = s.live.live.activate(Id::Case(i), 0);
+            }
+            if let Some(p) = &cli.live_panel {
+                use ob_studio_gui::studio::live::{Id, Tab};
+                let (kind, n) = p.split_once(':').map_or((p.as_str(), 0), |(k, n)| (k, n.parse().unwrap_or(0)));
+                let k = match kind {
+                    "kick" => 0,
+                    "mute" | "unmute" => 1,
+                    "ban" => 2,
+                    v => bail!("--live-panel {v}?"),
+                };
+                s.live.live.poll();
+                if s.live.live.tab == Tab::ALL.iter().position(|x| *x == Tab::Cases).unwrap_or(2) {
+                    s.live.live.open_panel_on(Id::CaseAct, k);
+                } else {
+                    s.live.live.open_panel_on(Id::Player(n), k);
+                }
             }
         }
         if w == Workspace::Saves {

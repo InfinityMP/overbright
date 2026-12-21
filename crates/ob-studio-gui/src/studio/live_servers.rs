@@ -30,7 +30,8 @@ pub enum How {
     Socket(String),
     /// Through `ssh -L`: `USER@HOST` and the server's socket there (empty: the service's default).
     Ssh { target: String, socket: String },
-    /// With an operator key over the game's own port (the key way, a later part of #1079).
+    /// With an operator key over the game's own port (`admin-remote` on the server): its address, the certificate's
+    /// fingerprint it must show and the key file.
     Key { address: String, pin: String, file: String },
 }
 
@@ -65,7 +66,10 @@ impl Server {
                 }
                 Ok(Way::Ssh(w))
             }
-            How::Key { .. } => Err(words::t(words::LIVE_KEY_WAIT).to_string()),
+            How::Key { address, pin, file } => {
+                let pin = ob_admin::client::parse_pin(pin).map_err(|e| e.to_string())?;
+                Ok(Way::Remote(ob_admin::RemoteWay { addr: address.trim().to_string(), pin, key: PathBuf::from(file.trim()) }))
+            }
         }
     }
 }
@@ -103,7 +107,17 @@ pub fn problem(name: &str, how: &How, others: &[Server]) -> Option<String> {
             }
             (!socket.trim().is_empty() && !socket.trim().starts_with('/')).then(|| words::t(words::LIVE_SOCKET_NOT_ABSOLUTE).into())
         }
-        How::Key { .. } => Some(words::t(words::LIVE_KEY_WAIT).into()),
+        How::Key { address, pin, file } => {
+            if address.trim().is_empty() {
+                Some(words::t(words::LIVE_TYPE_ADDRESS).into())
+            } else if let Err(e) = ob_admin::client::parse_pin(pin) {
+                Some(e)
+            } else if file.trim().is_empty() {
+                Some(words::t(words::LIVE_TYPE_KEY_FILE).into())
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }
@@ -257,7 +271,12 @@ mod tests {
         assert!(problem("x", &How::Ssh { target: "-oProxyCommand=x".into(), socket: String::new() }, none).is_some());
         assert!(problem("x", &How::Ssh { target: "op@host".into(), socket: String::new() }, none).is_none());
         assert!(problem("home", &How::Socket(String::new()), &all()).unwrap().contains("already"));
-        assert!(problem("k", &all()[2].how, none).unwrap().contains("next part"));
+        let key = |a: &str, p: &str, f: &str| How::Key { address: a.into(), pin: p.into(), file: f.into() };
+        let pin = "00112233445566778899aabbccddeeff";
+        assert!(problem("k", &key("", pin, "/k.key"), none).unwrap().contains("address"));
+        assert!(problem("k", &key("x:1", "12", "/k.key"), none).unwrap().contains("fingerprint"));
+        assert!(problem("k", &key("x:1", pin, ""), none).unwrap().contains("key"));
+        assert!(problem("k", &key("x:1", "0011-2233-4455-6677-8899-aabb-ccdd-eeff", "/k.key"), none).is_none());
     }
 
     #[test]
@@ -267,7 +286,13 @@ mod tests {
             Ok(Way::Ssh(w)) => assert_eq!((w.dest.as_str(), w.remote_socket.as_str()), ("op@lakeside", "/data/admin.sock")),
             other => panic!("{other:?}"),
         }
-        assert!(all()[2].way().is_err());
+        // The key way: a pin that does not read is said; a good one makes the client's remote way.
+        assert!(all()[2].way().is_err(), "the sample pin is not hex");
+        let k = Server { name: "K".into(), how: How::Key { address: "lobby.example:27020".into(), pin: "0011-2233-4455-6677-8899-aabb-ccdd-eeff".into(), file: "/k.key".into() } };
+        match k.way() {
+            Ok(Way::Remote(r)) => assert_eq!((r.addr.as_str(), r.pin.len(), r.key.to_str()), ("lobby.example:27020", 16, Some("/k.key"))),
+            other => panic!("{other:?}"),
+        }
         assert_eq!(all()[1].way_words(), "through ssh op@lakeside");
     }
 

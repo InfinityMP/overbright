@@ -59,6 +59,8 @@ pub struct Snapshot {
     pub audit_checked: Option<AuditCheck>,
     /// The newest reports, newest first (at most [`REPORTS`]).
     pub reports: Vec<ReportRow>,
+    /// The cases, open first (read again with the other lists).
+    pub cases: Vec<CaseRow>,
     /// Counts every change (a window redraws when it moved).
     pub changes: u64,
     /// Updates the server dropped for this session in all (each made the lists be read again).
@@ -77,6 +79,7 @@ impl Snapshot {
             recent: Vec::new(),
             audit_checked: None,
             reports: Vec::new(),
+            cases: Vec::new(),
             changes: 0,
             missed: 0,
         }
@@ -162,6 +165,11 @@ impl Live {
         self.shared.lock().unwrap_or_else(|p| p.into_inner()).changes != changes
     }
 
+    /// Whether requests reach a server (false for a fixture's snapshot).
+    pub fn answers_requests(&self) -> bool {
+        self.tx.is_some()
+    }
+
     /// Sends a request; its answer (or why not) comes on the returned channel. The id is set by the session.
     pub fn request(&self, up: AdminUp) -> mpsc::Receiver<Result<AdminDown, Error>> {
         let (tx, rx) = mpsc::channel();
@@ -245,10 +253,12 @@ fn reread(c: &mut Client, shared: &Mutex<Snapshot>, audit: bool) -> Result<(), E
     let sessions = c.sessions()?;
     let players = c.players(&PlayerFilter::default())?;
     let page = if audit { Some(c.audit(RECENT, None)?) } else { None };
+    let cases = c.cases(false).unwrap_or_default();
     set(shared, |s| {
         s.health = Some(health);
         s.sessions = sessions;
         s.players = players;
+        s.cases = cases;
         if let Some(AuditPage { rows, checked, .. }) = page {
             s.recent = rows;
             s.audit_checked = checked;
