@@ -65,9 +65,6 @@ const REACTION: [(f32, f32); 3] = [(0.0, 0.05), (2.0, 0.322), (20.0, 0.5)];
 const AIR_SPIN: [(f32, f32); 3] = [(0.0, 0.0), (0.1, 0.0), (2.0, 20.0)];
 /// The bump stop's push per m/s closing per tonne (0x5A3E90).
 const BUMP: f32 = 0.2;
-/// The first up-shift's scale by drive layout (front, all, rear;
-/// 0x7FC2B8 + 0x144·layout, applied by the ctor 0x5B0040).
-const FIRST_SHIFT: [f32; 3] = [1.0, 1.2, 1.1];
 
 /// The chassis' state (0x5B0040's object; offsets are the chassis').
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -119,12 +116,8 @@ impl Melo {
     /// on the skills' 0–10 scale.
     pub fn new(car: &Car, state: &CarState, rating: f32) -> Melo {
         let h = &car.car_type.handling;
-        let (mut up_rpm, down_rpm) = ob_assets::handling::shift_points(h);
-        let split = h.gearbox.rear_split;
-        let layout = if split > 0.8 { 2 } else if split >= 0.2 { 1 } else { 0 };
-        if let Some(u) = up_rpm.get_mut(ob_assets::handling::NEUTRAL) {
-            *u *= FIRST_SHIFT[layout];
-        }
+        // The first up-shift scaled by the drive layout (the ctor 0x5B0040).
+        let (up_rpm, down_rpm) = ob_assets::handling::mover_shift_points(h);
         let (gear, rpm) = state.drivetrain.as_ref().map_or((2, h.engine.idle_rpm), |d| (d.gear, d.rpm()));
         Melo {
             spin: std::array::from_fn(|i| state.wheels[i].spin),
