@@ -2,7 +2,7 @@
 //! (`ob_world::traffic::shared`), and what the traffic sends back out. Offline, or with no group (the room's Local
 //! mode, nobody near, a race), nothing here runs and the traffic is the original's.
 
-use crate::online_net::{Net, TrafficInbox};
+use ob_online::net::{Net, TrafficInbox};
 use crate::*;
 use glam::{Quat, Vec3};
 use ob_net_proto::{ClientMsg, SharedCar, TrafficBatch, TrafficMode, TrafficRole, car_flags, limits};
@@ -199,8 +199,8 @@ mod tests {
     #[test]
     fn a_stamp_names_the_nearest_server_time() {
         let now = (5u64 << 32) + 1_000;
-        assert_eq!(crate::online_net::stamp_seconds(now, 500), ((5u64 << 32) + 500) as f64 / 1e6);
+        assert_eq!(ob_online::net::stamp_seconds(now, 500), ((5u64 << 32) + 500) as f64 / 1e6);
         // Just before the wrap, seen just after it.
-        assert_eq!(crate::online_net::stamp_seconds(now, u32::MAX - 10), ((5u64 << 32) - 11) as f64 / 1e6);
+        assert_eq!(ob_online::net::stamp_seconds(now, u32::MAX - 10), ((5u64 << 32) - 11) as f64 / 1e6);
     }
 }

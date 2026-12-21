@@ -13,8 +13,8 @@
 
 use crate::menus::lan_lobby::lobby_mode;
 use crate::menus::lan_online::LanPage;
-use crate::online_internet::{Route, server_unreachable};
-use crate::online_net::{ChatIn, clean_remote_chat};
+use ob_online::internet::{Route, server_unreachable};
+use ob_online::net::{ChatIn, clean_remote_chat};
 use crate::*;
 use ob_menus::frontend::online_text as tx;
 use ob_menus::frontend::screens::{ChatKind, Dialog, HubGame, HubIntent, HubPlayer, HubState, HubWhere, LanLobby, LobbyMode, QuickChoice, ServerLobby, ServerLobbyAction, quick_choice};
@@ -223,7 +223,7 @@ impl HubSession {
                     state = Some(HubState::Failed(match why {
                         RefuseReason::NoHub => tx::get("hub.no_hub").to_string(),
                         RefuseReason::NameTaken => tx::get("internet.name_taken").to_string(),
-                        other => crate::online_internet::refused_words(&other),
+                        other => ob_online::internet::refused_words(&other),
                     }));
                 }
                 ClientEvent::Msg(ServerMsg::Kicked(_)) => {
@@ -477,12 +477,12 @@ impl Game {
                 let Some(info) = self.online_play.hub.as_ref().and_then(|h| h.invite(id)).cloned() else {
                     // It ran out while the dialog was up.
                     let back = Mode::Menu(Menu::ServerLobby(Box::new(hub)));
-                    self.mode = self.lan_create_refused(&crate::online_internet::invite_gone_words(), back);
+                    self.mode = self.lan_create_refused(&ob_online::internet::invite_gone_words(), back);
                     return;
                 };
                 let _ = info;
                 self.online_play.friend = None;
-                self.lan_server_go(Self::hub_carrier(&hub), crate::online_internet::ServerAsk::Invite(id), now);
+                self.lan_server_go(Self::hub_carrier(&hub), ob_online::internet::ServerAsk::Invite(id), now);
             }
             HubIntent::InviteCreate(id, name) => {
                 self.online_play.pending_invite = vec![(id, name)];
@@ -594,7 +594,7 @@ impl Game {
                     // A lobby with a code takes the code (the same box as the LAN tab's).
                     self.lan_lobby_dialog(*carrier, LanPage::Code, now);
                 } else {
-                    self.lan_server_go(carrier, crate::online_internet::ServerAsk::Listed(id), now);
+                    self.lan_server_go(carrier, ob_online::internet::ServerAsk::Listed(id), now);
                 }
             }
         }
@@ -631,7 +631,7 @@ impl Game {
             _ => return self.hub_say(hub, &tx::fill("friend.not_in_lobby", &[("name", &name)])),
         };
         self.online_play.friend = Some(name);
-        self.lan_server_go(Self::hub_carrier(&hub), crate::online_internet::ServerAsk::Listed(game), now);
+        self.lan_server_go(Self::hub_carrier(&hub), ob_online::internet::ServerAsk::Listed(game), now);
     }
 
     /// Invite: the selected player is asked into the lobby this player makes next (invites are sent from inside a
@@ -682,7 +682,7 @@ impl Game {
             QuickChoice::Join(id) => {
                 let name = hub.games.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default();
                 self.online_play.quick_note = Some(tx::fill("hub.quick_join", &[("name", &name)]));
-                self.lan_server_go(carrier, crate::online_internet::ServerAsk::Listed(id), now);
+                self.lan_server_go(carrier, ob_online::internet::ServerAsk::Listed(id), now);
             }
             QuickChoice::Create => {
                 let (mode, rows) = last.unwrap_or((LobbyMode::Circuit, Default::default()));
@@ -694,7 +694,7 @@ impl Game {
                     Ok(setup) => {
                         self.online_play.quick_last = Some((mode, rows));
                         self.online_play.quick_note = Some(tx::fill("hub.quick_create", &[("name", &name)]));
-                        self.lan_server_go(carrier, crate::online_internet::ServerAsk::Create(setup), now);
+                        self.lan_server_go(carrier, ob_online::internet::ServerAsk::Create(setup), now);
                     }
                     Err(why) => {
                         let words = tx::fill("hub.quick_failed", &[("why", &why)]);
@@ -719,7 +719,7 @@ impl Game {
 /// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
 #[cfg(all(test, feature = "dev-harness"))]
 fn test_credit() -> Duration {
-    crate::tests::stall_credit()
+    ob_online::test_net::stall_credit()
 }
 
 #[cfg(not(all(test, feature = "dev-harness")))]

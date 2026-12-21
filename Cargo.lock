@@ -2543,6 +2543,7 @@ dependencies = [
  "ob-menus",
  "ob-net",
  "ob-net-proto",
+ "ob-online",
  "ob-operator",
  "ob-pad",
  "ob-presence",
@@ -2902,6 +2903,21 @@ dependencies = [
  "postcard",
  "serde",
  "sha2",
+]
+
+[[package]]
+name = "ob-online"
+version = "0.15.0"
+dependencies = [
+ "log",
+ "ob-assets",
+ "ob-core",
+ "ob-formats",
+ "ob-menus",
+ "ob-net",
+ "ob-net-proto",
+ "ob-presence",
+ "ob-server",
 ]
 
 [[package]]

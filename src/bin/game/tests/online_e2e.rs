@@ -2,7 +2,7 @@
 //! `Game` where the player's files are there), poses through ob-presence, and a sprint from the pick to the results.
 
 use super::Wait;
-use crate::online_net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine, Role};
+use ob_online::net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::Stage;
 use crate::*;
 use ob_world::race::EXPLORE_REGION;
@@ -80,7 +80,7 @@ pub(super) fn start_server() -> (ob_server::ServerHandle, JoinCode) {
     s.config.countdown_us = 600_000;
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("server starts");
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     (h, code)
@@ -135,7 +135,7 @@ pub(super) fn hosting(name: &str) -> (Bot, JoinCode) {
     s.discovery = None;
     s.max_per_ip = 16;
     s.config.prepare_handover = true;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();
@@ -357,7 +357,7 @@ fn a_room_holds_eight_players_and_refuses_the_ninth() {
     s.discovery = Some(0);
     s.max_per_ip = 32;
     s.limits.handshake_burst = 32;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     let mut bots: Vec<Bot> = Vec::new();
@@ -649,7 +649,7 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         if lobby {
             // The lobby query's port of this run's own (runs go side by side; no broadcast on the real one).
             let quiet = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
+            ob_online::lan::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
             game.drop_drive();
             let now = game.now();
             game.mode = game.lan_online_open(now);
@@ -1575,7 +1575,7 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
     s.config.load_timeout_us = 3_000_000;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     let mut ann = Bot::join("Ann", &code, 0);
@@ -1755,7 +1755,7 @@ fn the_host_is_told_when_its_code_is_renewed() {
     s.accept_long_codes = false;
     // All tries come from 127.0.0.1 here; through a relay they would come from one address too.
     s.limits = ob_net::Limits { failures_per_address: 100, ..ob_net::Limits::default() };
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let own = h.join_code(lo);
@@ -1802,7 +1802,7 @@ fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
     s.discovery = None;
     s.max_per_ip = 16;
     s.config.prepare_handover = true;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();
@@ -1864,7 +1864,7 @@ fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
     s.max_per_ip = 16;
     s.config.prepare_handover = true;
     s.config.countdown_us = 600_000;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().unwrap();
     let code = h.join_code(lo);
     let text = code.to_text();

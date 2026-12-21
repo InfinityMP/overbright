@@ -3,8 +3,8 @@
 //! the wrong place are the stock part.
 
 use super::online_e2e::{Bot, SERIAL, run, start_server};
-use crate::online_look::{self, Fit};
-use crate::online_net::Link;
+use ob_online::look::Fit;
+use ob_online::net::Link;
 use crate::*;
 use ob_net_proto::{CarLook, LookPart};
 use ob_presence::Look;
@@ -40,7 +40,7 @@ fn a_look_reaches_the_other_players_feed_for_its_car_only() {
     assert!(b.players.drawn().all(|d| d.look.is_none()), "no look yet: the stock car");
     // Ann sends a look; her game's check is the tick's `look_check_due`, here the call is made as the tick makes it.
     a.net.set_look(look(0));
-    let want = online_look::to_feed(&look(0));
+    let want = ob_online::look::to_feed(&look(0));
     assert!(run(&mut [&mut a, &mut b], 10, |x| x[1].players.drawn().any(|d| d.look.as_ref() == Some(&want))), "bob has ann's look");
     assert_eq!(a.net.look_told(), Some(&look(0)));
     // A look of a car she does not drive is not sent.
@@ -94,7 +94,7 @@ fn an_unknown_or_add_on_part_falls_back_to_the_stock_part() {
     let real_paint = base.slot_parts("PEUGOT", 0x3F).last().map(|p| p.hash).expect("a paint");
     let real_vinyl = base.slot_parts("PEUGOT", 0x40).first().map(|p| p.hash).expect("a vinyl");
     let other_slot = base.slot_parts("PEUGOT", 0x0C).iter().find(|p| p.level >= 1).map(|p| p.hash).expect("a spoiler");
-    let fit = |parts: &[(u8, u32)], perf: [u32; 3]| online_look::fit_of(&db, "PEUGOT", &Look { parts: parts.to_vec(), perf });
+    let fit = |parts: &[(u8, u32)], perf: [u32; 3]| ob_online::look::fit_of(&db, "PEUGOT", &Look { parts: parts.to_vec(), perf });
 
     // What the table has for this car in that slot stays.
     let kept = fit(&[(9, source.hash), (0x3F, real_paint), (0x40, real_vinyl)], [0; 3]);
@@ -116,7 +116,7 @@ fn an_unknown_or_add_on_part_falls_back_to_the_stock_part() {
     let mixed = fit(&[(9, added), (0x3F, real_paint), (0x40, real_vinyl)], [0; 3]);
     assert!(stock(&mixed, 9) && mixed.installed.contains_key(&0x40));
     // The sender leaves its own add-on part out of what it sends.
-    let sent = online_look::encode(0, &BTreeMap::from([(9, added), (0x3F, real_paint)]), &Default::default());
+    let sent = ob_online::look::encode(0, &BTreeMap::from([(9, added), (0x3F, real_paint)]), &Default::default());
     assert_eq!(sent.parts.iter().map(|p| p.slot).collect::<Vec<_>>(), [0x3F]);
     // Performance numbers: only 0..=0x43 are read, the rest never become a part number.
     let f = fit(&[], [!0, !0, !0]);
@@ -150,11 +150,11 @@ fn the_car_built_from_a_look_is_the_car_built_locally() {
     }
     let perf: std::collections::BTreeSet<u8> = [0x1, 0x2, 0x3].into();
     let index = game.game_data.car_types.iter().position(|t| t.name == car).unwrap() as u16;
-    let wire = online_look::encode(index, &installed, &perf);
+    let wire = ob_online::look::encode(index, &installed, &perf);
     // Over the wire and back: what a receiver gets.
     let bytes = ob_net_proto::codec::encode_control(&ob_net_proto::ServerMsg::Look { player: 1, look: wire }).unwrap();
     let ob_net_proto::ServerMsg::Look { look: got, .. } = ob_net_proto::codec::decode_control(&bytes[2..]).unwrap() else { panic!() };
-    let fit = online_look::fit_of(db, car, &online_look::to_feed(&got));
+    let fit = ob_online::look::fit_of(db, car, &ob_online::look::to_feed(&got));
     let load = |installed: &BTreeMap<u8, u32>, perf: &std::collections::BTreeSet<u8>| {
         Car::load_tuned(&game.game_data.root, car, installed, &game.game_data.career.packages, &|id| perf.contains(&id), None).unwrap()
     };

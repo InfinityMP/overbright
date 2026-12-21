@@ -57,7 +57,7 @@ pub(crate) struct LanOnline {
     /// The Servers list this box or question stands over (#766).
     pub(crate) servers: Option<Box<screens::Servers>>,
     /// The server game the first-use notice holds back (#764), started on Continue.
-    pub(crate) pending_server: Option<crate::online_internet::ServerAsk>,
+    pub(crate) pending_server: Option<ob_online::internet::ServerAsk>,
     /// The server game being made (not joined) while the status dialog is up: its failure says no game was made elsewhere.
     pub(crate) server_create: bool,
     /// The server game is a Quick match's (#776): its failure says so.

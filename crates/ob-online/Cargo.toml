@@ -1,0 +1,32 @@
+[package]
+name = "ob-online"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's online client: the transport adapter between ob-net and the game, the server's games, a car's look on the wire. No game state."
+license.workspace = true
+publish = false
+
+# The game's online client, moved out of src/bin/game unchanged (docs/developing/game-crate-split.md). It reads the
+# online text table from ob-menus (`frontend::online_text`) and a car's parts from ob-assets/ob-formats; no window,
+# audio or game code of its own.
+[dependencies]
+ob-core = { path = "../ob-core" }
+ob-formats = { path = "../ob-formats" }
+ob-assets = { path = "../ob-assets" }
+ob-menus = { path = "../ob-menus" }
+ob-presence = { path = "../ob-presence" }
+ob-net-proto = { path = "../ob-net-proto" }
+ob-net = { path = "../ob-net" }
+ob-server = { path = "../ob-server", default-features = false }
+log.workspace = true
+
+[features]
+# The developer harness's hooks (`OB_LOBBY_DISCOVERY_PORT` in lan.rs, `OB_ONLINE_UNREACHABLE` in net.rs).
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-assets/dev-harness", "ob-menus/dev-harness", "ob-presence/dev-harness"]
+# The game's test binary's hooks: the patient waits (test_net.rs), the tests' own discovery port and the test-only
+# methods of `Net`. Turned on by the game's dev-dependency on this crate only, so a shipped or harness build has none.
+test-hooks = []
+
+[dev-dependencies]
+# The lower crates' test helpers (their `dev-harness` hooks), on for this crate's own test build only.
+ob-core = { path = "../ob-core", features = ["dev-harness"] }

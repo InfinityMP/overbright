@@ -25,7 +25,7 @@ fn server(game: &Game, push_us: u64) -> (ob_server::ServerHandle, String) {
         hub_limits: ob_server::HubLimits { push_us, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)

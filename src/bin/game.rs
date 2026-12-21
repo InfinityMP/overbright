@@ -224,14 +224,8 @@ mod effects_glue;
 mod update;
 #[path = "game/online_presence.rs"]
 mod online_presence;
-#[path = "game/online_look.rs"]
-mod online_look;
-#[path = "game/online_net.rs"]
-mod online_net;
 #[path = "game/online_lobby.rs"]
 mod online_lobby;
-#[path = "game/online_internet.rs"]
-mod online_internet;
 #[path = "game/online_race.rs"]
 mod online_race;
 #[path = "game/online_session.rs"]

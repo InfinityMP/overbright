@@ -116,7 +116,7 @@ fn check(hz: u32, durable: bool, off: &Run, on: &Run, plan: &[Fault]) {
 fn the_save_is_the_offline_one_when_the_connection_is_killed_or_stalls_at_each_worst_moment() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     // A stalled wire is detected by the connection's own idle time: the product's, not the patience of other tests.
-    let _real = super::real_timing();
+    let _real = ob_online::test_net::real_timing();
     for (hz, durable) in [(30u32, false), (120, true)] {
         let t = Instant::now();
         let (off, _) = segment_with(hz, None, Opts { durable: Some(durable), ..Default::default() });
@@ -200,7 +200,7 @@ fn the_save_is_the_offline_one_when_the_server_stops_right_before_an_autosave() 
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn the_opt_ins_held_off_online_come_back_when_the_connection_ends() {
-    use crate::online_net::{Link, OnlineConfig, Role};
+    use ob_online::net::{Link, OnlineConfig, Role};
     use crate::*;
     use std::net::{IpAddr, Ipv4Addr};
     use std::time::Duration;

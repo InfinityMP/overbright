@@ -6,7 +6,7 @@
 use super::Wait;
 use super::lan_create::{create_with, dir, key, page, quiet_port, until};
 use super::online_e2e::SERIAL;
-use crate::menus::lan_lobby::TEST_DISCOVERY;
+use ob_online::lan::TEST_DISCOVERY;
 use crate::menus::lan_online::LanPage;
 use crate::*;
 use ob_launcher::launcher::online::{OnlinePrefs, identity_file};
@@ -31,7 +31,7 @@ fn server(game: &Game) -> (ob_server::ServerHandle, String) {
         game_limits: ob_server::GameLimits { per_addr: 8, create_burst: 32, creates_per_minute: 32, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)
@@ -317,7 +317,7 @@ fn create_with_no_wait(game: &mut Game) {
 fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     // The server's own hello timeout is what the test looks at.
-    let _real = super::real_timing();
+    let _real = ob_online::test_net::real_timing();
     let (dh, dg) = (dir("srv-long-host"), dir("srv-long-guest"));
     let probe = Game::new().unwrap();
     let (_server, code) = server(&probe);
@@ -340,7 +340,7 @@ fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
         looks += 1;
     }
     assert!(looks >= 5);
-    assert!(host.online_play.net.as_ref().is_some_and(|n| matches!(n.link, crate::online_net::Link::Online)), "the room lived on");
+    assert!(host.online_play.net.as_ref().is_some_and(|n| matches!(n.link, ob_online::net::Link::Online)), "the room lived on");
     host.online_session_leave();
     TEST_DISCOVERY.with(|c| c.set(None));
     let _ = std::fs::remove_dir_all(&dh);

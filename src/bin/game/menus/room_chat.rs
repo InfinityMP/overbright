@@ -20,7 +20,7 @@
 //! - **Off.** Without chat (the server runs `--no-chat`, or the feature bit is missing) the room has no chat area: the
 //!   package's "Chat Here" line is hidden and no key does anything for chat.
 
-use crate::online_net::ChatIn;
+use ob_online::net::ChatIn;
 use crate::*;
 use ob_menus::frontend::screens::{ChatKind, ChatMode, RoomChat, RoomFocus};
 use ob_menus::frontend::text_entry::Pressed;

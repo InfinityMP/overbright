@@ -19,7 +19,7 @@
 // The host's Restart is not wired yet (below).
 #![cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]
 
-use crate::online_net::ResultLine;
+use ob_online::net::ResultLine;
 use crate::online_race::Doing;
 use crate::*;
 use ob_menus::frontend::screens::{DISCONNECTED, OnlineResultRow, OnlineResults, OnlineTime};

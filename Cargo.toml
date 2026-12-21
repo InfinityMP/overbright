@@ -16,9 +16,9 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-online", "crates/ob-server"]
 exclude = ["fuzz", "third_party/naga", "third_party/opus-decoder", "third_party/rav1d"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-online", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
@@ -100,6 +100,8 @@ ob-presence = { path = "crates/ob-presence" }
 # Online play (experimental): the protocol, the transport and the in-process server for Host game.
 ob-net-proto = { path = "crates/ob-net-proto" }
 ob-net = { path = "crates/ob-net" }
+# The online client (src/bin/game's online_net, online_internet and online_look; docs/developing/game-crate-split.md).
+ob-online = { path = "crates/ob-online" }
 # The verified-play client's own thread (src/bin/game/trials/net.rs); the runtime ob-net already builds on.
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 ob-server = { path = "crates/ob-server", default-features = false }
@@ -165,6 +167,9 @@ ob-testkit = { path = "crates/ob-testkit" }
 # itself uses ob-server without `store`. Named here so a test build of this crate alone (`-p nfsu2`, a narrow check
 # scope) has it too, not only a workspace build where the ob-server program turns it on.
 ob-server = { path = "crates/ob-server", default-features = false, features = ["store"] }
+# The online client's test hooks (the patient waits, the tests' discovery port): the game's own online tests use them, as
+# they did while the client was a module of the game.
+ob-online = { path = "crates/ob-online", features = ["test-hooks"] }
 
 [features]
 # Tracy: `cargo build --release --features profile-tracy`, then connect the
@@ -181,7 +186,7 @@ vr = ["ob-render/vr", "ob-launcher/vr"]
 # error. The checks, the gate, perf.sh and pgo.sh build with it:
 # `cargo build --release --features dev-harness`; the game's tests need it
 # too (`cargo test --release --features dev-harness`).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness"]
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness", "ob-online/dev-harness"]
 
 # Integration tests that use the developer harness's library aids
 # (`frontend::drawn_texts`): built only with `dev-harness`.

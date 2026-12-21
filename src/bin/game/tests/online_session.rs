@@ -3,7 +3,7 @@
 //! acts in the tab.
 use super::online_e2e::{SERIAL, play_until};
 use crate::menus::lan_online::LanPage;
-use crate::online_net::{Link, OnlineConfig};
+use ob_online::net::{Link, OnlineConfig};
 use crate::online_session::{StartError, TEST_PORT};
 use crate::*;
 use ob_launcher::launcher::online::{OnlinePrefs, identity_file, session_file, start_env};
@@ -174,7 +174,7 @@ fn the_lan_tab_joins_by_a_typed_code() {
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
     s.config.countdown_us = 600_000;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).to_text();
     let mut game = game_with_online_on(&d);

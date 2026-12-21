@@ -3,7 +3,7 @@
 //! simulation's 1/60 s ticks at 30, 60, 120 and 200 fps.
 
 use super::online_e2e::{Bot, SERIAL, check_starts, play_until, race_start_with};
-use crate::online_net::{Link, NetEvent, OnlineConfig, Role};
+use ob_online::net::{Link, NetEvent, OnlineConfig, Role};
 use crate::*;
 use ob_menus::frontend::screens::{GameRoom, LanLobby, RoomFocus, RoomOption};
 use ob_net::JoinCode;
@@ -127,7 +127,7 @@ fn a_kicked_game_says_so_over_the_lobby() {
     game.online_event(NetEvent::Kicked);
     game.lan_room_tick();
     let Mode::Menu(Menu::Dialog(d, outcomes)) = &game.mode else { panic!("a dialog, not {}", game.input_tag()) };
-    assert_eq!(d.text, game.label(0x7D16_2708, crate::online_net::KICKED_WORDS));
+    assert_eq!(d.text, game.label(0x7D16_2708, ob_online::net::KICKED_WORDS));
     assert!(d.text.contains("removed you"));
     assert!(matches!(outcomes.as_slice(), [Mode::Menu(Menu::LanLobby(_))]), "OK goes to the lobby");
     assert!(!game.online_play.kicked, "said once");

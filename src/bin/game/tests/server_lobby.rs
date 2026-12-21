@@ -5,7 +5,7 @@
 use super::Wait;
 use super::lan_create::{create_with, dir, key, quiet_port, until};
 use super::online_e2e::SERIAL;
-use crate::menus::lan_lobby::TEST_DISCOVERY;
+use ob_online::lan::TEST_DISCOVERY;
 use crate::*;
 use ob_launcher::launcher::online::{OnlinePrefs, identity_file};
 use ob_menus::frontend::screens::{HubState, LOBBY_BUTTONS, LOBBY_PACKAGE, LobbyPage, PanelFocus, ServerLobby, lobby_field};
@@ -30,7 +30,7 @@ pub(super) fn server_with(game: &Game, max_rooms: usize) -> (ob_server::ServerHa
         game_limits: ob_server::GameLimits { per_addr: 8, create_burst: 32, creates_per_minute: 32, ..Default::default() },
         ..ob_server::ServerConfig::default()
     };
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)

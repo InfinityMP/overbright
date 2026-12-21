@@ -2,7 +2,7 @@
 //! mouse reach it, Mute, and the log is written only when the setting is on.
 
 use crate::menus::room_chat::ChatMouse;
-use crate::online_net::clean_remote_chat;
+use ob_online::net::clean_remote_chat;
 use crate::*;
 use glam::Vec2;
 use ob_menus::frontend::screens::{CHAT_AREA, ChatKind, ChatMode, GameRoom, LanLobby, RoomFocus};

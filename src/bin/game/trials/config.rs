@@ -128,7 +128,7 @@ mod tests {
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         let c = Config::from_vars(get).expect("time trials are on");
         assert_eq!((c.servers.len(), c.servers[0].cert, c.name.as_str()), (1, Some([0xab; 32]), "Player"));
-        assert!(crate::online_net::OnlineConfig::from_vars(get).is_none(), "no room is opened");
+        assert!(ob_online::net::OnlineConfig::from_vars(get).is_none(), "no room is opened");
     }
 
     #[test]

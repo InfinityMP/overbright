@@ -6,7 +6,7 @@
 //! the race's end goes back to the lobby's screen.
 
 use super::online_e2e::{Bot, SERIAL, check_starts, lobby_start, play_until, start_runs};
-use crate::online_net::{Link, NetEvent, OnlineConfig, Role};
+use ob_online::net::{Link, NetEvent, OnlineConfig, Role};
 use crate::online_race::Stage;
 use crate::*;
 use ob_net::JoinCode;
@@ -37,7 +37,7 @@ fn lobby_host(tag: &str) -> (Game, Bot, std::path::PathBuf) {
     std::fs::create_dir_all(&dir).unwrap();
     // The lobby query's port of this test's own (no broadcast on the real one).
     let quiet = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
+    ob_online::lan::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
     let mut game = Game::new().unwrap();
     // Online play on (the launcher's switch), so the LAN tab is #747's lobby.
     let p = ob_launcher::launcher::online::OnlinePrefs {
@@ -207,7 +207,7 @@ fn the_lobby_race_ends_on_event_results_and_continue_lands_on_the_lan_lobby() {
     game.menu_key(Key::Accept).unwrap();
     assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))), "Continue: the LAN lobby");
     assert!(game.online_play.net.is_none(), "out of the room");
-    crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(None));
+    ob_online::lan::TEST_DISCOVERY.with(|c| c.set(None));
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -329,7 +329,7 @@ fn a_lobby_drift_race_ends_on_event_results_in_score_order() {
     game.menu_key(Key::Accept).unwrap();
     assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))), "Continue: the LAN lobby");
     assert!(game.online_play.net.is_none(), "out of the room");
-    crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(None));
+    ob_online::lan::TEST_DISCOVERY.with(|c| c.set(None));
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -380,7 +380,7 @@ fn a_lobby_drag_race_lists_a_blown_engine_as_did_not_finish_on_event_results() {
     assert_eq!(host_status(&bot), Some(FinishStatus::DidNotFinish));
     game.menu_key(Key::Accept).unwrap();
     assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))), "Continue: the LAN lobby");
-    crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(None));
+    ob_online::lan::TEST_DISCOVERY.with(|c| c.set(None));
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -289,7 +289,7 @@ pub(super) fn lan_list(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 /// `_eight` eight players on the package's six rows. The host's Restart waits for #751, so both help bars show Continue.
 pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use crate::menus::lobby_results::{SatOutLine, result_rows};
-    use crate::online_net::ResultLine;
+    use ob_online::net::ResultLine;
     use ob_net_proto::{Activity, FinishStatus, RaceValue};
     let car = |name: &str| game.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16);
     let line = |player: u32, name: &str, car: Option<u16>, place: u8, status: FinishStatus, ms: Option<u32>| ResultLine {

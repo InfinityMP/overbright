@@ -26,25 +26,6 @@ use ob_net_proto::{Access, LobbySetup, RaceMode};
 /// search dialog stayed up to 5 s, its list re-read every 3 s.
 pub(crate) const SEARCH_MS: u64 = 800;
 
-/// The lobby query's port, and the one a hosted game answers on (tests use one of their own).
-pub(crate) fn discovery_port() -> u16 {
-    #[cfg(test)]
-    if let Some(p) = TEST_DISCOVERY.with(|c| c.get()) {
-        return p;
-    }
-    // The developer harness's two-process check (scripts/checks/online_two_hosts.sh, case lan-lobby) names a port of its
-    // own, so it never takes the game's. Without the harness build the variable is not read.
-    #[cfg(feature = "dev-harness")]
-    if let Some(p) = std::env::var("OB_LOBBY_DISCOVERY_PORT").ok().and_then(|v| v.trim().parse::<u16>().ok()) {
-        return p;
-    }
-    ob_net::discovery::DISCOVERY_PORT
-}
-
-#[cfg(test)]
-thread_local! {
-    pub(crate) static TEST_DISCOVERY: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
-}
 
 pub(crate) fn lobby_mode(m: RaceMode) -> LobbyMode {
     match m {
@@ -79,7 +60,7 @@ impl Game {
         match settings.lobby_server_code() {
             None => {}
             Some(Err(why)) => self.online_play.server_failed = Some(why),
-            Some(Ok(code)) => match crate::online_internet::Browse::start(crate::online_internet::Route::to(code), &name) {
+            Some(Ok(code)) => match ob_online::internet::Browse::start(ob_online::internet::Route::to(code), &name) {
                 Ok(b) => self.online_play.browse = Some(b),
                 Err(why) => self.online_play.server_failed = Some(why),
             },
@@ -119,7 +100,7 @@ impl Game {
     /// One lobby query on a thread of its own (a running one is dropped: its answers are not wanted any more).
     fn lan_lobby_search(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
-        let port = discovery_port();
+        let port = ob_online::lan::discovery_port();
         let spawned = std::thread::Builder::new().name("lan-lobby-search".into()).spawn(move || {
             let r = ob_net::discovery::find_games(port, std::time::Duration::from_millis(SEARCH_MS))
                 .map_err(|e| e.to_string());
@@ -196,14 +177,14 @@ impl Game {
         if let Some(b) = self.online_play.browse.as_mut() {
             b.poll();
             match b.state.clone() {
-                crate::online_internet::BrowseState::Listing => {}
-                crate::online_internet::BrowseState::Done => {
+                ob_online::internet::BrowseState::Listing => {}
+                ob_online::internet::BrowseState::Done => {
                     let (games, ms) = (std::mem::take(&mut b.games), b.answer_ms);
                     self.online_play.browse = None;
                     self.online_play.server_rows = self.lan_server_game_rows(&games, ms);
                     changed = true;
                 }
-                crate::online_internet::BrowseState::Failed(why) => {
+                ob_online::internet::BrowseState::Failed(why) => {
                     self.online_play.browse = None;
                     self.online_play.server_rows.clear();
                     self.online_play.server_failed = Some(why);
@@ -284,7 +265,7 @@ impl Game {
             // A game of the lobby server (#764): an open one is joined by its number; one with a lock takes its code.
             LobbyAction::Join(Some(i)) if lobby.rows.get(i).is_some_and(|r| r.game.is_some() && !r.locked) => {
                 let number = lobby.rows[i].game.expect("checked");
-                self.lan_server_go(Box::new(lobby), crate::online_internet::ServerAsk::Listed(number), now);
+                self.lan_server_go(Box::new(lobby), ob_online::internet::ServerAsk::Listed(number), now);
             }
             LobbyAction::Join(Some(i)) => {
                 let target = lobby.rows.get(i).and_then(|r| r.addr.map(|a| (a, r.name.clone())));
@@ -314,7 +295,7 @@ impl Game {
                 match (row.game, row.addr) {
                     (Some(number), _) => {
                         self.online_play.quick_note = Some(tx::fill("hub.quick_join", &[("name", &row.name)]));
-                        self.lan_server_go(Box::new(lobby), crate::online_internet::ServerAsk::Listed(number), now);
+                        self.lan_server_go(Box::new(lobby), ob_online::internet::ServerAsk::Listed(number), now);
                     }
                     (None, addr) => {
                         let o = self.lan_lobby_dialog(lobby, LanPage::Code, now);

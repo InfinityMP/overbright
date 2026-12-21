@@ -13,7 +13,7 @@
 //! place is among the human finishers that are not flagged, a car that blew its engine or was totaled is a loss as
 //! offline, and the race's track records and totals stay the plain online race's (none of the career's).
 
-use crate::online_net::ResultLine;
+use ob_online::net::ResultLine;
 use crate::online_race::Stage;
 use crate::*;
 use career::online::{CareerLine, HumanLine, counted_result};
@@ -102,7 +102,7 @@ impl Game {
     #[cfg(test)]
     pub(crate) fn online_test_events(&mut self) {
         let tick = self.pacing.clocks.tick;
-        let due: Vec<crate::online_net::NetEvent> = {
+        let due: Vec<ob_online::net::NetEvent> = {
             let v = &mut self.online_play.test_events;
             let (now, later): (Vec<_>, Vec<_>) = std::mem::take(v).into_iter().partition(|(t, _)| *t <= tick);
             *v = later;

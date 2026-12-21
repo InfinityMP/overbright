@@ -1,7 +1,7 @@
 //! #777: Quick match on the LAN tab (the Server Lobby's rules, #776) and chat in the LAN Game Room (#757, #761).
-use crate::menus::lan_lobby::TEST_DISCOVERY;
+use ob_online::lan::TEST_DISCOVERY;
 use crate::menus::lan_online::LanPage;
-use crate::online_net::ChatIn;
+use ob_online::net::ChatIn;
 use crate::online_session::TEST_PORT;
 use crate::*;
 use ob_launcher::launcher::online::{OnlinePrefs, identity_file};

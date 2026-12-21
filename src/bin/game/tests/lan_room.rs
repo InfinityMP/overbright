@@ -2,7 +2,7 @@
 //! career save.
 
 use super::online_e2e::{Bot, SERIAL, lobby_start, play_until};
-use crate::online_net::{Link, OnlineConfig, Role};
+use ob_online::net::{Link, OnlineConfig, Role};
 use crate::online_race::Stage;
 use crate::*;
 use ob_menus::frontend::screens::{GameRoom, LanLobby, RoomFocus};

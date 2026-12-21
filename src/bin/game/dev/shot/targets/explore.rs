@@ -1263,7 +1263,7 @@ pub(super) fn online_look(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     anyhow::ensure!(!sent.parts.is_empty(), "the shot's car is tuned");
     let bytes = ob_net_proto::codec::encode_control(&ob_net_proto::ServerMsg::Look { player: 2, look: sent })?;
     let ob_net_proto::ServerMsg::Look { look, .. } = ob_net_proto::codec::decode_control(&bytes[2..])? else { anyhow::bail!("a look") };
-    let looks = [(how != "stock").then(|| crate::online_look::to_feed(&look))];
+    let looks = [(how != "stock").then(|| ob_online::look::to_feed(&look))];
     // The bot's lane runs 10 m/s and the interpolator draws it about 0.4 s behind the stream: starting 5 m back puts it
     // a few metres ahead of the player's car and 3 m to the side, in the chase camera's view.
     game.online.shot_feed(&[own.clone()], &looks, &[], origin - fwd * 5.0, fwd, side, 2.0);
@@ -1317,7 +1317,7 @@ pub(super) fn online_world_note(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 /// `online_results`: free roam after an online sprint: the results list (place, name, time) over the roam with the
 /// other players' cars, as the HUD draws it once the server has everybody's time.
 pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
-    use crate::online_net::ResultLine;
+    use ob_online::net::ResultLine;
     use ob_net_proto::FinishStatus;
     let mode = online_roam(game, cx)?;
     let line = |name: &str, place, status, time_ms: Option<u32>| ResultLine { player: u32::from(place), name: name.into(), car: None, place, status, value: time_ms.map(ob_net_proto::RaceValue::Time), time_ms, flagged: false };

@@ -4,7 +4,7 @@
 //! traffic), is held for the go time and starts, as from free roam.
 
 use super::online_e2e::{Bot, SERIAL, play_until};
-use crate::online_net::{Link, NetEvent, OnlineConfig, Role};
+use ob_online::net::{Link, NetEvent, OnlineConfig, Role};
 use crate::online_race::Stage;
 use crate::*;
 use ob_net::JoinCode;

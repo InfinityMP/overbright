@@ -28,7 +28,7 @@ const BROWSE_PAGES: u8 = 4;
 
 /// How this game reaches the lobby server: the one seam (see the module's words).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Route {
+pub struct Route {
     /// The server: its address and how it is known (certificate pin or secret).
     pub(crate) server: JoinCode,
     /// Through a relay instead of straight to the server (#763 sets it; direct today).
@@ -37,13 +37,13 @@ pub(crate) struct Route {
 
 impl Route {
     /// The way to `server` this game uses: direct. **The place #763's relay is chosen.**
-    pub(crate) fn to(server: JoinCode) -> Route {
+    pub fn to(server: JoinCode) -> Route {
         Route { server, relay: None }
     }
 
     /// Opens the connection to the server (returns at once; progress comes as `ClientEvent`s). The only place the
     /// game connects to a lobby server.
-    pub(crate) fn connect(&self, join: JoinRequest, mut opts: ClientOptions) -> Result<Client, NetError> {
+    pub fn connect(&self, join: JoinRequest, mut opts: ClientOptions) -> Result<Client, NetError> {
         opts.relay = self.relay;
         Client::connect(&self.server, join, opts)
     }
@@ -58,7 +58,7 @@ impl Route {
 
 /// What a created or joined game asks the server for.
 #[derive(Clone, Debug)]
-pub(crate) enum ServerAsk {
+pub enum ServerAsk {
     /// Make a game with this setup.
     Create(LobbySetup),
     /// Join an open game of the list, by its number.
@@ -80,13 +80,13 @@ impl ServerAsk {
     }
 
     /// Creating a game makes this player its host.
-    pub(crate) fn hosts(&self) -> bool {
+    pub fn hosts(&self) -> bool {
         matches!(self, ServerAsk::Create(_))
     }
 }
 
 /// The words for an invite that is not open any more (it ran out, the inviter left or the game closed).
-pub(crate) fn invite_gone_words() -> String {
+pub fn invite_gone_words() -> String {
     tx::get("invite.gone").to_string()
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn refusal_words(why: GameRefusal) -> String {
 }
 
 /// A refusal of the join itself (the name, the room, the version), as a server's words for the player.
-pub(crate) fn refused_words(r: &RefuseReason) -> String {
+pub fn refused_words(r: &RefuseReason) -> String {
     match r {
         RefuseReason::VersionMismatch { server } => ob_net_proto::version_words("the server", *server),
         RefuseReason::ServerFull => tx::get("internet.server_full").to_string(),
@@ -134,7 +134,7 @@ pub(crate) fn refused_words(r: &RefuseReason) -> String {
 
 /// Where a browse is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum BrowseState {
+pub enum BrowseState {
     /// Connecting or waiting for the list.
     Listing,
     /// The list is in.
@@ -146,21 +146,21 @@ pub(crate) enum BrowseState {
 /// One look at the lobby server's open games: a connection of its own that asks for the list (`GameAsk::List`) and
 /// is closed once it has it. Created when the lobby opens or is refreshed with a lobby server set up; dropped with
 /// the lobby.
-pub(crate) struct Browse {
+pub struct Browse {
     client: Client,
     started: Instant,
     /// When the server's hello came: the list's answer time is measured from there.
     hello_at: Option<Instant>,
-    pub(crate) state: BrowseState,
-    pub(crate) games: Vec<GameEntry>,
+    pub state: BrowseState,
+    pub games: Vec<GameEntry>,
     pages: u8,
     /// The answer time of the list, ms (the round trip of its first page).
-    pub(crate) answer_ms: Option<u32>,
+    pub answer_ms: Option<u32>,
 }
 
 impl Browse {
     /// Starts a browse through `route` as the player `name`. An error is the connection that could not even start.
-    pub(crate) fn start(route: Route, name: &str) -> Result<Browse, String> {
+    pub fn start(route: Route, name: &str) -> Result<Browse, String> {
         let profile = Profile { name: name.to_string(), car: 0, color: 0 };
         let join = JoinRequest { room: String::new(), profile, resume: None };
         let opts = ClientOptions {
@@ -181,7 +181,7 @@ impl Browse {
     }
 
     /// Takes what the server said since the last call (once per front-end tick).
-    pub(crate) fn poll(&mut self) {
+    pub fn poll(&mut self) {
         for ev in self.client.poll_events() {
             if self.state != BrowseState::Listing {
                 continue;
@@ -229,13 +229,13 @@ impl Drop for Browse {
 }
 
 /// "The server could not be reached" with the transport's own reason.
-pub(crate) fn server_unreachable(why: &str) -> String {
+pub fn server_unreachable(why: &str) -> String {
     tx::fill("internet.unreachable", &[("why", &ob_net::status::plain_reason(why))])
 }
 
 /// The words of a created or joined game that ended before it was in its room: what the server refused (its own
 /// sentence), or that it could not be reached; a created game says it was not made anywhere else.
-pub(crate) fn start_failed_words(create: bool, refused: bool, why: &str) -> String {
+pub fn start_failed_words(create: bool, refused: bool, why: &str) -> String {
     if refused {
         return why.to_string();
     }
@@ -297,12 +297,12 @@ mod tests {
 }
 
 /// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
-#[cfg(all(test, feature = "dev-harness"))]
+#[cfg(any(test, feature = "test-hooks"))]
 fn test_credit() -> Duration {
-    crate::tests::stall_credit()
+    crate::test_net::stall_credit()
 }
 
-#[cfg(not(all(test, feature = "dev-harness")))]
+#[cfg(not(any(test, feature = "test-hooks")))]
 fn test_credit() -> Duration {
     Duration::ZERO
 }

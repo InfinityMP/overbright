@@ -24,7 +24,7 @@
 //! back to the Online Main Menu and the loss note's wording; the note uses the online notice line of #786.
 
 use crate::menus::online_main::OnlineMainState;
-use crate::online_net::{Link, OnlineConfig, Role};
+use ob_online::net::{Link, OnlineConfig, Role};
 use crate::*;
 use ob_menus::frontend::online_text as tx;
 use std::time::{Duration, Instant};
@@ -98,7 +98,7 @@ impl Game {
         let cfg = OnlineConfig {
             name,
             role: Role::World {
-                route: crate::online_internet::Route::to(server),
+                route: ob_online::internet::Route::to(server),
                 instance: None,
                 key: link.key.clone(),
             },
@@ -228,7 +228,7 @@ impl Game {
 /// Tests: the stalls of the test process so far, which a wall-clock wait of the game's does not count against the server.
 #[cfg(all(test, feature = "dev-harness"))]
 fn test_credit() -> Duration {
-    crate::tests::stall_credit()
+    ob_online::test_net::stall_credit()
 }
 
 #[cfg(not(all(test, feature = "dev-harness")))]

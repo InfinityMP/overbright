@@ -6,7 +6,7 @@
 use super::Wait;
 use super::online_e2e::{Bot, SERIAL, car_at};
 use crate::menus::lobby_results::{SatOutLine, result_rows};
-use crate::online_net::{Link, NetEvent, ResultLine};
+use ob_online::net::{Link, NetEvent, ResultLine};
 use crate::*;
 use ob_menus::frontend::screens::{OnlineResults, OnlineTime};
 use ob_net_proto::{Activity, FinishStatus, RaceSetup, RaceValue};
@@ -18,7 +18,7 @@ fn room_results() -> (Vec<ResultLine>, Vec<SatOutLine>, Option<u32>) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 300_000;
     s.config.load_timeout_us = 3_000_000;
-    s.config = super::patient_cfg(std::mem::take(&mut s.config));
+    s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     let mut ann = Bot::join("Ann", &code, 0);
@@ -193,7 +193,7 @@ fn restart_waits_for_the_race_start() {
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn continue_lands_on_the_lan_lobby_with_online_on() {
-    use crate::menus::lan_lobby::TEST_DISCOVERY;
+    use ob_online::lan::TEST_DISCOVERY;
     use crate::online_session::TEST_PORT;
     use ob_launcher::launcher::online::{OnlinePrefs, identity_file};
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

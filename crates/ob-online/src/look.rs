@@ -19,14 +19,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A look as a game builds the car from it: the fitted parts and the fitted performance part numbers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Fit {
-    pub(crate) installed: BTreeMap<u8, u32>,
-    pub(crate) perf: BTreeSet<u8>,
+pub struct Fit {
+    pub installed: BTreeMap<u8, u32>,
+    pub perf: BTreeSet<u8>,
 }
 
 impl Fit {
     /// The name this fit's car is kept under (the model cache's key): the car type's name and a hash of the fit.
-    pub(crate) fn key(&self, car: &str) -> String {
+    pub fn key(&self, car: &str) -> String {
         // FNV-1a over the slots, hashes and performance numbers: a key to tell models apart, not a security hash.
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mut eat = |b: u8| h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
@@ -42,7 +42,7 @@ impl Fit {
 
 /// The look of the car `car` (its number in this game's car table) fitted with `installed` and `perf`, for the wire.
 /// Add-on parts and slots past the table are left out.
-pub(crate) fn encode(car: u16, installed: &BTreeMap<u8, u32>, perf: &BTreeSet<u8>) -> CarLook {
+pub fn encode(car: u16, installed: &BTreeMap<u8, u32>, perf: &BTreeSet<u8>) -> CarLook {
     let parts = installed
         .iter()
         .filter(|&(&slot, &hash)| usize::from(slot) < limits::MAX_LOOK_PARTS && hash != 0 && !addon_parts::is_added(hash))
@@ -56,14 +56,14 @@ pub(crate) fn encode(car: u16, installed: &BTreeMap<u8, u32>, perf: &BTreeSet<u8
 }
 
 /// The look as the presence feed carries it.
-pub(crate) fn to_feed(look: &CarLook) -> ob_presence::Look {
+pub fn to_feed(look: &CarLook) -> ob_presence::Look {
     ob_presence::Look { parts: look.parts.iter().map(|p| (p.slot, p.hash)).collect(), perf: look.perf }
 }
 
 /// The fit of the car `car` a received look gives, in this game's data: each part the table has for this car in its
 /// slot is kept, anything else is the stock part. The derived slots the game's own rides hold are put in
 /// (`with_derived_slots`, as `player_car` does), so the car is assembled as the local one is.
-pub(crate) fn fit_of(db: &PartDb, car: &str, look: &ob_presence::Look) -> Fit {
+pub fn fit_of(db: &PartDb, car: &str, look: &ob_presence::Look) -> Fit {
     let installed: BTreeMap<u8, u32> = look
         .parts
         .iter()
