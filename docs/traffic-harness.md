@@ -213,6 +213,9 @@ In a drag, the player's note is `drag:g=<gear>:r=<shown rpm>:q=<last up-shift gr
 the rivals' notes start with `g=,q=,r=` (this game: `,g=,q=,r=` at the end). Both tables write
 `# dragmeta`: the race difficulty (0x89E7F4), the player's shift-window scale (drivetrain +0xE4), the rivals'
 clutch factors (+0xE8). `TRAFH_DRAG_SHIFTS=a,b,..` (this game) sets the drag bot's shift clocks.
+The original's drag table (with `TRAFH_NAT_GEAR=1`) also writes `# racerinfo` once: per racer info (0x89E810,
+0x940 each) its performance object (+0x20): car type, rating (+8), fitted parts (+0x330, 0x44 flags) and
+nitrous level (+0x2E8), as the rival match 0x5B7580 left them; this game's `# rival` lines carry the rating.
 
 ## Road entries in the note
 

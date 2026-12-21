@@ -158,3 +158,40 @@ PEUGOT106 6900 (3 of 3) against 6400 (10 of 10); 240SX, CORSA, FOCUS, MIATA and 
 refit by 150 × (human score − fitted score), scores on the drag-tuned block, flag 2 → 0x5B4DD0) is ported in
 match_to_human / fitted_score; which input differs in a drag (the human's score, the drag tune 0x5A7840 or the
 preset list) is not yet read under Wine. Not changed in this round.
+
+# Quick Race drag: the rivals' presets and the density again (2026-12-21)
+# The original: SPEED2.EXE under Wine (DXVK, fixed 1/60, t = 0 at the green, shifts on the game clock), 24 boots
+# valid by the frame-rate guard (2 more failed it and were dropped); with the 18 boots of the round above for the
+# rivals' times. This game: fixed 1/60, 24 seeds before (master 210cd6476), 48 after. Means ± sd (n), ± sem where noted.
+
+## Cause of the rivals' 3 % (traced and observed)
+0x532020 calls 0x5B7580(human, 1, not drag) (0x5321E9..0x53220D: `sete` on 0x89E7D8 / 0x890108; 0x526234 the same):
+in a drag the human's score is −1 and 0x5B6AE0 returns after its first fit, the preset nearest the human's rating.
+This game refitted by the score as in the other modes. Racer infos (0x89E810 + 0x20) read in every native boot:
+  COROLLA 197.6584 parts 26 30 38 48 · FOCUS 196.5641 48 50 · 240SX 195.9229 none · PEUGOT 196.6961 none ·
+  MIATA 189.2986 48 · PEUGOT106 205.2379 48 50 · CORSA 184.5896 48   (all the first fit; the refit gave the COROLLA
+  189.17 (15 16 17 18 30 40 48 50), the PEUGOT106 188.02 (48), the MIATA 179.79 (none))
+First gear's up-shift rpm (drivetrain +0x84 + 8) now agrees for every model (COROLLA, MIATA, PEUGOT106 6900).
+Rivals' time to 30 m/s by model (s):
+             240SX       COROLLA     CORSA       FOCUS       MIATA       PEUGOT      PEUGOT106   mean of models
+  nat        8.63±0.88   8.67±0.73   9.37±0.54   8.52±0.86   9.71±0.70   8.94±0.81   9.08±0.67   8.99
+  before     8.45±0.40   9.04±0.57   9.86±0.79   8.24±0.43  10.15±0.78   9.00±0.56  10.09±0.63   9.26 (+3.0 %)
+  after      8.60±0.51   8.95±0.51   9.26±0.62   8.26±0.40   9.71±0.68   8.95±0.51   9.25±0.53   9.00 (+0.1 %)
+Still open (observed, not changed): neutral's up-shift rpm (+0x84 + 4) of the rear-drive rivals reads 6336 (COROLLA,
+MIATA) and 5896 (240SX) natively against 5760 / 5760 / 5360 here (front-drive models agree); the drag tune 0x5A7540
+does not write the gearbox, so another writer is suspected. The COROLLA reaches 10 m/s at 2.39±0.27 s here against
+2.10±0.45 natively; by 20 m/s it is level.
+
+## Density (40 s, traffic Maximum), per run mean ± sem
+                       placed        within100       player_speed_mean   lives within 100 m
+  original (24)        4.55±0.11     0.234±0.006     25.3                6.96 (sd 2.93)
+  ours before (24)     4.27±0.11     0.218±0.007     25.1
+  ours after (48)      4.31±0.08     0.218±0.005     25.3                7.33 (sd 2.25)
+  runs with the player's mean speed ≥ 24 m/s: original (16) 4.77±0.12 / 0.242±0.005, after (36) 4.44±0.09 / 0.225±0.004
+The fixed harness halves the gap of the 420 round (0.256 there was with the late native shifts). The preset fix does
+not move it. A gap of about 7 % (2-2.5 sem) remains. Ruled out by these runs: the player's speed, the placement
+distance (p10/p50/p90 258/280/295 against 259/281/296), the survival of placements by distance at 20-32 s (the same
+curve), placements per run at 20-32 s (16.7 against 17.5), the lives that come within 100 m (not fewer here), the
+traffic speeds (p50 19.0 against 19.2) and actions (avoid 0.44 both), the mover shares. It sits in when the cars are
+near: within100 share by 5 s bin 25-30 s 0.26 natively against 0.20 here, 30-35 s 0.35 / 0.33, 35-40 s 0.40 / 0.41;
+and in the first 5 s the original has more cars placed (3.31 against 2.89 per sample).

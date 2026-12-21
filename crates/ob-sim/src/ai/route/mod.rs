@@ -560,11 +560,11 @@ pub struct HumanPerf {
 }
 
 /// An AI racer's performance parts matched to the best human's (0x532020
-/// → 0x5B7580(human, 1, offline), for Quick Race 0x53EEA0 and the career
+/// → 0x5B7580(human, 1, not drag), for Quick Race 0x53EEA0 and the career
 /// free roam's encounter racers 0x53F010): 0x5B6AE0(the human's rating,
 /// unscaled, the human's handling score) — the AI car's nearest preset,
-/// then once more with the rating moved by 150 × (the human's score − the
-/// fitted car's) — then nitrous fitted up to the human's level
+/// then, outside a drag race, once more with the rating moved by 150 ×
+/// (the human's score − the fitted car's) — then nitrous fitted up to the human's level
 /// (0x5A64B0(level, 2): nitrous off, levels 1 to it on), then the
 /// category-9 refit of 0x6399E0(1, 1) ([`ob_assets::performance::ai_refit`]).
 /// `record` is the AI's stock car-type record.
@@ -578,7 +578,10 @@ pub fn match_to_human(
     race: ob_core::race_mode::RaceMode,
 ) -> BTreeSet<u8> {
     let mut fitted = presets.nearest(car, human.rating).map(|p| p.parts.clone()).unwrap_or_default();
-    if presets.nearest(car, human.rating).is_some() {
+    // In a drag race (0x89E7D8 or 0x890108 set) both callers (0x532217,
+    // 0x526248) pass 0x5B7580 its third argument 0: the human's score is
+    // then −1 and 0x5B6AE0 returns after the first fit.
+    if !race.drag() && presets.nearest(car, human.rating).is_some() {
         let mut upgraded = record.to_vec();
         ob_assets::performance::upgrade(&mut upgraded, packages, &|id| fitted.contains(&id));
         let rating = (human.score - fitted_score(&upgraded, packages, &fitted, bounds, race)) * 150.0 + human.rating;
@@ -631,6 +634,45 @@ mod tests {
         assert_eq!(fit(RaceMode::StreetX), BTreeSet::from([0x10, 0x12, 0x1E, 0x26, 0x30, 0x32]));
         // No tune outside the tuned modes: the 189.2 preset.
         assert_eq!(fit(RaceMode::FreeRoam), BTreeSet::from([0x0F, 0x10, 0x11, 0x12, 0x1E, 0x28, 0x30, 0x32]));
+    }
+
+    /// In a drag race 0x532020 hands 0x5B7580 a third argument of 0 (0x53220D
+    /// `sete` on the drag flags), so 0x5B6AE0 gets the score −1 and keeps the
+    /// first preset: the nearest to the human's rating. Read under Wine
+    /// (Quick Race drag, the stock PEUGOT, racer infos 0x89E810 + 0x20): the
+    /// COROLLA rival at rating 197.6584 with parts 26, 30, 38, 48, the FOCUS
+    /// 196.5641 with 48, 50, the 240SX 195.9229 with none; the refit gave the
+    /// COROLLA the 189.2 preset (up-shift 7400 rpm against the original's
+    /// 6900) and the PEUGOT106 the 188.0 one (6400 against 6900).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_drag_race_keeps_the_first_preset() {
+        use ob_core::race_mode::RaceMode;
+        let root = crate::testkit::game_root();
+        let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
+        let raw = ob_formats::formats::jdlz::decompress(&std::fs::read(root.join("GLOBAL/GlobalB.lzc")).unwrap()).unwrap();
+        let career = ob_formats::formats::bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
+        let packages = ob_assets::performance::parse(career.child(0x34A15).unwrap().body);
+        let presets = Presets::parse(&globalb);
+        let bounds = Bounds::parse(&globalb).unwrap();
+        let records = ob_assets::car::car_type_records(&globalb).unwrap();
+        let index = |name: &str| records.iter().position(|(n, _)| n == name).unwrap();
+        let peugot = &records[index("PEUGOT")].1;
+        let mut h = ob_assets::handling::parse_handling(peugot);
+        ob_assets::handling::setup_performance(&mut h, RaceMode::FreeRoam);
+        let human = HumanPerf {
+            rating: h.performance_rating,
+            score: fitted_score(peugot, &packages, &BTreeSet::new(), &bounds, RaceMode::Drag),
+            nitrous: 0,
+        };
+        let fit = |name: &str| {
+            let car = index(name);
+            match_to_human(&presets, &bounds, car, &human, &records[car].1, &packages, RaceMode::Drag)
+        };
+        assert_eq!(fit("COROLLA"), BTreeSet::from([26, 30, 38, 48]));
+        assert_eq!(fit("FOCUS"), BTreeSet::from([48, 50]));
+        assert_eq!(fit("240SX"), BTreeSet::new());
+        assert_eq!(fit("PEUGOT106"), BTreeSet::from([48, 50]));
     }
 
     #[test]

@@ -3398,14 +3398,19 @@ draws nothing there).
     2.042 on the stock PEUGOT) and the original's Street X COROLLA rival
     took the 175.9 preset that only both tuned scores give (untuned 189.2,
     the AI's alone tuned 151.0; **observed**, `fitted_score`).
-  * 0x5B7580(human, nitrous, offline; ECX the AI's performance object):
-    0x5B6AE0(human +8, 0, offline ? human's 0x5B54A0 : −1), then with
+  * 0x5B7580(human, nitrous, scored; ECX the AI's performance object):
+    0x5B6AE0(human +8, 0, scored ? human's 0x5B54A0 : −1), then with
     `nitrous` 0x5A64B0(ftol(human +0x2E8 + 0.5), 2) — the human's nitrous
     level — and 0x5B4FD0(1, 1, 1).
   * Quick Race (0x53EEA0) and career free roam's encounter racers
     (0x53F010) call 0x532020(0): the best-rated human (0x5B69A0; one
     player: the player), then each AI racer (kind +4 = 2; racer i at
-    [0x89E810] + 0x940·i, count 0x89E814) 0x5B7580(human, 1, offline)
+    [0x89E810] + 0x940·i, count 0x89E814) 0x5B7580(human, 1, not drag)
+    (0x5321E9..0x53220D: `sete` on the drag flags 0x89E7D8 / 0x890108;
+    0x526234 the same for the career's skill source 1), so a drag's rivals
+    keep the preset nearest the human's rating, unrefitted (**observed**
+    under Wine, Quick Race drag, stock PEUGOT: the COROLLA 197.66 with parts
+    26, 30, 38, 48, the FOCUS 196.56 with 48, 50, the 240SX 195.92 stock)
     — the debug floats 0x7FAA90 … 0x7FAAA4 are −1, so their 0x610350
     branch never runs — its class (0x5B5340) to info +0x24, then
     0x6399E0(1, 1).
