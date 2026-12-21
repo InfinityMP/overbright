@@ -197,6 +197,23 @@ in the 0.6 s after the put the original's runs about 2.5 m/s slower than the riv
 pushes; compare the rivals' reactions per contact strength (`imp=`). The original gets the keys through xdotool on its
 private display, so its reactions lag this game's by a few milliseconds.
 
+The drag bot's timing in the original: a Quick Race table's t = 0 is the green (the world clock less the race
+clock, `[0x890118] + 0x14`, i32 in 1/4000 s, read in one request when the poll sees race status 4; the line
+`# green`), as this game's t = 0 is its first update at race clock ≥ 0. The up-shifts come from their own
+thread (`ShiftClock`), which reads only the game clock and taps Left Shift when a shift is due. Until
+2026-12-21 the original's t = 0 was the poll's first sample after its set-up (0.02–1 s after the green: the
+menu's waits can hide the green) and its shifts were sent from the poll (a sample takes 0.1–0.2 s), so they
+landed about 0.2 s late; with this bot's early shifts (all graded 0, near 2200 rpm of 6400) every late shift
+kept first, second ... gear longer and the original's player looked about 10 % faster from 1.5 s on. Tables
+from before then are not comparable on the player's speed after the first shift or on the rivals' times
+(see docs/evidence/ai-gaps-420/measurements.txt, "Quick Race drag: the player's acceleration").
+
+In a drag, the player's note is `drag:g=<gear>:r=<shown rpm>:q=<last up-shift grade>:c=<clock>` (car +0x434,
++0x440, drivetrain +0x68; the original with `TRAFH_NAT_GEAR=1`, also `dg=` the drivetrain's gear +0x3C), and
+the rivals' notes start with `g=,q=,r=` (this game: `,g=,q=,r=` at the end). Both tables write
+`# dragmeta`: the race difficulty (0x89E7F4), the player's shift-window scale (drivetrain +0xE4), the rivals'
+clutch factors (+0xE8). `TRAFH_DRAG_SHIFTS=a,b,..` (this game) sets the drag bot's shift clocks.
+
 ## Road entries in the note
 
 For a look at what each traffic car sees (0x6148F0's road entries, docs/formats/ai.md "Road entries"):
@@ -217,7 +234,9 @@ along the heading of B's less A's.
 In a Quick Race, `TRAFH_NAT_PREGREEN=1` (the original) logs the traffic before the green, from the
 menu keys on (the scene and the countdown pass during them), to `<table>.pregreen`: every poll the game
 clock, the race status and per car `pointer:mode:speed:brake:+0x210` (the driver's brake input car +0x30
-→ +0x214; +0x210 is not known to be the gas). The original's table ends with `# torn action reads N`:
+→ +0x214; +0x210 is not known to be the gas). With `TRAFH_NAT_PREGREEN_RACERS=1` it writes instead, every
+few ms from the menu keys to 16 s after the green, `R` lines: world clock, status, race clock (s), and the world
+list's first four cars (the player and the rivals) as `pointer:speed:gear:shown rpm`. The original's table ends with `# torn action reads N`:
 samples whose action pointer changed between the pointer and the type read (an action switch; the
 freed object's type is not logged, the action column says −1).
 `TRAFH_PLAN=1` (this game) writes each traffic row's note as `st=<steering, degrees> la=<the look-ahead

@@ -118,3 +118,43 @@ a placement (nearest other placed car: the same distribution), the survival of a
 curve: about 1.0 under 255 m, 0.3 at 260-270, 0.1 past 280), the jam test (0x4112A0 binds only at t = 0 and after the
 finish in both), the tracked list of 0x5F12B0 (world +0x14 = 1). The race coordinates read by the poll (# n / # c / # w)
 are read 0.1-0.2 s after the places, so they cannot settle a few metres of coordinate.
+
+# Quick Race drag: the player's acceleration (2026-12-21)
+# The 420 round above saw this game's player ~10 % slower in the qr:drag (13.9 against 15.3-16.3 m/s at 10 s).
+# This game: fixed 1/60, master 6748da8e4 + the harness changes of this round. The original: SPEED2.EXE under Wine
+# (DXVK, fixed 1/60, every boot valid by the frame-rate guard). Speeds in m/s, mean ± sd over runs.
+
+## Cause: the original's harness input, not the physics (observed)
+1. Its up-shifts were sent from the table poll (one sample takes 0.1-0.2 s): with gear logging (car +0x434) the
+   1st -> 2nd change lands about 0.2 s after the scheduled 1.5 s (speed peak 1.67-1.70 s against this game's 1.50 s).
+   The drag bot's shift times are early for the PEUGOT (shown rpm +0x440 near 2200 of the 6400 up-shift point,
+   every grade +0x68 = 0 in both games), so each late shift keeps a lower gear longer and gains speed.
+   This game with every shift 0.20 s later reproduces the original's old curve: 10 s 15.03 against 15.00
+   (one native run), 15 s 23.19 against 23.13.
+2. Its t = 0 was the poll's first sample after its set-up, 0.02-1.3 s after the green (the menu's waits hide the
+   green): the rivals were already rolling at up to 4.8 m/s at t = 0, so they looked 5-10 % faster.
+With both fixed (t = 0 at the green from the race clock [0x890118]+0x14, the throttle at race status 4 from a
+watcher thread, the shifts from a clock thread; 8 native boots, this game 12 seeds):
+  t      1.0         2.0         3.0         5.0         8.0          10.0         12.0         15.0
+  nat    2.78±0.03   4.88±0.07   6.73±0.05   9.19±0.07   12.27±0.12   13.79±0.13   15.77±0.17   21.28±0.20
+  ours   2.86±0.02   4.96±0.03   6.88±0.03   9.35±0.04   12.47±0.05   13.93±0.05   15.94±0.07   21.53±0.09
+  (the 420 round's native: 3.14, 5.91, 7.77, 10.48, 13.82, 15.40, 17.92, 23.72)
+This game is now 1 % ahead (the original's keys go through xdotool and two frames of input delay: 1 m/s at
+0.42 s against 0.40 s from the green). First gear with no time origin at all, 1.5 -> 4.5 m/s: 0.926 ± 0.007 s
+(original, 16 boots) against 0.931 ± 0.003 s (24 seeds). Not drag-only either way: the qr:circuit player (same
+PEUGOT, automatic) 1.5 -> 4.5 m/s 1.063 ± 0.010 (21) against 1.063 ± 0.006 (64), 4.5 -> 10 1.224 ± 0.059 against
+1.267 ± 0.120. Verdict: the player's drag acceleration matches; no game change.
+
+## The rivals from the green (11 native boots with the green from the race clock, 36 seeds)
+time to reach  1 m/s       5 m/s       10 m/s      20 m/s      30 m/s
+  nat (33)     0.37±0.03   1.01±0.12   1.87±0.25   4.66±0.52   8.88±0.70
+  ours (108)   0.39±0.02   1.02±0.10   1.96±0.28   4.94±0.71   9.17±0.88
+The launch matches (countdown revs 6500-7400 rpm, 1st in at ~0.18 s in both); from the first shift on this
+game's rivals are about 3 % slower on average, by model: the COROLLA and PEUGOT106 differ, the PEUGOT, CORSA
+and FOCUS match. Observed cause candidate (open): the 1st gear's up-shift rpm (drivetrain +0x84 + 8) differs
+by model, so the matched preset differs: COROLLA 6900 natively (6 of 6 boots) against 7400 here (24 of 24 seeds),
+PEUGOT106 6900 (3 of 3) against 6400 (10 of 10); 240SX, CORSA, FOCUS, MIATA and PEUGOT agree. The rivals' first shifts: COROLLA at 4.16 ± 0.41 s,
+6618 rpm natively against 5.10 ± 0.52 s, 7113 rpm here. 0x5B7580 → 0x5B6AE0 (preset by the human's rating, then
+refit by 150 × (human score − fitted score), scores on the drag-tuned block, flag 2 → 0x5B4DD0) is ported in
+match_to_human / fitted_score; which input differs in a drag (the human's score, the drag tune 0x5A7840 or the
+preset list) is not yet read under Wine. Not changed in this round.
