@@ -283,6 +283,37 @@ impl Drivetrain {
     }
 }
 
+/// Neutral's up-shift scale by drive layout (front, all, rear): the
+/// layout row's +0x10 (0x7FC2B8 + 0x144 · layout: 1.0, 1.2, 1.1). Both
+/// mover constructors multiply the drivetrain's +0x88 by it right after
+/// [`shift_points`] (the full mover 0x5AF9E0 at 0x5AFAA4..0x5AFABD and its
+/// re-fit 0x5AFB70 at 0x5AFB91..0x5AFBA0; the light mover 0x5B0040). The
+/// layout is the gearbox's rear split: front under 0.2, rear over 0.8
+/// (0x5B6034..0x5B606A).
+pub const FIRST_SHIFT_SCALE: [f32; 3] = [1.0, 1.2, 1.1];
+
+/// The drive layout row of [`FIRST_SHIFT_SCALE`] (0 front, 1 all, 2 rear).
+pub fn drive_layout(h: &Handling) -> usize {
+    let split = h.gearbox.rear_split;
+    if split > 0.8 {
+        2
+    } else if split >= 0.2 {
+        1
+    } else {
+        0
+    }
+}
+
+/// [`shift_points`] with neutral's up-shift scaled by the drive layout, as
+/// the mover constructors leave the drivetrain's +0x84 / +0xA8.
+pub fn mover_shift_points(h: &Handling) -> (Vec<f32>, Vec<f32>) {
+    let (mut up, down) = shift_points(h);
+    if let Some(u) = up.get_mut(NEUTRAL) {
+        *u *= FIRST_SHIFT_SCALE[drive_layout(h)];
+    }
+    (up, down)
+}
+
 /// Per-gear shift points (0x5AC7E0), indexed like the ratios. Neutral's
 /// up-shift sits `neutral_shift` of the way from idle to redline; every
 /// forward gear shifts up 100 rpm under the redline (the torque-matching

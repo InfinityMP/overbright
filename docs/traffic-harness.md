@@ -216,6 +216,8 @@ clutch factors (+0xE8). `TRAFH_DRAG_SHIFTS=a,b,..` (this game) sets the drag bot
 The original's drag table (with `TRAFH_NAT_GEAR=1`) also writes `# racerinfo` once: per racer info (0x89E810,
 0x940 each) its performance object (+0x20): car type, rating (+8), fitted parts (+0x330, 0x44 flags) and
 nitrous level (+0x2E8), as the rival match 0x5B7580 left them; this game's `# rival` lines carry the rating.
+`TRAFH_NAT_UP=1` (the original, any scenario) writes `# playerup` once: the player's drivetrain (car +0x34 → +0x4C)
+rear torque share (+0xEC) and up-shift rpm by gear (+0x84 + 4·gear, neutral at index 1).
 
 ## Road entries in the note
 

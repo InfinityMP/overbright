@@ -56,6 +56,14 @@ pub fn load_traffic(
     )
     .map_err(|e| eprintln!("race traffic: {e:#}"))
     .ok();
+    // The placer's constructor (0x4179F0, with the world: 0x5FF600) starts its countdown (+0) at the pass interval,
+    // 0.3 s in a drag race and 1 s otherwise (0x417A1C..0x417A51), and 0x42F910 counts it down only in race status 4
+    // (0x42F967): the first pass comes one interval after the green (observed in the Quick Race drag: the set-up's
+    // cars beyond 250 m stand placed at the first reads past the green and are parked between 0.2 and 0.5 s).
+    if let Some(t) = race.racers.traffic.as_mut() {
+        use ob_sim::ai::traffic::{PLACE_INTERVAL, PLACE_INTERVAL_DRAG};
+        t.timer = if race.drag { PLACE_INTERVAL_DRAG } else { PLACE_INTERVAL };
+    }
 }
 
 /// The racing lines' speeds for the field (0x5E9E90): the field's class ([`ob_sim::ai::route::field_class`]), an AI
