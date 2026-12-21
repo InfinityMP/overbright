@@ -1641,6 +1641,159 @@ pub fn career_card_named(name: &str, stage: u8) -> String {
 }
 
 pub const ALL: &[&str] = &[
+    LIVE_SENDING,
+    LIVE_KEY_PIN_HINT,
+    LIVE_CASE_CLOSED_DONE,
+    LIVE_NOTE_ADDED,
+    LIVE_DO_MENUS,
+    LIVE_DO_SCENE,
+    LIVE_DO_SHOP,
+    LIVE_DO_CAREER,
+    LIVE_DO_PAUSED,
+    LIVE_DO_FREEROAM,
+    LIVE_CAT_CHEATING,
+    LIVE_CAT_ABUSE,
+    LIVE_CAT_GRIEFING,
+    LIVE_CAT_SPAM,
+    LIVE_CAT_OTHER,
+    LIVE_SCOPE_SERVER,
+    LIVE_SCOPE_CHAT,
+    LIVE_SCOPE_RANKINGS,
+    LIVE_KICK,
+    LIVE_MUTE,
+    LIVE_UNMUTE,
+    LIVE_BAN,
+    LIVE_CASE,
+    LIVE_WHY,
+    LIVE_REASON,
+    LIVE_FOR,
+    LIVE_WHERE,
+    LIVE_PERMANENT,
+    LIVE_REASON_HINT,
+    LIVE_REASON_NEEDED,
+    LIVE_REASON_TOO_LONG,
+    LIVE_REASON_BAD_TEXT,
+    LIVE_NOTE,
+    LIVE_NOTE_HINT,
+    LIVE_ADD_NOTE,
+    LIVE_CLOSE_CASE,
+    LIVE_CASE_CLOSED_NOTE,
+    LIVE_NOTE_NEEDED,
+    LIVE_FIND_HINT,
+    LIVE_FIND_AUDIT_HINT,
+    LIVE_NO_PLAYERS,
+    LIVE_NO_MATCH,
+    LIVE_NO_CASES,
+    LIVE_NO_MATCH_CASES,
+    LIVE_NO_LINES,
+    LIVE_COL_DOING,
+    LIVE_COL_PING,
+    LIVE_COL_FLAGS,
+    LIVE_JUST_DONE,
+    LIVE_CASE_CLOSED,
+    LIVE_CASE_REPORTS,
+    LIVE_CASE_HISTORY,
+    LIVE_CASE_LOADING,
+    LIVE_CASE_NO_REPORTS,
+    LIVE_CASE_NO_HISTORY,
+    LIVE_CASE_FOLD,
+    LIVE_CASE_NEEDS_KEY,
+    LIVE_CASE_NONE_YET,
+    LIVE_AUDIT_CHAIN,
+    LIVE_AUDIT_NOT_CHECKED,
+    LIVE_AUDIT_CHECK,
+    LIVE_AUDIT_CHECKING,
+    LIVE_AUDIT_OWNER_ONLY,
+    LIVE_NO_REQUESTS,
+    LIVE_NOT_ALLOWED_WATCH,
+    LIVE_UNDO_REASON,
+    LIVE_UNDONE_NOTE,
+    LIVE_KEY_MADE,
+    LIVE_KEY_PASTE,
+    LIVE_KEY_COPIED,
+    LIVE_KEY_NOT_MADE,
+    LIVE_KEY_NOTE,
+    LIVE_TYPE_ADDRESS,
+    LIVE_TYPE_KEY_FILE,
+    LIVE_MODE_SPRINT,
+    LIVE_MODE_CIRCUIT,
+    LIVE_MODE_URL,
+    LIVE_STATE_LOBBY,
+    LIVE_STATE_COUNTDOWN,
+    LIVE_STATE_RACING,
+    LIVE_STATE_RESULTS,
+    LIVE_STATE_ROAMING,
+    LIVE,
+    LIVE_WHAT,
+    CTRL_PERIOD,
+    LIVE_SERVERS,
+    LIVE_OVERVIEW,
+    LIVE_TAB_CASES,
+    LIVE_TAB_AUDIT,
+    LIVE_TILE_PLAYERS,
+    LIVE_TILE_ROOMS,
+    LIVE_TILE_TRAFFIC,
+    LIVE_TILE_TICK,
+    LIVE_TILE_WARNINGS,
+    LIVE_SESSIONS,
+    LIVE_LAST_ACTIONS,
+    LIVE_NO_SESSIONS,
+    LIVE_NO_ACTIONS,
+    LIVE_WAITING,
+    LIVE_CONNECTING,
+    LIVE_FIXTURE,
+    LIVE_THE_SERVER,
+    LIVE_NOT_CONNECTED,
+    LIVE_INTRO,
+    LIVE_WAYS,
+    LIVE_WAY_LOCAL,
+    LIVE_WAY_LOCAL_WHAT,
+    LIVE_WAY_SSH,
+    LIVE_WAY_SSH_WHAT,
+    LIVE_WAY_KEY,
+    LIVE_WAY_KEY_WHAT,
+    LIVE_GUIDE,
+    LIVE_YOUR_SERVERS,
+    LIVE_NO_SERVERS,
+    LIVE_CONNECT,
+    LIVE_DISCONNECT,
+    LIVE_ADD_SERVER,
+    LIVE_MAKE_KEY,
+    LIVE_MAKE_KEY_WHAT,
+    LIVE_CONNECTED_TO,
+    LIVE_SERVER_NAME_HINT,
+    LIVE_SOCKET_PATH,
+    LIVE_SOCKET_HINT,
+    LIVE_SSH_TARGET,
+    LIVE_SSH_HINT,
+    LIVE_SSH_SOCKET,
+    LIVE_SSH_SOCKET_HINT,
+    LIVE_KEY_ADDRESS_HINT,
+    LIVE_KEY_PIN,
+    LIVE_KEY_FILE,
+    LIVE_WAY,
+    LIVE_ADD_TITLE,
+    LIVE_ADD_LINE,
+    LIVE_TYPE_A_NAME,
+    LIVE_NAME_TAKEN,
+    LIVE_SOCKET_NOT_ABSOLUTE,
+    LIVE_TYPE_SSH,
+    LIVE_SAVED_AT,
+    LIVE_NOT_SAVED,
+    LIVE_REMOVE_AGAIN,
+    LIVE_REMOVED,
+    LIVE_SOCKET_ON_WINDOWS,
+    LIVE_WARN_TICK,
+    LIVE_WARN_QUEUE,
+    LIVE_WARN_STORE,
+    LIVE_WARN_BANS,
+    LIVE_WARN_SINK,
+    LIVE_WARN_KEYS,
+    LIVE_WARN_AUDIT,
+    LIVE_WARN_STATE,
+    LIVE_SERVER_LOBBY,
+    LIVE_ROOM,
+    LIVE_GAME,
     CAREER_WHAT,
     CTRL_W,
     SCROLL_BAR,
@@ -2923,6 +3076,234 @@ mod tests {
     }
 }
 
+// --- Live (the server page, docs/modding/studio.md, "Live") -------------------------------------------------------
+pub const LIVE: &str = "Live";
+pub const LIVE_WHAT: &str = "Watch and moderate a server you run: who is on it, what its rooms do, what was done";
+pub const CTRL_PERIOD: &str = "Ctrl+.";
+pub const LIVE_SERVERS: &str = "Servers";
+pub const LIVE_TAB_CASES: &str = "Cases";
+pub const LIVE_TAB_AUDIT: &str = "Audit";
+pub const LIVE_OVERVIEW: &str = "Overview";
+pub const LIVE_TILE_PLAYERS: &str = "Players";
+pub const LIVE_TILE_ROOMS: &str = "Rooms";
+pub const LIVE_TILE_TRAFFIC: &str = "Traffic";
+pub const LIVE_TILE_TICK: &str = "Hub tick";
+pub const LIVE_TILE_WARNINGS: &str = "Warnings";
+pub const LIVE_SESSIONS: &str = "Sessions";
+pub const LIVE_LAST_ACTIONS: &str = "Last actions";
+pub const LIVE_NO_SESSIONS: &str = "Nobody is in a room, a game or the world right now.";
+pub const LIVE_NO_ACTIONS: &str = "Nothing has been done on this server yet.";
+pub const LIVE_WAITING: &str = "Waiting for the server's first answer…";
+pub const LIVE_CONNECTING: &str = "Connecting…";
+pub const LIVE_FIXTURE: &str = "A recorded set of answers: no server is connected, nothing here changes.";
+pub const LIVE_THE_SERVER: &str = "The server";
+pub const LIVE_NOT_CONNECTED: &str = "Not connected";
+pub const LIVE_INTRO: &str = "Live shows a server you run: who is on it, what its rooms are doing and what was done about problems. Nothing connects until you choose a server.";
+pub const LIVE_WAYS: &str = "Ways in";
+pub const LIVE_WAY_LOCAL: &str = "This machine";
+pub const LIVE_WAY_LOCAL_WHAT: &str = "The server runs on this computer, under your user. No port, no password: its admin socket.";
+pub const LIVE_WAY_SSH: &str = "Through SSH";
+pub const LIVE_WAY_SSH_WHAT: &str = "The server is on another computer you reach with ssh. Your ssh agent and keys sign you in; Overbright keeps no password.";
+pub const LIVE_WAY_KEY: &str = "With an operator key";
+pub const LIVE_WAY_KEY_WHAT: &str = "For a moderator without an account on the server: a key you made, over the game's own port. The server must turn it on.";
+pub const LIVE_GUIDE: &str = "The operator guide explains each way: docs/running-a-lobby-server.md, Admin access.";
+pub const LIVE_YOUR_SERVERS: &str = "Your servers";
+pub const LIVE_NO_SERVERS: &str = "No server is saved yet. Add one, or connect to this machine.";
+pub const LIVE_CONNECT: &str = "Connect";
+pub const LIVE_DISCONNECT: &str = "Disconnect";
+pub const LIVE_ADD_SERVER: &str = "Add a server…";
+pub const LIVE_MAKE_KEY: &str = "Make an operator key";
+pub const LIVE_MAKE_KEY_WHAT: &str = "Makes a key file in your key folder and shows the line for the server's keys file.";
+pub const LIVE_CONNECTED_TO: &str = "Connected";
+pub const LIVE_SERVER_NAME_HINT: &str = "Lakeside lobby";
+pub const LIVE_SOCKET_PATH: &str = "Socket";
+pub const LIVE_SOCKET_HINT: &str = "Empty: this machine's own default";
+pub const LIVE_SSH_TARGET: &str = "Where to ssh";
+pub const LIVE_SSH_HINT: &str = "Like op@lakeside, or a Host of your ssh config";
+pub const LIVE_SSH_SOCKET: &str = "Server's socket";
+pub const LIVE_SSH_SOCKET_HINT: &str = "Empty: /run/ob-server/admin.sock";
+pub const LIVE_KEY_ADDRESS_HINT: &str = "Like lobby.example:27020";
+pub const LIVE_KEY_PIN: &str = "Server's pin";
+pub const LIVE_KEY_FILE: &str = "Key file";
+pub const LIVE_WAY: &str = "Way in";
+pub const LIVE_ADD_TITLE: &str = "Add a server";
+pub const LIVE_ADD_LINE: &str = "Studio keeps the name and the way in, never a password or a key's bytes.";
+pub const LIVE_TYPE_A_NAME: &str = "Type a name for the server.";
+pub const LIVE_NAME_TAKEN: &str = "A server of that name is saved already.";
+pub const LIVE_SOCKET_NOT_ABSOLUTE: &str = "A socket's path starts at the root: /run/ob-server/admin.sock";
+pub const LIVE_TYPE_SSH: &str = "Type where to ssh to.";
+pub const LIVE_SAVED_AT: &str = "It is kept in";
+pub const LIVE_NOT_SAVED: &str = "The server list could not be kept";
+pub const LIVE_REMOVE_AGAIN: &str = "Enter again removes this server from the list. The server itself is not touched:";
+pub const LIVE_REMOVED: &str = "Removed from the list";
+pub const LIVE_SOCKET_ON_WINDOWS: &str = "The socket and ssh ways are for Linux and macOS servers' operators; on Windows use an operator key.";
+pub const LIVE_WARN_TICK: &str = "The hub's tick takes longer than its budget.";
+pub const LIVE_WARN_QUEUE: &str = "The hub's event queue is nearly full.";
+pub const LIVE_WARN_STORE: &str = "Writing the verified store fails.";
+pub const LIVE_WARN_BANS: &str = "The ban file does not read; the last good list holds.";
+pub const LIVE_WARN_SINK: &str = "The report sink drops reports.";
+pub const LIVE_WARN_KEYS: &str = "The admin keys file does not read; the last good list holds.";
+pub const LIVE_WARN_AUDIT: &str = "Writing the audit log fails; actions are refused meanwhile.";
+pub const LIVE_WARN_STATE: &str = "Writing the admin state file fails.";
+pub const LIVE_MODE_SPRINT: &str = "Sprint";
+pub const LIVE_MODE_CIRCUIT: &str = "Circuit";
+pub const LIVE_MODE_URL: &str = "Racing League";
+pub const LIVE_RACE_MODES: [&str; 6] =
+    [LIVE_MODE_SPRINT, LIVE_MODE_CIRCUIT, LIVE_MODE_URL, STREET_X_RACE, DRAG_RACE, DRIFT_RACE];
+pub const LIVE_STATE_LOBBY: &str = "Lobby";
+pub const LIVE_STATE_COUNTDOWN: &str = "Countdown";
+pub const LIVE_STATE_RACING: &str = "Racing";
+pub const LIVE_STATE_RESULTS: &str = "Results";
+pub const LIVE_STATE_ROAMING: &str = "Roaming";
+pub const LIVE_STATES: [&str; 5] =
+    [LIVE_STATE_LOBBY, LIVE_STATE_COUNTDOWN, LIVE_STATE_RACING, LIVE_STATE_RESULTS, LIVE_STATE_ROAMING];
+pub const LIVE_SERVER_LOBBY: &str = "Server Lobby";
+pub const LIVE_ROOM: &str = "Room";
+pub const LIVE_GAME: &str = "Game";
+
+/// "Undo 2:50": the chip of an action still inside its window.
+pub fn live_undo_chip(ms: u64) -> String {
+    let s = ms.div_ceil(1000);
+    format!("{} {}:{:02}", t(UNDO), s / 60, s % 60)
+}
+
+/// The header's second line: how the server is reached and what the operator may do there.
+pub fn live_header(way: &str, role: &str) -> String {
+    format!("{way} · {role}")
+}
+
+/// "Reconnecting: the socket is gone. Trying again (attempt 3)."
+pub fn live_reconnecting(why: &str, attempt: u32) -> String {
+    format!("The link is down: {why} Trying again (attempt {attempt}).")
+}
+
+pub fn live_stopped(why: &str) -> String {
+    format!("Stopped: {why}")
+}
+
+pub fn live_tile_players(now: u32, max: u32) -> String {
+    format!("{now} / {max}")
+}
+
+pub fn live_tile_rooms(rooms: u32, games: u32) -> String {
+    format!("{rooms} · {games} {}", if games == 1 { "game" } else { "games" })
+}
+
+pub fn live_tile_world(players: u32, instances: u32) -> String {
+    format!("{players} in {instances}")
+}
+
+pub fn live_tile_traffic(bytes_in: u64, bytes_out: u64) -> String {
+    format!("in {} · out {}", live_rate(bytes_in), live_rate(bytes_out))
+}
+
+fn live_rate(b: u64) -> String {
+    if b >= 10_000_000 {
+        format!("{:.0} MB/s", b as f64 / 1e6)
+    } else if b >= 1_000_000 {
+        format!("{:.1} MB/s", b as f64 / 1e6)
+    } else {
+        format!("{:.0} kB/s", b as f64 / 1e3)
+    }
+}
+
+pub fn live_tile_tick(p99_us: u32) -> String {
+    // An idle hub ticks in tens of microseconds: one decimal would show 0.0 ms.
+    match p99_us {
+        0..=9 => "p99 < 0.01 ms".to_string(),
+        10..=999 => format!("p99 {:.2} ms", p99_us as f32 / 1000.0),
+        _ => format!("p99 {:.1} ms", p99_us as f32 / 1000.0),
+    }
+}
+
+pub fn live_session_name(id: &ob_net_proto::admin::SessionId, name: &str) -> String {
+    use ob_net_proto::admin::SessionId as S;
+    match id {
+        S::Room(n) => format!("{} {n}", t(LIVE_ROOM)),
+        S::Game(n) if name.is_empty() => format!("{} {n}", t(LIVE_GAME)),
+        S::Game(n) => format!("{} {n} \"{name}\"", t(LIVE_GAME)),
+        S::World(n) => format!("{} {n}", t(WORLD_2)),
+        S::Hub => t(LIVE_SERVER_LOBBY).to_string(),
+    }
+}
+
+/// "6/8 · Racing · Sprint · track 3 · 4 min"
+pub fn live_session_value(players: u16, capacity: u16, state: usize, mode: Option<u8>, track: Option<u32>, age_s: u32) -> String {
+    let mut v = vec![format!("{players}/{capacity}"), t(LIVE_STATES[state.min(4)]).to_string()];
+    if let Some(m) = mode {
+        v.push(t(LIVE_RACE_MODES[usize::from(m).min(5)]).to_string());
+    }
+    if let Some(k) = track {
+        v.push(format!("track {k}"));
+    }
+    v.push(live_age(age_s));
+    v.join(" · ")
+}
+
+/// "4 min", "2 h", "35 s".
+pub fn live_age(secs: u32) -> String {
+    match secs {
+        s if s >= 7200 => format!("{} h", s / 3600),
+        s if s >= 120 => format!("{} min", s / 60),
+        s => format!("{s} s"),
+    }
+}
+
+/// "14:03" (UTC), with the day ("12-20 14:03") when it is not today's (`now_ms`).
+pub fn live_clock(ms: u64, now_ms: u64) -> String {
+    let full = ob_admin::target::time_words(ms);
+    // "2026-12-20 14:03:11 UTC"
+    let (day, clock) = (full.get(5..10).unwrap_or(""), full.get(11..16).unwrap_or(""));
+    if ob_admin::target::time_words(now_ms).get(..10) == full.get(..10) { clock.to_string() } else { format!("{day} {clock}") }
+}
+
+/// The first part of an action's row: "ban 7 days", "kick", "undo".
+pub fn live_act(act: &str, for_secs: Option<u32>) -> String {
+    match for_secs {
+        Some(s) => format!("{act} {}", ob_admin::target::span_words(u64::from(s))),
+        None => act.to_string(),
+    }
+}
+
+pub fn live_action_value(who: &str, why: Option<(&str, &str)>, by: &str, undone: bool) -> String {
+    let mut v = vec![];
+    if !who.is_empty() {
+        v.push(who.to_string());
+    }
+    if let Some((cat, text)) = why {
+        v.push(format!("{cat}: {text}"));
+    }
+    v.push(format!("by {by}"));
+    if undone {
+        v.push(t(UNDONE).to_lowercase());
+    }
+    v.join(" · ")
+}
+
+pub fn live_connected_named(name: &str) -> String {
+    format!("{}: {name}", t(LIVE_CONNECTED_TO))
+}
+
+pub fn live_saved_at(path: &str) -> String {
+    format!("{} {path}", t(LIVE_SAVED_AT))
+}
+
+pub fn live_removed(name: &str) -> String {
+    format!("{}: {name}", t(LIVE_REMOVED))
+}
+
+pub fn live_remove_again(name: &str) -> String {
+    format!("{} {name}", t(LIVE_REMOVE_AGAIN))
+}
+
+pub fn live_not_saved(why: &str) -> String {
+    format!("{}: {why}", t(LIVE_NOT_SAVED))
+}
+
+pub fn live_ssh_problem(dest: &str, why: &str) -> String {
+    format!("ssh destination '{dest}': {why}")
+}
+
 /// Puts the words of `language` (the game's, `qol::setup::language_in_use`) in force from the mounted mod packs'
 /// `text/<language>/words.toml` (docs/modding/translations.md); every word the table lacks stays English.
 pub fn install_language(language: &str) {
@@ -3145,4 +3526,207 @@ pub fn bench_parting(time: Option<f32>, tick: u64) -> String {
 pub fn bench_sector_play(n: usize, a: f32, b: f32) -> String {
     let d = b - a;
     format!("Sector {n}: {:.2} s {} ({a:.2} → {b:.2} s)", d.abs(), if d > 0.0 { "slower" } else { "quicker" })
+}
+
+// --- Live, part B: the Players, Cases and Audit tabs and the action panel ------------------------------------------
+pub const LIVE_CAT_CHEATING: &str = "Cheating";
+pub const LIVE_CAT_ABUSE: &str = "Abuse";
+pub const LIVE_CAT_GRIEFING: &str = "Griefing";
+pub const LIVE_CAT_SPAM: &str = "Spam";
+pub const LIVE_CAT_OTHER: &str = "Other";
+pub const LIVE_SCOPE_SERVER: &str = "Server";
+pub const LIVE_SCOPE_CHAT: &str = "Chat";
+pub const LIVE_SCOPE_RANKINGS: &str = "Rankings";
+pub const LIVE_KICK: &str = "Kick";
+pub const LIVE_MUTE: &str = "Mute";
+pub const LIVE_UNMUTE: &str = "Unmute";
+pub const LIVE_BAN: &str = "Ban";
+pub const LIVE_CASE: &str = "Case";
+pub const LIVE_WHY: &str = "Why";
+pub const LIVE_REASON: &str = "Reason";
+pub const LIVE_FOR: &str = "For";
+pub const LIVE_WHERE: &str = "Where";
+pub const LIVE_PERMANENT: &str = "Permanent";
+pub const LIVE_REASON_HINT: &str = "Say why, in a few words";
+pub const LIVE_REASON_NEEDED: &str = "A reason is needed: at least 3 letters.";
+pub const LIVE_REASON_TOO_LONG: &str = "The reason is too long: 200 letters at most.";
+pub const LIVE_REASON_BAD_TEXT: &str = "The reason holds a character the log does not take.";
+pub const LIVE_SENDING: &str = "Sending to the server…";
+pub const LIVE_KEY_PIN_HINT: &str = "The admin pin line of ob-server --check-config";
+pub const LIVE_NOTE: &str = "Case note";
+pub const LIVE_NOTE_HINT: &str = "A line for the other moderators";
+pub const LIVE_ADD_NOTE: &str = "Add note";
+pub const LIVE_CLOSE_CASE: &str = "Close case";
+pub const LIVE_CASE_CLOSED_NOTE: &str = "Closed by a moderator";
+pub const LIVE_NOTE_NEEDED: &str = "Type the note first.";
+pub const LIVE_FIND_HINT: &str = "Name or fingerprint";
+pub const LIVE_FIND_AUDIT_HINT: &str = "Player, moderator or action";
+pub const LIVE_NO_PLAYERS: &str = "Nobody is on the server right now.";
+pub const LIVE_NO_MATCH: &str = "Nobody matches that.";
+pub const LIVE_NO_CASES: &str = "No case is open. A case starts with the first report on a player or the first action on them.";
+pub const LIVE_NO_MATCH_CASES: &str = "No case matches that.";
+pub const LIVE_NO_LINES: &str = "No line matches that.";
+pub const LIVE_COL_DOING: &str = "Doing";
+pub const LIVE_COL_PING: &str = "Ping";
+pub const LIVE_COL_FLAGS: &str = "Flags";
+pub const LIVE_JUST_DONE: &str = "Just done";
+pub const LIVE_CASE_CLOSED: &str = "Closed";
+pub const LIVE_CASE_REPORTS: &str = "Reports on this player";
+pub const LIVE_CASE_HISTORY: &str = "What was done";
+pub const LIVE_CASE_LOADING: &str = "Reading the case…";
+pub const LIVE_CASE_NO_REPORTS: &str = "No chat report is kept on this player.";
+pub const LIVE_CASE_NO_HISTORY: &str = "Nothing was done about this player yet.";
+pub const LIVE_CASE_FOLD: &str = "Enter opens the case; Enter again folds it.";
+pub const LIVE_CASE_NEEDS_KEY: &str = "That player has no key, so there is no case.";
+pub const LIVE_CASE_NONE_YET: &str = "No case exists for this player yet: take an action and it opens one.";
+pub const LIVE_AUDIT_CHAIN: &str = "Audit chain";
+pub const LIVE_AUDIT_NOT_CHECKED: &str = "Not checked yet";
+pub const LIVE_AUDIT_CHECK: &str = "Check the chain";
+pub const LIVE_AUDIT_CHECKING: &str = "Checking the audit chain…";
+pub const LIVE_AUDIT_OWNER_ONLY: &str = "Only the server's owner runs the check; this is its last result.";
+pub const LIVE_NO_REQUESTS: &str = "A recorded set of answers takes no actions: connect to a server first.";
+pub const LIVE_NOT_ALLOWED_WATCH: &str = "Your role here is watch: you can look, not act.";
+pub const LIVE_UNDO_REASON: &str = "Undone by the operator inside the undo window";
+pub const LIVE_UNDONE_NOTE: &str = "Undone.";
+pub const LIVE_KEY_MADE: &str = "Operator key made";
+pub const LIVE_KEY_PASTE: &str = "Paste this line into the server's admin keys file (watch or moderate), and copy the server's pin (the admin pin line of ob-server --check-config) when you add the server:";
+pub const LIVE_KEY_COPIED: &str = "The line is on the clipboard.";
+pub const LIVE_KEY_NOT_MADE: &str = "The key could not be made";
+pub const LIVE_KEY_NOTE: &str = "Studio";
+pub const LIVE_TYPE_ADDRESS: &str = "Type the server's address, like lobby.example:27020.";
+pub const LIVE_TYPE_KEY_FILE: &str = "Type the operator key's file, or make a key first.";
+
+/// "Ban Racer (0123-4567-89ab-cdef)", the panel's title.
+pub fn live_panel_title(kind: &str, who: &str) -> String {
+    format!("{kind} {who}")
+}
+
+/// "Takes effect now; you can undo it for 10 minutes."
+pub fn live_panel_effect(undo_secs: u32) -> String {
+    format!("Takes effect now; you can undo it for {}.", live_minutes(undo_secs))
+}
+
+/// "10 minutes", "1 minute", "30 seconds".
+pub fn live_minutes(secs: u32) -> String {
+    match secs {
+        s if s >= 120 => format!("{} minutes", s / 60),
+        s if s >= 60 => "1 minute".into(),
+        s => format!("{s} seconds"),
+    }
+}
+
+/// A duration chip: "10 min", "1 h", "1 day", "7 days".
+pub fn live_dur_chip(secs: u32) -> String {
+    match secs {
+        s if s >= 2 * 86_400 && s % 86_400 == 0 => format!("{} days", s / 86_400),
+        86_400 => "1 day".into(),
+        s if s >= 3600 && s % 3600 == 0 => format!("{} h", s / 3600),
+        s if s >= 60 && s % 60 == 0 => format!("{} min", s / 60),
+        s => format!("{s} s"),
+    }
+}
+
+/// What a done action says: "Banned for 7 days", "Kicked", "Muted for 1 h", "Unmuted".
+pub fn live_result(act: &str, for_secs: Option<u32>) -> String {
+    match (act, for_secs) {
+        ("kick", _) => "Kicked".into(),
+        ("mute", Some(s)) => format!("Muted for {}", live_dur_chip(s)),
+        ("mute", None) => "Muted".into(),
+        ("unmute", _) => "Unmuted".into(),
+        ("ban", Some(s)) => format!("Banned for {}", live_dur_chip(s)),
+        ("ban", None) => "Banned for good".into(),
+        ("unban", _) => "Unbanned".into(),
+        ("undo", _) => "Undone".into(),
+        (a, _) => a.to_string(),
+    }
+}
+
+/// The note after an action went through: "Banned Racer. 1 connection removed."
+pub fn live_done_note(result: &str, who: &str, affected: u16) -> String {
+    match affected {
+        0 => format!("{result}: {who}."),
+        1 => format!("{result}: {who}. 1 connection removed."),
+        n => format!("{result}: {who}. {n} connections removed."),
+    }
+}
+
+/// The status bar's "last step to undo": "Undo: Banned for 7 days, Racer (9:58)".
+pub fn live_status_undo(result: &str, who: &str, ms: u64) -> String {
+    let s = ms.div_ceil(1000);
+    format!("Undo: {result}, {who} ({}:{:02})", s / 60, s % 60)
+}
+
+/// A case row's value: "0123-4567-89ab-cdef · 3 reports · 2 actions · 14:02".
+pub fn live_case_value(fp: &str, reports: u16, actions: u16, clock: &str) -> String {
+    format!(
+        "{fp} · {reports} {} · {actions} {} · {clock}",
+        if reports == 1 { "report" } else { "reports" },
+        if actions == 1 { "action" } else { "actions" }
+    )
+}
+
+/// One kept chat line of a report: "14:00  (12 s before) text".
+pub fn live_report_line(clock: &str, secs_before: u32, text: &str) -> String {
+    format!("{clock} · {secs_before} s before the report: {text}")
+}
+
+/// The audit chain's row: "Checked to #41, 14:09".
+pub fn live_chain_ok(to: u64, clock: &str) -> String {
+    format!("Checked to #{to}, {clock}")
+}
+
+/// The red line: "Broken at #17: that line does not follow the one before it."
+pub fn live_chain_broken(at: u64, checked_to: u64) -> String {
+    format!("Broken at #{at}: that line does not follow the one before it (checked to #{checked_to}).")
+}
+
+/// A players tab's tab chip when the Find field sits beside the tabs: "Find: rac".
+pub fn live_find_chip(text: &str) -> String {
+    if text.is_empty() { format!("{}…", FIND) } else { format!("{FIND}: {text}") }
+}
+
+/// "3 flags", "no flags".
+pub fn live_flags(n: u16, strikes: u16) -> String {
+    if strikes > 0 { format!("{n}+{strikes}") } else { n.to_string() }
+}
+
+/// "48 ms".
+pub fn live_ping(ms: u16) -> String {
+    format!("{ms} ms")
+}
+
+/// "Operator key made: /home/x/.config/overbright/operator-keys/studio.key"
+pub fn live_key_made_at(path: &str) -> String {
+    format!("{LIVE_KEY_MADE}: {path}")
+}
+
+pub fn live_key_not_made(why: &str) -> String {
+    format!("{LIVE_KEY_NOT_MADE}: {why}")
+}
+pub const LIVE_DO_FREEROAM: &str = "Free roam";
+pub const LIVE_DO_PAUSED: &str = "Paused";
+pub const LIVE_DO_CAREER: &str = "Career race";
+pub const LIVE_DO_SHOP: &str = "In a shop";
+pub const LIVE_DO_SCENE: &str = "In a scene";
+pub const LIVE_DO_MENUS: &str = "In menus";
+pub const LIVE_NOTE_ADDED: &str = "Note added";
+pub const LIVE_CASE_CLOSED_DONE: &str = "Case closed";
+
+/// What a player is doing.
+pub fn live_activity(a: ob_net_proto::Activity) -> &'static str {
+    use ob_net_proto::Activity as A;
+    t(match a {
+        A::FreeRoam => LIVE_DO_FREEROAM,
+        A::Racing => LIVE_STATE_RACING,
+        A::Paused => LIVE_DO_PAUSED,
+        A::CareerRace => LIVE_DO_CAREER,
+        A::Shop => LIVE_DO_SHOP,
+        A::Scene => LIVE_DO_SCENE,
+        A::Menus => LIVE_DO_MENUS,
+    })
+}
+
+/// "no key": a player without a proven key.
+pub fn live_no_key() -> &'static str {
+    t("no key")
 }

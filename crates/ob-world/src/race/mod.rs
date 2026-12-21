@@ -205,7 +205,7 @@ pub struct RaceScoring {
 pub struct RaceReplay {
     /// The replay's recording from the green light, and the replay being
     /// played back (None while racing).
-    pub recording: Option<Recording>,
+    pub recording: Option<Box<Recording>>,
     pub playback: Option<Playback>,
     /// Last frame's velocities of the human and the traffic, for the
     /// racers' road entries (`ai::actions::RoadCar::accel`).

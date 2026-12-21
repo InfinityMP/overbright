@@ -631,7 +631,7 @@ vtable 0x788018, update 0x453F50).
   entry of type 1 is dropped without a draw, a picked type-1 track is not
   kept, and a draw with +0x224 clear first steps the shared generator
   once (0x5FB2EA) — all in `TrackDirector::direct_on`, which the replay
-  director uses (src/bin/game/sim/session/replay.rs; its car record is
+  director uses (crates/ob-game/src/sim/session/replay.rs; its car record is
   the clone's human road-node stand-in, **inferred**), with the car test
   `eye_in_car` against the rivals and the drawn traffic in the blocked
   closure for the route and typed draws. The live race's draw

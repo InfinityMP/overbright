@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 
 fn start(config: ServerConfig) -> (ServerHandle, JoinCode) {
     let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
-    s.config = config;
+    // Client and server share this process: a stall of it stops both, and the server's 500 ms wait for a closing
+    // connection would end "closed by the server". Patience for the test; the product's defaults are not touched.
+    ob_net::set_test_idle(Some(Duration::from_secs(600)));
+    s.config = ServerConfig { close_wait_us: 10_000_000, close_linger_us: 300_000, ..config };
     s.max_per_ip = 32;
     s.limits = ob_net::Limits { handshake_burst: 1000, handshakes_per_minute: 60_000, ..ob_net::Limits::default() };
     let h = s.start().expect("server starts");
@@ -63,8 +66,13 @@ impl Bot {
 }
 
 fn wait(bots: &mut [Bot], secs: u64, pred: impl Fn(&[Bot]) -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(secs);
-    while Instant::now() < end {
+    // A budget of steps, not of wall time: a gap over 250 ms between two looks (the process was not run) counts as that.
+    let mut left = Duration::from_secs(secs);
+    let mut last = Instant::now();
+    while !left.is_zero() {
+        let now = Instant::now();
+        left = left.saturating_sub(now.duration_since(last).min(Duration::from_millis(250)));
+        last = now;
         for b in bots.iter_mut() {
             b.poll();
         }
@@ -112,9 +120,13 @@ fn a_game_server_runs_no_world() {
     let (_h, code) = start(ServerConfig::default());
     let mut bots = vec![Bot::enter(&code, "Ann")];
     let refused = |b: &[Bot]| b[0].msgs.contains(&ServerMsg::Refused(RefuseReason::NoWorld));
-    let end = Instant::now() + Duration::from_secs(15);
+    let mut left = Duration::from_secs(15);
+    let mut last = Instant::now();
     // The refusal closes the connection: poll until the refusal arrived, then stop before the close panics the bot.
-    while Instant::now() < end && !refused(&bots) {
+    while !left.is_zero() && !refused(&bots) {
+        let now = Instant::now();
+        left = left.saturating_sub(now.duration_since(last).min(Duration::from_millis(250)));
+        last = now;
         for e in bots[0].c.poll_events() {
             if let ClientEvent::Msg(m) = e {
                 bots[0].msgs.push(m);

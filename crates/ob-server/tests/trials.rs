@@ -207,7 +207,19 @@ fn start_over(root: &Path, data: &OperatorData, clock: Arc<AtomicI64>, link: Opt
         workers: 3,
         queue: 16,
     });
-    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, ..VpConfig::default() };
+    // Both ends of every connection live in this test process: a machine that does not run it for a few seconds stops
+    // both, which a lost peer cannot be told from. So the connections' waits get patience (the product's stay as they are).
+    let patience = Duration::from_secs(600);
+    ob_net::set_test_idle(Some(patience));
+    ob_net::verified::set_test_witness_stall(Some(patience));
+    let cfg = VpConfig {
+        connect_burst: 1000,
+        connects_per_minute: 60_000,
+        sign_in_timeout: patience,
+        idle_timeout: patience,
+        quic_idle: patience,
+        ..VpConfig::default()
+    };
     let mut s = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config = cfg;
     s.link = link;
@@ -813,6 +825,41 @@ fn a_whole_session_over_a_lossy_link() {
     Arc::try_unwrap(h).ok().expect("the bots are done").stop();
 }
 
+/// The patience [`start_over`] gives the connections reaches the client's side too: QUIC takes the shorter idle time of
+/// the two ends, and a plain `connect` used to keep the product's 6 s while the server had patience, so a stall of this
+/// process past 6 s still ended the sessions above ("connection lost" on the upload after the live stream, on a loaded
+/// gate). A connection made with `connect` after `set_test_idle` lives through a stall longer than the product's idle
+/// time; the control, made with the product's idle time, does not, so the stall is real. No game data needed.
+fn a_plain_connect_takes_the_test_idle_time() {
+    let patience = Duration::from_secs(60);
+    ob_net::set_test_idle(Some(patience));
+    let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, quic_idle: patience, ..VpConfig::default() };
+    let mut s = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config = cfg;
+    let h = s.start(RunStore::in_memory(cfg.store).unwrap()).expect("server starts");
+    rt().block_on(async {
+        let mut patient = connect(h.local_addr(), Some(h.fingerprint()), None, patience).await.expect("connects");
+        let mut control = ob_net::verified::connect_idle(
+            h.local_addr(),
+            Some(h.fingerprint()),
+            None,
+            patience,
+            ob_net::IDLE_TIMEOUT,
+        )
+        .await
+        .expect("connects");
+        patient.sign_in(&PlayerKey::generate().unwrap(), "Ann").await.unwrap();
+        control.sign_in(&PlayerKey::generate().unwrap(), "Bob").await.unwrap();
+        // Nothing of the clients' side runs for longer than the product's idle time: no keep-alive goes out.
+        std::thread::sleep(ob_net::IDLE_TIMEOUT + Duration::from_secs(2));
+        let q = patient.run_status(&[7; 32]).await;
+        assert!(q.is_ok(), "a plain connect in a patient test process survives the stall: {q:?}");
+        assert!(control.run_status(&[7; 32]).await.is_err(), "a connection with the product's idle time does not");
+        patient.close().await;
+    });
+    h.stop();
+}
+
 /// The worker's side of this binary: one run on the operator's copy, as `ob-verify-worker` does it.
 fn worker_child(args: &[OsString]) -> i32 {
     ob_verify_worker::child::serve(
@@ -828,7 +875,8 @@ fn main() {
     }
     let filter: Vec<String> =
         args[1..].iter().filter_map(|a| a.to_str()).filter(|a| !a.starts_with('-')).map(String::from).collect();
-    let cases: [(&str, fn()); 3] = [
+    let cases: [(&str, fn()); 4] = [
+        ("a_plain_connect_takes_the_test_idle_time", a_plain_connect_takes_the_test_idle_time),
         ("a_trial_day_runs_end_to_end_through_the_verify_worker", a_trial_day_runs_end_to_end_through_the_verify_worker),
         ("witnessed_runs_on_lossy_links_at_any_frame_rate", witnessed_runs_on_lossy_links_at_any_frame_rate),
         ("a_whole_session_over_a_lossy_link", a_whole_session_over_a_lossy_link),

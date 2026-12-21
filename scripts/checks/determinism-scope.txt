@@ -7,8 +7,8 @@
 #   load-skip left out of "load"
 sim	crates/ob-sim/src	the simulation layer
 sim	crates/ob-assets/src/world	the world
-sim	src/bin/game/sim	the game's simulation glue and session
-sim	src/bin/game/update	the tick's update phases
+sim	crates/ob-game/src/sim	the game's simulation glue and session
+sim	crates/ob-game/src/update	the tick's update phases
 sim	crates/ob-core/src/game_clock.rs	the tick clocks
 sim-skip	crates/ob-sim/src/pad	controller devices: input, read before the tick, not simulation
 sim-skip	crates/ob-sim/src/pad.rs	controller devices
@@ -20,5 +20,5 @@ load	crates/ob-sim/src	the simulation layer
 load	crates/ob-settings/src	settings and saves
 load	crates/ob-core/src/game_fs.rs	the game's files
 load	crates/ob-core/src/game_fs	the game's files
-load	src/bin/game	the game
-load-skip	src/bin/game/dev	the developer harness
+load	crates/ob-game/src	the game
+load-skip	crates/ob-game-dev/src/dev	the developer harness

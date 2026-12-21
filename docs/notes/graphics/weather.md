@@ -161,6 +161,19 @@ runs as it was. 4K, SSAA 2x, the play setup's rows, rain at clock 162 (7 interle
 [0.456..0.460] ms → none, the drops 0.032 → 0.048 (the texels' copy in it): −0.44 ms a rain frame
 (docs/notes/performance/budget.md "Fog, volumes and rain: the same pictures for less").
 
+### The lens drops' shape (native: wider than tall)
+Traced in 0x5C7AC0: the quad's four corners are (X, Y), (X + w, Y), (X, Y + w), (X + w, Y + w) in clip
+space with one side `w = 0.12 · size` for both axes, so the drop takes the screen's shape. At 4:3 it is a third
+wider than tall: original shots at 1280x960 (Wine, no widescreen patch) show drops of about 60 x 44 pixels.
+In the Wide aspect mode the clone narrows x by `drop_x_scale` (4/3 ÷ the screen's aspect), so every screen
+size draws that 4:3 shape; measured on the bench rain run (clock 162) the same drop is 48 x 37 at 1280x960,
+50 x 38 at 1920x1080 and 68 x 51 at 3440x1440, and the same at 30, 60, 120 and 200 Hz for the same game time.
+Stretched keeps the native quad (wider still off 4:3).
+
+Players who know the game from ThirteenAG's widescreen fix see round, smaller drops there: its Rendering
+module scales the quad's x side by 1 ÷ the aspect and both sides by `RainDropletsScale` (0.5 by default), at
+any aspect including 4:3. That is the fix's look, not SPEED2.EXE's; round drops would be an opt-in option.
+
 ## Tests
 - `render::wet_car::tests`: `dry_car_stays_native`, `film_follows_the_native_rates`,
   `spray_needs_a_wet_road_and_speed`, `velocity_in_car_axes`, `classes_by_light_material`.

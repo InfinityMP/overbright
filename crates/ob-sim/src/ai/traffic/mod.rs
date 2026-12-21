@@ -74,6 +74,7 @@ mod tests {
             lead: (0, 0.0),
             xs: VecDeque::new(),
             drag: false,
+            race: None,
         };
         t.extend(&f, ENTRY_REACH);
         let on_lane = |cp: usize| point(&f, Step { cp, ..start }, 0.0);
@@ -153,6 +154,7 @@ mod tests {
                 lead: (0, 0.0),
                 xs: VecDeque::new(),
                 drag: false,
+                race: None,
             };
             t.extend(&f, ENTRY_REACH);
             t
@@ -225,6 +227,7 @@ mod tests {
                 lead: (0, 0.0),
                 xs: VecDeque::new(),
                 drag: false,
+                race: None,
             };
             t.extend(&f, ENTRY_REACH);
             let Some(k) = t.steps.iter().position(|s| s.record != rec) else { continue };
@@ -305,6 +308,7 @@ mod tests {
             lead: (0, 0.0),
             xs: VecDeque::new(),
             drag: true,
+            race: None,
         };
         t.extend(&f, ENTRY_REACH);
         t.roomed = t.steps.len();
@@ -321,6 +325,8 @@ mod tests {
             traffic: Some(0),
             human: false,
             id: 0,
+            accel: glam::Vec2::ZERO,
+            coord: None,
         };
         let mut x = Crossings::new(&f, 1);
         let (path, _) = t.think(&f, 0, p, 20.1, &own, &mut x, &[], &mut GameRng(1)).expect("a path");
@@ -411,6 +417,7 @@ mod tests {
                         lead: (0, 0.0),
                         xs: VecDeque::new(),
                         drag: false,
+                        race: None,
                     };
                     let from = r.points[prev].position.truncate();
                     let gap = f.segment(ri, prev, backward);
@@ -756,6 +763,8 @@ mod tests {
             traffic: None,
             human: false,
             id: 7,
+            accel: glam::Vec2::ZERO,
+            coord: None,
         };
         let own = Other {
             position: p.truncate(),
@@ -766,6 +775,8 @@ mod tests {
             traffic: Some(0),
             human: false,
             id: 0,
+            accel: glam::Vec2::ZERO,
+            coord: None,
         };
         let mut x = Crossings::new(&f, 1);
         let lane0 = t.steps[0].lane;
@@ -908,6 +919,7 @@ mod tests {
             lead: (0, 0.0),
             xs: VecDeque::new(),
             drag: false,
+            race: None,
         };
         // As the placement's walk: built, then smoothed from its first point.
         t.sync_xs(&f);
@@ -965,15 +977,16 @@ mod tests {
                 lead: (0, 0.0),
                 xs: VecDeque::new(),
                 drag: false,
+                race: None,
             };
             assert_eq!(t.steps[9].lane, 3, "672 has lane 3 only");
             // The junction's target alone: lane 4 still reaches the walk's end.
             let before = t.rng.0;
-            t.lane_check(&f);
+            t.lane_check(&f, Vec2::ZERO);
             assert!(t.steps.iter().take(9).all(|s| s.lane == 4) && t.rng.0 == before, "kept, no draw");
             // The walk's second point on 672: lane 3 (lane 5 is not on 492).
             t.steps.push_back(into(3));
-            t.lane_check(&f);
+            t.lane_check(&f, Vec2::ZERO);
             assert!(
                 t.steps.iter().all(|s| s.lane == 3),
                 "seed {seed}: {:?}",
@@ -982,7 +995,7 @@ mod tests {
             assert_ne!(t.rng.0, before, "one draw for the side");
             // Now valid: no further draw.
             let after = t.rng.0;
-            t.lane_check(&f);
+            t.lane_check(&f, Vec2::ZERO);
             assert_eq!(t.rng.0, after);
         }
     }
@@ -1018,6 +1031,7 @@ mod tests {
             lead: (0, 0.0),
             xs: VecDeque::new(),
             drag: false,
+            race: None,
         };
         t.extend(&f, ENTRY_REACH);
         // The car passes control points 17 and 18 (0x419670 drops them).
@@ -1123,6 +1137,7 @@ mod tests {
             lead: (0, 0.0),
             xs: VecDeque::new(),
             drag: false,
+            race: None,
         };
         let walk = t.walk_points(&f);
         assert_eq!(walk.iter().filter(|w| w.step == 0).count(), 1);
@@ -1295,6 +1310,17 @@ mod tests {
         assert_eq!(spacing(&zones, &table, 3, Vec2::splat(1e6), false, &mut rng), None);
     }
 
+    /// 0x412170 subtracts the car's own road entry's +0x0C (its half
+    /// length) as well as the 12 m: the front of a waiting car, not its
+    /// centre, stops 12 m before the crossing road's edge.
+    #[test]
+    fn wait_line_takes_the_cars_half_length() {
+        assert_eq!(line_distance(40.0, 6.0, 2.25), 40.0 - 6.0 - 12.0 - 2.25);
+        // A car standing with its front on the line: its centre is its half
+        // length further back, so the distance is 0 there.
+        assert_eq!(line_distance(STOP_LINE + 2.25 + 6.0, 6.0, 2.25), 0.0);
+    }
+
     #[test]
     fn crossings_take_turns() {
         let f = RouteFile {
@@ -1351,6 +1377,8 @@ mod tests {
                 traffic: Some(0),
                 human: false,
                 id: 0,
+                accel: glam::Vec2::ZERO,
+                coord: None,
             };
             let other = Other {
                 position: Vec2::new(r[6], r[7]),
@@ -1365,4 +1393,169 @@ mod tests {
             assert!((dist - r[16]).abs() < 0.01 * r[16].max(1.0), "{dist} against the original's {}", r[16]);
         }
     }
+
+    /// A straight two-record walk east along y = 0 for the lane-check tests:
+    /// record 0 (8 points, 10 m apart) with `a`'s lanes, record 1 after it
+    /// with `b`'s; lanes 2–5 at −0.6, −0.2, 0.2, 0.6 of the 10 m half width.
+    fn two_records(a: &[usize], b: &[usize]) -> RouteFile {
+        use ob_formats::formats::route_data::{ControlPoint, RouteRecord};
+        let rec = |id: u16, x0: f32, lanes: &[usize]| {
+            let points = (0..8)
+                .map(|i| ControlPoint {
+                    position: Vec3::new(x0 + 10.0 * i as f32, 0.0, 0.0),
+                    coord: 0.0,
+                    flags: u32::from(id) | 0x3F << 19,
+                    length: 10.0,
+                    half_width: [10.0, 10.0],
+                    tangent: Vec2::X,
+                    junctions: [0xFFFF; 2],
+                    bank: 0.0,
+                    grade: 0.0,
+                    lane_position: [0, 0, -77, -26, 26, 77, 0, 0, 0, 0],
+                    lane_speed: [15; 10],
+                })
+                .collect();
+            let mut l = [false; 10];
+            for &k in lanes {
+                l[k] = true;
+            }
+            RouteRecord {
+                id,
+                name: String::new(),
+                kind: 0,
+                coord_range: (0.0, 0.0),
+                bounds: [0.0; 4],
+                flags: 1 << 6,
+                fade: [false; 2],
+                lanes: l,
+                points,
+            }
+        };
+        let records = vec![rec(1, 0.0, a), rec(2, 80.0, b)];
+        let by_id = records.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+        RouteFile { records, by_id, ..RouteFile::default() }
+    }
+
+    fn lane_on(f: &RouteFile, lane: usize, drag: bool) -> TrafficLane {
+        let steps: VecDeque<Step> = (0..2)
+            .flat_map(|r| (0..8).map(move |cp| Step { record: r, cp, backward: false, lane }))
+            .map(|s| Step { lane: keep_lane(f, s, lane), ..s })
+            .collect();
+        TrafficLane {
+            steps,
+            rng: GameRng(1),
+            obey: None,
+            avoid: None,
+            roomed: 0,
+            took_avoid: false,
+            behind: None,
+            kept: Vec::new(),
+            heading: None,
+            walked: 0.0,
+            last_turn: -99_999.0,
+            turned: None,
+            lead: (0, 0.0),
+            xs: VecDeque::new(),
+            drag,
+            race: None,
+        }
+    }
+
+    /// 0x428720's fallback (0x428BDC–0x428C40): when lane 4 ends with its
+    /// record and no lane 1–3 away may be taken (lane 3 ends there too, and
+    /// lane 5 is not on the record), a traffic car takes the lane 0x40F4A0
+    /// finds at its place, not the lane it had. Standing on lane 3's line it
+    /// is lane 3; on lane 4's it keeps 4.
+    #[test]
+    fn a_car_with_no_lane_allowed_takes_the_lane_at_its_place() {
+        let f = two_records(&[3, 4], &[5]);
+        let at = |l: usize| point(&f, Step { record: 0, cp: 0, backward: false, lane: l }, 0.0).truncate();
+        let mut t = lane_on(&f, 4, false);
+        t.lane_check(&f, at(3));
+        assert!(t.steps.iter().take(8).all(|s| s.lane == 3), "{:?}", t.steps.iter().map(|s| s.lane).collect::<Vec<_>>());
+        let mut t = lane_on(&f, 4, false);
+        t.lane_check(&f, at(4));
+        assert!(t.steps.iter().take(8).all(|s| s.lane == 4));
+        // No traffic lane at all on the car's record: lane 2 (0x428C38).
+        let f = two_records(&[], &[5]);
+        let mut t = lane_on(&f, 4, false);
+        t.lane_check(&f, at(4));
+        assert!(t.steps.iter().take(8).all(|s| s.lane == 2));
+    }
+
+    /// 0x412500 in a drag race: a change of two lanes needs the lane
+    /// between on the record, and each step must pass the lane table at the
+    /// car's race coordinate (0x40B110; track 4211 forward refuses 2 ↔ 3 and 3 → 4
+    /// from 988 to 1012 m, traffic without the racers' 80 m early start).
+    #[test]
+    fn drag_traffic_changes_only_through_lanes_the_table_allows() {
+        let f = two_records(&[2, 4], &[2, 4]);
+        let t = lane_on(&f, 2, false);
+        assert!(t.lane_allowed(&f, 2, 4), "outside a drag race the lane between is not asked");
+        let t = lane_on(&f, 2, true);
+        assert!(!t.lane_allowed(&f, 2, 4), "lane 3 is missing");
+        let f = two_records(&[2, 3, 4], &[2, 3, 4]);
+        let mut t = lane_on(&f, 2, true);
+        assert!(t.lane_allowed(&f, 2, 4));
+        let table = |coord: f32| Some(RaceInput { coord, length: 2000.0, loops: false, track: 0x1073, backward: false });
+        t.set_race(table(1000.0));
+        assert!(!t.lane_allowed(&f, 2, 4) && !t.lane_allowed(&f, 3, 2) && t.lane_allowed(&f, 4, 3));
+        t.set_race(table(930.0));
+        assert!(t.lane_allowed(&f, 2, 4), "80 m before the entry: the racers' early start only");
+        t.set_race(Some(RaceInput { backward: true, ..table(1000.0).unwrap() }));
+        assert!(t.lane_allowed(&f, 2, 4), "the other direction's entries");
+    }
+
+
+    fn body(x: f32, vx: f32, id: usize) -> Other {
+        Other {
+            position: Vec2::new(x, 0.0),
+            z: 0.0,
+            velocity: Vec2::new(vx, 0.0),
+            forward: if vx < 0.0 { -Vec2::X } else { Vec2::X },
+            half: Vec2::new(2.2, 0.9),
+            traffic: Some(id),
+            human: false,
+            id,
+            accel: Vec2::ZERO,
+            coord: None,
+        }
+    }
+
+    /// 0x6148F0: at most 15 objects besides the car itself, in the list's
+    /// order; an object beyond the 125 m reach only when 0x403A40 sees it
+    /// close the distance within 3 s; in a race none more than 3 reaches
+    /// away along the race road (the short way round a circuit).
+    #[test]
+    fn road_entries_cap_far_objects_and_race_coordinates() {
+        let f = two_records(&[2, 3, 4, 5], &[2, 3, 4, 5]);
+        let mut t = lane_on(&f, 3, false);
+        let own = Other { position: Vec2::new(5.0, -2.0), ..body(5.0, 15.0, 0) };
+        let many: Vec<Other> = (1..=20).map(|k| Other { position: Vec2::new(5.0 + 4.0 * k as f32, -2.0), ..body(0.0, 15.0, k) }).collect();
+        let es = t.entries(&f, &own, 15.0, &many);
+        assert_eq!(es.len(), 16, "the car and 15 others");
+        assert_eq!(es.last().map(|e| e.other.id), Some(15), "the first 15 in the list's order");
+        // Oncoming at 155 m: closing at 15 + 40 m/s covers 165 m in 3 s,
+        // at 15 + 30 only 135 m.
+        let fast = [Other { position: Vec2::new(160.0, -2.0), ..body(0.0, -40.0, 1) }];
+        assert_eq!(t.entries(&f, &own, 15.0, &fast).len(), 2);
+        let slow = [Other { position: Vec2::new(160.0, -2.0), ..body(0.0, -30.0, 1) }];
+        assert_eq!(t.entries(&f, &own, 15.0, &slow).len(), 1);
+        // The car's own acceleration along its way counts against it (as
+        // 0x403A40 has it): at +10 m/s² −3 × (3 × 10 / 2 − 55) = 120 m, out;
+        // at −10 m/s² 210 m, in.
+        let speeding = Other { accel: Vec2::new(10.0, 0.0), ..own };
+        assert_eq!(t.entries(&f, &speeding, 15.0, &fast).len(), 1);
+        let braking = Other { accel: Vec2::new(-10.0, 0.0), ..own };
+        assert_eq!(t.entries(&f, &braking, 15.0, &slow).len(), 2);
+        // A race: 375 m of race coordinate at most (3 × 125), round a 2 km circuit.
+        t.set_race(Some(RaceInput { coord: 10.0, length: 2000.0, loops: true, track: 4001, backward: false }));
+        let at = |c: f32| [Other { coord: Some(c), ..many[0] }];
+        assert_eq!(t.entries(&f, &own, 15.0, &at(380.0)).len(), 2);
+        assert_eq!(t.entries(&f, &own, 15.0, &at(390.0)).len(), 1, "a road running past");
+        assert_eq!(t.entries(&f, &own, 15.0, &at(1700.0)).len(), 2, "behind across the line");
+        t.set_race(Some(RaceInput { loops: false, ..t.race.unwrap() }));
+        assert_eq!(t.entries(&f, &own, 15.0, &at(1700.0)).len(), 1);
+    }
+
 }

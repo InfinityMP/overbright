@@ -513,3 +513,21 @@ fn two_worlds_stepped_in_turn_run_as_each_does_alone() {
         assert!(bytes(w) == *file, "{kind:?}: the state file's bytes as the world alone");
     }
 }
+
+/// The placer's constructor (0x4179F0) starts its countdown at the pass interval, 0.3 s in a drag race and 1 s
+/// otherwise, and 0x42F910 runs it down only from the green: the first pass comes one interval after the green, not
+/// on the green's frame (observed in the Quick Race drag: the set-up's cars beyond 250 m stand placed past the green
+/// and are parked between 0.2 and 0.5 s).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_race_placer_waits_one_interval_after_the_green() {
+    testkit::game();
+    let d = data();
+    let race = |ek, track, mode| race_world(&d, &event(ek, track, 0, false), mode, true, 0, None).0;
+    for (ek, mode, want) in [(EventKind::Drag, RaceMode::Drag, 0.3), (EventKind::Sprint, RaceMode::FreeRoam, 1.0)] {
+        let mut w = race(ek, CITY, mode);
+        add_traffic(&mut w, &d, CITY);
+        let t = w.race.as_ref().unwrap().racers.traffic.as_ref().expect("the race's traffic");
+        assert_eq!(t.timer, want, "{mode:?}");
+    }
+}

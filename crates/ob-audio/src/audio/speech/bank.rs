@@ -148,7 +148,7 @@ impl Bank {
     /// that has the line, or a file that does not decode (logged once).
     fn pack_line(&self, id: u16, record: usize) -> Option<crate::audio::schl::Pcm> {
         use ob_assets::mod_packs::sounds;
-        let roots = ob_assets::mod_packs::overlay_roots();
+        let roots = crate::pack_roots();
         if roots.is_empty() {
             return None;
         }

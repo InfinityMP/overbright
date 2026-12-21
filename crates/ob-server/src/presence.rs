@@ -233,6 +233,8 @@ impl Hub {
         } else if let Some(key) = key {
             if self.banned_key(&key) {
                 Some(ChatRefusal::Banned)
+            } else if self.admin_muted_conn(cid) {
+                Some(ChatRefusal::Muted)
             } else if !self.hubs.members.get_mut(&cid).is_some_and(|m| m.chat.take(now)) {
                 Some(ChatRefusal::TooFast)
             } else {

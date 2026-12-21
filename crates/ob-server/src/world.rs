@@ -161,7 +161,7 @@ impl Hub {
         let token = player.token;
         self.players.insert(id, player);
         self.set_joined(cid, id);
-        let r = self.rooms.entry(key.clone()).or_insert_with(|| Room::new(key.clone(), 0));
+        let r = self.rooms.entry(key.clone()).or_insert_with(|| Room { opened_us: now, ..Room::new(key.clone(), 0) });
         r.world = Some(instance);
         r.players.push(id);
         r.interest.entered();

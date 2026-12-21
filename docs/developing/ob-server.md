@@ -207,7 +207,7 @@ burst, then 1,800 a minute. Per key: 10 submissions in a burst, then 60 an hour,
   and the sign-in must come within 10 s; a signed-in connection silent for 60 s is closed.
 - **Launcher.** The Online page lists servers and drives `ob_net::verified::probe` (connect, pin, sign in) on a worker only when the player presses Test; `KeyStore::export` and `delete` back the page's Export and Delete.
 - **Game, Online tab (#768).** The Servers screen's Connect hands a row to `Game::online_server_connect`
-  (`src/bin/game/menus/online_server.rs`): one `ob_net::verified::probe` without sign-in on a worker, then
+  (`crates/ob-game/src/menus/online_server.rs`): one `ob_net::verified::probe` without sign-in on a worker, then
   `ob_net::server_choice::key_check` against the pin in force (the launcher's `@CERT`, or the game's own pin from
   `online-choices.txt` while the launcher still passes the pin it replaced). A changed key is a blocking dialog (Connect
   anyway / Back, Back focused); Choose profile follows `server_choice::profile_step`; then `KeyStore::key_for` and the
@@ -551,7 +551,7 @@ cargo test --release -p ob-net-proto -p ob-net -p ob-server -p ob-presence   # o
 
 `crates/ob-server/tests/hub.rs` drives the room logic without a network; `tests/network.rs` runs real
 connections on loopback, including a lossy link. The game's end-to-end tests are in
-`src/bin/game/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races games on a test network of
+`crates/ob-game-dev/src/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races games on a test network of
 containers and routers (docs/developing/online-test-network.md).
 
 - `--accept-build B` (repeatable, #783): a test server takes only build B (the hello's build string); another build is refused with `Refused(Other(words))` naming the builds wanted. `--reset-notice-file F`: on stop, the first line of F is sent as `Kicked(Other(text))` in place of `ServerClosing`. Config keys `accept-build` and `reset-notice-file`; `ob-rv-probe smoke JOIN_CODE [BUILD]` is the smoke case ([running a test server](../testing-an-online-test-server.md)).

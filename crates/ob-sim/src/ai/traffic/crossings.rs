@@ -17,9 +17,27 @@ pub(super) fn stop_back(f: &RouteFile, x: usize, road: Option<usize>, backward: 
 }
 
 /// The line a car waits at: 12 m before the crossing road's edge
-/// (0x412170). The car's own lane-object +0x0C, also subtracted there, is
-/// not traced (taken as 0).
+/// (0x412170).
 pub(super) const STOP_LINE: f32 = 12.0;
+
+/// 0x412170: the distance from a car to its wait line. `at` is the
+/// crossing point's place less the car's (the entry's +0x10), `back` the
+/// crossing road's near edge before that point (0x410800), `own_along` the
+/// car's own road entry's +0x0C (the argument is the entry at planner
+/// +0x08 + 0x30 × its own index +0x308, asm 0x4178DE–0x4178FC and
+/// 0x425421): its half extent along its own heading. The builder 0x6148F0
+/// stores it at 0x614FB1 as 0.5·((1 − c²)·D1 + c²·D2) of the box 0x5AACE0
+/// gives (type 3: 0x592920, centre ∓ half extents; type 1: 0x5A1A00, the
+/// bounds of its parts; 4: a point, 0), c the cosine of the heading
+/// difference, 1 for the car itself, so its half length. **Observed**
+/// under Wine (free roam, `TRAFH_NAT_ENT=1`, 5 boots, 260045 samples):
+/// the own entry's +0x0C is one value per model, 1.98 m (HATCHBACK) to
+/// 2.64 m (PARCELVAN), the same as this game's `Other::half` x for each
+/// model seen in both (docs/evidence/ai-gaps-420/).
+/// The front of the car, not its centre, stops 12 m before the edge.
+pub(super) fn line_distance(at: f32, back: f32, own_along: f32) -> f32 {
+    at - back - STOP_LINE - own_along
+}
 
 /// Within this far of its line a car waiting at an intersection goes at
 /// most `CROSSING_CRAWL` (0x425150).

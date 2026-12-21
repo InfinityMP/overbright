@@ -13,7 +13,7 @@
 //! * the library's unit tests: `crate::testkit` (src/lib.rs, `cfg(test)`,
 //!   the same file)
 //! * the game binary's test modules: `#[path = "../../../tests/common/mod.rs"] mod testkit;`
-//!   inside the module (src/bin/game/*.rs)
+//!   inside the module (crates/ob-game/src/*.rs)
 //! * another crate's unit tests: `#[cfg(test)] mod testkit { ob_testkit::bind!(); }`
 //!
 //! Bound that way, the kit always talks to the copy of the game crate the

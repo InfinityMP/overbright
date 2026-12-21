@@ -267,7 +267,7 @@ rerun_set() {
   done
 }
 
-# private_skip NAME: true when both sides of NAME exited 3 with a "SKIP: ... private set" line (src/bin/game/dev/private.rs)
+# private_skip NAME: true when both sides of NAME exited 3 with a "SKIP: ... private set" line (crates/ob-game-dev/src/dev/private.rs)
 # and the private set is really not here (no saves folder in $OB_PRIVATE, else in REPO: a public checkout). With the
 # set here such a skip stays a failed run.
 private_skip() {
@@ -684,7 +684,7 @@ rate_gates() {
     esac
     side "$out" "$label" "$bin" "$f" "${e[@]}" "$@" -- "${a[@]}"
     local rc=$? b; b=$(ck_bad "$out/$label/$f.log")
-    # A flow that needs the maintainer's private set exits 3 with a "SKIP: " line (src/bin/game/dev/private.rs):
+    # A flow that needs the maintainer's private set exits 3 with a "SKIP: " line (crates/ob-game-dev/src/dev/private.rs):
     # without the set (no saves folder in $OB_PRIVATE, else in REPO) a skip, with it a failed run.
     # Only the flows' runs may skip (RRUN_ALLOW_SKIP); the image and self-test runs never do.
     if [ -n "${RRUN_ALLOW_SKIP:-}" ] && [ $rc = 3 ] && [ "$b" = 0 ] && grep -q '^SKIP: ' "$out/$label/$f.log" && ! [ -d "${OB_PRIVATE:-$REPO}/tests/fixtures/native_saves" ]; then

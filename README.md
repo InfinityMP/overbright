@@ -206,6 +206,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
   [docs/modding/studio-looks.md](docs/modding/studio-looks.md)). Its before / after view is one picture with a divider you drag (or move with the arrow keys or the pad).
 - **Automation** is in Studio's window (Ctrl+U) and on the command line: external tools, forms, templates and check rules a mod declares as files, and any history step as a command line you can copy and run
   ([docs/modding/studio-automation.md](docs/modding/studio-automation.md)). Extensions and the per-field merge with its Conflicts page are in the window too.
+- **Live** is a Studio page for people who run their own lobby or world server: see who is online, kick, mute and ban with a reason, undo a mistake, and read a tamper-evident audit log, through the server's local socket, SSH or an operator key. Opt-in; Overbright operates no server ([operator guide](docs/running-a-lobby-server.md#admin-access)).
 - **Add-on cars and parts, car builds and the career board** are in Studio's window. An added car or part is a
   record in a mod pack ([cars](docs/modding/add-on-cars.md), [parts](docs/modding/add-on-parts.md)); a car build
   can be saved, shared and carried in a pack ([docs/modding/car-builds.md](docs/modding/car-builds.md)); the career

@@ -41,6 +41,7 @@ pub mod session;
 pub mod portmap;
 pub mod status;
 pub mod verified;
+pub mod admin_remote;
 mod plain_socket;
 pub mod stats;
 mod tls;
@@ -339,10 +340,20 @@ pub fn listen_meeting_q(
 /// Makes a game's server endpoint (any of the `listen*` above but the meeting server's) also answer verified play
 /// on the same socket (#991): a connection whose handshake picked [`ob_net_proto::verified::VERIFIED_ALPN`] is a
 /// verified-play session, every other one is the game's as before. `identity` must be the one the endpoint was made
-/// with. Connections already open are not touched.
+/// with. Connections already open are not touched. The idle time stays the endpoint's own ([`idle_now`]: a test
+/// process's patience is not dropped back to [`IDLE_TIMEOUT`] here).
 pub fn answer_verified_too(ep: &quinn::Endpoint, identity: &ServerIdentity) -> Result<(), NetError> {
-    ep.set_server_config(Some(server_config(identity, tls::Service::GameAndVerified, IDLE_TIMEOUT)?));
+    ep.set_server_config(Some(server_config(identity, tls::Service::GameWith { verified: true, admin: false }, idle_now())?));
     Ok(())
+}
+
+/// The server settings of a game's server endpoint that answers verified play (`verified`, as
+/// [`answer_verified_too`]) and the admin protocol's key way (`admin`, #1079,
+/// [`ob_net_proto::admin::ADMIN_ALPN`]) besides the game's own ALPNs. The server hands it to the connections it lets
+/// reach the admin ALPN (`quinn::Incoming::accept_with`); every other connection keeps the endpoint's own settings,
+/// which never name the admin ALPN, so a scanner (or an address the operator did not allow) never sees it.
+pub fn game_server_config(identity: &ServerIdentity, verified: bool, admin: bool) -> Result<Arc<quinn::ServerConfig>, NetError> {
+    Ok(Arc::new(server_config(identity, tls::Service::GameWith { verified, admin }, idle_now())?))
 }
 
 /// The ALPN name a server connection's handshake chose (None: none, or not a rustls connection).

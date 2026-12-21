@@ -1,7 +1,7 @@
 //! Studio's workspaces and the rail that lists them (docs/modding/studio.md, "The rail").
 //!
-//! Home sits at the top; the MAKE workspaces follow in the order they shipped; SHARE (Mod) and Settings sit at the
-//! bottom. Only the workspaces this version has are listed (no greyed slots); a shipped workspace never moves and
+//! Home sits at the top; the MAKE workspaces follow in the order they shipped; SHARE (Mod), RUN (Live) and Settings
+//! sit at the bottom. Only the workspaces this version has are listed (no greyed slots); a shipped workspace never moves and
 //! its Ctrl+number is never given to another.
 
 use super::words;
@@ -28,6 +28,9 @@ pub enum Workspace {
     Career,
     /// The save editor (Ctrl+F): a profile's career, cars and unlocks, edited on a copy. A player's tool, not a mod's.
     Saves,
+    /// Live (Ctrl+.): watch and moderate a server you run (#1079). Not a mod's: like Saves it works with or without
+    /// an open mod.
+    Live,
     Mod,
     Settings,
     /// The Changes page (Ctrl+D): not on the rail; it opens over World and goes back to where it was opened.
@@ -53,6 +56,8 @@ pub enum Section {
     Make,
     /// SHARE, anchored at the bottom.
     Share,
+    /// RUN, between SHARE and Settings: what runs now (a server you moderate; events and operation join later).
+    Run,
     /// Settings, last.
     Bottom,
 }
@@ -68,7 +73,7 @@ pub enum Kind {
 
 impl Workspace {
     /// Every workspace in rail order (top to bottom).
-    pub const ALL: [Workspace; 13] = [
+    pub const ALL: [Workspace; 14] = [
         Workspace::Home,
         Workspace::World,
         Workspace::Races,
@@ -81,6 +86,7 @@ impl Workspace {
         Workspace::Career,
         Workspace::Saves,
         Workspace::Mod,
+        Workspace::Live,
         Workspace::Settings,
     ];
 
@@ -106,6 +112,7 @@ impl Workspace {
             Workspace::Extensions => words::t(words::EXTENSIONS),
             Workspace::Automation => words::t(words::AUTOMATION),
             Workspace::Saves => words::t(words::SAVES),
+            Workspace::Live => words::t(words::LIVE),
         }
     }
 
@@ -131,6 +138,7 @@ impl Workspace {
             Workspace::Extensions => "H",
             Workspace::Automation => "U",
             Workspace::Saves => "F",
+            Workspace::Live => ".",
         }
     }
 
@@ -154,6 +162,7 @@ impl Workspace {
             Workspace::Extensions => words::t(words::EXTENSIONS_WHAT),
             Workspace::Automation => words::t(words::AUTOMATION_WHAT),
             Workspace::Saves => words::t(words::SAVES_WHAT),
+            Workspace::Live => words::t(words::LIVE_WHAT),
             Workspace::Mod => words::t(words::ITS_DETAILS_WHETHER_IT_IS_READY),
             Workspace::Settings => words::t(words::STUDIO_S_OWN_SETTINGS),
         }
@@ -175,6 +184,7 @@ impl Workspace {
             | Workspace::Changes
             | Workspace::Data => Section::Make,
             Workspace::Mod | Workspace::Agents | Workspace::Conflicts | Workspace::Extensions | Workspace::Automation => Section::Share,
+            Workspace::Live => Section::Run,
             Workspace::Settings => Section::Bottom,
         }
     }
@@ -188,7 +198,7 @@ impl Workspace {
 
     /// The pages that are tables or boards: they use the window's whole width.
     pub fn wide(self) -> bool {
-        matches!(self, Workspace::Data | Workspace::Changes | Workspace::Career)
+        matches!(self, Workspace::Data | Workspace::Changes | Workspace::Career | Workspace::Live)
     }
 
     /// Its view segment in an address (`ob://<mod>/@world`): always starts with `@`, which no kind name does.
@@ -213,6 +223,7 @@ impl Workspace {
             Workspace::Extensions => "@extensions",
             Workspace::Automation => "@automation",
             Workspace::Saves => "@saves",
+            Workspace::Live => "@live",
         }
     }
 
@@ -283,6 +294,7 @@ mod tests {
                 Section::Make,
                 Section::Make,
                 Section::Share,
+                Section::Run,
                 Section::Bottom
             ]
         );
@@ -300,6 +312,7 @@ mod tests {
         assert_eq!(Workspace::for_ctrl_key("7"), Some(Workspace::Hud));
         assert_eq!(Workspace::for_ctrl_key("8"), Some(Workspace::Bench));
         assert_eq!(Workspace::for_ctrl_key("9"), Some(Workspace::Cars));
+        assert_eq!(Workspace::for_ctrl_key("."), Some(Workspace::Live));
     }
 
     #[test]
@@ -308,6 +321,8 @@ mod tests {
         assert_eq!(Workspace::Races.step(1), Workspace::Looks);
         assert_eq!(Workspace::Looks.step(1), Workspace::Browser);
         assert_eq!(Workspace::Home.step(-1), Workspace::Settings);
+        assert_eq!(Workspace::Mod.step(1), Workspace::Live);
+        assert_eq!(Workspace::Live.step(1), Workspace::Settings);
         assert_eq!(Workspace::Settings.step(1), Workspace::Home);
     }
 

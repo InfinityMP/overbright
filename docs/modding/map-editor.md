@@ -1159,7 +1159,7 @@ names the placement a face came from. A map mod's scenery gets the collision the
 Code: `src/world/prop_collision.rs` (the shape, the floors, the cells, the editor's re-apply), `TrackGround::edit_pack` in
 `src/ground.rs`; tests in `crates/ob-sim/src/world/prop_collision/tests.rs` (a car at 70 m/s into an added, a moved and an
 editor-moved street light at 30, 60, 120 and 200 steps a second; a car on a deleted, a moved and an added flatbed wagon's deck; the editor's world against a load, step by step)
-and `src/bin/game/enh/sim_stream.rs` (a simulated sprint whose racers stop at a row of moved street lights).
+and `crates/ob-game/src/enh/sim_stream.rs` (a simulated sprint whose racers stop at a row of moved street lights).
 Open: the original's own pack build is not traced (the cell rule is read from the shipped packs).
 
 ## Limits
@@ -1286,7 +1286,7 @@ picture. scripts/checks/studio_shots.sh runs it at every size of the resolution 
   builds it the first time it is shown for a region and draws it, with a reference image test
   (`crates/ob-studio-gui/tests/reference/collision-layer.png`, `OB_BLESS=1` writes it again).
 - The simulation's cars: the game writes each car's look and wheels into the stream
-  (`src/bin/game/enh/sim_stream.rs`; a car keeps the visual parts it was built with, `Car::look_parts`);
+  (`crates/ob-game/src/enh/sim_stream.rs`; a car keeps the visual parts it was built with, `Car::look_parts`);
   `crates/ob-studio/src/runs/record.rs` keeps the looks by time and blends each car between the two
   updates around the time shown (`Recording::cars_at`), and `editor/sim/cars.rs` builds each look once with the
   game's car loader (on up to four threads; a shot waits for them), gives each car its own car renderer and
@@ -1315,7 +1315,7 @@ picture. scripts/checks/studio_shots.sh runs it at every size of the resolution 
   reads the result line and keeps the tested marks). `src/bin/overbright-studio.rs` is the window that hosts it (`src/studio/world.rs`). Its tests run
   with the workspace's (`cargo test -p ob-studio-gui` alone); `docs_tests.rs` checks this page against the key
   table and the menus.
-- The game: `src/bin/game/shell/cli.rs` (`MapTest`: the flags, the end watch, the result line),
+- The game: `crates/ob-game/src/shell/cli.rs` (`MapTest`: the flags, the end watch, the result line),
   `flow/race_setup.rs` (`start_map_test`, `map_race_event`), `Game::map_race_route`, which `drive_to_grid` asks
   before reading a track's own route, and `enh/sim_stream.rs` (the simulation runs).
 - The launcher: the Mods page's Map mods section (`launcher/screens.rs`), `Env::start_studio` with the World

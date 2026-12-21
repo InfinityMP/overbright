@@ -1,6 +1,6 @@
 # What a verified-play server holds, and a notice for your players
 
-For operators of a verified-play server ([running one](running-a-server.md)). The first page of a player's trip to a
+For operators of a verified-play server ([running one](running-a-server.md)) or a [lobby and world server](running-a-lobby-server.md) (its own section: [what it holds, with the admin side](#a-lobby-or-world-server-and-its-admin-side)). The first page of a player's trip to a
 server is the game's own notice, shown once when they first open Time Trials: it says what the game sends and that the
 operator is responsible for what is kept. This page is the other half: **what your server holds** (the data map) and a
 **notice you can publish** next to the server's address.
@@ -30,6 +30,67 @@ device id. A run file carries the recorded driving and the build that recorded i
 
 Outside this program: your hosting provider, your firewall and your system logs see addresses and traffic of their
 own. Add them to your notice if you keep them.
+
+## A lobby or world server, and its admin side
+
+A lobby and world server ([running one](running-a-lobby-server.md)) holds less than a verified-play server: with no `store` it
+has no database. Rooms, players, positions and chat live in memory and end with the process, and a chat line is relayed and
+forgotten. What it holds on disk depends on what you switch on. The first rows are the program's own files; the others
+exist only if you use the [admin side](running-a-lobby-server.md#admin-access) or turn chat reports on.
+
+| What | Where | Why | How long |
+|---|---|---|---|
+| Who is online: **display name**, **public key** and its fingerprint, what the player is doing, ping | memory only | rooms, the lobby, the world, moderation | until the player leaves or the server stops |
+| The server's **identity** (its certificate and secret) | `identity` and its `.secret` | stable join codes | until you delete it |
+| **Ban lists** you wrote (key fingerprint, your note) | your `ban-file`, `chat-ban-file` | keeping a key out | until you edit them |
+| **Bans, mutes and cases made through the admin side**: the key, fingerprint and last name of the player, the scope, the end date, the category and the reason, who acted | `moderation.json` (`admin-state`), mode 0600 | the bans and mutes that hold, the undo window, open cases | a ban or mute while it lasts; a case until the server's owner removes it (cases are not removed by the program); the undo records of the last 4096 actions |
+| The **audit log**: one line for every moderation action and every admin session: who acted (a user name and id, or an operator key and its note), the target's key, fingerprint and name at that moment, the scope, the duration, the category, the reason, the case | `admin-audit-YYYY-MM.jsonl`, mode 0600, one file a month | accountability for moderators, undo, the check that nobody changed the log | **`admin-audit-retain-months` months** (default 12, `0` keeps every file): the server removes older monthly files when it starts and once a day |
+| Journal lines about the admin side: the act, the target's fingerprint and the actor (`admin: ban 0123-… by …`), and the audit log's head hashes | the server's normal log | the second copy the tamper check compares against | as long as you keep the journal (suggested 7 days; keep the hash lines as long as the audit log) |
+| **Chat reports**, only when `report-log` or `report-url` is set: the reported key, its fingerprint, its last chat lines | the report file or your own program; the admin side also holds the newest 500 in memory | judging a report | the file, as long as you keep it; in memory until the server stops |
+| The **operator keys file** (public keys and your notes) | `admin-keys`, written by you | who may administer | until you edit it |
+
+**What the server never stores.** No player's address is written to the audit log, the state file or a report, and no admin
+screen or command shows one. An address appears in two places only: in memory, for the rate limits and the lockouts (a lockout
+of a failed admin sign-in holds the address for its 10 minutes), and in your operating system's, firewall's and provider's own logs, which
+are yours to set. The server stores **no password** (the admin side has none: it uses system accounts or keys), **no e-mail
+address**, and **no chat text**, except the lines of a report when you turned reports on. The kick message a player sees holds a
+fixed category word, not the moderator's reason.
+
+**Who can see what.**
+
+| Role | Sees |
+|---|---|
+| **watch** | Everything the admin side reads: who is online (name, fingerprint, what they do, ping), bans, mutes, cases, **reports and their chat lines**, and the audit log with the reasons and the moderators' names. It can change nothing. |
+| **moderate** | The same, and can take actions, which are then in the audit log under their name or key note. |
+| **owner** (the server's user, root) | The same, plus the list of operator keys with their last use, and the check of the audit log. Root and the server's user can also read the files themselves. |
+
+Every role sees reasons and reports, which are personal data: give `watch` only to people you would show the reports to.
+Remote operators have no access to files at all. Reading is not logged line by line: a session's close line in the audit log
+says how many reads it made, not which.
+
+**Retention, in one place.** You set it; say it in your notice.
+
+- Audit log: the server does not remove old monthly files yet. Decide how many months you keep (a year is common), delete
+  older files by hand, and say so in your notice. The chain check still works on what is left.
+- State file: a ban or mute leaves it when it ends or is lifted. A case (the key, the last name, counts of reports and actions)
+  stays: the program does not remove cases. The reasons are in the audit log, not in the case.
+- Journal: as long as you set (see [Logs and privacy](running-a-lobby-server.md#logs-and-privacy)).
+- Reports: the file you named, as you rotate it.
+
+**A player asks what you hold.** The player sends the fingerprint of their key (the launcher's Online page shows it). On the
+server:
+
+```
+ob-server admin player 0123-4567-89ab-cdef            # the case, actions and reports on that key
+ob-server admin audit --target 0123-4567-89ab-cdef --last 200   # every audit line about it
+ob-server admin bans                                  # a ban or mute of it, with its reason
+```
+
+A key that was ever moderated (kicked, muted, banned, noted) has a case, so the server knows its fingerprint. Send them what these show about their key (and nothing about other players or moderators' private notes you do not want to
+share). A ban or mute you made for a reason stands until you lift it with `unban` or `unmute`. The audit log is
+tamper-evident by design, so a line is not edited: it ages out with its month file, and until then it holds the key,
+fingerprint, name at the time and reason. If you promised deletion earlier than your retention, delete that month's file
+after copying what you must keep (the chain check names where the log now starts).
 
 ## Notice template
 

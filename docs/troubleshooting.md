@@ -265,5 +265,5 @@ the next start ([#681](https://github.com/j0braun/overbright/issues/681)).
    normally` stopped hard); the game's log has the events.
 
 Code: `src/diag/` (`support.rs`, `events.rs`, `native_crash.rs`), the game's hooks in
-`src/bin/game/shell/{startup,window,frame_loop,waits,support}.rs`, `src/bin/game/render/frame/mod.rs` and
+`crates/ob-game/src/shell/{startup,window,frame_loop,waits,support}.rs`, `crates/ob-game/src/render/frame/mod.rs` and
 `crates/ob-render/src/render/core/gpu.rs`.

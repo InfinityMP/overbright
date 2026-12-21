@@ -188,7 +188,7 @@ frames = 101431
 | `schema` | string | – | yes | – | `ob.movie-table/1.0` |
 | `movie` | array<table> | – | yes | – | Rows in the original's chunk order (the engine takes the first name that matches without case). Keyed by `name`. |
 | `movie.name` | string | – | yes | – | The name the game asks for (`ealogo`, `Scene01`, `THX_logo_fr`): ASCII, 1–30 characters (`MOV.6`). |
-| `movie.volume` | u8 | – | yes | – | The sound's volume byte (0–127): × master × the "Speech & Movies" option (`src/bin/game/flow/movies.rs:232-239`). |
+| `movie.volume` | u8 | – | yes | – | The sound's volume byte (0–127): × master × the "Speech & Movies" option (`crates/ob-game/src/flow/movies.rs:232-239`). |
 | `movie.op`, `movie.disabled` | – | – | no | – | Layering (§4). |
 
 Each row is one 0x39020 chunk of 40 bytes: 8 bytes of 0x11 alignment fill (the chunk container's, written by the
@@ -283,7 +283,7 @@ Gates ([parity.md](parity.md) §3), baselines recorded from the original files f
 | one movie (`movies/<stem>`), cooked when first played or read ahead | `header` (MVhd fields, audio header), `frames` (per frame: offset and size in `video.ivf`, key flag), `audio_blocks` (per `SCDl`: offset and size in `audio.bin`) | every frame and every sound block: slices of the stored bundle entries | none (decoded pictures are per-frame runtime state) |
 | `movies` table | `movie_table` (rows in order) | – | none |
 
-The read-ahead of the boot movies (`src/bin/game/loads/read_ahead.rs:25`) becomes a read-ahead of the bundle
+The read-ahead of the boot movies (`crates/ob-game/src/loads/read_ahead.rs:25`) becomes a read-ahead of the bundle
 ranges of those movies.
 
 ## 8. Errors

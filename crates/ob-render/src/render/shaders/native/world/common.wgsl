@@ -50,6 +50,10 @@ struct Frame {
     lamps: vec4<f32>,
     cluster: vec4<f32>,
     cluster_near: vec4<f32>,
+    // Enhanced Reflections' road profile (clone deviation, `RoadProfile::uniform`), main view only:
+    // [0] = the player's x, y, the view's horizontal angle, the samples taken (0: none); [1..3] =
+    // the road's heights at ROAD_AT metres along that direction.
+    road: array<vec4<f32>, 4>,
 };
 // END RTVIS FRAME
 

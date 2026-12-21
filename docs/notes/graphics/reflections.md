@@ -75,6 +75,46 @@ Test: `reflection_tests::planar_lookup_reads_the_capture_depth_from_the_main_mat
 from the main matrix, reversed or not, jittered, with the game's field of view; a level receiver on the plane
 keeps its own pixel along the whole ray).
 
+### Hills
+Two faults remained on hills (#1076; seen in a player's video with Enhanced Reflections and Wet Roads on, and
+reproduced in Bayview's hillside streets, e.g. `NFSU2_SHOT_AT=-1330,1172,54.3,0` up and `-1295,1172,57.5,180`
+down a 6–15 % hill, night shower; the Ray Traced tier's picture of the same frame as the reference):
+* **A tear across the road going up.** A hill's road is drawn in flat triangles a few metres long. Each
+  receiver's reflected ray took its own triangle's tilt, and two neighbours' tilts differ by a degree or so:
+  the ray turned by twice that at every edge, so the planar lookup jumped there. The reflection showed as
+  pieces with straight horizontal tears between them, sliding as the car moved.
+* **A "window" going down or over a crest.** The capture clips everything below its plane (so the road under
+  the player does not hide its own reflection). With the plane at the road under the player, a road ahead lower
+  than that lost the walls, gates and lamp posts standing on it up to the plane's height; its rays went through
+  to what stands further back, a ghost band of distant scenery over the road.
+
+Now (`RoadPlane::along`, reflection.rs; `road_profile`, world_reflect_enh.wgsl): the game samples the road's
+height along the view's horizontal direction from the player, at 0, 4, 8 … 90 m (`ROAD_PROFILE_AT`, twelve
+`road_height_below` queries a frame; each asked from just above where the road can have risen to, so a bridge
+or roof over it is not taken; a rise or fall over 30 % between two samples ends the profile). The main view gets
+the heights (`Frame.road`). A receiver within 1 m of the profile's height at its distance (fading out by 2 m: a
+bridge, a road below) takes the profile's slope instead of its triangle's: the slope of each stretch between two
+samples, taken at its middle and linear between middles, so it runs smoothly over the triangles' edges; the
+level tolerance (2.5–5 degrees) applies to it as before. The plane is the lowest height the profile reaches when
+that is more than 0.25 m below the road under the player (else that road, so a flat road keeps its own pixel);
+receivers above it march through the capture's depth as before. A receiver well above a lowered plane mirrors
+below the capture's lower edge; its ray now marches on until it comes onto the capture (toward its direction at
+infinity) instead of taking the edge's pixel at once, which drew a screen-straight dark band across the road; a
+ray that leaves the capture after being on it still takes the edge's pixel. Each frame takes the profile from that frame's
+player and camera alone, so it behaves the same at any frame rate.
+
+Checked against the Ray Traced tier's picture of the same frames: up the hill the house lights' streaks now run
+down the road without the tear; down it the ghost band of the gate beside the car is gone and the gate reflects
+under the gate. The dipping tunnel and the overpass ramp above look as before. Enhanced Reflections off: the
+native capture and lookup, unchanged (Original-preset and default shots of the hill byte-identical before and
+after).
+
+Tests: `reflection_tests::road_plane_follows_the_road_ahead_down_and_ignores_bridges` (the plane down a hill,
+a small dip, a bridge over the road, an edge to a lower road, no direction or road);
+`reflection_tests::planar_lookup_runs_smoothly_over_a_hills_triangles` (GPU: a hill drawn in 4 m triangles,
+the capture encoding its own row; the triangles' own tilt makes the lookup jump at their edges, the profile's
+slope does not).
+
 ## Wet Roads and Screen-Space Reflections
 
 Screen-space reflections and wet roads. Two Graphics page rows, both off by default (native):

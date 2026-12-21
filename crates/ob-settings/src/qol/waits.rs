@@ -15,7 +15,7 @@
 //! Nothing is sent anywhere and nothing but times, counts, screen, movie
 //! and region names and cache sizes is written (no paths, names or
 //! settings). The logic here is pure (the clock is passed in); the game's
-//! hooks are `src/bin/game/shell/waits.rs`.
+//! hooks are `crates/ob-game/src/shell/waits.rs`.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -452,7 +452,10 @@ fn world_text_is_the_old_file() {
     // mask pass's frames: was 149_961, 0xefc3_ad2e_1e23_fdde.
     // Re-pinned for a comment-only change (`world_fade.wgsl`, the sample mask valid now, #865): was 150_351,
     // 0x0a71_4515_5862_bd8c.
-    assert_old_text(ShaderId::World, 150_238, 0x953d_6ab0_99c1_1ae3);
+    // Re-pinned for the road's profile on hills (#1076: `Frame.road`, `road_profile` and the march reaching
+    // the capture in `world_reflect_enh.wgsl`; the native modules' code unchanged, gate-proven
+    // byte-identical): was 150_238, 0x953d_6ab0_99c1_1ae3.
+    assert_old_text(ShaderId::World, 153_533, 0x2f81_ab79_9756_57be);
 }
 
 #[test]

@@ -125,6 +125,7 @@ impl WorldRenderer {
             lamps: [0.0; 4],
             cluster: [0.0; 4],
             cluster_near: [0.0; 4],
+            road: [[0.0; 4]; 4],
         };
         // 0x60F890: the dome sits at the camera, unrotated and unscaled in
         // views 1–3.
@@ -160,9 +161,13 @@ impl WorldRenderer {
         // Enhanced Reflections' plane (its capture drawn this frame): its height for the receivers
         // off it (`planar_screen`, world_reflect_enh.wgsl), clip.x 2 (3 with the main view's depth
         // reversed, whose z row the shader turns back into the capture's).
-        if let Some(height) = params.road_reflection_plane.filter(|h| reflecting && enhanced && h.is_finite()) {
+        if let Some(plane) = params.road_reflection_plane.filter(|p| reflecting && enhanced && p.height.is_finite()) {
             main_uniform.clip[0] = if scene_mode.reversed { 3.0 } else { 2.0 };
-            main_uniform.forward[3] = height;
+            main_uniform.forward[3] = plane.height;
+            // The road's heights ahead: the receivers' smooth slope (Frame.road, `road_profile`).
+            if let Some(profile) = plane.profile {
+                main_uniform.road = profile.uniform();
+            }
         }
         if fades.is_some() {
             main_uniform.cull = [scale, 0.0, 1.0, scene_mode.samples as f32];
@@ -277,7 +282,7 @@ impl WorldRenderer {
             // opaque black (0x5BA3D0 with 1: 0xFF000000).
             let native_frame = uniform(view_proj, f32::MIN, 1.0);
             gpu.queue.write_buffer(&self.reflection_effect_frame.0, 0, bytemuck::bytes_of(&native_frame));
-            let plane = params.road_reflection_plane.filter(|h| enhanced && h.is_finite());
+            let plane = params.road_reflection_plane.map(|p| p.height).filter(|h| enhanced && h.is_finite());
             let (capture_proj, eye, forward) = if let Some(height) = plane {
                 let mirror = road_plane_matrix(height);
                 (
@@ -341,6 +346,7 @@ impl WorldRenderer {
                 lamps: [0.0; 4],
                 cluster: [0.0; 4],
                 cluster_near: [0.0; 4],
+                road: [[0.0; 4]; 4],
             };
             gpu.queue.write_buffer(&self.rear_frame.0, 0, bytemuck::bytes_of(&frame));
             let target = self.rear.as_ref().unwrap();

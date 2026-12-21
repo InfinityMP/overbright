@@ -4,7 +4,7 @@ mod gearbox;
 mod shift_grade;
 mod turbo;
 
-pub use gearbox::shift_points;
+pub use gearbox::{FIRST_SHIFT_SCALE, drive_layout, mover_shift_points, shift_points};
 pub use shift_grade::{drag_ai_shift_setup, drag_shift_scale};
 pub use turbo::Turbo;
 
@@ -213,8 +213,8 @@ impl Drivetrain {
             catch_up: 1.0,
             throttle: 0.0,
             limiter: false,
-            up_rpm: shift_points(h).0,
-            down_rpm: shift_points(h).1,
+            up_rpm: mover_shift_points(h).0,
+            down_rpm: mover_shift_points(h).1,
             jitter: [0.0; 3],
             shown_rpm: None,
             seed: 0x1234_5678,

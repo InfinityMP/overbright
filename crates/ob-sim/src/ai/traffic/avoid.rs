@@ -22,6 +22,12 @@ pub struct Other {
     /// The car's identity across frames (the avoidance tracks one by it,
     /// action +0x218).
     pub id: usize,
+    /// Its acceleration (car +0x80, node +0x14; xy): 0x403A40's second
+    /// chance for a far object reads it.
+    pub accel: Vec2,
+    /// Its race coordinate (car +0x8FC) in a race; None in free roam,
+    /// where every +0x8FC reads 0.
+    pub coord: Option<f32>,
 }
 
 impl Other {
@@ -99,11 +105,49 @@ pub(super) struct Seen {
 
 /// The road entries take the objects within max(125 m (0x7E8E60), 4 s
 /// (controller slot +0x60, 0x408C70 → 0x783B80) × the car's speed) of the
-/// car (0x404910). 0x403A40's second chance for an object further off and
-// prov: inferred ai.traffic.ENTRY_REACH
-/// the cap of 15 entries are not ported (**inferred**: the clone's pools
-/// stay under it).
+/// car (0x404910), or further off when 0x403A40 lets them
+/// ([`second_chance`]), at most 15 besides the car itself (0x6148F0's
+/// count limit 0xF, 0x10 once the car's own node is met).
 pub(super) const ENTRY_REACH: f32 = 125.0;
+
+/// 0x6148F0's count limit for the objects other than the car itself.
+pub(super) const ENTRY_CAP: usize = 15;
+
+/// 0x403A40's look ahead in time (0x7E8E0C), s.
+pub(super) const SECOND_CHANCE_TIME: f32 = 3.0;
+
+/// 0x6148F0's race-coordinate window: an object more than this many
+/// reaches away along the race road (|0x5D5CE0|) is not entered.
+pub(super) const ENTRY_COORD_REACHES: f32 = 3.0;
+
+/// The road entries' reach at a speed (0x404910).
+pub fn entry_reach(speed: f32) -> f32 {
+    ENTRY_REACH.max(ENTRY_REACH_TIME * speed)
+}
+
+/// 0x403A40 (verified, the disassembly): an object beyond the reach is
+/// still entered when it closes the distance within 3 s. The closing
+/// speed is |its velocity − the car's| (0x6148F0's local, 3D there), taken
+/// negative when it heads against the car (car +0x90 · node +0x18 below
+/// 0); the closing acceleration is the car's along its forward (0x5EC3B0:
+/// car +0x80 · +0x90) less, for an object going the same way, or plus,
+/// for one heading against the car, the object's along its velocity
+/// (0x60BE40 → 0x5EC340: node +0x14 · the velocity's unit, |node +0x14|
+/// under 0.1 m/s). Entered when the distance is under −3 × (3 × a / 2 +
+/// v). (Its fifth argument, 0x4038D0's, is read only into a value it
+/// drops.) This game reads the vectors in 2D.
+pub(super) fn second_chance(own: &Other, o: &Other, dist: f32) -> bool {
+    let heading = own.forward.normalize_or_zero();
+    let same = heading.dot(o.forward) > 0.0;
+    let rel = (o.velocity - own.velocity).length();
+    let v = if heading.dot(o.forward) < 0.0 { -rel } else { rel };
+    let sp = o.velocity.length();
+    let along = if sp > 0.1 { o.accel.dot(o.velocity / sp) } else { o.accel.length() };
+    let mine = own.accel.dot(heading);
+    let a = if same { mine - along } else { mine + along };
+    let t = SECOND_CHANCE_TIME;
+    dist < -((t * a * 0.5 + v) * t)
+}
 
 /// 0x40F4A0 (verified): the lane (2–5) whose offset at a control point
 /// (0x401C40) lies nearest the car's lateral off it (forward its own
@@ -228,13 +272,12 @@ impl TrafficLane {
     /// less the car's turned into the frame of the car's point on its lane
     /// (0x419BC0, 0x6149E5..0x614ADF; verified 2026-11-19 — the clone once
     /// turned both by the walk's first control point, which on a bend made
-    /// an oncoming car's closing speed and side wrong). 0x6148F0's race-coordinate test (|0x5D5CE0| ≤ 3 × the reach) is
-    /// not applied (the clone's traffic carries no +0x8FC; it reads 0 in
-    // prov: inferred ai.traffic.entries
-    /// free roam, **inferred** for races).
+    /// an oncoming car's closing speed and side wrong). 0x6148F0's
+    /// race-coordinate test (|0x5D5CE0| ≤ 3 × the reach) applies in races,
+    /// where the car's +0x8FC is its road locator's place (0x5DA227).
     pub(super) fn entries(&self, f: &RouteFile, own: &Other, speed: f32, others: &[Other]) -> Vec<Entry> {
         let Some(&s0) = self.steps.front() else { return Vec::new() };
-        let reach = ENTRY_REACH.max(ENTRY_REACH_TIME * speed);
+        let reach = entry_reach(speed);
         let heading = own.forward.normalize_or_zero();
         // The walk from the car's own point (its first).
         let mut walk = self.walk_points(f);
@@ -274,11 +317,26 @@ impl TrafficLane {
                 other: *o,
             }
         };
+        // 0x6148F0 over 0x8A2CA4's list in its order (the player, the
+        // racers, the traffic pool: each node appended when its car is made,
+        // prov: inferred ai.traffic.entry_order
+        // 0x63B653; the order is **inferred** from that): within the reach
+        // or let in by 0x403A40, and within 3 reaches of race coordinate
+        // (|0x5D5CE0(its +0x8FC, the car's)|; in free roam both read 0), at
+        // most 15.
+        let coord_ok = |o: &Other| match (self.race, o.coord) {
+            (Some(r), Some(c)) => r.difference(c, r.coord).abs() <= ENTRY_COORD_REACHES * reach,
+            _ => true,
+        };
         let out: Vec<Entry> = std::iter::once(entry(own))
             .chain(
                 others
                     .iter()
-                    .filter(|o| o.position.extend(o.z).distance(own.position.extend(own.z)) <= reach)
+                    .filter(|o| {
+                        let d = o.position.extend(o.z).distance(own.position.extend(own.z));
+                        (d <= reach || second_chance(own, o, d)) && coord_ok(o)
+                    })
+                    .take(ENTRY_CAP)
                     .map(entry),
             )
             .collect();

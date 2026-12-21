@@ -376,7 +376,7 @@ fn a_cars_unlock_is_typed_written_with_it_and_changed_as_a_step() {
         .map(|i| match i {
             super::lists::Item::Row { name, value, .. } => format!("{name} {value}\n"),
             super::lists::Item::Text { text, .. } | super::lists::Item::Head(text) => format!("{text}\n"),
-            super::lists::Item::Chips(_) => String::new(),
+            _ => String::new(),
         })
         .collect();
     assert!(shown.contains("unlocked by S2_CIRCUIT_3"), "{shown}");

@@ -4,7 +4,7 @@
   frametail.py LOG.tsv [TOP]    p50 / p95 / p99 / max of each column, then the slow frames, worst first
 
 LOG.tsv is what `NFSU2_BENCH_FRAMELOG=LOG.tsv game --bench <scene> <frames>` writes (one line per timed frame,
-src/bin/game/dev/bench/framelog.rs). wall = update + draw + the bench's wait for the GPU (ms); main busy = update
+crates/ob-game-dev/src/dev/bench/framelog.rs). wall = update + draw + the bench's wait for the GPU (ms); main busy = update
 + draw (ms; on a display schedule, NFSU2_BENCH_HZ, the draw holds the wait for the frame before); main CPU = the
 main thread's CPU clock over the frame (ms). A slow frame is one over twice the median wall (and over 4 ms) or
 twice the median main busy (and over 2 ms); each is listed with what happened in it: pipelines and shader modules

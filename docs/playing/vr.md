@@ -155,10 +155,10 @@ accepts `--vr` and only logs that it has no VR, then starts the flat game. The l
 |---|---|
 | OpenXR instance, Vulkan device, session, the headset's frame thread, swapchains, the HUD and vignette passes, the controllers | `crates/ob-render/src/render/xr/mod.rs` |
 | The eyes' cameras: a per-eye view and off-centre projection on `Camera` | `crates/ob-core/src/draw/camera.rs` (`EyeView`) |
-| Drawing the eyes, their post chains and the HUD panel each frame | `src/bin/game/render/frame/mod.rs` (`draw_eyes`, `draw_vr_hud`) |
-| Pacing the game to the headset | `src/bin/game/shell/frame_loop.rs` (`xr::wait_new_head`) |
-| The controllers as a pad | `crates/ob-pad/src/pad/host.rs` (`Host::set_virtual_pad`), `src/bin/game/input/pads.rs` |
-| `--vr`, `--vr-dump-frames` | `src/bin/game/shell/startup.rs` |
+| Drawing the eyes, their post chains and the HUD panel each frame | `crates/ob-game/src/render/frame/mod.rs` (`draw_eyes`, `draw_vr_hud`) |
+| Pacing the game to the headset | `crates/ob-game/src/shell/frame_loop.rs` (`xr::wait_new_head`) |
+| The controllers as a pad | `crates/ob-pad/src/pad/host.rs` (`Host::set_virtual_pad`), `crates/ob-game/src/input/pads.rs` |
+| `--vr`, `--vr-dump-frames` | `crates/ob-game/src/shell/startup.rs` |
 
 ### How it works
 

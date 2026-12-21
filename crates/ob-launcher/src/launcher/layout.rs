@@ -302,7 +302,8 @@ impl<'a> Builder<'a> {
                 let brand_right = bx + bw + self.a(24.0);
                 let (fonts, ts0, pad0, gap0) = (self.fonts, self.fs(Face::LabelItalic, 21.0), self.a(18.0), self.a(6.0));
                 let fit = |k: f32| {
-                    let ts = ts0 * k;
+                    // Never below the smallest readable size: the room is then found in the padding.
+                    let ts = (ts0 * k).max(ts0.min(12.0));
                     let (padx, gap) = (pad0 * k, gap0 * k);
                     let widths: Vec<f32> =
                         pages.iter().map(|(_, n)| fonts.width(Face::LabelItalic, ts, n) + 2.0 * padx).collect();

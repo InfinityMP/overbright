@@ -66,7 +66,7 @@ scenes/ShopEnter1/anim/bundle.banks.toml
 ### 2.2 Why one unit per scene
 
 A scene loads as one piece (`Scene::load`, `src/shop_scene.rs:143-147`; the crowd's bundle, 
-`src/bin/game/flow/scenes.rs:332`), so `scenes/<NAME>/` ([layout.md](layout.md) §2) holds everything of
+`crates/ob-game/src/flow/scenes.rs:332`), so `scenes/<NAME>/` ([layout.md](layout.md) §2) holds everything of
 `NIS/Scene_<NAME>_*`: `scene.toml`, `events.toml`, `anim/`, `meshes/`, `textures/`. `<NAME>` is the original's
 (`ShopEnter1`, `IntroNis08`, `EndingNis03`, `GenericBurnout`, …). Seven scenes have no event track; they have no
 `events.toml`.

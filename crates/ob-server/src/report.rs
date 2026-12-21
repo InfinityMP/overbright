@@ -369,6 +369,7 @@ impl Hub {
         r.reported.push((key, now));
         r.last_us = now;
         log::info!("chat report about {} queued ({} line(s))", ob_net::player_key::fingerprint_of(&key), lines.len());
+        self.admin_report(key, &lines, now);
         self.reports.queue.push(ChatReport { key, lines });
         ReportOutcome::Queued
     }
@@ -377,6 +378,9 @@ impl Hub {
 /// Writes reports where the operator said, on a thread of its own so a slow file or relay never holds the server up.
 pub struct ReportSink {
     tx: std::sync::mpsc::SyncSender<ChatReport>,
+    /// Reports written (handed to the file and the address) and dropped for a full queue (the admin's health, #1079).
+    written: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    dropped: std::sync::atomic::AtomicU64,
 }
 
 impl ReportSink {
@@ -387,21 +391,31 @@ impl ReportSink {
         }
         let (tx, rx) = std::sync::mpsc::sync_channel::<ChatReport>(SINK_QUEUE);
         let cfg = cfg.clone();
+        let written = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let written2 = written.clone();
         std::thread::Builder::new()
             .name("ob-report".into())
             .spawn(move || {
                 for r in rx {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     write_report(&cfg, &r, now);
+                    written2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
             })
             .ok()?;
-        Some(ReportSink { tx })
+        Some(ReportSink { tx, written, dropped: std::sync::atomic::AtomicU64::new(0) })
+    }
+
+    /// Reports written and dropped since the start.
+    pub fn counts(&self) -> (u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.written.load(Relaxed), self.dropped.load(Relaxed))
     }
 
     /// Hands a report on; dropped (with a log line) when the queue is full.
     pub fn push(&self, r: ChatReport) {
         if self.tx.try_send(r).is_err() {
+            self.dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             log::warn!("chat report dropped: the report queue is full");
         }
     }

@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
+use crate::admin::live::AdminEv;
+use ob_net_proto::admin::{Health, HealthWarning, Rendezvous};
 
 /// Why the server did not start.
 #[derive(Debug)]
@@ -97,6 +99,40 @@ pub struct Server {
     /// verified-play ALPN and hands those connections here. `None` (the default): it answers the game's protocol only.
     /// The door's service must have been started with this server's [`Self::identity`].
     pub verified: Option<crate::verified::VerifiedDoor>,
+    /// The admin's moderation state (#1079, [`crate::admin::Admin::open`]): its bans and mutes hold from the start
+    /// and its timed ones end on the hub's tick. `None` (the default): an empty state in memory.
+    pub admin: Option<crate::admin::Admin>,
+    /// The admin protocol's local socket (#1079, [`crate::admin::socket`]). A socket that cannot be opened (an unsafe
+    /// folder, another server on it) is one log line; the game server still starts. `None` (the default): no socket.
+    pub admin_socket: Option<crate::admin::socket::SocketConfig>,
+    /// The admin protocol's key way (#1079 L6, [`crate::admin::remote`]): remote operators with keys on this server's
+    /// own port, told apart by their ALPN. `None` (the default): the admin ALPN is never offered.
+    pub admin_remote: Option<crate::admin::remote::RemoteConfig>,
+}
+
+/// An open admin socket (none on Windows yet).
+#[cfg(unix)]
+type AdminSock = crate::admin::socket::AdminSocket;
+#[cfg(not(unix))]
+type AdminSock = std::convert::Infallible;
+
+fn open_admin_socket(cfg: Option<&crate::admin::socket::SocketConfig>) -> Option<AdminSock> {
+    match crate::admin::socket::open(cfg?) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            log::warn!("{e}");
+            None
+        }
+    }
+}
+
+#[cfg(unix)]
+fn admin_socket_path(s: &AdminSock) -> std::path::PathBuf {
+    s.path().to_path_buf()
+}
+#[cfg(not(unix))]
+fn admin_socket_path(s: &AdminSock) -> std::path::PathBuf {
+    match *s {}
 }
 
 /// How the registration with the meeting server stands.
@@ -133,6 +169,9 @@ impl Server {
             clock_base_us: 0,
             query_limits: crate::query::QueryLimits::default(),
             verified: None,
+            admin: None,
+            admin_socket: None,
+            admin_remote: None,
         }
     }
 
@@ -160,7 +199,7 @@ impl Server {
         let stats2 = stats.clone();
         let (auth2, discovery) = (auth.clone(), self.discovery);
         let rv_list = self.rendezvous;
-        let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us));
+        let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us, self.admin));
         let crash = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let crash2 = crash.clone();
         let rv_status = Arc::new(Mutex::new(if rv_list.is_empty() { RvStatus::Off } else { RvStatus::Connecting }));
@@ -173,6 +212,13 @@ impl Server {
             .with_features(cfg.offered_features());
         let query_hook = cfg.server_query.then(|| crate::query::hook(query_state, self.query_limits));
         let door = self.verified;
+        // The key way's door: built with this identity, so the admin ALPN's handshakes show the players' certificate.
+        let admin_door = match self.admin_remote {
+            Some(rc) => Some(crate::admin::remote::AdminDoor::new(rc, &identity, door.is_some())?),
+            None => None,
+        };
+        let admin_sock = open_admin_socket(self.admin_socket.as_ref());
+        let admin_path = admin_sock.as_ref().map(admin_socket_path);
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
                 // With a meeting server, the listening socket also punches (and relays when a relay is set); without
@@ -210,7 +256,7 @@ impl Server {
                         let rv_task = (!rv_list.is_empty())
                             .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone(), takeover)));
                         let hello = relay_via.is_some().then(|| tokio::spawn(keep_relay_hello(relay_slot2.clone(), rv_status2.clone())));
-                        serve(ep, cfg, per_ip, st, auth2, door, rv_status2.clone(), seed, crash2, stop_rx).await;
+                        serve(ep, cfg, per_ip, st, auth2, (door, admin_door), rv_status2.clone(), seed, admin_sock, crash2, stop_rx).await;
                         if let Some(t) = hello {
                             t.abort();
                         }
@@ -229,7 +275,7 @@ impl Server {
         })?;
         let addr = ready_rx.recv().map_err(|_| std::io::Error::other("server thread ended"))??;
         let discovery_port = disc_rx.recv().ok().flatten();
-        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats, rv_status, relay: relay_slot, crash })
+        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats, rv_status, relay: relay_slot, crash, admin_path })
     }
 }
 
@@ -427,9 +473,15 @@ pub struct ServerHandle {
     rv_status: Arc<Mutex<RvStatus>>,
     relay: Arc<Mutex<Option<ob_net::RelayHandle>>>,
     crash: Arc<std::sync::atomic::AtomicBool>,
+    admin_path: Option<std::path::PathBuf>,
 }
 
 impl ServerHandle {
+    /// Where the admin socket is open (`None`: none was asked for, or it could not be opened).
+    pub fn admin_socket(&self) -> Option<&std::path::Path> {
+        self.admin_path.as_deref()
+    }
+
     /// Tests: the process dies. The server stops answering and says nothing (no kick, no close), as a killed game does;
     /// its thread is left parked.
     #[doc(hidden)]
@@ -555,15 +607,17 @@ enum ConnOut {
     Close,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn serve(
     ep: quinn::Endpoint,
     cfg: ServerConfig,
     per_ip: usize,
     stats: Arc<LiveStats>,
     auth: Arc<Auth>,
-    door: Option<crate::verified::VerifiedDoor>,
+    (door, admin_door): (Option<crate::verified::VerifiedDoor>, Option<crate::admin::remote::AdminDoor>),
     rv_status: Arc<Mutex<RvStatus>>,
-    seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64),
+    seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64, Option<crate::admin::Admin>),
+    admin_sock: Option<AdminSock>,
     crash: Arc<std::sync::atomic::AtomicBool>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
 ) {
@@ -581,8 +635,20 @@ async fn serve(
     let reports = crate::report::ReportSink::start(&cfg.reports);
     let mut hub = Hub::new(cfg);
     let mut bans = BanFile::default();
-    let (seed, race_seed, base) = seed;
+    let (seed, race_seed, base, admin) = seed;
     let now = |o: &Instant| base + o.elapsed().as_micros() as u64;
+    // The admin's times are Unix ms: the hub's clock is tied to the wall clock at every tick (#1079).
+    let unix_ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    hub.admin_clock(now(&origin), unix_ms());
+    if let Some(a) = admin {
+        hub.set_admin(a, now(&origin));
+    }
+    // From here the admin's audit lines and state file are written on a thread of their own (#1079): a slow disk holds
+    // up only the admin waiting for an answer, never the players. `admin_waiting`: the action whose line is out.
+    let mut written_rx = hub.admin_start_writer();
+    // The `start` line of the audit log (after the log is open and the writer runs).
+    hub.admin_server_line(ob_net_proto::admin::Act::Start, now(&origin));
+    let mut admin_waiting: Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>> = None;
     if let Some((r, host)) = &seed {
         hub.seed(r, *host, now(&origin));
     }
@@ -595,6 +661,26 @@ async fn serve(
     let per_ip_open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The admin sessions (#1079): their requests come on a channel of their own and are answered in the hub's step;
+    // `admin_tx` is kept here so the channel never ends while the server runs.
+    let (admin_tx, mut admin_rx) = mpsc::channel::<AdminEv>(256);
+    let mut live = crate::admin::live::Live::default();
+    let mut side = HealthSide::new();
+    #[cfg(unix)]
+    let (admin_task, admin_sock) = match admin_sock {
+        Some(s) => match s.listener.try_clone() {
+            Ok(l) => (Some(tokio::spawn(crate::admin::session::listen(l, s.cfg.clone(), admin_tx.clone()))), Some(s)),
+            Err(e) => {
+                log::warn!("admin: the admin socket {} cannot be served: {e}", s.path().display());
+                (None, Some(s))
+            }
+        },
+        None => (None, None),
+    };
+    #[cfg(not(unix))]
+    let _ = admin_sock;
+    let mut keys_due = Instant::now();
+    let mut key_lines: Vec<(ob_net_proto::admin::Act, crate::admin::keys::OperatorKey)> = Vec::new();
 
     loop {
         tokio::select! {
@@ -623,8 +709,9 @@ async fn serve(
                 open.fetch_add(1, Ordering::Relaxed);
                 let (cid, tx, open2, ips, auth2) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone(), auth.clone());
                 let door2 = door.clone();
+                let admin2 = admin_door.as_ref().and_then(|d| d.config_for(ip).map(|c| (d.clone(), c, admin_tx.clone())));
                 tokio::spawn(async move {
-                    connection(incoming, cid, tx, budget, auth2, door2).await;
+                    connection(incoming, cid, tx, budget, auth2, door2, admin2).await;
                     open2.fetch_sub(1, Ordering::Relaxed);
                     let mut m = ips.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(n) = m.get_mut(&ip) {
@@ -656,6 +743,31 @@ async fn serve(
                 }
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
             }
+            // While a line or the state file is out with the writer, admin requests wait in their channel: an action
+            // is decided and applied with no other admin change in between. Players are never held.
+            a = admin_rx.recv(), if !hub.admin_writing() => {
+                let Some(a) = a else { continue };
+                let t = now(&origin);
+                let ban_failing = bans.failing;
+                let mut facts = || side.facts(&stats, &ev_tx, &rv_status, reports.as_ref(), origin, ban_failing);
+                admin_event(&mut hub, &mut live, a, t, &mut facts, admin_door.as_ref(), &mut admin_waiting);
+                live.push(hub.take_admin_events());
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+            }
+            w = async { match written_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
+                match w {
+                    Some(w) => admin_written(&mut hub, w, &mut admin_waiting),
+                    None => {
+                        // The writer thread ended (a panic): what waited on it failed; later lines fail at once.
+                        written_rx = None;
+                        for w in hub.admin_writer_lost() {
+                            admin_written(&mut hub, w, &mut admin_waiting);
+                        }
+                    }
+                }
+                live.push(hub.take_admin_events());
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+            }
             _ = tick.tick() => {
                 // The meeting server's handover token goes to the room's successor, so only it can take over (#718).
                 let token = match &*rv_status.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -670,8 +782,53 @@ async fn serve(
                         hub.set_moderation(&m, now(&origin));
                     }
                 }
+                hub.admin_clock(now(&origin), unix_ms());
+                // The operator keys file (the key way): read again every quarter second; a revoked key's sessions are
+                // told to end at once. Their audit lines wait for the next tick, so the sessions' tasks run first
+                // and a slow disk under the audit log never holds a revocation up.
+                if let Some(d) = &admin_door {
+                    use ob_net_proto::admin::{Act, Actor};
+                    let t = now(&origin);
+                    for (act, k) in key_lines.drain(..) {
+                        hub.admin_key_line(Actor::Server, act, &k.key, Some(k.note), t);
+                    }
+                    let at = Instant::now();
+                    if at >= keys_due {
+                        // A fixed beat (no drift by the tick's own length), so a revoked key's sessions end within
+                        // a quarter second plus a tick, far inside the promised 2 s even on a busy machine.
+                        keys_due = (keys_due + Duration::from_millis(250)).max(at);
+                        if let Some((added, removed)) = d.poll() {
+                            key_lines.extend(added.into_iter().map(|k| (Act::KeyAdded, k)));
+                            key_lines.extend(removed.into_iter().map(|k| (Act::KeyRemoved, k)));
+                        }
+                    }
+                }
+                let began = Instant::now();
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+                side.tick_took(began.elapsed());
+                // Live updates for the admin sessions, at most EVENTS_PER_SEC times a second; never waited on.
+                live.push(hub.take_admin_events());
+                let t = now(&origin);
+                if !live.is_empty() && live.flush_due(t) {
+                    if live.wants_rows() {
+                        let (p, s) = hub.admin_live_rows(t);
+                        live.rows(p, s);
+                    }
+                    let health = live.wants_health().then(|| {
+                        let f = side.facts(&stats, &ev_tx, &rv_status, reports.as_ref(), origin, bans.failing);
+                        let mut h = hub.admin_health(t);
+                        fill_health(&mut h, &f);
+                        if let Some(d) = &admin_door {
+                            d.fill_health(&mut h);
+                        }
+                        h
+                    });
+                    for sid in live.flush(health.as_ref()) {
+                        // Its writer has ended: its task closes the session soon; nothing more is queued for it.
+                        live.subscribe(sid, 0);
+                    }
+                }
                 let lan = hub.lan_game();
                 let mut slot = stats.lan.lock().unwrap_or_else(|e| e.into_inner());
                 if *slot != lan {
@@ -685,6 +842,41 @@ async fn serve(
         std::mem::forget(ep);
         loop {
             std::thread::park();
+        }
+    }
+    #[cfg(unix)]
+    {
+        if let Some(t) = admin_task {
+            t.abort();
+        }
+        if let Some(s) = admin_sock {
+            s.remove();
+        }
+    }
+    drop(admin_tx);
+    // What is still out with the writer is finished (an action whose line is written is applied and answered), and the
+    // session ends already sent get their close lines. The `stop` line goes before the drain (session close lines still follow it).
+    // Bounded: a disk that hangs does not hold the stop for long.
+    hub.admin_server_line(ob_net_proto::admin::Act::Stop, now(&origin));
+    if let Some(rx) = written_rx.as_mut() {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            while let Ok(a) = admin_rx.try_recv() {
+                if let crate::admin::live::AdminEv::Close { .. } = a {
+                    let mut facts = HealthFacts::default;
+                    admin_event(&mut hub, &mut live, a, now(&origin), &mut facts, admin_door.as_ref(), &mut admin_waiting);
+                }
+            }
+            if !hub.admin_writing() {
+                break;
+            }
+            match tokio::time::timeout(until.saturating_duration_since(Instant::now()), rx.recv()).await {
+                Ok(Some(w)) => admin_written(&mut hub, w, &mut admin_waiting),
+                _ => {
+                    log::warn!("admin: the stop did not wait longer for the audit log and state file writes");
+                    break;
+                }
+            }
         }
     }
     hub.shutdown(now(&origin));
@@ -701,6 +893,8 @@ struct BanFile {
     next_us: u64,
     seen: Option<(Option<std::time::SystemTime>, u64)>,
     loaded: bool,
+    /// The last read failed (the admin's health warning).
+    failing: bool,
 }
 
 impl BanFile {
@@ -716,12 +910,240 @@ impl BanFile {
         self.seen = stamp;
         self.loaded = true;
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| crate::trust::Moderation::parse(&t)) {
-            Ok(m) => Some(m),
+            Ok(m) => {
+                self.failing = false;
+                Some(m)
+            }
             Err(e) => {
                 log::warn!("ban file {}: {e} (the last list stays in force)", path.display());
+                self.failing = true;
                 None
             }
         }
+    }
+}
+
+/// One admin session's message on the hub's loop (#1079 L4): answered in the hub's own step, never waited on; an
+/// action whose line went to the writer thread is answered later (`waiting`, through [`admin_written`]).
+fn admin_event(
+    hub: &mut Hub,
+    live: &mut crate::admin::live::Live,
+    a: AdminEv,
+    t: u64,
+    facts: &mut dyn FnMut() -> HealthFacts,
+    keys: Option<&crate::admin::remote::AdminDoor>,
+    waiting: &mut Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>>,
+) {
+    use ob_net_proto::admin::{Act, Actor, AdminDown, AdminRefusal, Role};
+    match a {
+        AdminEv::Info { reply } => {
+            let _ = reply.send(hub.admin_welcome(Role::Watch));
+        }
+        AdminEv::AuthFailed { key, note } => {
+            hub.admin_key_line(Actor::Key { key, note }, Act::AuthFailed, &key, None, t);
+        }
+        AdminEv::Open { sid, caller, events, reply } => {
+            hub.admin_session_line(&caller, Act::SessionOpen, None, t);
+            let _ = reply.send(hub.admin_welcome(caller.role));
+            live.open(sid, caller, events);
+        }
+        AdminEv::Request { sid, req, reply } => {
+            let Some(caller) = live.get(sid).map(|s| s.caller.clone()) else {
+                let _ = reply.send(AdminDown::Refused { id: None, why: AdminRefusal::OutOfOrder });
+                return;
+            };
+            let mut answer = match hub.admin_begin(&caller, req, t) {
+                crate::admin::AdminStep::Answer(a) => a,
+                crate::admin::AdminStep::Writing => {
+                    // Answered when the writer gives the line back (`admin_written`).
+                    *waiting = Some(reply);
+                    return;
+                }
+            };
+            match &mut answer {
+                AdminDown::Subscribed { topics, .. } => live.subscribe(sid, *topics),
+                AdminDown::Status { health, .. } => {
+                    fill_health(health, &facts());
+                    if let Some(d) = keys {
+                        d.fill_health(health);
+                    }
+                }
+                // The keys are the key way's (the hub answers none): the owner reads those in force.
+                AdminDown::Keys { rows, .. } => *rows = keys.map(|d| d.key_rows()).unwrap_or_default(),
+                _ => {}
+            }
+            let _ = reply.send(answer);
+        }
+        AdminEv::Close { sid, reads } => {
+            if let Some(s) = live.close(sid) {
+                hub.admin_session_line(&s.caller, Act::SessionClose, Some(format!("{reads} reads")), t);
+            }
+        }
+    }
+}
+
+/// A writer result on the hub's loop: an action's answer goes to the admin who waits for it.
+fn admin_written(
+    hub: &mut Hub,
+    w: crate::admin::writer::Written,
+    waiting: &mut Option<tokio::sync::oneshot::Sender<ob_net_proto::admin::AdminDown>>,
+) {
+    if let Some(answer) = hub.admin_written(w) {
+        if let Some(reply) = waiting.take() {
+            let _ = reply.send(answer);
+        }
+    }
+}
+
+/// The health numbers the hub does not know: the server's (uptime, traffic, the tick's timing, queues, memory).
+#[derive(Clone, Debug, Default)]
+struct HealthFacts {
+    uptime_s: u64,
+    bytes_in_per_s: u64,
+    bytes_out_per_s: u64,
+    kicks_total: u64,
+    tick_us_p50: u32,
+    tick_us_p99: u32,
+    event_queue: u32,
+    rss_mib: u32,
+    rendezvous: Option<Rendezvous>,
+    report_sink: Option<ob_net_proto::admin::ReportSink>,
+    warnings: Vec<HealthWarning>,
+}
+
+/// The hub tick's budget (its interval); a p99 over it is `TickOverBudget`.
+const TICK_BUDGET_US: u32 = 50_000;
+
+fn fill_health(h: &mut Health, f: &HealthFacts) {
+    h.uptime_s = f.uptime_s;
+    h.bytes_in_per_s = f.bytes_in_per_s;
+    h.bytes_out_per_s = f.bytes_out_per_s;
+    h.kicks_total = f.kicks_total;
+    h.hub_tick_us_p50 = f.tick_us_p50;
+    h.hub_tick_us_p99 = f.tick_us_p99;
+    h.event_queue = f.event_queue;
+    h.rss_mib = f.rss_mib;
+    if let Some(r) = f.rendezvous {
+        h.rendezvous = r;
+    }
+    h.report_sink = f.report_sink.clone();
+    h.warnings.extend(f.warnings.iter().copied());
+    // Fixed codes in their order, each once.
+    h.warnings.sort_by_key(|w| *w as u8);
+    h.warnings.dedup();
+}
+
+/// What the loop keeps for the health numbers: the last ticks' times and the traffic counters' last reading.
+struct HealthSide {
+    ticks: std::collections::VecDeque<u32>,
+    traffic: Option<(Instant, u64, u64)>,
+    rates: (u64, u64),
+    report_dropped: (u64, Option<Instant>),
+}
+
+impl HealthSide {
+    const TICKS: usize = 256;
+
+    fn new() -> Self {
+        HealthSide { ticks: std::collections::VecDeque::new(), traffic: None, rates: (0, 0), report_dropped: (0, None) }
+    }
+
+    fn tick_took(&mut self, d: Duration) {
+        if self.ticks.len() == Self::TICKS {
+            self.ticks.pop_front();
+        }
+        self.ticks.push_back(d.as_micros().min(u128::from(u32::MAX)) as u32);
+    }
+
+    fn percentile(&self, p: usize) -> u32 {
+        let mut v: Vec<u32> = self.ticks.iter().copied().collect();
+        if v.is_empty() {
+            return 0;
+        }
+        v.sort_unstable();
+        v[((v.len() - 1) * p / 100).min(v.len() - 1)]
+    }
+
+    fn facts(
+        &mut self,
+        stats: &LiveStats,
+        ev: &mpsc::Sender<Ev>,
+        rv: &Mutex<RvStatus>,
+        reports: Option<&crate::report::ReportSink>,
+        origin: Instant,
+        ban_file_failing: bool,
+    ) -> HealthFacts {
+        let now = Instant::now();
+        let (bin, bout) = (stats.bytes_in.load(Ordering::Relaxed), stats.bytes_out.load(Ordering::Relaxed));
+        match self.traffic {
+            Some((at, i, o)) if now.duration_since(at) >= Duration::from_millis(500) => {
+                let secs = now.duration_since(at).as_secs_f64();
+                self.rates = ((bin.saturating_sub(i) as f64 / secs) as u64, (bout.saturating_sub(o) as f64 / secs) as u64);
+                self.traffic = Some((now, bin, bout));
+            }
+            Some(_) => {}
+            None => self.traffic = Some((now, bin, bout)),
+        }
+        let queue = (ev.max_capacity() - ev.capacity()) as u32;
+        let (p50, p99) = (self.percentile(50), self.percentile(99));
+        let mut warnings = Vec::new();
+        if p99 > TICK_BUDGET_US {
+            warnings.push(HealthWarning::TickOverBudget);
+        }
+        if queue as usize * 4 >= ev.max_capacity() * 3 {
+            warnings.push(HealthWarning::QueueNearFull);
+        }
+        if ban_file_failing {
+            warnings.push(HealthWarning::BanFileUnreadable);
+        }
+        let sink = reports.map(|r| {
+            let (written, dropped) = r.counts();
+            if dropped > self.report_dropped.0 {
+                self.report_dropped = (dropped, Some(now));
+            }
+            ob_net_proto::admin::ReportSink { written, dropped }
+        });
+        // A report dropped in the last minute.
+        if self.report_dropped.1.is_some_and(|t| now.duration_since(t) < Duration::from_secs(60)) {
+            warnings.push(HealthWarning::ReportSinkDropping);
+        }
+        let rendezvous = match &*rv.lock().unwrap_or_else(|e| e.into_inner()) {
+            RvStatus::Off => Rendezvous::Off,
+            RvStatus::Registered { .. } => Rendezvous::Up,
+            RvStatus::Connecting | RvStatus::Failed(_) => Rendezvous::Failing,
+        };
+        HealthFacts {
+            uptime_s: origin.elapsed().as_secs(),
+            bytes_in_per_s: self.rates.0,
+            bytes_out_per_s: self.rates.1,
+            kicks_total: stats.kicks.load(Ordering::Relaxed) as u64,
+            tick_us_p50: p50,
+            tick_us_p99: p99,
+            event_queue: queue,
+            rss_mib: rss_mib(),
+            rendezvous: Some(rendezvous),
+            report_sink: sink,
+            warnings,
+        }
+    }
+}
+
+/// The server's resident memory, MiB (0 where the system does not say).
+fn rss_mib() -> u32 {
+    #[cfg(target_os = "linux")]
+    {
+        // The second field of statm: resident pages.
+        let pages = std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|t| t.split_whitespace().nth(1).and_then(|p| p.parse::<u64>().ok()))
+            .unwrap_or(0);
+        // SAFETY: sysconf has no preconditions.
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
+        (pages * page / (1024 * 1024)).min(u64::from(u32::MAX)) as u32
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
     }
 }
 
@@ -807,10 +1229,17 @@ async fn connection(
     budget: JoinBudget,
     auth: Arc<Auth>,
     door: Option<crate::verified::VerifiedDoor>,
+    admin: Option<(crate::admin::remote::AdminDoor, Arc<quinn::ServerConfig>, mpsc::Sender<AdminEv>)>,
 ) {
     let start = Instant::now();
     let ip = incoming.remote_address().ip();
-    let Ok(connecting) = incoming.accept() else { return };
+    // The key way (#1079 L6): only an address that may reach it now is offered the admin ALPN; every other handshake
+    // gets the endpoint's own settings, exactly as without it.
+    let (connecting, admin) = match admin {
+        Some((d, cfg, tx)) => (incoming.accept_with(cfg), Some((d, tx))),
+        None => (incoming.accept(), None),
+    };
+    let Ok(connecting) = connecting else { return };
     let Ok(Ok(conn)) = tokio::time::timeout(budget.handshake(), connecting).await else { return };
     let rtt = conn.rtt();
     // Which kind of code the joiner has: a short code's joiner proves the secret first; a long code's has pinned the
@@ -820,6 +1249,15 @@ async fn connection(
     // It never reaches the room: verified play's own limits admit it (or it is closed), and only then is the
     // handshake given back to this address's budget here, so its handshakes stay held to the two services' limits,
     // as on two servers. Its slot here is given back when this returns.
+    // A remote operator (the admin ALPN, offered above only when on): its own sign-in and session; never the room's.
+    // Its handshake stays counted against this address, and its slot here is held while the session lasts.
+    if alpn.as_deref() == Some(ob_net_proto::admin::ADMIN_ALPN) {
+        match admin {
+            Some((d, tx)) => d.serve(conn, ip, tx).await,
+            None => conn.close(1u32.into(), b"not offered"),
+        }
+        return;
+    }
     if alpn.as_deref() == Some(ob_net_proto::verified::VERIFIED_ALPN) {
         match door {
             Some(d) if d.admit(ip) => {

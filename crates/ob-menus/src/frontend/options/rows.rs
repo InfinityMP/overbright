@@ -81,6 +81,8 @@ pub enum RowId {
     FreePurge,
     /// Hood View Shift Volume (opt-in): the gear shifts as loud in the hood view as in the bumper view.
     HoodShiftVolume,
+    /// Keep View After Drift (opt-in, a fix of the original): after a drift race the view the player had before it.
+    KeepViewAfterDrift,
     /// Skip Title Screen (docs/original/start-and-menus.md).
     SkipTitle,
     /// Skip Intro Movies (docs/original/start-and-menus.md).

@@ -530,6 +530,7 @@ impl WorldRenderer {
                 lamps: [0.0; 4],
                 cluster: [0.0; 4],
                 cluster_near: [0.0; 4],
+                road: [[0.0; 4]; 4],
             };
             gpu.queue.write_buffer(&baker.frames[f].0, 0, bytemuck::bytes_of(&uniform));
             let cull = PassCull {

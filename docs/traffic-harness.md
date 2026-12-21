@@ -7,7 +7,7 @@ script computes the same statistics from both and prints them side by side with 
 
 | Part | What |
 |---|---|
-| `src/bin/game/tests/traffic_harness.rs` | this game's side: the ignored test `tests::traffic_harness::traffic_harness` (dev-harness test binary), the route and the scripted player |
+| `crates/ob-game-dev/src/tests/traffic_harness.rs` | this game's side: the ignored test `tests::traffic_harness::traffic_harness` (dev-harness test binary), the route and the scripted player |
 | `tools/parity/trafh_native.py` | the original's side: boot, free roam or Quick Race, memory poll, the same scripted player through keys |
 | `tools/parity/trafbot.py` | the scripted player for the original (the same rules as the test's `Bot`) |
 | `tools/parity/trafh.py` | `run` (both sides, then the report) and `stats` (any tables) |
@@ -16,7 +16,7 @@ script computes the same statistics from both and prints them side by side with 
 
 ## Running it
 
-Build once: `cargo test --profile gate --features dev-harness --bin game --no-run` and
+Build once: `cargo test --profile gate --features dev-harness -p ob-game-dev --lib --no-run` and
 `cargo build --profile gate -p devprobes --bin traffic_walk_lanes` (the scripts find both under
 `$CARGO_TARGET_DIR/gate` or `/release`; `TRAFH_LANES` names the probe binary directly).
 `NFSU2_ROOT` must name the game files (scripts/local.env).
@@ -197,16 +197,53 @@ in the 0.6 s after the put the original's runs about 2.5 m/s slower than the riv
 pushes; compare the rivals' reactions per contact strength (`imp=`). The original gets the keys through xdotool on its
 private display, so its reactions lag this game's by a few milliseconds.
 
+The drag bot's timing in the original: a Quick Race table's t = 0 is the green (the world clock less the race
+clock, `[0x890118] + 0x14`, i32 in 1/4000 s, read in one request when the poll sees race status 4; the line
+`# green`), as this game's t = 0 is its first update at race clock ≥ 0. The up-shifts come from their own
+thread (`ShiftClock`), which reads only the game clock and taps Left Shift when a shift is due. Until
+2026-12-21 the original's t = 0 was the poll's first sample after its set-up (0.02–1 s after the green: the
+menu's waits can hide the green) and its shifts were sent from the poll (a sample takes 0.1–0.2 s), so they
+landed about 0.2 s late; with this bot's early shifts (all graded 0, near 2200 rpm of 6400) every late shift
+kept first, second ... gear longer and the original's player looked about 10 % faster from 1.5 s on. Tables
+from before then are not comparable on the player's speed after the first shift or on the rivals' times
+(see docs/evidence/ai-gaps-420/measurements.txt, "Quick Race drag: the player's acceleration").
+
+In a drag, the player's note is `drag:g=<gear>:r=<shown rpm>:q=<last up-shift grade>:c=<clock>` (car +0x434,
++0x440, drivetrain +0x68; the original with `TRAFH_NAT_GEAR=1`, also `dg=` the drivetrain's gear +0x3C), and
+the rivals' notes start with `g=,q=,r=` (this game: `,g=,q=,r=` at the end). Both tables write
+`# dragmeta`: the race difficulty (0x89E7F4), the player's shift-window scale (drivetrain +0xE4), the rivals'
+clutch factors (+0xE8). `TRAFH_DRAG_SHIFTS=a,b,..` (this game) sets the drag bot's shift clocks.
+The original's drag table (with `TRAFH_NAT_GEAR=1`) also writes `# racerinfo` once: per racer info (0x89E810,
+0x940 each) its performance object (+0x20): car type, rating (+8), fitted parts (+0x330, 0x44 flags) and
+nitrous level (+0x2E8), as the rival match 0x5B7580 left them; this game's `# rival` lines carry the rating.
+`TRAFH_NAT_UP=1` (the original, any scenario) writes `# playerup` once: the player's drivetrain (car +0x34 → +0x4C)
+rear torque share (+0xEC) and up-shift rpm by gear (+0x84 + 4·gear, neutral at index 1).
+
 ## Road entries in the note
 
 For a look at what each traffic car sees (0x6148F0's road entries, docs/formats/ai.md "Road entries"):
 `TRAFH_ENT=1` (this game, a dev-harness build) writes each traffic row's note as the entries probe's
 line of the car's last think (`L<lane> k=<car>:s:off:across:along:closing:side:step:d:x:lateral …
 @<own walk point's place> pt=<record>:<cp>:<metres past it>`, the own entry `*`, players and racers
-as negative ids); `TRAFH_NAT_ENT=1` (the original) writes `L<lane> own=s:off:across tg=s:off:across:closing
+as negative ids); `TRAFH_NAT_ENT=1` (the original) writes `L<lane> own=s:off:across:along tg=s:off:across:closing
 pt=<record>:<cp>:<metres past it>` from the entries the car's last think left (planner at controller
 +0x54) — its own entry and the tracked car's, `off` off the planner's lane as 0x402ED0 reads it. The
 original's poll then reads about half as many samples a second; the statistics are per sample.
+`TRAFH_LANE_FALLBACK=1` (this game, a dev-harness build) writes a line `TRAFH_LANE_FALLBACK <record id>
+<cp>:<backward> <lane> -> <lane>` to the run's log each time the lane check finds no lane it may change to and
+takes the lane at the car's place (0x428720's fallback, docs/formats/ai.md "Lane request").
+`tools/parity/trafh_waitline.py A B …` compares where the head of each queue stands at the free-roam
+intersections (Obey traffic intersections, under 0.5 m/s): per approach of A's tables, the median place
+along the heading of B's less A's.
+
+In a Quick Race, `TRAFH_NAT_PREGREEN=1` (the original) logs the traffic before the green, from the
+menu keys on (the scene and the countdown pass during them), to `<table>.pregreen`: every poll the game
+clock, the race status and per car `pointer:mode:speed:brake:+0x210` (the driver's brake input car +0x30
+→ +0x214; +0x210 is not known to be the gas). With `TRAFH_NAT_PREGREEN_RACERS=1` it writes instead, every
+few ms from the menu keys to 16 s after the green, `R` lines: world clock, status, race clock (s), and the world
+list's first four cars (the player and the rivals) as `pointer:speed:gear:shown rpm`. The original's table ends with `# torn action reads N`:
+samples whose action pointer changed between the pointer and the type read (an action switch; the
+freed object's type is not logged, the action column says −1).
 `TRAFH_PLAN=1` (this game) writes each traffic row's note as `st=<steering, degrees> la=<the look-ahead
 point x,y> v*=<the plan's target speed> p=<the plan's first six points> w=<the walk: record:point/lane …>`,
 the driver's view after the car's frame. `TRAFH_NAT_PLAN=1` (the original) writes the same view from each

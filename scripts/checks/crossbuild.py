@@ -318,7 +318,7 @@ def selfcheck(out):
         cases = [
             ("a planted sin() in ob-sim", "crates/ob-sim/src/planted.rs", "x.sin()", "1.0", 1),
             ("a planted powf() in ob-world, inlined", "crates/ob-world/src/planted.rs", "1.0", "x.powf(1.7)", 1),
-            ("a planted atan2() in the game's sim", "src/bin/game/sim/planted.rs", "x.atan2(0.3)", "1.0", 1),
+            ("a planted atan2() in the game's sim", "crates/ob-game/src/sim/planted.rs", "x.atan2(0.3)", "1.0", 1),
             ("the same call in a test file", "crates/ob-sim/src/planted_tests.rs", "x.sin()", "x.cos()", 0),
             ("the same call outside the simulation", "crates/ob-assets/src/planted.rs", "x.sin()", "x.cos()", 0),
             ("exact functions in the simulation", "crates/ob-sim/src/planted.rs", "x % 0.3 + x.floor()", "x.sqrt()", 0),

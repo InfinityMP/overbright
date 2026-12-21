@@ -27,7 +27,7 @@ crates/ob-formats/src/formats/texwizard.rs	4	the player's packs, mods and import
 crates/ob-formats/src/formats/zip.rs	1	the player's packs, mods and importers (user-chosen paths)
 src/bin/bundle_dump.rs	1	a developer tool or an override folder from the environment
 src/bin/car_inspect.rs	1	a developer tool or an override folder from the environment
-src/bin/game/shell/first_run.rs	2	the game-folder check (size and hash of key files before an import)
+crates/ob-game/src/shell/first_run.rs	2	the game-folder check (size and hash of key files before an import)
 crates/ob-world/src/session/replay.rs	1	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-render/src/cache/verify.rs	3	the asset cache, shader cache and cache verification (own data)
 crates/ob-menus/src/diag/support.rs	15	system files (/proc, /sys, /dev, /etc) and the program's own files
@@ -91,20 +91,27 @@ crates/ob-assets/src/studio_seen.rs	3	the program's own data: settings, saves, l
 crates/ob-assets/src/texture_mods.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/tpf_import.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/upscale_pack.rs	5	the player's packs, mods and importers (user-chosen paths)
-src/bin/game/shell/studio_link.rs	1	system files (/proc: the run's own resident memory for its memory cap) and the mod's own texture folders (the opt-in what-did-the-game-load count)
+crates/ob-game/src/shell/studio_link.rs	1	system files (/proc: the run's own resident memory for its memory cap) and the mod's own texture folders (the opt-in what-did-the-game-load count)
+crates/ob-game/src/test_isolation.rs	1	system files (/proc/meminfo: the available memory for the unit tests' memory slots); test-only, built with the test-hooks feature for the game's tests in ob-game-dev
 crates/ob-launcher/src/launcher/update_check.rs	1	the program's own files: the downloaded archive is read to check its checksum
 crates/ob-launcher/src/launcher/update_swap.rs	7	the program's own install folder: the update note, the swap journal and the backup, and the files of the unpacked release moved into place (only names in the release)
-src/bin/game/enh/ghost.rs	1	the run file named on the command line (--ghost): the player's own recording, not a game file
-src/bin/game/enh/replay.rs	3	the run file named on the command line (--replay): the player's own recording, not a game file
+crates/ob-game/src/enh/ghost.rs	1	the run file named on the command line (--ghost): the player's own recording, not a game file
+crates/ob-game/src/enh/replay.rs	3	the run file named on the command line (--replay): the player's own recording, not a game file
 crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
-src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records, tables and strings files, read only in a run started with --studio-link
+crates/ob-game/src/flow/live_apply.rs	2	own data: the Studio mod folder's records, tables and strings files, read only in a run started with --studio-link
 crates/ob-net/src/chat_log.rs	1	own data: the chat log the player switched on (Keep chat log, #757), appended in the game's data folder; nothing is opened while it is off
 crates/ob-net/src/chat_filter.rs	1	own data: the chat word list the player edits (chat-words.txt beside the identity, #761), read only when Filter chat words is on
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
 crates/ob-net/src/server_choice.rs	2	own data: the Online tab's remembered server, profile per server and server-key pins (online-choices.txt beside online.txt), read and written only when the player connects to a listed server with online play on
+crates/ob-admin/src/fixture.rs	1	an admin fixture file the user names (Studio's --live-fixture, #1079): read once, no game file
+crates/ob-admin/src/keys.rs	2	the operator's own key file (`ob-server admin key new`, #1079): read when signing, made new owner-only (never overwritten)
+crates/ob-server/src/admin/cli.rs	1	the operator's own key folder (`ob-server admin --remote` without --key, #1079): listed to find its one key file, nothing read
+crates/ob-server/src/admin/keys.rs	2	the operator keys file named by the operator (--admin-keys, #1079): read at the start and every second (the server never writes it)
+crates/ob-server/src/admin/audit.rs	6	the admin audit log's own month files beside the state file named by the operator (--admin-audit, #1079): read, appended owner-only, a torn last line cut, old months pruned
+crates/ob-server/src/admin/moderation.rs	3	the admin state file named by the operator (--admin-state, #1079): read at the start, replaced atomically owner-only (a temporary file beside it, then its folder synced)
 crates/ob-server/src/config.rs	2	the server operator's own config file and ban list named on the command line (--config, --chat-ban-file)
 crates/ob-server/src/report.rs	1	the chat report log named by the operator (--report-log, #761), appended owner-only and only when a player presses Report
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
@@ -114,7 +121,7 @@ crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simula
 crates/ob-launcher/src/launcher/online.rs	2	own data: the port-mapping and connection status files the hosting/joining game writes and the Online page reads (and marks ended)
 crates/ob-net/src/portmap.rs	1	system files (/proc/net/route, the default route's gateway for the NAT-PMP request)
 crates/ob-world/src/replay/state_file.rs	1	the program's own data: a world state file (ob.state) the player or a tester names
-src/bin/game/trials/flow.rs	1	the trial's own recording in the trials folder, read back once to upload it: the player's own run, not a game file
+crates/ob-game/src/trials/flow.rs	1	the trial's own recording in the trials folder, read back once to upload it: the player's own run, not a game file
 crates/ob-assets/src/mod_packs/gameplay.rs	1	the player's packs and mods (user-chosen paths): the gameplay files a run file's data hash covers (tests write their own scratch files)
 crates/ob-asset-format/src/graduate/estimate.rs	1	the size of a bundle of the base set (the estimate checked against a set)
 crates/ob-assets/src/media/audio.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
@@ -122,7 +129,7 @@ crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen pa
 crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders
-src/bin/game/menus/servers.rs	2	the program's own data: the server list in the launcher's online.txt (read when the screen opens, read and rewritten when a server is added or removed)
+crates/ob-game/src/menus/servers.rs	2	the program's own data: the server list in the launcher's online.txt (read when the screen opens, read and rewritten when a server is added or removed)
 crates/ob-server/src/hub.rs	1	the test server operator's own reset-notice file named in the config (--reset-notice-file, #783), read once as the server stops
 crates/ob-server/src/main.rs	2	the operator's ban file (--ban-file) and name filter (--name-filter), read at the start (#760)
-crates/ob-server/src/server.rs	2	the operator's ban file (--ban-file): its time and size, and the file again when they change (#760)
+crates/ob-server/src/server.rs	3	the operator's ban file (--ban-file): its time and size, and the file again when they change (#760); /proc/self/statm for the admin's health (resident memory, #1079)

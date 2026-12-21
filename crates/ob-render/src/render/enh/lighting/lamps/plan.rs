@@ -440,6 +440,7 @@ fn plan_shadow_layers(
                 lamps: [0.0; 4],
                 cluster: [0.0; 4],
                 cluster_near: [0.0; 4],
+                road: [[0.0; 4]; 4],
             };
             gpu.queue.write_buffer(&m.frames[layer].0, 0, bytemuck::bytes_of(&uniform));
             m.draws += 1;

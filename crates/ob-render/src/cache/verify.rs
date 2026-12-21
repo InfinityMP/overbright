@@ -4,25 +4,36 @@ use std::path::Path;
 
 use super::*;
 
+/// The build id the track and per-file caches are written under (`ob_assets` loads and writes them).
+const CACHE_BUILD: BuildId = ob_assets::BUILD_ID;
+
+/// The tracks that have a cache file in `dir` under `build` (sorted; the texture-pack files beside them are not tracks).
+fn cached_tracks(dir: &Path, build: BuildId) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let n = e.file_name();
+                    let (kind, of) = split_name(n.to_str()?)?;
+                    let track = kind.strip_prefix("track-").filter(|t| !t.ends_with("-pack"))?;
+                    (of == build.0).then(|| track.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
 /// `--verify-cache`: every track cache in the cache folder (or the tracks
 /// named) against a fresh parse of the game's files. Per track a line; Err
-/// when one differs.
-pub fn verify(build: BuildId, root: &Path, names: &[String]) -> anyhow::Result<Vec<String>> {
+/// when one differs. The caches are those `ob_assets` writes, so the id they
+/// are looked up under is `ob_assets::BUILD_ID`, not the calling program's own.
+pub fn verify(root: &Path, names: &[String]) -> anyhow::Result<Vec<String>> {
+    let build = CACHE_BUILD;
     let names: Vec<String> = if names.is_empty() {
         let dir = dir().ok_or_else(|| anyhow::anyhow!("the cache is off (NFSU2_NO_CACHE)"))?;
-        let mut v: Vec<String> = std::fs::read_dir(&dir)
-            .map(|rd| {
-                rd.flatten()
-                    .filter_map(|e| {
-                        let n = e.file_name();
-                        let (kind, of) = split_name(n.to_str()?)?;
-                        (of == build.0).then(|| kind.strip_prefix("track-").map(String::from))?
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        v.sort();
-        v
+        cached_tracks(&dir, build)
     } else {
         names.to_vec()
     };
@@ -97,4 +108,28 @@ pub fn verify(build: BuildId, root: &Path, names: &[String]) -> anyhow::Result<V
     }
     anyhow::ensure!(bad == 0, "{}\n{bad} cache(s) differ from a fresh parse", out.join("\n"));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game's own build id differs from `ob_assets`' (it covers more sources): the caches `ob_assets` writes
+    /// must be found under the id they were written with.
+    #[test]
+    fn finds_the_tracks_ob_assets_wrote() {
+        let dir = std::env::temp_dir().join(format!("ob-verify-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = |kind: &str, b: BuildId| dir.join(format!("{kind}.{:016x}.nfc", b.0));
+        let other = BuildId(ob_assets::BUILD_ID.0 ^ 1);
+        for f in [
+            name("track-L4RA", ob_assets::BUILD_ID),
+            name("track-L4RA-pack", ob_assets::BUILD_ID),
+            name("track-OLD", other),
+        ] {
+            std::fs::write(f, b"x").unwrap();
+        }
+        assert_eq!(cached_tracks(&dir, CACHE_BUILD), vec!["L4RA".to_string()]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

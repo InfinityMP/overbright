@@ -76,6 +76,24 @@ mod tests {
         super::parse_handling(&r)
     }
 
+    /// 0x5AF9E0 (0x5AFAA4..0x5AFABD) multiplies neutral's up-shift by the
+    /// drive layout's row (0x7FC2B8 + 0x144 · layout): a rear-drive COROLLA
+    /// (idle 800, redline 7000, neutral 0.8) reads 6336 under Wine, not 5760;
+    /// front drive keeps it; all-wheel drive takes 1.2. The other gears stay.
+    #[test]
+    fn neutral_up_shift_scales_by_the_drive_layout() {
+        let mut h = test_handling();
+        h.engine.idle_rpm = 800.0;
+        h.engine.redline_rpm = 7000.0;
+        h.gearbox.neutral_shift = 0.8;
+        for (split, want) in [(0.0, 5760.0), (0.5, 6912.0), (1.0, 6336.0)] {
+            h.gearbox.rear_split = split;
+            let d = super::Drivetrain::new(&h);
+            assert!((d.up_rpm[super::NEUTRAL] - want).abs() < 0.01, "split {split}: {}", d.up_rpm[super::NEUTRAL]);
+            assert_eq!(d.up_rpm[2..], super::shift_points(&h).0[2..]);
+        }
+    }
+
     #[test]
     fn nitrous_adds_its_curve_times_the_power() {
         use super::Drivetrain;

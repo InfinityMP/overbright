@@ -1,0 +1,93 @@
+//! Where verified play is set up: the launcher's two environment variables (crates/ob-launcher `online.rs`). Both are
+//! set only with Online and Verified play on and a server listed; with either missing nothing of this feature exists.
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+/// A verified-play server of the player's list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub addr: SocketAddr,
+    /// The pinned certificate's SHA-256 (None: not contacted yet).
+    pub cert: Option<[u8; 32]>,
+}
+
+/// The player's key for a server, when the Online tab already made it (#768): the trials use it as it is.
+#[derive(Clone, Debug)]
+pub struct KeyHandle(pub(crate) std::sync::Arc<ob_net::player_key::PlayerKey>);
+
+impl PartialEq for KeyHandle {
+    fn eq(&self, o: &Self) -> bool {
+        self.0.public() == o.0.public()
+    }
+}
+
+impl Eq for KeyHandle {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub servers: Vec<Server>,
+    /// The folder of the player's keys.
+    pub keys: PathBuf,
+    /// The name the board shows (`OVERBRIGHT_ONLINE_NAME`).
+    pub name: String,
+    /// The key of the server the Online tab is on (None: read from `keys`, as the launcher's verified play does).
+    pub key: Option<KeyHandle>,
+    /// How long a test lets the server and the link be silent before it gives up: the waits of the client and the
+    /// connection's QUIC idle time. None (always, outside tests): the player's own, [`super::net::WAIT`] and
+    /// `ob_net::IDLE_TIMEOUT`. A test that runs the game and its server in one process sets it long, as a machine that
+    /// does not run the process for a while is not a lost server.
+    pub patience: Option<std::time::Duration>,
+}
+
+fn parse_hex32(t: &str) -> Option<[u8; 32]> {
+    if t.len() != 64 || !t.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+impl Config {
+    /// The set-up from the environment: None unless both variables are set and name a server.
+    pub(crate) fn from_env() -> Option<Config> {
+        Self::from_vars(|k| std::env::var(k).ok())
+    }
+
+    /// The server the player is on in the Online tab (#780): its address and pinned key, the profile's name and the
+    /// key the Online tab made for it. The privacy notice's file lies beside the keys' folder, as the launcher's.
+    pub fn for_link(addr: SocketAddr, cert: [u8; 32], name: &str, key: Option<std::sync::Arc<ob_net::player_key::PlayerKey>>) -> Config {
+        Config {
+            servers: vec![Server { addr, cert: Some(cert) }],
+            keys: ob_core::platform::dirs::config().join(ob_net::server_choice::KEYS_DIR),
+            name: name.to_string(),
+            key: key.map(KeyHandle),
+            patience: None,
+        }
+    }
+
+    pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Option<Config> {
+        let list = get("OVERBRIGHT_ONLINE_VERIFIED").filter(|s| !s.trim().is_empty())?;
+        let keys = PathBuf::from(get("OVERBRIGHT_ONLINE_KEYS").filter(|s| !s.trim().is_empty())?);
+        let servers: Vec<Server> = list
+            .split(';')
+            .filter_map(|e| {
+                let (addr, cert) = match e.trim().split_once('@') {
+                    Some((a, c)) => (a, parse_hex32(c)),
+                    None => (e.trim(), None),
+                };
+                Some(Server { addr: addr.parse().ok()?, cert })
+            })
+            .collect();
+        if servers.is_empty() {
+            return None;
+        }
+        let name = get("OVERBRIGHT_ONLINE_NAME")
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Player".into());
+        Some(Config { servers, keys, name, key: None, patience: None })
+    }
+}

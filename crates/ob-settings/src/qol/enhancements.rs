@@ -960,6 +960,17 @@ options! {
         dev [70 flag "outrun road gap"],
         apply [69 store OUTRUN_ROAD_GAP],
         parse bool;
+
+    /// Keep View After Drift (docs/playing/native-deviations.md, a fix of the original, opt-in): the race set-up
+    /// after a drift race gives back the camera view the player had before it. Natively a drift race's set-up puts
+    /// the view on Super Far (0x4FF0CC, career 0x532569) without keeping the old one, and the next set-up (free roam
+    /// 0x4FF1BF, any race 0x4FEFE0 / 0x4FF05F / 0x4FF146 / 0x53257E) turns Super Far into Far. Off = native (Far after
+    /// every drift race). A view chosen during the drift race stays, as native. Presets leave it alone.
+    keep_view_after_drift: bool = false,
+        key "enh.keep_view_after_drift", presets keep, write 78,
+        dev [71 flag "keep view after drift"],
+        apply none,
+        parse bool;
 }
 
 impl Enhancements {

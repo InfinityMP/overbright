@@ -1,0 +1,21 @@
+[package]
+name = "ob-admin"
+version.workspace = true
+edition.workspace = true
+description = "The admin protocol's client (Studio Live, #1079): a running ob-server's local socket, directly or through an ssh tunnel; requests, pages, live updates, fixtures and operator keys. No window and no server code."
+license.workspace = true
+publish = false
+
+[dependencies]
+ob-net-proto = { path = "../ob-net-proto" }
+# The key way (#1079): the QUIC connection to a server's own port, its pinned certificate and the TLS exporter.
+ob-net = { path = "../ob-net" }
+serde.workspace = true
+# `--json` answers and Studio's fixtures.
+serde_json.workspace = true
+# Operator keys (Ed25519): the same `ring` the online transport already uses, no second crypto stack.
+ring = "0.17"
+
+[target.'cfg(unix)'.dependencies]
+# The client's own uid for the socket folder's check.
+libc.workspace = true

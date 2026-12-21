@@ -444,7 +444,7 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
 How a player's tuned car looks, so the others draw it as built and not as a stock car. The server holds and relays
 numbers; it reads no game file. The server's part is `crates/ob-server/src/look.rs`, its tests
 `crates/ob-server/tests/look.rs`; the decoder's checks are in `validate.rs` (`CarLook`), fuzzed by
-`looks_are_capped_validated_and_fit_a_frame` in `tests/fuzz.rs`; the game's side is `src/bin/game/online_look.rs`.
+`looks_are_capped_validated_and_fit_a_frame` in `tests/fuzz.rs`; the game's side is `crates/ob-game/src/online_look.rs`.
 
 - **The look.** `CarLook { car, parts, perf }`: `car` the car number of the sender's profile the look is for; `parts` the
   fitted parts that are not the stock ones, each `LookPart { slot, hash }` (the slot of the game's part table, 0 to
@@ -753,7 +753,7 @@ two-player race; the other one sees the original's challenge popup (#779) and ac
   lobby's screens, without the track or the mode) declines it at once. An open challenge is withdrawn when its sender
   goes somewhere busy. The accepted race runs the online race flow of `online_race.rs` (load, held start released on
   a 1/60 s tick, results) and ends in free roam, with the verdict as a note. A room race's phase never gives a
-  challenge racer its go time (`Net`'s `challenge_race`). Code: `src/bin/game/online_challenge.rs`,
+  challenge racer its go time (`Net`'s `challenge_race`). Code: `crates/ob-game/src/online_challenge.rs`,
   `crates/ob-menus/src/frontend/screens/player_challenge.rs`.
 - **Online off** is native: no socket, nothing of this reachable.
 
@@ -829,7 +829,7 @@ queries) and `src/query.rs` of both crates.
 
 Players driving free roam near each other see the same traffic cars at the same places. One game of a group runs the
 traffic for all (the owner); the others draw its cars. Code: `crates/ob-server/src/traffic.rs` (groups, owners,
-passing cars on), `crates/ob-world/src/traffic/shared.rs` (a game's part), `src/bin/game/online_traffic.rs` (the
+passing cars on), `crates/ob-world/src/traffic/shared.rs` (a game's part), `crates/ob-game/src/online_traffic.rs` (the
 game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four games),
 `crates/ob-world/tests/test_city_shared_traffic.rs` (two games on the test city at 30, 60, 120 and 200 fps).
 

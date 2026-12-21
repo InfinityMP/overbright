@@ -3273,7 +3273,7 @@ the prompt element → +0x60 the slots) and frames at 30 fps.
   skip back / slow motion / skip forward / camera / back / hide buttons
   (play / pause 0xCBEDA229 is not tested): ported (see the clone's notes
   below). 0x544900 is a list widget's message function (owner **open**).
-* **Clone** (`frontend::mouse`, `src/bin/game/input/mouse/`): the window's
+* **Clone** (`frontend::mouse`, `crates/ob-game/src/input/mouse/`): the window's
   events are sampled once a frame; actions go through the keyboard's path
   (`Game::menu_key`), so keys and pads are unchanged; a scroll bar's
   steps, its pages and the wheel's steps go through it **muted**, and an
