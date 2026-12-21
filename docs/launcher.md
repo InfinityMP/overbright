@@ -29,7 +29,7 @@ where they disagree this one holds.
    "This computer has no Vulkan graphics driver" with Check again.
 
 **Pages and screens** (`screens::Screen`, `--render <name>`): the top bar carries Overbright's mark and the
-pages Game · Settings · Mods · Saves · Dev (LB / RB, Q / E, Ctrl+Tab, or a click; the rail's dot marks the page); the content
+pages Game · Settings · Mods · Saves · Online · Dev (LB / RB, Q / E, Ctrl+Tab, or a click; the rail's dot marks the page); the content
 sits on one smoked slab; the footer has the version and the button legends of the last input (`legends`).
 - `main`: the game's name, its state ("Ready · version 1.2 · English", "Checking…"), the folder, Play (focused),
   and three rows that open their pages: Graphics, Screen, Mods. When Play cannot work its fix takes Play's place
@@ -1099,7 +1099,7 @@ programs keep settings, saves, caches, logs, crash reports, screenshots and mods
 
 ## Online (experimental)
 
-Settings › Advanced › **Online (experimental)**: switch Online play on, type your name, then host a game (the page
+The top-bar page **Online** (between Saves and Dev; screen name `online`, no row in Settings): its switch **Online play** is the first stop and the page's top; off, the page shows only the switch, the Experimental card and "While it is off" (no key file is read, no socket opened); on, the sections are Status (switch, Session and Connection lines), You, Play (Mode, host or join, and the lobby and meeting servers), Servers & keys: Time Trials (verified play), Privacy: what is sent and a Services note (none installed). Esc goes back to Game. Switch Online play on, type your name, then host a game (the page
 shows the join code and the room code with **Copy**) or join one (paste the host's code). Optional rows: **Open the
 port on my router automatically**, the **Meeting server** your group runs (empty by default, `IP:PORT`) and **Relay as a
 last resort**; a **Connection** line says how the game is connected (local network, direct, punched through the routers or
