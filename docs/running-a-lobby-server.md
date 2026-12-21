@@ -76,6 +76,7 @@ config: ok
 | `world-chat-rate` | 2 | Chat lines one shared world instance relays per second, all its players together (a burst of four seconds' worth). |
 | `report-log`, `report-url`, `report-lines` | none, none, 5 | Where a player's chat Report goes, and how many of the reported player's last lines it holds (1 to 20). Off unless one of the two is set ([Chat reports](#chat-reports)). |
 | `ban-file`, `ban`, `name-filter` | none | Bans and kicks from the whole server by key, and words a player name may not contain (below). |
+| `admin-socket`, `admin-group`, `admin-watch-group`, `admin-sessions`, `admin-state`, `admin-audit`, `admin-undo-minutes`, `admin-actions-per-minute`, `admin-actions-per-hour`, `admin-remote`, `admin-keys`, `admin-from` | see [Admin access](#admin-access) | The admin side: a local socket, operator keys on the game's port, the audit log and the limits. |
 | `world-key-wait` | 10 | Seconds a world player has to prove its player key after entering; 0 asks for none, and then no ban by key holds in the world. |
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
 | `game-dir` | none | Your game copy, for the track checks. |
@@ -186,6 +187,20 @@ podman logs ob-lobby
 
 `podman stop ob-lobby` ends it cleanly (exit code 0). The config, the ban list and the identity are all in the one folder you mount.
 
+**Admin access in the container.** Put the socket in the mounted state folder, in a folder of its own, and the keys file there
+too: `admin-socket = /data/admin/admin.sock` and `admin-keys = /data/admin-keys` in `~/ob-server-data/ob-server.conf`. With
+`--userns=keep-id:uid=10001,gid=10001` the host user who owns `~/ob-server-data` is the container's user, so the socket is theirs
+and needs no group:
+
+```
+ob-server admin --socket ~/ob-server-data/admin/admin.sock status
+```
+
+Nothing is published for the socket; the container's one port is `-p 27040:27040/udp`. The key way (`admin-remote = on`)
+uses that same UDP port, so a moderator connects to `HOST:27040` and nothing else has to be opened. The mounted folder must be
+the server user's and closed to other users' writes, as for any admin socket. With `admin-group` inside a container the groups
+are the container's: use SSH to the host, or the key way, for other people. Do not mount the socket's folder into another container.
+
 **Keep `--network=pasta`.** Every limit below counts per address. A network mode that shows every player as the same
 address (rootless podman's older modes, a userland proxy, a UDP load balancer or a proxy in front of the port) makes the
 whole server look like one player: three join attempts at once then lock **everybody** out. After any change of
@@ -268,9 +283,16 @@ The server writes its log to its standard error (the journal; `podman logs`). At
 - `kick conn N: reason`;
 - `challenge N: verdict` when a player challenge's race ends (numbers only: no name, no address);
 - chat: `player N chats as FINGERPRINT`, a muted key coming back, a banned key's try, a failed key proof: the **key
-  fingerprint** (what you ban by), **never the text of a line**.
+  fingerprint** (what you ban by), **never the text of a line**;
+- the admin side ([Admin access](#admin-access)): `admin: ban FINGERPRINT by operator key FINGERPRINT (audit #N)` or by
+  a user name and id for each action (the act, the target's fingerprint and who: no reason, no address), `admin audit head N HASH`
+  lines that anchor the audit log, and a line when the admin socket refuses a local user or the key way locks an address
+  out (without the address).
 
-What it keeps: nothing on disk except what you configure (the identity file and its `.secret`, your ban list and config).
+What it keeps: nothing on disk except what you configure (the identity file and its `.secret`, your ban list and config)
+and, once you use the admin side, its two files: `moderation.json` (the bans, mutes and cases the admin made) and the
+[audit log](#the-audit-log), which hold the key, fingerprint and name of the players moderated and the moderator's reason
+([what a server holds](server-privacy.md#a-lobby-or-world-server-and-its-admin-side)).
 Rooms, players, positions and chat live in memory and end with the process; **a chat line is relayed and forgotten**; no
 player's address is stored or logged by the server. Your operating system, firewall and provider keep their own logs
 (address and time of packets), which are yours to set. Suggested defaults:
@@ -282,7 +304,7 @@ player's address is stored or logged by the server. Your operating system, firew
 
 A key fingerprint is a pseudonym, but it is still data about a person if you know who they are: say so in your notice
 (the [template](server-privacy.md) is for the verified-play server; its first part, what you keep and for how long,
-applies; for this server the answer is the list above).
+applies; for this server the answer is the list above, plus the admin side's files if you use it).
 
 ## Moderation: the ban list
 
@@ -342,6 +364,256 @@ another player's words; the lines are the server's own copy of what it relayed, 
 Players see **Report Player** in a game room, in the Server Lobby and in the shared world, and only while the server
 offers the `REPORT` bit above. The game asks once, in words that say what goes out, before it sends anything.
 
+## Admin access
+
+The server has an admin side for the operator and the people who help moderate: see who is online, kick, mute and ban by
+key, undo a mistake, read the audit log. [Studio](modding/studio.md)'s Live page and the command line `ob-server admin`
+both speak to it. It has **no web page, no HTTP interface and no password**. There are two ways in, and the second is off
+until you turn it on:
+
+| Way | Where it reaches the server | Who it is for |
+|---|---|---|
+| **The local admin socket** (on by default where the server has a runtime folder) | a file on the server; from your own PC through an SSH tunnel | you, and moderators who have an account on the machine |
+| **Operator keys** on the server's own UDP port (`admin-remote`, off) | the game's port; no new port opens | moderators who cannot have an account on the machine |
+
+What an admin can do is limited by design: look at who is online and at the bans, mutes, reports, cases and audit log,
+and take the moderation actions below. Nothing in it runs a program, reads or writes a file, or changes a setting.
+Every action is in the [audit log](#the-audit-log).
+
+### Set up without SSH: the local socket
+
+Do nothing: with the sample service (`deploy/server/ob-server-lobby.service`) the server opens
+`/run/ob-server/admin.sock`, in a folder systemd makes for it (`RuntimeDirectory=ob-server`, mode 0700). Only the
+server's own user and root can use it, and both are the **owner**. On the server, as one of them:
+
+```
+sudo -u ob-server ob-server admin status
+```
+
+(Or `sudo ob-server admin status`, as root.) The command looks for the socket in `$XDG_RUNTIME_DIR/ob-server-PORT/` first
+(`--port N` names the port, 27020 by default) and then in `/run/ob-server/admin.sock`; `--socket PATH` names it. When
+you run the server by hand, with no systemd folder, the default is `$XDG_RUNTIME_DIR/ob-server-PORT/admin.sock`; with
+neither the socket is off and the start says so. Settings (all optional):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `admin-socket` | see above | The socket's path. `off` turns the socket off. |
+| `admin-group` | none | Members of this system group are **moderators** on the socket. Make a group for this and nothing else. |
+| `admin-watch-group` | none | Members of this group may only **watch**. |
+| `admin-sessions` | 8 | Sessions open on the socket at once. |
+| `admin-state` | `moderation.json` beside `identity` | The admin's own bans, mutes and cases, written by the server (never edit it). |
+| `admin-audit` | `admin-audit.jsonl` beside the state file | The [audit log](#the-audit-log). |
+| `admin-undo-minutes` | 10 | How long an action can be undone exactly. |
+| `admin-actions-per-minute`, `admin-actions-per-hour` | 10, 120 | Actions one operator may take a minute (after a burst of 10), and all operators together in an hour. A refused action says which limit and when it frees up. |
+
+How it is kept closed: the folder must be a real folder (not a symbolic link) that belongs to the server's user and that
+group and others cannot write, or the socket is not opened (one log line; the game server still starts). The server asks
+the system who is on the other end of every connection and closes anyone who is not the server's user, root or in a
+group you named, with the log line `admin: refused local user UID`.
+
+With `admin-group`, the server gives the folder that group (mode 0750) and the socket mode 0660, and the server's user
+must be in the group. **Give the socket a folder of its own** (`admin-socket = /var/lib/ob-server/admin/admin.sock`) when
+you use a group: the server changes the mode of an existing folder, and the state folder is not a good one to open to a group.
+With `admin-watch-group` the folder becomes 0711 and the socket 0666: every local user can connect, and the check of who is on
+the other end alone decides who gets in. Keep such a server's machine to people you trust.
+
+`ob-server --config FILE --check-config` prints what it will do:
+
+```
+admin state: /var/lib/ob-server/moderation.json
+admin audit log: /var/lib/ob-server/admin-audit.jsonl (one file a month)
+admin actions: undo within 10 minute(s); 10 a minute per operator after a burst of 10; 120 an hour in all
+admin socket: /run/ob-server/admin.sock
+admin socket: who may connect: the server's own user and root (owner), group obmods (moderate); at most 8 sessions at once
+admin socket: folder 750, socket 660
+admin key way: off (the admin ALPN is not offered; set admin-keys = FILE and admin-remote = on)
+```
+
+Without `identity` (and without `admin-state`) the server keeps the admin's state in memory and has no audit log, and
+then **every moderation action is refused**: while an action cannot be written to the audit log it does not happen. Give
+the server an `identity` file, as above, before you use the admin side.
+
+### Set up with SSH (recommended for a remote operator)
+
+Give each moderator a normal account on the server, put them in `admin-group` (or `admin-watch-group`), and let them
+reach the socket through SSH. From their own PC:
+
+```
+ob-server admin --ssh moderator@server.example status
+```
+
+The command starts `ssh -N -L` itself, with the account's own keys, agent and `known_hosts`; Overbright stores no
+password and no host key for this. A failure shows ssh's own words (`Permission denied (publickey)`). The tunnel's local end is
+in a folder only the user can open and is removed when the command ends. `--remote-socket PATH` names the socket on the
+server when it is not `/run/ob-server/admin.sock`. Nothing opens on the server's network side: SSH is the only door. The
+server sees the session as the moderator's account, so the role is the one the account's groups give, and the audit log
+names the account and its user id.
+
+### Set up with operator keys (no accounts on the machine)
+
+For moderators who cannot have an account. It is **off** until both settings are given: with either missing the server
+does not offer the admin connection at all, and a port scan sees only what the game's connections look like today.
+
+```
+admin-remote = on
+admin-keys = /etc/ob-server/admin-keys
+admin-from = 192.0.2.0/24, 2001:db8::/32
+```
+
+It uses the server's existing UDP port (27020, or the container's 27040), told apart from players by its own name inside the
+connection. `admin-from` is optional: connections from other addresses are refused. The server never writes the keys file;
+you do.
+
+1. **The moderator makes a key** on their PC:
+
+   ```
+   ob-server admin key new --note "Sam, event lead"
+   ```
+
+   It writes the private key to `~/.config/overbright/operator-keys/HOSTNAME.key` (mode 0600, never overwritten; `--out FILE`
+   chooses another place, `--name NAME` the file's name, `--role watch` the role in the printed line) and prints one line:
+
+   ```
+   ed25519:3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29 moderate Sam, event lead
+   ```
+
+   The private key never leaves that PC and is never printed or sent. One key per person, one per device. The moderator sends
+   you the printed line (it is public).
+2. **You add the line** to the keys file. The file is read at the start and again within about 2 seconds of every change:
+
+   ```
+   # ed25519:PUBLIC-KEY-64-HEX   ROLE       [until=YYYY-MM-DD]  NOTE
+   ed25519:3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29 moderate until=2027-06-30 Sam, event lead
+   ed25519:9c1f0d7e5a4b8c2d6e3f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d watch stream helper
+   ```
+
+   The role is `watch` or `moderate`; **owner is never a key's role**. `until=` is the last day the key works (UTC). The note
+   (60 characters) is what the audit log shows. Empty lines and `#` lines are skipped. A line that does not read stops the
+   start, with its number; after a change while running, the last good list stays in force and `ob-server admin status` warns
+   "the admin keys file does not read (the last good list holds)". At most 100 keys, each once.
+3. **The moderator needs your server's fingerprint**, to be sure they reach your server and nobody in between. It is the first
+   16 bytes of the certificate's SHA-256, the same 32 hex digits the long code holds. The server does not print it by itself.
+   On the server, from the identity file:
+
+   ```
+   n=$(od -An -tu4 -j5 -N4 /var/lib/ob-server/server.id | tr -d ' ')
+   tail -c +$((10+n)) /var/lib/ob-server/server.id | sha256sum | cut -c1-32
+   ```
+
+   Send it to them over a channel you trust, together with the address and port.
+4. **The moderator connects**:
+
+   ```
+   ob-server admin --remote server.example:27020 --pin 386e6d2726e9d013bdd86101f6baf9f3 \
+       --key ~/.config/overbright/operator-keys/laptop.key status
+   ```
+
+   `--pin` takes the 32 digits (dashes allowed between groups of four) or the certificate's whole 64. Without `--key` the
+   only `*.key` file in the operator-keys folder is used. A different certificate than the pin is refused, and the
+   command says so.
+
+The server proves itself by its certificate, and the operator proves themselves by signing the connection with their private
+key. The signature covers this one connection and this one server, so a proof someone records cannot be used again anywhere. There
+are no passwords to guess.
+
+**Revoking a key.** Delete its line, or put `#` before it. Within about 2 seconds the server closes every session of that key
+and writes `key-removed` to the audit log. `until=` stops a key by itself on that day. A lost laptop is one line.
+`ob-server admin keys` (as owner) lists the keys in force with their last use.
+
+**Lockouts.** Before a key is proven, the server takes only a hello and a proof, each small, within 5 seconds. Three failed
+sign-ins from one address (an IPv6 address counts by its first 64 bits) lock that address out of the admin connection for 10
+minutes; 20 failures in a minute from anywhere close it for everyone for 1 minute, with one log line that holds no address. At
+most 4 remote sessions are open at once. The players' connections on the same port are not affected.
+
+### Roles
+
+| Role | Comes from | May |
+|---|---|---|
+| **watch** | `admin-watch-group`, or a key line with `watch` | Every read: players, sessions, bans, mutes, reports, cases, the audit log, live updates. |
+| **moderate** | `admin-group`, or a key line with `moderate` | Watch, and kick, mute, unmute, ban (up to **30 days**), unban, undo, case notes. |
+| **owner** | the server's own user, or root, on the local socket | Moderate, and **permanent bans** (and timed bans longer than 30 days), `undo` after the window, `keys`, `audit verify`. |
+
+A mute lasts 30 days at most, for every role. Every action needs a category (`cheating`, `abuse`, `griefing`, `spam`, `name` or
+`other`) and a reason of 3 to 200 characters. A kicked player sees fixed words for the category ("Removed by the server's
+operator: cheating"), never the moderator's own text. A ban or mute that comes from your own files (`ban-file`, `chat-ban-file`, the
+command line) cannot be lifted through the admin side: the answer names the file and the line, and you remove it there.
+Every action takes effect at once and can be undone exactly for `admin-undo-minutes`; after that a moderator lifts it with the
+opposite action (`unban`, `unmute`) and the owner may still `undo` it.
+
+### The command line
+
+`ob-server admin --help` lists everything. One of three ways in, then a command:
+
+```
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]] [--json] COMMAND
+```
+
+```
+ob-server admin status                          # health numbers and warnings
+ob-server admin players --find Racer            # who is online; 'sessions' lists rooms, games and the world
+ob-server admin player 0123-4567-89ab-cdef      # one key: its actions, reports and case
+ob-server admin kick 0123-4567-89ab-cdef --why griefing --reason "rammed the room's lobby after the start"
+ob-server admin mute conn:12 --for 1h --why spam --reason "same line ten times"
+ob-server admin ban KEY64HEX --for 7d --why cheating --reason "impossible lap on Docks, three reports"
+ob-server admin ban KEY64HEX --scope chat --permanent --why abuse --reason "slurs"      # owner only
+ob-server admin undo 24 --reason "wrong player"  # the number printed when the action was done
+ob-server admin bans | mutes | reports | cases   # the lists
+ob-server admin audit --target 0123-4567-89ab-cdef --last 20
+ob-server admin watch                           # live updates, one line each, until Ctrl+C
+ob-server admin --ssh moderator@server.example ban KEY64HEX --for 7d --why spam --reason "link spam"
+ob-server admin --remote server.example:27020 --pin 386e6d2726e9d013bdd86101f6baf9f3 --json players
+```
+
+A target is a full key (64 hex digits), a fingerprint (`0123-4567-89ab-cdef`) or `conn:N` for a player without a key. A
+fingerprint has to name exactly one key the server knows (online, banned, muted or in a case): for a player who is
+offline, give the full key from the audit log or a report. `--scope` is `server` (the default; removes a proven key from
+rooms, games and the world), `chat` or `rankings` (the verified-play store's ban list). Durations are `90s`, `10m`, `1h`,
+`7d`, `2w`; the shortest is 60 seconds. Exit codes: 0 done, 2 refused (the words on standard error), 1 could not connect.
+`--json` prints each answer as one line of JSON, for scripts. An action that is over its rate limit is refused with the time it
+frees up; it is never queued.
+
+### The audit log
+
+Every action, and every admin session, is one line in the audit log, written to disk **before** the action takes effect. If the
+line cannot be written (disk full, a file that is locked), the action is refused and nothing changes.
+
+- **Where.** `admin-audit` names the log; the lines go to one file a month beside it, `admin-audit-2026-12.jsonl`,
+  `admin-audit-2027-01.jsonl` and so on (UTC). The files are made readable by the server's user only (mode 0600) and are only
+  ever appended to. The folder is made with mode 0700 when it is missing.
+- **A line** is one JSON object: a sequence number, the time, who acted (`local` with the user id and name, `key` with the
+  key and its note, or `server`), what (`kick`, `mute`, `unmute`, `ban`, `unban`, `undo`, `expire`, `case-note`,
+  `case-close`, `key-removed`, `key-added`, `auth-failed`, `session-open`, `session-close`, `state-repair`), the target's key, fingerprint and name at that moment, the
+  scope, the duration, the category and the reason, the case, how many connections it removed and until when it can be undone.
+  Reading is not logged line by line: a session's close line says how many reads it made. A failed sign-in is one
+  `auth-failed` line with the key that tried; **never an address**.
+- **Retention.** The server keeps every monthly file. It does not remove old ones yet; delete the files older than the time
+  you tell your players (see [what the server holds](server-privacy.md)), oldest first, after you have copied what you want
+  to keep. The chain (below) goes on across files, so a removed old file does not break the newer ones, and the check says
+  where the log now starts. The newest file is the one the server is writing: leave it.
+- **Tamper-evident.** Each line holds the SHA-256 of the line before it, so changing, removing or moving a line breaks the
+  chain from there on. The server also writes `admin audit head SEQ HASH` to its normal log (the journal, which a moderator
+  cannot write) at every start, every 100th line and once a day. To check:
+
+  ```
+  ob-server admin audit verify                                  # as owner, on a running server
+  journalctl -u ob-server | ob-server admin audit verify --from-journal --audit /var/lib/ob-server/admin-audit.jsonl
+  ```
+
+  The first walks the chain and says `chain checked to #N`, or `the chain breaks at #N`. The second needs no running
+  server: it reads the journal on standard input, walks the files and compares the chain with the heads the journal holds.
+  It exits 1 when the chain is broken. This is **tamper-evident, not tamper-proof**: someone who can write both the files and
+  the journal (root) can rewrite both, and changing only the newest line is seen only against a later head in the journal.
+  Remote moderators have no file access at all.
+- **`chattr +a`.** On a Linux file system that supports it, `sudo chattr +a /var/lib/ob-server/admin-audit-2026-12.jsonl`
+  makes the file append-only even for its own user. The server only appends, so it keeps working. The server makes a new file
+  every month: set the flag on each new file (a monthly cron job, or after the first action of a month), and remove it
+  (`chattr -a`) before you delete an old file. If a crash leaves a half-written last line, the server cuts it off
+  when it starts, and an append-only file does not allow that: the log then says so, and the server runs but refuses every
+  action until you run `chattr -a` on that file and restart it.
+- **State.** `admin-state` holds the bans and mutes the admin made, the open cases and the bookkeeping for undo. If it
+  cannot be read at the start, the server does not start and names the file. If it is lost, stop the server and run
+  `ob-server admin state repair --state /var/lib/ob-server/moderation.json`: it rebuilds the file from the audit log.
+
 ## Updates, backups and firewall
 
 **Updating.** The online protocol has a version, and a game and a server speak the same version or the join is refused
@@ -359,10 +631,11 @@ players on 0.14, or the other way round, are refused with words that say which s
 
 To go back, put the old program back; the files above are not changed by the program.
 
-**Backups.** Copy `/etc/ob-server/` (the config and the ban list) and the identity file with its `.secret` (private: they
+**Backups.** Copy `/etc/ob-server/` (the config, the ban list and the admin keys file) and the identity file with its `.secret` (private: they
 hold the server's key and code secret). They change rarely: copy them after every change. **Restore** by putting them
 back (the identity files readable by the service user only) and starting the server: players' saved codes work again.
-Nothing else needs a backup, since the server stores nothing else.
+With the admin side in use, also copy `moderation.json` and the `admin-audit-*.jsonl` files (private: they hold keys, names
+and reasons), and keep a copy of the journal's `admin audit head` lines, which let you check the audit log later. Nothing else needs a backup.
 
 **Firewall and port.** One UDP port (`port`, 27020 unless you change it) in; nothing else. QUIC is UDP: a firewall or a
 provider rule that opens TCP only does nothing. The server-info question comes in on the same port. The server also
@@ -378,4 +651,6 @@ player's address (see the container section).
 - [ ] Two joiners from two machines at once are not locked out (the address limits see real addresses).
 - [ ] `identity` is on a disk that is backed up; so are the config and the ban list.
 - [ ] The journal is kept no longer than you tell your players.
+- [ ] If you use the [admin side](#admin-access): `--check-config` shows its lines, `ob-server admin status` works as the
+      server's user, the keys file lists only people you know, and old audit files go on the schedule your notice says.
 - [ ] You know how to update: the protocol version your players have and the one your server speaks match.
