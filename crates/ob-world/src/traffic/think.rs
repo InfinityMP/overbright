@@ -785,7 +785,7 @@ pub fn traffic_others(
 ) -> Vec<ob_sim::ai::traffic::Other> {
     use ob_sim::ai::traffic::Other;
     let me = player.position;
-    let mut others: Vec<Other> = vec![Other {
+    let human = Other {
         position: me.truncate(),
         z: me.z,
         velocity: player.velocity.truncate(),
@@ -796,8 +796,13 @@ pub fn traffic_others(
         id: usize::MAX,
         accel: player.world_acceleration.truncate(),
         coord: race.map(|r| r.1),
-    }];
-    others.extend(racers.iter().enumerate().map(|(k, r)| Other { traffic: None, id: usize::MAX - 1 - k, coord: race.and_then(|x| x.2.get(k).copied()), ..*r }));
+    };
+    let racers: Vec<Other> = racers
+        .iter()
+        .enumerate()
+        .map(|(k, r)| Other { traffic: None, id: usize::MAX - 1 - k, coord: race.and_then(|x| x.2.get(k).copied()), ..*r })
+        .collect();
+    let mut others = entry_list_head(human, racers, race.is_some());
     // Only active cars (+0x550, 0x6148F0; see `TrafficCar::active`); a
     // car's own entry is taken from its own state when it is not listed.
     // A shared car another game runs (#864; never offline) is met as a placed one.
@@ -814,6 +819,30 @@ pub fn traffic_others(
         coord: race.map(|r| c.race_coord(r.0)),
     }));
     others
+}
+
+/// The head of 0x6148F0's node list (0x8A2CA4), before the traffic pool:
+/// in a race the first rival, then the player, then the other rivals
+/// (**observed** under Wine in a Quick Race circuit, 4014 at Maximum:
+/// node ids 1 R1, 2 the player, 3 R2, 4 R3, then the twelve traffic cars
+/// in pool order; the nodes are appended as their cars are made, 0x63B653).
+/// Outside races the player comes first (**inferred**). The order only
+/// counts where more than 15 objects besides the car itself are within its
+/// reach (0x6148F0's cap).
+// prov: inferred ai.traffic.entry_order
+fn entry_list_head(
+    human: ob_sim::ai::traffic::Other,
+    racers: Vec<ob_sim::ai::traffic::Other>,
+    racing: bool,
+) -> Vec<ob_sim::ai::traffic::Other> {
+    let mut out = Vec::with_capacity(racers.len() + 1);
+    let mut rest = racers.into_iter();
+    if racing && let Some(first) = rest.next() {
+        out.push(first);
+    }
+    out.push(human);
+    out.extend(rest);
+    out
 }
 
 /// The traffic's mover by the world under each car (**verified**
@@ -1029,7 +1058,31 @@ pub fn traffic_settle(world: &Region, cars: &mut [TrafficCar], placed: &[usize],
 
 #[cfg(test)]
 mod tests {
-    use super::placed_active;
+    use super::{entry_list_head, placed_active};
+
+    /// 0x6148F0's node list in a race (observed under Wine, Quick Race
+    /// circuit 4014): the first rival, the player, the other rivals; in
+    /// free roam the player first.
+    #[test]
+    fn road_entry_list_puts_the_first_rival_before_the_player_in_a_race() {
+        use glam::Vec2;
+        let o = |id: usize| ob_sim::ai::traffic::Other {
+            position: Vec2::ZERO,
+            z: 0.0,
+            velocity: Vec2::ZERO,
+            forward: Vec2::X,
+            half: Vec2::ONE,
+            traffic: None,
+            human: id == 0,
+            id,
+            accel: Vec2::ZERO,
+            coord: None,
+        };
+        let ids = |v: Vec<ob_sim::ai::traffic::Other>| v.iter().map(|o| o.id).collect::<Vec<_>>();
+        assert_eq!(ids(entry_list_head(o(0), vec![o(1), o(2), o(3)], true)), [1, 0, 2, 3]);
+        assert_eq!(ids(entry_list_head(o(0), vec![o(1), o(2)], false)), [0, 1, 2]);
+        assert_eq!(ids(entry_list_head(o(0), Vec::new(), true)), [0]);
+    }
 
     /// Car +0x550 at a placement (0x5FBEE0 → 0x42A050 → 0x402110,
     /// then 0x5F6CE0 → 0x408C40 → 0x4022D0(1); body test 0x593990): a car
