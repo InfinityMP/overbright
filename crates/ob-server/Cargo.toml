@@ -49,6 +49,8 @@ env_logger.workspace = true
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "signal"] }
 getrandom = "0.3"
 sha2.workspace = true
+# The admin audit log's lines (#1079).
+serde_json.workspace = true
 # The verified-play server's store of players, runs and results (`--verified`): SQLite, built in (MIT; SQLite is in
 # the public domain). Off for the game, which hosts rooms only (`store`, on by default for the `ob-server` program).
 rusqlite = { version = "0.37", default-features = false, features = ["bundled"], optional = true }

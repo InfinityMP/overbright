@@ -3044,6 +3044,7 @@ dependencies = [
  "ob-verify-worker",
  "ob-world",
  "rusqlite",
+ "serde_json",
  "sha2",
  "tokio",
 ]
