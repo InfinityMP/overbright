@@ -65,6 +65,9 @@ pub const VALUE_KEYS: &[&str] = &[
     "admin-group",
     "admin-watch-group",
     "admin-sessions",
+    // The admin protocol's key way (#1079): remote operators with keys on this server's port (admin-remote = on).
+    "admin-keys",
+    "admin-from",
     // Challenges and rankings on the same address (#991): verified play's store and its trial settings.
     "store",
     "max-run",
@@ -76,7 +79,8 @@ pub const VALUE_KEYS: &[&str] = &[
 ];
 
 /// The switches (an option with no value).
-pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "no-challenges", "game-rooms", "world", "hub", "weak-sandbox"];
+pub const SWITCH_KEYS: &[&str] =
+    &["no-long-codes", "no-query", "no-chat", "no-challenges", "game-rooms", "world", "hub", "weak-sandbox", "admin-remote"];
 
 /// True for a fingerprint as the logs and the operator kit write it: four groups of four hex digits (one rule for
 /// every list of keys, [`crate::trust::fingerprint_ok`]).
@@ -171,6 +175,21 @@ pub fn verified_line(store: Option<&Path>, game_data: bool) -> String {
             "challenges and rankings: on, store {}; time trials and the daily run: off (they need game-dir)",
             f.display()
         ),
+    }
+}
+
+/// The `--check-config` line of the admin protocol's key way (#1079): off, or on with its keys file and addresses.
+pub fn admin_remote_line(remote: Option<&crate::admin::remote::RemoteConfig>) -> String {
+    match remote {
+        None => "admin key way: off (the admin ALPN is not offered; set admin-keys = FILE and admin-remote = on)".to_string(),
+        Some(r) => {
+            let from = if r.from.is_empty() {
+                "from any address".to_string()
+            } else {
+                format!("from {}", r.from.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(", "))
+            };
+            format!("admin key way: on, {} key(s) in {}, {from}", r.keys.keys.len(), r.keys.path.display())
+        }
     }
 }
 

@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 ob-net-proto = { path = "../ob-net-proto" }
+# The key way (#1079): the QUIC connection to a server's own port, its pinned certificate and the TLS exporter.
+ob-net = { path = "../ob-net" }
 serde.workspace = true
 # `--json` answers and Studio's fixtures.
 serde_json.workspace = true

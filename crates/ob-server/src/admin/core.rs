@@ -163,6 +163,38 @@ impl Hub {
         }
     }
 
+    /// A line of the key way (#1079 L6) that names an operator key: `auth-failed` (by the key a failed proof claimed),
+    /// `key-added` and `key-removed` (by the server, on a reload of the keys file). `note`: the keys file's note.
+    pub fn admin_key_line(&mut self, actor: Actor, act: Act, key: &[u8; 32], note: Option<String>, now: u64) {
+        let unix = self.unix_ms(now);
+        let Some(audit) = self.admin.audit.as_mut() else { return };
+        let row = AuditRow {
+            seq: 0,
+            time_ms: unix,
+            actor,
+            act,
+            target: Some(AuditTarget { who: Target::Key(*key), fp: Some(fp(key)), name: None }),
+            scope: None,
+            for_secs: None,
+            reason: None,
+            note: note.filter(|n| !n.is_empty()),
+            case: None,
+            undo_of: None,
+            undo_until_ms: None,
+            affected: 0,
+            undone_by: None,
+        };
+        match audit.append(row) {
+            Ok(_) => self.admin.audit_failing = false,
+            Err(e) => {
+                if !self.admin.audit_failing {
+                    log::warn!("admin: the audit log cannot be written ({e}); actions are refused until it can");
+                }
+                self.admin.audit_failing = true;
+            }
+        }
+    }
+
     /// Answers one request of an open admin session: its answer, or `Refused` with its id.
     pub fn admin_request(&mut self, who: &AdminCaller, req: AdminUp, now: u64) -> AdminDown {
         let id = id_of(&req);

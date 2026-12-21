@@ -105,6 +105,9 @@ pub struct Server {
     /// The admin protocol's local socket (#1079, [`crate::admin::socket`]). A socket that cannot be opened (an unsafe
     /// folder, another server on it) is one log line; the game server still starts. `None` (the default): no socket.
     pub admin_socket: Option<crate::admin::socket::SocketConfig>,
+    /// The admin protocol's key way (#1079 L6, [`crate::admin::remote`]): remote operators with keys on this server's
+    /// own port, told apart by their ALPN. `None` (the default): the admin ALPN is never offered.
+    pub admin_remote: Option<crate::admin::remote::RemoteConfig>,
 }
 
 /// An open admin socket (none on Windows yet).
@@ -168,6 +171,7 @@ impl Server {
             verified: None,
             admin: None,
             admin_socket: None,
+            admin_remote: None,
         }
     }
 
@@ -208,6 +212,11 @@ impl Server {
             .with_features(cfg.offered_features());
         let query_hook = cfg.server_query.then(|| crate::query::hook(query_state, self.query_limits));
         let door = self.verified;
+        // The key way's door: built with this identity, so the admin ALPN's handshakes show the players' certificate.
+        let admin_door = match self.admin_remote {
+            Some(rc) => Some(crate::admin::remote::AdminDoor::new(rc, &identity, door.is_some())?),
+            None => None,
+        };
         let admin_sock = open_admin_socket(self.admin_socket.as_ref());
         let admin_path = admin_sock.as_ref().map(admin_socket_path);
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
@@ -247,7 +256,7 @@ impl Server {
                         let rv_task = (!rv_list.is_empty())
                             .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone(), takeover)));
                         let hello = relay_via.is_some().then(|| tokio::spawn(keep_relay_hello(relay_slot2.clone(), rv_status2.clone())));
-                        serve(ep, cfg, per_ip, st, auth2, door, rv_status2.clone(), seed, admin_sock, crash2, stop_rx).await;
+                        serve(ep, cfg, per_ip, st, auth2, (door, admin_door), rv_status2.clone(), seed, admin_sock, crash2, stop_rx).await;
                         if let Some(t) = hello {
                             t.abort();
                         }
@@ -605,7 +614,7 @@ async fn serve(
     per_ip: usize,
     stats: Arc<LiveStats>,
     auth: Arc<Auth>,
-    door: Option<crate::verified::VerifiedDoor>,
+    (door, admin_door): (Option<crate::verified::VerifiedDoor>, Option<crate::admin::remote::AdminDoor>),
     rv_status: Arc<Mutex<RvStatus>>,
     seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64, Option<crate::admin::Admin>),
     admin_sock: Option<AdminSock>,
@@ -664,6 +673,8 @@ async fn serve(
     };
     #[cfg(not(unix))]
     let _ = admin_sock;
+    let mut keys_due = Instant::now();
+    let mut key_lines: Vec<(ob_net_proto::admin::Act, crate::admin::keys::OperatorKey)> = Vec::new();
 
     loop {
         tokio::select! {
@@ -692,8 +703,9 @@ async fn serve(
                 open.fetch_add(1, Ordering::Relaxed);
                 let (cid, tx, open2, ips, auth2) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone(), auth.clone());
                 let door2 = door.clone();
+                let admin2 = admin_door.as_ref().and_then(|d| d.config_for(ip).map(|c| (d.clone(), c, admin_tx.clone())));
                 tokio::spawn(async move {
-                    connection(incoming, cid, tx, budget, auth2, door2).await;
+                    connection(incoming, cid, tx, budget, auth2, door2, admin2).await;
                     open2.fetch_sub(1, Ordering::Relaxed);
                     let mut m = ips.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(n) = m.get_mut(&ip) {
@@ -730,7 +742,7 @@ async fn serve(
                 let t = now(&origin);
                 let ban_failing = bans.failing;
                 let mut facts = || side.facts(&stats, &ev_tx, &rv_status, reports.as_ref(), origin, ban_failing);
-                admin_event(&mut hub, &mut live, a, t, &mut facts);
+                admin_event(&mut hub, &mut live, a, t, &mut facts, admin_door.as_ref());
                 live.push(hub.take_admin_events());
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
             }
@@ -749,6 +761,23 @@ async fn serve(
                     }
                 }
                 hub.admin_clock(now(&origin), unix_ms());
+                // The operator keys file (the key way): read again every half second; a revoked key's sessions are
+                // told to end at once. Their audit lines wait for the next tick, so the sessions' tasks run first
+                // and a slow disk under the audit log never holds a revocation up.
+                if let Some(d) = &admin_door {
+                    use ob_net_proto::admin::{Act, Actor};
+                    let t = now(&origin);
+                    for (act, k) in key_lines.drain(..) {
+                        hub.admin_key_line(Actor::Server, act, &k.key, Some(k.note), t);
+                    }
+                    if Instant::now() >= keys_due {
+                        keys_due = Instant::now() + Duration::from_millis(500);
+                        if let Some((added, removed)) = d.poll() {
+                            key_lines.extend(added.into_iter().map(|k| (Act::KeyAdded, k)));
+                            key_lines.extend(removed.into_iter().map(|k| (Act::KeyRemoved, k)));
+                        }
+                    }
+                }
                 let began = Instant::now();
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
@@ -765,6 +794,9 @@ async fn serve(
                         let f = side.facts(&stats, &ev_tx, &rv_status, reports.as_ref(), origin, bans.failing);
                         let mut h = hub.admin_health(t);
                         fill_health(&mut h, &f);
+                        if let Some(d) = &admin_door {
+                            d.fill_health(&mut h);
+                        }
                         h
                     });
                     for sid in live.flush(health.as_ref()) {
@@ -842,9 +874,22 @@ impl BanFile {
 }
 
 /// One admin session's message on the hub's loop (#1079 L4): answered in the hub's own step, never waited on.
-fn admin_event(hub: &mut Hub, live: &mut crate::admin::live::Live, a: AdminEv, t: u64, facts: &mut dyn FnMut() -> HealthFacts) {
-    use ob_net_proto::admin::{Act, AdminDown, AdminRefusal};
+fn admin_event(
+    hub: &mut Hub,
+    live: &mut crate::admin::live::Live,
+    a: AdminEv,
+    t: u64,
+    facts: &mut dyn FnMut() -> HealthFacts,
+    keys: Option<&crate::admin::remote::AdminDoor>,
+) {
+    use ob_net_proto::admin::{Act, Actor, AdminDown, AdminRefusal, Role};
     match a {
+        AdminEv::Info { reply } => {
+            let _ = reply.send(hub.admin_welcome(Role::Watch));
+        }
+        AdminEv::AuthFailed { key, note } => {
+            hub.admin_key_line(Actor::Key { key, note }, Act::AuthFailed, &key, None, t);
+        }
         AdminEv::Open { sid, caller, events, reply } => {
             hub.admin_session_line(&caller, Act::SessionOpen, None, t);
             let _ = reply.send(hub.admin_welcome(caller.role));
@@ -858,7 +903,14 @@ fn admin_event(hub: &mut Hub, live: &mut crate::admin::live::Live, a: AdminEv, t
             let mut answer = hub.admin_request(&caller, req, t);
             match &mut answer {
                 AdminDown::Subscribed { topics, .. } => live.subscribe(sid, *topics),
-                AdminDown::Status { health, .. } => fill_health(health, &facts()),
+                AdminDown::Status { health, .. } => {
+                    fill_health(health, &facts());
+                    if let Some(d) = keys {
+                        d.fill_health(health);
+                    }
+                }
+                // The keys are the key way's (the hub answers none): the owner reads those in force.
+                AdminDown::Keys { rows, .. } => *rows = keys.map(|d| d.key_rows()).unwrap_or_default(),
                 _ => {}
             }
             let _ = reply.send(answer);
@@ -1105,10 +1157,17 @@ async fn connection(
     budget: JoinBudget,
     auth: Arc<Auth>,
     door: Option<crate::verified::VerifiedDoor>,
+    admin: Option<(crate::admin::remote::AdminDoor, Arc<quinn::ServerConfig>, mpsc::Sender<AdminEv>)>,
 ) {
     let start = Instant::now();
     let ip = incoming.remote_address().ip();
-    let Ok(connecting) = incoming.accept() else { return };
+    // The key way (#1079 L6): only an address that may reach it now is offered the admin ALPN; every other handshake
+    // gets the endpoint's own settings, exactly as without it.
+    let (connecting, admin) = match admin {
+        Some((d, cfg, tx)) => (incoming.accept_with(cfg), Some((d, tx))),
+        None => (incoming.accept(), None),
+    };
+    let Ok(connecting) = connecting else { return };
     let Ok(Ok(conn)) = tokio::time::timeout(budget.handshake(), connecting).await else { return };
     let rtt = conn.rtt();
     // Which kind of code the joiner has: a short code's joiner proves the secret first; a long code's has pinned the
@@ -1118,6 +1177,15 @@ async fn connection(
     // It never reaches the room: verified play's own limits admit it (or it is closed), and only then is the
     // handshake given back to this address's budget here, so its handshakes stay held to the two services' limits,
     // as on two servers. Its slot here is given back when this returns.
+    // A remote operator (the admin ALPN, offered above only when on): its own sign-in and session; never the room's.
+    // Its handshake stays counted against this address, and its slot here is held while the session lasts.
+    if alpn.as_deref() == Some(ob_net_proto::admin::ADMIN_ALPN) {
+        match admin {
+            Some((d, tx)) => d.serve(conn, ip, tx).await,
+            None => conn.close(1u32.into(), b"not offered"),
+        }
+        return;
+    }
     if alpn.as_deref() == Some(ob_net_proto::verified::VERIFIED_ALPN) {
         match door {
             Some(d) if d.admit(ip) => {

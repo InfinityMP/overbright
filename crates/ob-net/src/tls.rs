@@ -47,9 +47,10 @@ pub(crate) enum Service {
     Meeting,
     /// A verified-play server ([`crate::verified`]).
     Verified,
-    /// A game's server that also answers verified play on the same socket (#991): both ALPN sets; the server tells
-    /// the connections apart by the ALPN the handshake chose.
-    GameAndVerified,
+    /// A game's server that also answers verified play on the same socket (#991), the admin protocol's key way
+    /// (#1079, only when its operator turned it on), or both: the game's ALPN set and theirs; the server tells the
+    /// connections apart by the ALPN the handshake chose.
+    GameWith { verified: bool, admin: bool },
 }
 
 pub(crate) fn server_crypto(id: &ServerIdentity, service: Service) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
@@ -65,19 +66,25 @@ pub(crate) fn server_crypto(id: &ServerIdentity, service: Service) -> Result<qui
         Service::Meeting => vec![crate::rendezvous::RV_ALPN.to_vec()],
         Service::Verified => vec![ob_net_proto::verified::VERIFIED_ALPN.to_vec()],
         Service::Game => vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()],
-        Service::GameAndVerified => vec![
-            ob_net_proto::ALPN.to_vec(),
-            crate::pake::PAKE_ALPN.to_vec(),
-            ob_net_proto::verified::VERIFIED_ALPN.to_vec(),
-        ],
+        Service::GameWith { verified, admin } => {
+            let mut v = vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()];
+            if verified {
+                v.push(ob_net_proto::verified::VERIFIED_ALPN.to_vec());
+            }
+            if admin {
+                v.push(ob_net_proto::admin::ADMIN_ALPN.to_vec());
+            }
+            v
+        }
     };
     quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))
 }
 
 #[derive(Debug)]
 struct PinVerifier {
-    /// None: any certificate (the short code's host is proven afterwards).
-    pin: Option<[u8; FINGERPRINT_LEN]>,
+    /// None: any certificate (the short code's host is proven afterwards). Some: the certificate's SHA-256 must start
+    /// with these bytes (a long code's [`FINGERPRINT_LEN`], or the whole hash).
+    pin: Option<Vec<u8>>,
     provider: Arc<CryptoProvider>,
 }
 
@@ -90,7 +97,7 @@ impl ServerCertVerifier for PinVerifier {
         _ocsp: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        if self.pin.is_none_or(|p| fingerprint_of(end_entity.as_ref()) == p) {
+        if self.pin.as_ref().is_none_or(|p| !p.is_empty() && cert_hash(end_entity.as_ref()).starts_with(p)) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))
@@ -128,7 +135,7 @@ pub(crate) fn client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Result<quinn:
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| NetError::Tls(e.to_string()))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin: pin.map(|p| p.to_vec()), provider: p }))
         .with_no_client_auth();
     cfg.alpn_protocols = vec![if pin.is_some() { ob_net_proto::ALPN.to_vec() } else { crate::pake::PAKE_ALPN.to_vec() }];
     let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
@@ -162,7 +169,7 @@ pub(crate) fn game_key_client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Resu
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| NetError::Tls(e.to_string()))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin: pin.map(|p| p.to_vec()), provider: p }))
         .with_no_client_auth();
     cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec()];
     let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
@@ -184,12 +191,32 @@ pub(crate) fn verified_client_config(
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| NetError::Tls(e.to_string()))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin: pin.map(|p| p.to_vec()), provider: p }))
         .with_no_client_auth();
     cfg.alpn_protocols = vec![ob_net_proto::verified::VERIFIED_ALPN.to_vec()];
     let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
     let mut c = quinn::ClientConfig::new(Arc::new(q));
     c.transport_config(Arc::new(crate::transport_config_idle(idle)));
+    Ok(c)
+}
+
+/// The client of the admin protocol's key way (#1079): the server's certificate only when its SHA-256 starts with `pin`
+/// (16 bytes, the long code's fingerprint, or all 32), and the admin ALPN only.
+pub(crate) fn admin_client_config(pin: &[u8]) -> Result<quinn::ClientConfig, NetError> {
+    if pin.len() != FINGERPRINT_LEN && pin.len() != 32 {
+        return Err(NetError::Tls("a pin is the server's 16-byte fingerprint or its 32-byte certificate hash".into()));
+    }
+    let p = provider();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin: Some(pin.to_vec()), provider: p }))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![ob_net_proto::admin::ADMIN_ALPN.to_vec()];
+    let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
+    let mut c = quinn::ClientConfig::new(Arc::new(q));
+    c.transport_config(Arc::new(crate::transport_config()));
     Ok(c)
 }
 

@@ -6,7 +6,8 @@ numbers, sessions, players, and moderation (kick, mute, ban, undo, cases, the au
 `crates/ob-net-proto/tests/admin_spec.rs` reads the vector table at the end of this page, encodes every message a second
 time from the rules below and fails when a message changes without a version bump; `tests/fuzz.rs` throws random,
 mutated, cut and oversized bytes at the decoders. The server side is `crates/ob-server/src/admin/`; the client is the
-crate `ob-admin` ([below](#the-client-and-the-command-line)); the remote key way comes in a later part of #1079.
+crate `ob-admin` ([below](#the-client-and-the-command-line)); the key way's server side is
+`crates/ob-server/src/admin/remote.rs` and `keys.rs`, its transport `crates/ob-net/src/admin_remote.rs`.
 
 The room protocol ([room-protocol.md](room-protocol.md), `overbright/1`) and verified play
 ([verified-protocol.md](verified-protocol.md), `overbright-vp/1`) are different protocols with their own versions. The
@@ -106,6 +107,37 @@ of the operator's account.
   (`LockedOut { secs }`); `SERVER_PROOF_FAILURES` a minute server-wide close the ALPN for `SERVER_LOCKOUT_SECS`.
 - Keys file lines: `ed25519:<64 hex> ROLE [until=YYYY-MM-DD] NOTE`, roles `watch` or `moderate` (owner is local only).
   Removing a line revokes the key and closes its live sessions within 2 s.
+
+How the server does it (`crates/ob-server/src/admin/remote.rs`, `keys.rs`; `ob_net::admin_remote`):
+
+- **Offered only where allowed.** The endpoint's own settings never name `overbright-admin/1`. A connection is accepted
+  with the settings that do (`ob_net::game_server_config`, `quinn::Incoming::accept_with`) only when the key way is
+  on, its address is in `admin-from` (when set; spaces or commas between ranges, `192.0.2.0/24`, `2001:db8::/32`, an
+  IPv4 address seen as `::ffff:a.b.c.d` matches its IPv4 range) and the ALPN is not closed server-wide. Any other
+  handshake has no admin ALPN to pick and fails as with a server that never had one; a player's connection gets the
+  game's settings exactly as before. The server's handshake limit per address applies first, and an admin connection
+  counts against the address's connections while it lasts.
+- **The keys file** is read at the start (a file or a line that does not read stops the start, naming the line) and
+  again every half second; when its bytes changed and it reads, the new list holds, otherwise the last good one does
+  (`HealthWarning::AdminKeysUnreadable`). `until=` is the last day the key holds, UTC. At most `MAX_KEYS` keys, each
+  once. A signed-in session ends with `Refused { id: None, why: BadProof }` and the connection closes as soon as its
+  key leaves the file, passes its `until=` or gets another role (it signs in again with the new one). A reload writes
+  `key-added` and `key-removed` lines (actor `server`, the key as the target, the file's note).
+- **Sign-in checks.** The key must be in force in the file and the signature must verify over the
+  [signed bytes](#signed-bytes) of this connection's exporter, the server's certificate hash, this welcome's challenge
+  (32 bytes from the system's random source) and the key. A failure writes `auth-failed` naming the claimed key
+  (never the address). A hello of another version gets `Version` and is not a failure; a hello or proof that is
+  late, missing, of another kind, or over `PRE_AUTH_FRAME` closes the connection and counts as a failure.
+- **Lockouts** count by address (an IPv6 address by its /64): `PROOF_FAILURES` failures within `PROOF_LOCKOUT_SECS`
+  lock it out for that long (its next hello gets `LockedOut { secs }`); a good sign-in clears its count.
+  `SERVER_PROOF_FAILURES` failures within a minute anywhere close the ALPN (as above) for `SERVER_LOCKOUT_SECS`, logged
+  once without an address. `Health::lockouts_now` counts the addresses locked out.
+- `REMOTE_SESSIONS` signed-in sessions at once; another gets `Busy`. Once signed in, a remote session is the same as a
+  socket session (requests, budget, live updates), its actor `Actor::Key { key, note }`. `Keys` (owner, local socket)
+  lists the keys in force with their last sign-in.
+- Turned on with `admin-remote = on` and `admin-keys = FILE` (`--admin-remote --admin-keys FILE [--admin-from …]`);
+  `admin-remote` without a keys file stops the start; a keys file without `admin-remote` leaves the way off and says
+  so. `--check-config` prints `admin key way: off …` or `admin key way: on, N key(s) in FILE, from …`.
 
 ## Framing and encoding
 
@@ -482,9 +514,10 @@ The server's side, `crates/ob-server/src/admin/audit.rs`. Not part of the wire: 
 The crate `crates/ob-admin` is the protocol's client; `ob-server admin …` (`crates/ob-server/src/admin/cli.rs`) and
 Studio's Live page use it. No window, no server code, no async runtime.
 
-- **One session** (`ob_admin::Client`): connects the local socket (`Way::Socket`) or an ssh tunnel (`Way::Ssh`), says
-  `Hello` as `ob-server-admin VERSION` or `studio VERSION`, refuses a welcome without a role (the key way's challenge
-  is a later part), and words a version refusal with `version_words`. Requests get ids from 1 and are answered in
+- **One session** (`ob_admin::Client`): connects the local socket (`Way::Socket`), an ssh tunnel (`Way::Ssh`) or the
+  key way (`Way::Remote`), says `Hello` as `ob-server-admin VERSION` or `studio VERSION`, on the key way answers the
+  challenge with `Prove` and takes `SignedIn` (a welcome with a role there, or a challenge on another way, is refused),
+  and words a version refusal with `version_words`. Requests get ids from 1 and are answered in
   order; live updates between answers wait in a queue (`next_event`). Lists are read page by page to the end
   (`sessions`, `players`, `bans`, `mutes`, `reports`, `cases`, `audit`). The client keeps to the server's request
   budget itself (a little under `REQUESTS_PER_SEC` after a burst of `REQUEST_BURST` - 2), so a long read waits
@@ -506,13 +539,14 @@ Studio's Live page use it. No window, no server code, no async runtime.
   polling), and opens a lost session again after 1, 2, 4 … 15 s (another version stops it). Requests go through
   `Live::request` and are answered on a channel.
 - **Windows**: the crate builds; the socket and the SSH way say they are not available there (the standard library
-  has no Unix sockets on Windows). Windows reaches a server with an operator key (a later part); an ssh forward to a
+  has no Unix sockets on Windows). Windows reaches a server with an operator key (`Way::Remote`); an ssh forward to a
   TCP loopback port is a possible later addition.
 
 ### `ob-server admin`
 
 ```
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH]] [--json] COMMAND
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]]
+                [--json] COMMAND
 ```
 
 Commands: `status`, `sessions`, `players [--in SESSION] [--find TEXT] [--keyed]`, `player T`, `kick T`, `mute T --for
@@ -523,6 +557,10 @@ watch|moderate] [--note TEXT]`, `state repair --state FILE [--audit FILE]`, `rec
 CATEGORY` (needed for kick, mute and ban; `other` by default for unmute, unban and undo) and `--reason TEXT` (always).
 `ob-server admin --help` lists them.
 
+- **The key way** (`--remote HOST:PORT --pin CODE [--key FILE]`): the server's game port (27020 when none is given);
+  `--pin` is its certificate fingerprint as the server shows it (the long code's 32 hex digits, groups joined by `-`
+  allowed, or the certificate's whole 64); `--key` the operator key file, by default the only `*.key` in the default
+  key folder. The key file is read before anything goes on the network.
 - **Targets** (`ob_admin::target`): the full key (64 hex digits, `ed25519:` allowed), a fingerprint, or `conn:N`. A
   fingerprint is looked up in what the server lists (players, bans, mutes, cases) and must name exactly one key; two
   are refused with both keys named. `conn:N` is looked up among the players to carry its start time.
@@ -601,6 +639,11 @@ that the admin ALPN exists.
   variant numbers and oversized frames.
 - `crates/ob-net-proto/tests/vectors.rs`, `room_spec.rs`, `verified_spec.rs`: the other protocols' bytes, unchanged.
 - `crates/ob-server/tests/admin_socket.rs`: the socket end to end (roles, hello, caps, budget, live updates, folders).
+- `crates/ob-server/tests/admin_remote.rs`: the key way end to end: no admin ALPN while off or from an address outside
+  `admin-from`, another certificate refused, roles, a wrong key, a forged signature and an expired key refused, a proof
+  replayed on a second connection and one bound to another connection's exporter refused, a revoked key's and a
+  changed role's live session closed within 2 s, the lockout after 3 failures, only a small `Hello` and `Prove` before
+  the proof and the auth timeout, the session cap, a player joining on the same port while an operator is signed in.
 - `crates/ob-server/tests/admin_cli.rs`: every `ob-server admin` command through the socket as the program runs it,
   the audit lines each action writes, `watch`, `record`, `key new`, `--from-journal`, `state repair`, and the SSH way
   through a fake `ssh` (python3) that forwards a socket as `-L` does.
