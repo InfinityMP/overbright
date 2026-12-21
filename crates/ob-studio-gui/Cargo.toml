@@ -68,6 +68,11 @@ ab_glyph.workspace = true
 # The Agents page test reads the MCP server's JSON answers.
 serde_json.workspace = true
 
+# The Live page's GUI test (src/studio/live_e2e_tests.rs) applies a ban and an undo against a server running in the
+# test, through the admin client; players come in through the online client.
+ob-server = { path = "../ob-server", default-features = false }
+ob-net = { path = "../ob-net" }
+
 [features]
 # The game library's allocator choice and developer harness, as the root
 # package names them (a build of the workspace with `--features dev-harness`

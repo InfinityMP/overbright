@@ -56,6 +56,8 @@ pub mod jobs;
 pub mod lists;
 pub mod live;
 pub mod live_form;
+pub mod live_panel;
+pub mod live_tabs;
 pub mod live_servers;
 pub mod saves;
 pub mod layout;
@@ -96,6 +98,10 @@ mod cars_tests;
 mod career_tests;
 #[cfg(test)]
 mod live_tests;
+#[cfg(test)]
+mod live_tabs_tests;
+#[cfg(test)]
+mod live_e2e_tests;
 #[cfg(test)]
 mod saves_tests;
 #[cfg(test)]

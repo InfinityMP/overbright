@@ -80,6 +80,8 @@ pub fn lakeside() -> Fixture {
         player(5, "Racer2000", None, SessionId::Hub, A::Menus, 91, 0),
         player(6, "xX_Gr1ef", Some(6), SessionId::World(1), A::FreeRoam, 64, 1),
     ];
+    let mut players = players;
+    players[5].muted_until = Some(RECORDED + 1_791_000);
     let mut actions = vec![
         action(41, 429, laptop(), Act::Ban, Some(("Racer", 1)), Some(7 * 86_400), Some((Category::Cheating, "impossible lap on Docks sprint, 3 reports"))),
         action(40, 1809, laptop(), Act::Mute, Some(("xX_Gr1ef", 6)), Some(3600), Some((Category::Abuse, "slurs in world chat"))),
@@ -89,6 +91,27 @@ pub fn lakeside() -> Fixture {
         action(36, 18_000, Actor::Server, Act::Start, None, None, None),
     ];
     actions[0].undo_until_ms = Some(RECORDED + 170_000);
+    let case = |n: u32, k: u8, name: &str, state: CaseState, reports: u16, ago: u64, history: Vec<AuditRow>| {
+        let row = CaseRow {
+            case: n,
+            key: key(k),
+            fp: fp(k),
+            last_name: name.into(),
+            opened_ms: RECORDED - 86_400_000,
+            updated_ms: RECORDED - ago * 1000,
+            state,
+            reports,
+            actions: history.len() as u16,
+            last_action: history.first().cloned(),
+        };
+        let kept = if reports > 0 { vec![report(k, 1_200, name)] } else { vec![] };
+        (row, kept, history)
+    };
+    let cases = vec![
+        case(7, 1, "Racer", CaseState::Open, 3, 429, vec![actions[0].clone()]),
+        case(8, 6, "xX_Gr1ef", CaseState::Open, 0, 1_809, vec![actions[1].clone()]),
+        case(5, 2, "Lena", CaseState::Closed, 1, 4_100, vec![actions[3].clone()]),
+    ];
     Fixture {
         format: FORMAT.into(),
         version: VERSION,
@@ -168,10 +191,26 @@ pub fn lakeside() -> Fixture {
             head_seq: 41,
             checked: Some(AuditCheck { checked_to: 41, broken_at: None, when_ms: RECORDED - 60_000 }),
         },
-        reports: vec![],
-        cases: vec![],
-        case_details: vec![],
+        reports: vec![report(1, 1_200, "Racer"), report(2, 700, "Racer")],
+        cases: cases.iter().map(|(r, _, _)| r.clone()).collect(),
+        case_details: cases
+            .iter()
+            .map(|(row, reports, history)| ob_admin::client::CaseDetail { row: row.clone(), reports: reports.clone(), history: history.clone() })
+            .collect(),
         keys: vec![],
+    }
+}
+
+fn report(n: u8, ago_s: u64, who: &str) -> ReportRow {
+    ReportRow {
+        seq: u64::from(n),
+        time_ms: RECORDED - ago_s * 1000,
+        key: key(n),
+        fp: fp(n),
+        lines: vec![
+            ReportLine { secs_before: 40, text: format!("{who} you cannot even drive") },
+            ReportLine { secs_before: 12, text: "gg ez, nobody beats that lap".into() },
+        ],
     }
 }
 
@@ -196,6 +235,10 @@ fn shown(items: &[Item]) -> String {
             Item::Row { name, value, .. } => format!("{name} | {value}\n"),
             Item::Text { text, .. } | Item::Head(text) => format!("{text}\n"),
             Item::Chips(_) => String::new(),
+            Item::Pick { label, .. } => format!("[{label}]\n"),
+            Item::Cells { cells, head, .. } => {
+                format!("{}{}\n", if *head { "# " } else { "" }, cells.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" | "))
+            }
             Item::Bar { name, value, button, .. } => format!("{name} | {value} | {}\n", button.clone().unwrap_or_default()),
             Item::Tiles(t) => t.iter().map(|(l, v, _)| format!("[{l}: {v}]")).collect::<String>() + "\n",
         })
@@ -251,8 +294,8 @@ fn every_row_has_a_way_to_be_taken() {
     assert_eq!(s.chips(Id::Tab), vec!["Overview", "Players", "Cases", "Audit"]);
     assert_eq!(s.chip_labels(Id::Action(0)), vec!["Undo 2:50"]);
     assert!(s.chip_labels(Id::Action(1)).is_empty());
-    assert!(s.walk_tab(1) && s.tab == 1 && s.lines() == vec![Id::Header, Id::Tab]);
-    assert!(shown(&s.items()).contains("next part of Live"));
+    assert!(s.walk_tab(1) && s.tab == 1 && s.lines().starts_with(&[Id::Header, Id::Tab]));
+    assert!(s.lines().contains(&Id::Player(5)), "the players are rows now");
     assert!(s.walk_tab(-1) && s.tab == 0);
     // The header takes the page to the servers list, Esc comes back.
     let _ = s.activate(Id::Header, 0);
@@ -316,16 +359,28 @@ fn connecting_never_waits_for_the_server() {
 }
 
 #[test]
-fn a_key_server_cannot_connect_yet_and_says_why() {
+fn a_key_server_with_a_bad_pin_says_why_and_a_good_one_connects_without_waiting() {
     let mut s = State::new();
     s.set_file(temp("key"));
-    s.store = super::live_servers::Store::in_memory(vec![Server {
-        name: "By key".into(),
-        how: How::Key { address: "x:1".into(), pin: String::new(), file: "/k.key".into() },
-    }]);
+    s.store = super::live_servers::Store::in_memory(vec![
+        Server { name: "By key".into(), how: How::Key { address: "x:1".into(), pin: String::new(), file: "/k.key".into() } },
+        Server {
+            name: "Good".into(),
+            how: How::Key {
+                address: "127.0.0.1:9".into(),
+                pin: "00112233445566778899aabbccddeeff".into(),
+                file: "/nonexistent-ob/k.key".into(),
+            },
+        },
+    ]);
     let n = s.connect(0).unwrap();
-    assert!(n.1.contains("next part"), "{n:?}");
+    assert!(n.1.contains("fingerprint"), "{n:?}");
     assert!(!s.connected());
+    let t = std::time::Instant::now();
+    assert!(s.connect(1).is_none());
+    assert!(t.elapsed() < std::time::Duration::from_millis(500), "the window waited");
+    assert!(s.connected());
+    s.disconnect();
 }
 
 #[test]
@@ -339,7 +394,7 @@ fn the_dialog_checks_each_way() {
     let Ok(s) = d.check() else { panic!("{:?}", d.check()) };
     assert_eq!(s.how, How::Ssh { target: "op@lakeside".into(), socket: String::new() });
     d.way = WayKind::Key;
-    assert!(d.check().unwrap_err().contains("next part"));
+    assert!(d.check().unwrap_err().contains("fingerprint"), "the ssh target was taken as the address");
     // Keys: the way is the first stop, ← → pick, Enter on a field adds.
     let mut d = Dialog::new(WayKind::Ssh, vec![]);
     assert_eq!(d.part(), live_form::Part::Way);

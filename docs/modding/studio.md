@@ -12,7 +12,7 @@ overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--ma
                   [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves|live] [--input mouse|keyboard|xbox|playstation|deck]
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
-                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--media-add FILE [--media-kind sound|speech|movie] [--media-place PARTS]] [--tutorial N] [--race-tutorial N]
+                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--live-fixture FILE] [--live-servers FILE] [--live-view servers|add-local|add-ssh|add-key] [--live-tab overview|players|cases|audit] [--live-case N] [--live-panel kick|mute|unmute|ban[:N]] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--media-add FILE [--media-kind sound|speech|movie] [--media-place PARTS]] [--tutorial N] [--race-tutorial N]
                   [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
@@ -882,8 +882,11 @@ Nothing connects until you choose a server.
   password (Connect uses the socket of `ob-server` under your user, `$XDG_RUNTIME_DIR/ob-server-27020/admin.sock`, else
   the service's `/run/ob-server/admin.sock`). *Through SSH*: Studio starts `ssh -N -L` itself; your ssh agent and keys
   sign you in and Studio keeps no password. *With an operator key*: over the game's own port, for a moderator without an
-  account on the server (it can be filled in; it connects in a later part of Live, #1079). Add a server… opens the dialog (a
-  name and the way), and Make an operator key waits for the key way too.
+  account on the server (the address, the server's fingerprint, which `ob-server --check-config` prints, and the key
+  file; the server must have `admin-remote` on and the key's line in its keys file). Add a server… opens the dialog
+  (a name and the way). **Make an operator key** writes a new key file in `~/.config/overbright/operator-keys/` (never
+  over an old one), puts the line for the server's keys file on the clipboard and shows it; the Add dialog's key way
+  then offers that file.
 - **Your servers**: the list kept in `live-servers.toml` beside Studio's settings (names and ways, never a password or
   a key's bytes). Each has Connect (or Disconnect) and Remove (Enter twice); removing one does not touch the server.
 - **The header**: the server's name with a lamp (lime connected, amber connecting or trying again, red stopped), how it
@@ -892,12 +895,38 @@ Nothing connects until you choose a server.
   with another admin version is not tried again.
 - **Overview**: health tiles (players, rooms and games, the world, traffic, the hub's tick, warnings, each warning in
   words), the sessions with their players, state, mode and age, and the last five actions of the audit log with who
-  did them and why. The tabs for Players, Cases and Audit and the action panel come in the next part of Live.
+  did them and why. An action inside its undo window has an **Undo m:ss** chip that counts down; Enter takes it back.
+- **Players**: a filterable list (name, key fingerprint or "no key", where, doing, ping, flags, a chat lamp that
+  turns amber while the player is muted). At a narrow window the columns Flags, Ping and Doing leave, in that order. The
+  **Find** field sits beside the tabs (a row of its own in a narrow window) and narrows by name or fingerprint. The
+  focused row shows its chips: **Kick**, **Mute** (**Unmute** while muted), **Ban** and **Case**; a player without a
+  key has no Ban and no Case (a ban needs a key); a role that may only watch has only Case.
+- **The action panel** opens under the row (not a dialog), built like Saves' Draft row: **Why** (Cheating, Abuse,
+  Griefing, Spam, Name, Other), the **Reason**, which starts as the category's sentence (Enter types your own; the
+  category chips then leave it alone), **For** (mute 10 min, 1 h, 1 day; ban 1 day, 7 days, 30 days, and Permanent
+  for the owner role only), **Where** (Server, Chat, and Rankings when the server keeps a store) and **Apply** /
+  **Cancel**. Apply waits (and says "A reason is needed") while the reason is under 3 letters. The panel stays open until
+  the server has answered, so a refusal (the server's own words: a role's longest ban, a rate limit, a player who has
+  left) is shown with the panel still there to change. After Apply the action is in **Just done** at the top of the
+  list with its Undo chip (the player's row may be gone: a kick and a server ban remove the connection), and the status
+  bar says "Undo: Banned for 7 days, Racer (…) (9:58)". Undo needs no reason of its own: it sends a fixed one. A
+  recorded fixture takes no action.
+- **Cases**: the cases, open first (name, fingerprint, reports, actions, last change). Enter opens one: its chat
+  reports (when the server keeps them), what was done, a note field, and the chips Kick, Mute, Ban (the same panel),
+  **Add note** and **Close case**. The Case chip of a player opens that player's case. A watcher reads and has no chips.
+- **Audit**: the newest 50 lines of the log, filtered by player, moderator or action, each with its Undo chip while its
+  window is open, and the chain row: "Checked to #N, time", or a red "Broken at #N" line. Only the owner role has the
+  **Check the chain** chip; other roles see the last result the server holds. The Find text of each tab is its own.
+
+Keys and pad: ↑ ↓ rows, ← → chips, Enter (pad A) takes, pad X opens the action panel on the focused row (on the chip chosen;
+Kick when it is not an action), pad Y undoes the newest action still inside its window, LB / RB the tabs, Esc (pad B) closes the
+panel, then goes back. Controls a role may not use are not shown (a moderator has no Permanent, a watcher no action chips).
 
 The window never waits for the server: the session runs on a thread of its own and the page draws its newest answers.
 `--live-fixture FILE` draws the page from a recorded set of answers (`ob-server admin record FILE` makes one) with no
 server, `--live-servers FILE` uses that list of servers and `--live-view servers|add-local|add-ssh|add-key` shows the
-list or the dialog (pictures and tests). The keys are the other pages': ↑ ↓ rows, ← → chips, Enter takes, Esc goes back.
+list or the dialog; `--live-tab overview|players|cases|audit`, `--live-case N` and `--live-panel kick|mute|unmute|ban[:N]`
+show a tab, an open case and an open panel (pictures and tests). The keys are the other pages': ↑ ↓ rows, ← → chips, Enter takes, Esc goes back.
 
 ## Automation
 

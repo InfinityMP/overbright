@@ -352,7 +352,7 @@
       "kbps_in": 18,
       "flags": 1,
       "strikes": 0,
-      "muted_until": null
+      "muted_until": 1797777591000
     }
   ],
   "player_details": [],
@@ -838,8 +838,1055 @@
       "when_ms": 1797775740000
     }
   },
-  "reports": [],
-  "cases": [],
-  "case_details": [],
+  "reports": [
+    {
+      "seq": 1,
+      "time_ms": 1797774600000,
+      "key": [
+        31,
+        38,
+        45,
+        52,
+        59,
+        66,
+        73,
+        80,
+        87,
+        94,
+        101,
+        108,
+        115,
+        122,
+        129,
+        136,
+        143,
+        150,
+        157,
+        164,
+        171,
+        178,
+        185,
+        192,
+        199,
+        206,
+        213,
+        220,
+        227,
+        234,
+        241,
+        248
+      ],
+      "fp": "1f26-2d34-3b42-4950",
+      "lines": [
+        {
+          "secs_before": 40,
+          "text": "Racer you cannot even drive"
+        },
+        {
+          "secs_before": 12,
+          "text": "gg ez, nobody beats that lap"
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "time_ms": 1797775100000,
+      "key": [
+        62,
+        69,
+        76,
+        83,
+        90,
+        97,
+        104,
+        111,
+        118,
+        125,
+        132,
+        139,
+        146,
+        153,
+        160,
+        167,
+        174,
+        181,
+        188,
+        195,
+        202,
+        209,
+        216,
+        223,
+        230,
+        237,
+        244,
+        251,
+        2,
+        9,
+        16,
+        23
+      ],
+      "fp": "3e45-4c53-5a61-686f",
+      "lines": [
+        {
+          "secs_before": 40,
+          "text": "Racer you cannot even drive"
+        },
+        {
+          "secs_before": 12,
+          "text": "gg ez, nobody beats that lap"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "case": 7,
+      "key": [
+        31,
+        38,
+        45,
+        52,
+        59,
+        66,
+        73,
+        80,
+        87,
+        94,
+        101,
+        108,
+        115,
+        122,
+        129,
+        136,
+        143,
+        150,
+        157,
+        164,
+        171,
+        178,
+        185,
+        192,
+        199,
+        206,
+        213,
+        220,
+        227,
+        234,
+        241,
+        248
+      ],
+      "fp": "1f26-2d34-3b42-4950",
+      "last_name": "Racer",
+      "opened_ms": 1797689400000,
+      "updated_ms": 1797775371000,
+      "state": "Open",
+      "reports": 3,
+      "actions": 1,
+      "last_action": {
+        "seq": 41,
+        "time_ms": 1797775371000,
+        "actor": {
+          "Local": {
+            "uid": 1000,
+            "user": "laptop"
+          }
+        },
+        "act": "Ban",
+        "target": {
+          "who": {
+            "Key": [
+              31,
+              38,
+              45,
+              52,
+              59,
+              66,
+              73,
+              80,
+              87,
+              94,
+              101,
+              108,
+              115,
+              122,
+              129,
+              136,
+              143,
+              150,
+              157,
+              164,
+              171,
+              178,
+              185,
+              192,
+              199,
+              206,
+              213,
+              220,
+              227,
+              234,
+              241,
+              248
+            ]
+          },
+          "fp": "1f26-2d34-3b42-4950",
+          "name": "Racer"
+        },
+        "scope": "Server",
+        "for_secs": 604800,
+        "reason": {
+          "category": "Cheating",
+          "text": "impossible lap on Docks sprint, 3 reports"
+        },
+        "note": null,
+        "case": null,
+        "undo_of": null,
+        "undo_until_ms": 1797775970000,
+        "affected": 1,
+        "undone_by": null
+      }
+    },
+    {
+      "case": 8,
+      "key": [
+        186,
+        193,
+        200,
+        207,
+        214,
+        221,
+        228,
+        235,
+        242,
+        249,
+        0,
+        7,
+        14,
+        21,
+        28,
+        35,
+        42,
+        49,
+        56,
+        63,
+        70,
+        77,
+        84,
+        91,
+        98,
+        105,
+        112,
+        119,
+        126,
+        133,
+        140,
+        147
+      ],
+      "fp": "bac1-c8cf-d6dd-e4eb",
+      "last_name": "xX_Gr1ef",
+      "opened_ms": 1797689400000,
+      "updated_ms": 1797773991000,
+      "state": "Open",
+      "reports": 0,
+      "actions": 1,
+      "last_action": {
+        "seq": 40,
+        "time_ms": 1797773991000,
+        "actor": {
+          "Local": {
+            "uid": 1000,
+            "user": "laptop"
+          }
+        },
+        "act": "Mute",
+        "target": {
+          "who": {
+            "Key": [
+              186,
+              193,
+              200,
+              207,
+              214,
+              221,
+              228,
+              235,
+              242,
+              249,
+              0,
+              7,
+              14,
+              21,
+              28,
+              35,
+              42,
+              49,
+              56,
+              63,
+              70,
+              77,
+              84,
+              91,
+              98,
+              105,
+              112,
+              119,
+              126,
+              133,
+              140,
+              147
+            ]
+          },
+          "fp": "bac1-c8cf-d6dd-e4eb",
+          "name": "xX_Gr1ef"
+        },
+        "scope": null,
+        "for_secs": 3600,
+        "reason": {
+          "category": "Abuse",
+          "text": "slurs in world chat"
+        },
+        "note": null,
+        "case": null,
+        "undo_of": null,
+        "undo_until_ms": null,
+        "affected": 0,
+        "undone_by": null
+      }
+    },
+    {
+      "case": 5,
+      "key": [
+        62,
+        69,
+        76,
+        83,
+        90,
+        97,
+        104,
+        111,
+        118,
+        125,
+        132,
+        139,
+        146,
+        153,
+        160,
+        167,
+        174,
+        181,
+        188,
+        195,
+        202,
+        209,
+        216,
+        223,
+        230,
+        237,
+        244,
+        251,
+        2,
+        9,
+        16,
+        23
+      ],
+      "fp": "3e45-4c53-5a61-686f",
+      "last_name": "Lena",
+      "opened_ms": 1797689400000,
+      "updated_ms": 1797771700000,
+      "state": "Closed",
+      "reports": 1,
+      "actions": 1,
+      "last_action": {
+        "seq": 38,
+        "time_ms": 1797771700000,
+        "actor": {
+          "Local": {
+            "uid": 1000,
+            "user": "laptop"
+          }
+        },
+        "act": "Unban",
+        "target": {
+          "who": {
+            "Key": [
+              62,
+              69,
+              76,
+              83,
+              90,
+              97,
+              104,
+              111,
+              118,
+              125,
+              132,
+              139,
+              146,
+              153,
+              160,
+              167,
+              174,
+              181,
+              188,
+              195,
+              202,
+              209,
+              216,
+              223,
+              230,
+              237,
+              244,
+              251,
+              2,
+              9,
+              16,
+              23
+            ]
+          },
+          "fp": "3e45-4c53-5a61-686f",
+          "name": "Lena"
+        },
+        "scope": "Server",
+        "for_secs": null,
+        "reason": {
+          "category": "Other",
+          "text": "banned by mistake, wrong key"
+        },
+        "note": null,
+        "case": null,
+        "undo_of": null,
+        "undo_until_ms": null,
+        "affected": 0,
+        "undone_by": null
+      }
+    }
+  ],
+  "case_details": [
+    {
+      "row": {
+        "case": 7,
+        "key": [
+          31,
+          38,
+          45,
+          52,
+          59,
+          66,
+          73,
+          80,
+          87,
+          94,
+          101,
+          108,
+          115,
+          122,
+          129,
+          136,
+          143,
+          150,
+          157,
+          164,
+          171,
+          178,
+          185,
+          192,
+          199,
+          206,
+          213,
+          220,
+          227,
+          234,
+          241,
+          248
+        ],
+        "fp": "1f26-2d34-3b42-4950",
+        "last_name": "Racer",
+        "opened_ms": 1797689400000,
+        "updated_ms": 1797775371000,
+        "state": "Open",
+        "reports": 3,
+        "actions": 1,
+        "last_action": {
+          "seq": 41,
+          "time_ms": 1797775371000,
+          "actor": {
+            "Local": {
+              "uid": 1000,
+              "user": "laptop"
+            }
+          },
+          "act": "Ban",
+          "target": {
+            "who": {
+              "Key": [
+                31,
+                38,
+                45,
+                52,
+                59,
+                66,
+                73,
+                80,
+                87,
+                94,
+                101,
+                108,
+                115,
+                122,
+                129,
+                136,
+                143,
+                150,
+                157,
+                164,
+                171,
+                178,
+                185,
+                192,
+                199,
+                206,
+                213,
+                220,
+                227,
+                234,
+                241,
+                248
+              ]
+            },
+            "fp": "1f26-2d34-3b42-4950",
+            "name": "Racer"
+          },
+          "scope": "Server",
+          "for_secs": 604800,
+          "reason": {
+            "category": "Cheating",
+            "text": "impossible lap on Docks sprint, 3 reports"
+          },
+          "note": null,
+          "case": null,
+          "undo_of": null,
+          "undo_until_ms": 1797775970000,
+          "affected": 1,
+          "undone_by": null
+        }
+      },
+      "reports": [
+        {
+          "seq": 1,
+          "time_ms": 1797774600000,
+          "key": [
+            31,
+            38,
+            45,
+            52,
+            59,
+            66,
+            73,
+            80,
+            87,
+            94,
+            101,
+            108,
+            115,
+            122,
+            129,
+            136,
+            143,
+            150,
+            157,
+            164,
+            171,
+            178,
+            185,
+            192,
+            199,
+            206,
+            213,
+            220,
+            227,
+            234,
+            241,
+            248
+          ],
+          "fp": "1f26-2d34-3b42-4950",
+          "lines": [
+            {
+              "secs_before": 40,
+              "text": "Racer you cannot even drive"
+            },
+            {
+              "secs_before": 12,
+              "text": "gg ez, nobody beats that lap"
+            }
+          ]
+        }
+      ],
+      "history": [
+        {
+          "seq": 41,
+          "time_ms": 1797775371000,
+          "actor": {
+            "Local": {
+              "uid": 1000,
+              "user": "laptop"
+            }
+          },
+          "act": "Ban",
+          "target": {
+            "who": {
+              "Key": [
+                31,
+                38,
+                45,
+                52,
+                59,
+                66,
+                73,
+                80,
+                87,
+                94,
+                101,
+                108,
+                115,
+                122,
+                129,
+                136,
+                143,
+                150,
+                157,
+                164,
+                171,
+                178,
+                185,
+                192,
+                199,
+                206,
+                213,
+                220,
+                227,
+                234,
+                241,
+                248
+              ]
+            },
+            "fp": "1f26-2d34-3b42-4950",
+            "name": "Racer"
+          },
+          "scope": "Server",
+          "for_secs": 604800,
+          "reason": {
+            "category": "Cheating",
+            "text": "impossible lap on Docks sprint, 3 reports"
+          },
+          "note": null,
+          "case": null,
+          "undo_of": null,
+          "undo_until_ms": 1797775970000,
+          "affected": 1,
+          "undone_by": null
+        }
+      ]
+    },
+    {
+      "row": {
+        "case": 8,
+        "key": [
+          186,
+          193,
+          200,
+          207,
+          214,
+          221,
+          228,
+          235,
+          242,
+          249,
+          0,
+          7,
+          14,
+          21,
+          28,
+          35,
+          42,
+          49,
+          56,
+          63,
+          70,
+          77,
+          84,
+          91,
+          98,
+          105,
+          112,
+          119,
+          126,
+          133,
+          140,
+          147
+        ],
+        "fp": "bac1-c8cf-d6dd-e4eb",
+        "last_name": "xX_Gr1ef",
+        "opened_ms": 1797689400000,
+        "updated_ms": 1797773991000,
+        "state": "Open",
+        "reports": 0,
+        "actions": 1,
+        "last_action": {
+          "seq": 40,
+          "time_ms": 1797773991000,
+          "actor": {
+            "Local": {
+              "uid": 1000,
+              "user": "laptop"
+            }
+          },
+          "act": "Mute",
+          "target": {
+            "who": {
+              "Key": [
+                186,
+                193,
+                200,
+                207,
+                214,
+                221,
+                228,
+                235,
+                242,
+                249,
+                0,
+                7,
+                14,
+                21,
+                28,
+                35,
+                42,
+                49,
+                56,
+                63,
+                70,
+                77,
+                84,
+                91,
+                98,
+                105,
+                112,
+                119,
+                126,
+                133,
+                140,
+                147
+              ]
+            },
+            "fp": "bac1-c8cf-d6dd-e4eb",
+            "name": "xX_Gr1ef"
+          },
+          "scope": null,
+          "for_secs": 3600,
+          "reason": {
+            "category": "Abuse",
+            "text": "slurs in world chat"
+          },
+          "note": null,
+          "case": null,
+          "undo_of": null,
+          "undo_until_ms": null,
+          "affected": 0,
+          "undone_by": null
+        }
+      },
+      "reports": [],
+      "history": [
+        {
+          "seq": 40,
+          "time_ms": 1797773991000,
+          "actor": {
+            "Local": {
+              "uid": 1000,
+              "user": "laptop"
+            }
+          },
+          "act": "Mute",
+          "target": {
+            "who": {
+              "Key": [
+                186,
+                193,
+                200,
+                207,
+                214,
+                221,
+                228,
+                235,
+                242,
+                249,
+                0,
+                7,
+                14,
+                21,
+                28,
+                35,
+                42,
+                49,
+                56,
+                63,
+                70,
+                77,
+                84,
+                91,
+                98,
+                105,
+                112,
+                119,
+                126,
+                133,
+                140,
+                147
+              ]
+            },
+            "fp": "bac1-c8cf-d6dd-e4eb",
+            "name": "xX_Gr1ef"
+          },
+          "scope": null,
+          "for_secs": 3600,
+          "reason": {
+            "category": "Abuse",
+            "text": "slurs in world chat"
+          },
+          "note": null,
+          "case": null,
+          "undo_of": null,
+          "undo_until_ms": null,
+          "affected": 0,
+          "undone_by": null
+        }
+      ]
+    },
+    {
+      "row": {
+        "case": 5,
+        "key": [
+          62,
+          69,
+          76,
+          83,
+          90,
+          97,
+          104,
+          111,
+          118,
+          125,
+          132,
+          139,
+          146,
+          153,
+          160,
+          167,
+          174,
+          181,
+          188,
+          195,
+          202,
+          209,
+          216,
+          223,
+          230,
+          237,
+          244,
+          251,
+          2,
+          9,
+          16,
+          23
+        ],
+        "fp": "3e45-4c53-5a61-686f",
+        "last_name": "Lena",
+        "opened_ms": 1797689400000,
+        "updated_ms": 1797771700000,
+        "state": "Closed",
+        "reports": 1,
+        "actions": 1,
+        "last_action": {
+          "seq": 38,
+          "time_ms": 1797771700000,
+          "actor": {
+            "Local": {
+              "uid": 1000,
+              "user": "laptop"
+            }
+          },
+          "act": "Unban",
+          "target": {
+            "who": {
+              "Key": [
+                62,
+                69,
+                76,
+                83,
+                90,
+                97,
+                104,
+                111,
+                118,
+                125,
+                132,
+                139,
+                146,
+                153,
+                160,
+                167,
+                174,
+                181,
+                188,
+                195,
+                202,
+                209,
+                216,
+                223,
+                230,
+                237,
+                244,
+                251,
+                2,
+                9,
+                16,
+                23
+              ]
+            },
+            "fp": "3e45-4c53-5a61-686f",
+            "name": "Lena"
+          },
+          "scope": "Server",
+          "for_secs": null,
+          "reason": {
+            "category": "Other",
+            "text": "banned by mistake, wrong key"
+          },
+          "note": null,
+          "case": null,
+          "undo_of": null,
+          "undo_until_ms": null,
+          "affected": 0,
+          "undone_by": null
+        }
+      },
+      "reports": [
+        {
+          "seq": 2,
+          "time_ms": 1797774600000,
+          "key": [
+            62,
+            69,
+            76,
+            83,
+            90,
+            97,
+            104,
+            111,
+            118,
+            125,
+            132,
+            139,
+            146,
+            153,
+            160,
+            167,
+            174,
+            181,
+            188,
+            195,
+            202,
+            209,
+            216,
+            223,
+            230,
+            237,
+            244,
+            251,
+            2,
+            9,
+            16,
+            23
+          ],
+          "fp": "3e45-4c53-5a61-686f",
+          "lines": [
+            {
+              "secs_before": 40,
+              "text": "Lena you cannot even drive"
+            },
+            {
+              "secs_before": 12,
+              "text": "gg ez, nobody beats that lap"
+            }
+          ]
+        }
+      ],
+      "history": [
+        {
+          "seq": 38,
+          "time_ms": 1797771700000,
+          "actor": {
+            "Local": {
+              "uid": 1000,
+              "user": "laptop"
+            }
+          },
+          "act": "Unban",
+          "target": {
+            "who": {
+              "Key": [
+                62,
+                69,
+                76,
+                83,
+                90,
+                97,
+                104,
+                111,
+                118,
+                125,
+                132,
+                139,
+                146,
+                153,
+                160,
+                167,
+                174,
+                181,
+                188,
+                195,
+                202,
+                209,
+                216,
+                223,
+                230,
+                237,
+                244,
+                251,
+                2,
+                9,
+                16,
+                23
+              ]
+            },
+            "fp": "3e45-4c53-5a61-686f",
+            "name": "Lena"
+          },
+          "scope": "Server",
+          "for_secs": null,
+          "reason": {
+            "category": "Other",
+            "text": "banned by mistake, wrong key"
+          },
+          "note": null,
+          "case": null,
+          "undo_of": null,
+          "undo_until_ms": null,
+          "affected": 0,
+          "undone_by": null
+        }
+      ]
+    }
+  ],
   "keys": []
 }

@@ -1092,6 +1092,9 @@ impl Studio {
                     Pad::Right => page.change(1),
                     Pad::A => _ = page.activate(),
                     Pad::B if page.back() => {}
+                    // Live: X opens the action panel on the focused row, Y undoes the newest action in its window.
+                    Pad::X if page.which == super::lists::Which::Live && !page.typing() => page.live_panel(),
+                    Pad::Y if page.which == super::lists::Which::Live && !page.typing() => page.live_undo_newest(),
                     _ => handled = false,
                 }
             }
@@ -2990,7 +2993,12 @@ impl Studio {
         self.nav.find_open = false;
         self.nav.address_text = false;
         self.verdict = None;
-        self.live_form = Some(super::live_form::Dialog::new(way, self.live.live.store.servers.clone()));
+        let mut d = super::live_form::Dialog::new(way, self.live.live.store.servers.clone());
+        // The key Make an operator key made is the one the key way most likely wants.
+        if let Some(f) = &self.live.live.last_key_file {
+            d.texts[3] = f.clone();
+        }
+        self.live_form = Some(d);
     }
 
     /// A key in the Add a server dialog: Tab / arrows move, Enter takes, Esc cancels.
@@ -4957,6 +4965,9 @@ impl Studio {
                 let focused = self.nav.area == Area::View && self.nav.legend();
                 let time = self.time();
                 self.live.draw(ui, inner, focused, time);
+                if let Some(text) = self.live.copy.take() {
+                    self.ctx.copy_text(text);
+                }
                 self.live_asks();
             }
             Workspace::Cars => {
@@ -5908,6 +5919,7 @@ impl Studio {
             }),
             None => self.open_mod().map(|m| m.saved.clone()),
         };
+        let live_undo = if self.nav.workspace == Workspace::Live { self.live.live.undo_status() } else { None };
         let (mark, text) = match saved.as_ref() {
             None => (Mark::Info, words::t(words::NO_MOD_TITLE).to_string()),
             Some(Saved::Saved) => (Mark::Ok, words::t(words::SAVED).to_string()),
@@ -5940,11 +5952,18 @@ impl Studio {
                 x = p
                     .text(pos2(x + 18.0, cy), Align2::LEFT_CENTER, format!("Undo: {label}"), f.clone(), rgb(t.ink))
                     .right();
-            } else if let Some(s) = &m.last_step {
+            } else if let Some(s) = &m.last_step
+                && live_undo.is_none()
+            {
                 x = p
                     .text(pos2(x + 18.0, cy), Align2::LEFT_CENTER, format!("Undo: {s}"), f.clone(), rgb(t.ink))
                     .right();
             }
+        }
+        // Live: the last action of the server still inside its undo window.
+        if let Some(line) = &live_undo {
+            let line = draw::elide(&p, line, f.clone(), (r.width() * 0.45).max(120.0), false);
+            x = p.text(pos2(x + 18.0, cy), Align2::LEFT_CENTER, line, f.clone(), rgb(t.ink)).right();
         }
         // Right: problems, then whether the mod is in the game; the optional ones drop on narrow windows.
         let mut right = r.right() - 12.0;
