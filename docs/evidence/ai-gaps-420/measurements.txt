@@ -47,3 +47,27 @@ ours/before/ours-qr-drag-s*.tsv 12 runs, cars placed at the green per run 2
 ours/a1/ours-qr-drag-s*.tsv 12 runs, cars placed at the green per run 2
    t0:  0.03 (stand 1.00, n 24)  t0.5:  1.77 (stand 0.00, n 24)  t1:  3.30 (stand 0.00, n 24)  t1.5:  4.88 (stand 0.00, n 24)  t2:  6.36 (stand 0.00, n 24)  t3:  9.25 (stand 0.00, n 24)
 (inferred: the original's t = 0 row comes up to about 0.15 s after the green, its poll's green detection and first sample; the steps after it match)
+
+# #420: traffic coverage gaps 4-7 (2026-12-20)
+# This game: fixed 1/60. a1 = master 10bcb22ea (the previous tables), a56 = gaps 5 and 6, a7 = gaps 5-7.
+# Circuits: one build, gap 7 switched off for the "old" runs by a measurement-only switch (not kept).
+# The original: SPEED2.EXE under Wine (DXVK, fixed 1/60), qr:circuit 4 boots on 4014, 3 valid on 4001 (a 4th failed
+# the frame-rate guard); stand and qr:drag native tables from the gaps 2/9/10 round above.
+
+## Gaps 5 and 6: tables byte for byte as before (cmp of a1 against a56: stand s0, s3, qr:drag s0, s7 identical)
+TRAFH_LANE_FALLBACK lines: stand 6 x 300 s 312 (records 672 / 492 lane 3: 172 / 122), qr:drag 12 x 40 s 0;
+qr:circuit 4014 16 x 120 s 1881 (old 1724), 4001 68 (old 84); of all 3757: 3753 kept the car's lane, 4 changed
+(4014 record 432 point 23 backward: 3 -> 2, 4 -> 2, twice each).
+qr:drag (4201F) lane_changes_per_car_min 0.446 [0-1.15] (12) against the original's 0.473 [0-0.957] (4);
+lane_not_own 0.0646 [0.001-0.127] against 0.0405 [0.019-0.049].
+
+## Gap 7: road entries (old = without the cap, the second chance and the race-coordinate window)
+metric          4014 new / old / native           4001 new / old / native            stand a7 / a56 / native
+act_avoid       0.516 / 0.533 / 0.51 [0.44-0.55]  0.360 / 0.348 / 0.333 [0.30-0.39]   0.450 / 0.442 / 0.49 [0.44-0.53]
+stopped         0.090 / 0.110 / 0.139 [0.04-0.28] 0.033 / 0.031 / 0.036 [0.02-0.07]   0.022 / 0.030 / 0.025
+jam_share       0.030 / 0.057 / 0.060             0.005 / 0.001 / 0.038                0.007 / 0.023 / 0.046
+within100       0.252 / 0.235 / 0.266             0.238 / 0.241 / 0.250                0.252 / 0.263 / 0.295
+mutual_share    0.059 / 0.063 / 0.035             0.004 / 0.004 / 0                    0.107 / 0.108 / 0.208
+lane_changes    0.373 / 0.308 / 0.156             0.441 / 0.463 / 0.271                0.273 / 0.258 / 0.293
+(every range of ours overlaps the original's; ours 16 seeds per circuit, 6 in stand)
+The cap: in stand at most 10 other objects within a traffic car's reach in any sample (3 seeds checked): it never binds.
