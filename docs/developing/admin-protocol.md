@@ -66,6 +66,15 @@ The same frames go over either transport; the protocol above the frames is the s
   `admin-watch-group` are **watch**. Anyone else is closed before a byte is read.
 - There is no sign-in on the socket: `Welcome` carries the role at once. A `Prove` on the socket is `OutOfOrder`.
 - The audit log names a local operator by uid and user name (`Actor::Local`).
+- File modes (`crates/ob-server/src/admin/socket.rs`): no group set, folder 0700 and socket 0600; with `admin-group`,
+  folder 0750 and socket 0660, both of that group (the server's user must be in it); with `admin-watch-group`, folder
+  0711 and socket 0666, because one file mode cannot name two groups: every local user can then connect and the peer
+  check alone decides. The server only adds the bits it needs to an existing folder (systemd's `RuntimeDirectory`,
+  0700), never takes any away. The socket is bound inside the checked folder and then given its mode (the process's
+  umask is not changed).
+- A session sends its `Hello` within 10 s of connecting. At most `admin-sessions` (`LOCAL_SESSIONS`) are open at once;
+  one more gets `Busy` after its hello. The server removes its own socket file when it stops.
+- Windows has no admin socket yet (a named pipe comes later, #1079); a Windows server starts without one and says so.
 
 ### An SSH tunnel (the recommended remote way)
 
@@ -307,6 +316,15 @@ your ban file, line 12; remove it there."
 | 5 | `Action(AuditRow)` | moderation: every new audit line of an action |
 | 6 | `Report(ReportRow)` | reports |
 | 7 | `Missed(u32)` | any: this many updates were dropped for a slow reader; read the lists again |
+
+How the server sends them (`crates/ob-server/src/admin/live.rs`): at most `EVENTS_PER_SEC` times a second it hands
+each session what changed since the last time, coalesced: a player's newest row (or `Left`), a session's newest row (or
+`SessionEnded`), the newest health numbers; audit lines and reports one by one (more than 64 between two sends drop the
+oldest). `Joined` is sent when a player comes or its name, key, session, activity, flags, strikes or mute change, and
+`Session` when a session starts or its name, players, capacity, state, mode or track change; a player's ping and
+traffic and a session's age are read with `Players` and `Sessions`. Updates start with `Subscribe` (a new subscriber
+reads the lists once after it; `Subscribe` with 0 stops them). The server never waits for a session to read: a
+session whose queue is full loses what does not fit, and gets `Missed(n)` first as soon as there is room again.
 
 ### Rows
 

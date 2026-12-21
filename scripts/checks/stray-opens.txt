@@ -127,4 +127,4 @@ crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, la
 crates/ob-game/src/menus/servers.rs	2	the program's own data: the server list in the launcher's online.txt (read when the screen opens, read and rewritten when a server is added or removed)
 crates/ob-server/src/hub.rs	1	the test server operator's own reset-notice file named in the config (--reset-notice-file, #783), read once as the server stops
 crates/ob-server/src/main.rs	2	the operator's ban file (--ban-file) and name filter (--name-filter), read at the start (#760)
-crates/ob-server/src/server.rs	2	the operator's ban file (--ban-file): its time and size, and the file again when they change (#760)
+crates/ob-server/src/server.rs	3	the operator's ban file (--ban-file): its time and size, and the file again when they change (#760); /proc/self/statm for the admin's health (resident memory, #1079)

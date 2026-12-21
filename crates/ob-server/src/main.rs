@@ -143,7 +143,10 @@ fn usage() -> ! {
          --name-filter FILE  words a player name may not contain, one per line (case, spaces and punctuation ignored)\n  \
          --admin-state FILE  the admin's own bans, mutes and cases, written by the server (default moderation.json beside\n                     --identity; off: kept in memory). A file that does not read stops the start\n  \
          --admin-audit FILE  the admin's audit log, one file a month (default admin-audit.jsonl beside the state file)\n  \
-         --admin-undo-minutes N, --admin-actions-per-minute N, --admin-actions-per-hour N  the undo window (default 10) and\n                     the admin's action limits (10 a minute per operator after a burst of 10; 120 an hour in all)"
+         --admin-undo-minutes N, --admin-actions-per-minute N, --admin-actions-per-hour N  the undo window (default 10) and\n                     the admin's action limits (10 a minute per operator after a burst of 10; 120 an hour in all)\n  \
+         --admin-socket PATH  the local admin socket (Linux, macOS; default $RUNTIME_DIRECTORY/admin.sock, else\n                     $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock; off: none). Only the server's user and root reach it\n  \
+         --admin-group G    members of group G may moderate through the socket; --admin-watch-group G: may watch\n  \
+         --admin-sessions N  admin sessions on the socket at once (default 8)"
     );
     std::process::exit(2)
 }
@@ -176,6 +179,34 @@ fn prepare(mut args: impl Iterator<Item = String>, mut game_dir: Option<std::pat
     }
 }
 
+/// The local admin socket's settings: None when off (or no default place), or what is wrong (a group that does not
+/// exist; a group on a system without the socket).
+fn admin_socket_config(
+    path: Option<&str>,
+    group: Option<&str>,
+    watch: Option<&str>,
+    sessions: usize,
+    port: u16,
+) -> Result<Option<ob_server::admin::socket::SocketConfig>, String> {
+    use ob_server::admin::socket::{SocketConfig, resolve};
+    let Some(p) = resolve(path, port) else { return Ok(None) };
+    let mut c = SocketConfig::new(p);
+    c.sessions = sessions;
+    #[cfg(unix)]
+    {
+        use ob_server::admin::socket::lookup_group;
+        c.group = group.map(lookup_group).transpose().map_err(|e| format!("admin-group: {e}"))?;
+        c.watch_group = watch.map(lookup_group).transpose().map_err(|e| format!("admin-watch-group: {e}"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        if group.is_some() || watch.is_some() {
+            return Err("admin-group and admin-watch-group need the local admin socket, which this system does not have yet".into());
+        }
+    }
+    Ok(Some(c))
+}
+
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let mut port = 27020u16;
@@ -196,6 +227,10 @@ fn main() {
     let mut admin = ob_server::admin::AdminConfig::default();
     let mut admin_state: Option<String> = None;
     let mut admin_audit: Option<std::path::PathBuf> = None;
+    let mut admin_socket: Option<String> = None;
+    let mut admin_group: Option<String> = None;
+    let mut admin_watch_group: Option<String> = None;
+    let mut admin_sessions: usize = ob_net_proto::admin::limits::LOCAL_SESSIONS;
     let mut game_dir: Option<std::path::PathBuf> = std::env::var_os("OVERBRIGHT_SERVER_GAME_DIR").filter(|v| !v.is_empty()).map(Into::into);
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "sandbox-check") {
@@ -419,6 +454,10 @@ fn main() {
             }
             "--admin-state" => admin_state = Some(val()),
             "--admin-audit" => admin_audit = Some(val().into()),
+            "--admin-socket" => admin_socket = Some(val()),
+            "--admin-group" => admin_group = Some(val()),
+            "--admin-watch-group" => admin_watch_group = Some(val()),
+            "--admin-sessions" => admin_sessions = val().parse().ok().filter(|n| (1..=64).contains(n)).unwrap_or_else(|| usage()),
             "--admin-undo-minutes" => {
                 admin.undo_secs = val().parse::<u32>().ok().filter(|n| (1..=1440).contains(n)).unwrap_or_else(|| usage()) * 60
             }
@@ -488,11 +527,28 @@ fn main() {
     if let Some(warn) = cfg.fit_world_players(max_players_given) {
         eprintln!("ob-server: {warn}");
     }
+    admin.state = match admin_state.as_deref() {
+        Some("off") => None,
+        Some(p) => Some(p.into()),
+        None => identity.as_ref().map(|i| i.with_file_name("moderation.json")),
+    };
+    let audit_base = admin_audit.or_else(|| admin.state.as_ref().map(|s| s.with_file_name("admin-audit.jsonl")));
+    // The local admin socket (#1079): its place and the groups it trusts. A group that does not exist stops the start.
+    let socket = match admin_socket_config(admin_socket.as_deref(), admin_group.as_deref(), admin_watch_group.as_deref(), admin_sessions, port) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("ob-server: {e}");
+            std::process::exit(1);
+        }
+    };
     if check_config {
         for line in ob_server::config::report(&cfg, &limits, connections_per_address.unwrap_or(8)) {
             println!("{line}");
         }
         println!("{}", ob_server::config::verified_line(store.as_deref(), game_dir.is_some()));
+        for line in ob_server::config::admin_lines(&admin, audit_base.as_deref(), socket.as_ref()) {
+            println!("{line}");
+        }
         println!("config: ok");
         return;
     }
@@ -503,14 +559,8 @@ fn main() {
     }
     server.config = cfg;
     server.accept_long_codes = long_codes;
-    admin.state = match admin_state.as_deref() {
-        Some("off") => None,
-        Some(p) => Some(p.into()),
-        None => identity.as_ref().map(|i| i.with_file_name("moderation.json")),
-    };
     // The audit log every action writes first (default admin-audit.jsonl beside the state file); without one every
     // action is refused, and the server says so once here.
-    let audit_base = admin_audit.or_else(|| admin.state.as_ref().map(|s| s.with_file_name("admin-audit.jsonl")));
     let audit = match audit_base.as_deref().map(ob_server::admin::audit::AuditLog::open) {
         Some(Ok(log)) => Some(log),
         Some(Err(e)) => {
@@ -534,6 +584,10 @@ fn main() {
                 None => a,
             };
             server.admin = Some(a);
+            match &socket {
+                Some(s) => server.admin_socket = Some(s.clone()),
+                None => println!("admin: no admin socket (set admin-socket = PATH, or run under systemd or a desktop session)"),
+            }
         }
         Err(e) => {
             eprintln!("ob-server: {e}");

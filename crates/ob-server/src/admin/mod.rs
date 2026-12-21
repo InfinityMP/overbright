@@ -5,10 +5,16 @@
 //!   server writes itself, and the action rate limits.
 //! - `core` (an `impl Hub`): the actions, their undo, expiry and the read queries, answered from the hub's own state
 //!   in one step ([`crate::Hub::admin_request`]).
+//! - [`socket`]: the local socket's place, folder and peer checks; [`session`]: its listener and one task per session
+//!   (Unix); [`live`]: the sessions' live updates (topics, coalescing, `Missed` for a slow reader).
 
 pub mod audit;
 mod core;
+pub mod live;
 pub mod moderation;
+#[cfg(unix)]
+pub mod session;
+pub mod socket;
 #[cfg(test)]
 mod tests;
 
