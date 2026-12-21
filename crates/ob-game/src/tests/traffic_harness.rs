@@ -307,7 +307,11 @@ impl Table {
                         u8::from(r.state.streamed),
                         // The action's speed (+0x1F0; NaN: none, the line speed).
                         r.retained.as_ref().and_then(|s| s.cap).unwrap_or(f32::NAN)
-                    ) + &if std::env::var("TRAFH_PLAN").is_ok() {
+                    ) + &r.state.drivetrain.as_ref().filter(|_| r.car.car_type.handling.race.drag()).map_or(String::new(), |dt| {
+                        // In a drag: the gear, the last up-shift's grade and the shown rpm (car +0x434,
+                        // drivetrain +0x68, car +0x440).
+                        format!(",g={},q={:.2},r={:.0}", dt.gear, dt.shift_bonus, dt.choice_rpm())
+                    }) + &if std::env::var("TRAFH_PLAN").is_ok() {
                         // `TRAFH_PLAN=1`: the driver's wheel angle, its look-ahead point
                         // (+0x224) and the driven path's first points, as the original's
                         // side writes them with TRAFH_NAT_PLAN=1.
@@ -839,9 +843,34 @@ fn traffic_harness() {
                 let h = &r.car.car_type.handling;
                 writeln!(tab.w, "# rival\tR{}\t{}\trating={:.1}\tclass={}\tmass={:.1}\tstate={:?}\thalf={:?}", k + 1, r.car.car_type.name, h.performance_rating, h.performance_class, h.mass, h.upgrade_state, ob_sim::ai::traffic::Other::half_box(&r.car.hull)).unwrap();
             }
+            if let Some(d) = game.sim.drive.as_ref().filter(|_| mode == "drag") {
+                // As the original's `# dragmeta` / `# dragrivals`: the race difficulty, the player's
+                // shift-window scale (+0xE4), the rivals' clutch factors (+0xE8) and up-shift rpm.
+                let h = &d.car.car_type.handling;
+                let up = |dt: Option<&ob_assets::handling::Drivetrain>| {
+                    dt.map_or(vec![], |dt| (0..9).map(|g| format!("{:.0}", dt.shift_point_rpm(g))).collect::<Vec<_>>()).join(", ")
+                };
+                let rivals: Vec<String> =
+                    rc.racers.rivals.iter().enumerate().map(|(k, r)| format!("R{} up=[{}]", k + 1, up(r.state.drivetrain.as_ref()))).collect();
+                writeln!(tab.w, "# dragrivals\t{}", rivals.join("\t")).unwrap();
+                let clutch: Vec<String> =
+                    rc.racers.rivals.iter().enumerate().map(|(k, r)| format!("({}, {})", k + 1, r.car.car_type.handling.clutch_scale)).collect();
+                writeln!(
+                    tab.w,
+                    "# dragmeta\tdifficulty={}\tscale={:.3}\tclutch=[{}]",
+                    game.sim.race_globals.difficulty,
+                    h.shift_window_scale,
+                    clutch.join(", ")
+                )
+                .unwrap();
+            }
             let mut live = HashMap::new();
             writeln!(tab.w, "# contacts").unwrap();
             let (mut on, mut shifts, mut last_tap, mut t0) = (false, 0usize, -10.0f32, None::<u64>);
+            // `TRAFH_DRAG_SHIFTS=a,b,..`: the drag bot's up-shift clocks (default [`DRAG_SHIFTS`]).
+            let drag_shifts: Vec<f32> = std::env::var("TRAFH_DRAG_SHIFTS")
+                .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_else(|_| DRAG_SHIFTS.to_vec());
             let ram = std::env::var("TRAFH_RAM").is_ok_and(|v| v == "1");
             let shove = std::env::var("TRAFH_SHOVE").is_ok_and(|v| v == "1");
             let mut shoves = 0usize;
@@ -857,7 +886,7 @@ fn traffic_harness() {
                 }
                 let mut k = [green && driver != "auto", false, false, false];
                 if driver == "drag" && green {
-                    if shifts < DRAG_SHIFTS.len() && clock >= DRAG_SHIFTS[shifts] {
+                    if shifts < drag_shifts.len() && clock >= drag_shifts[shifts] {
                         shifts += 1;
                         tap(&mut game, KeyCode::ShiftLeft);
                     }
@@ -937,7 +966,15 @@ fn traffic_harness() {
                 tab.contacts(t, &rc.racers.cars, &mut live);
                 tab.rivals(t, &rc.racers.rivals, &rc.racers.cars);
                 if let Some(d) = game.sim.drive.as_ref() {
-                    tab.player(t, d, driver.clone());
+                    // In a drag: the gear, the shown rpm and the last up-shift's grade (the
+                    // original's car +0x434, +0x440 and drivetrain +0x68).
+                    let note = match d.state.drivetrain.as_ref() {
+                        Some(dt) if driver == "drag" => {
+                            format!("drag:g={}:r={:.0}:q={:.2}:c={:.4}", dt.gear, dt.choice_rpm(), dt.shift_bonus, clock)
+                        }
+                        _ => driver.clone(),
+                    };
+                    tab.player(t, d, note);
                 }
             }
             tab.w.flush().unwrap();
