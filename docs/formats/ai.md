@@ -2988,11 +2988,15 @@ Explore mode's and races' traffic. Verified except where noted.
   T the float from 0x43C370. It is 0 when [node+0x1C] or [[node+0x1C]+0x3C]
   is null (zero path 0x614ED2 via 0x614EAF and 0x614EB6), and 0 for a type-4
   shape (0x5AACE0 writes the same vector to both out vectors, so D1 = D2 = 0,
-  0x614F14–0x614F57). For other types it is undefined: 0x5AACE0 writes
-  nothing and the builder does not zero the vectors on that path. Types 1
-  and 3 go to 0x5A1A00 and 0x592920, not traced. **Open**: the shape type at
-  +0x10 (types 1 and 3), and whether [node+0x1C] is the walking car's own
-  record with the walk's entry array built by this builder (not traced).
+  0x614F14–0x614F57). Type 3 goes to 0x592920: out1 = centre (+0x20) − half
+  extents (+0x30), out2 = centre + half extents; type 1 to 0x5A1A00: the
+  bounds of its parts (0x43D540 / 0x43D570 over its +0x14 parts); other types
+  write nothing. So +0x0C is the box's half extent along the car's heading,
+  for the car's own entry (heading difference 0) its half length.
+  **Observed** under Wine (free roam, `TRAFH_NAT_ENT=1`): the own entry's
+  +0x0C is one value per model, 1.98 m (HATCHBACK) to 2.64 m (PARCELVAN), in
+  260045 samples of 5 boots, equal to the clone's hull half length per model. Ported (`line_distance`, #420): a waiting
+  car's front stands 12 m before the edge.
   Each think the car leaves every slot (0x413800, the road's nearest found
   again, 0x408FB0) and registers at the intersection ahead (0x417890 →
   0x410B50): distance d, time max(d / speed, 0) (0 when d ≤ 0, 99999

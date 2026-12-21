@@ -1,0 +1,49 @@
+# #420: traffic coverage gaps 2, 9, 10 (2026-12-20)
+# This game: stand (career free roam, the player at the garage exit), 6 seeds x 300 s, and qr:drag, 12 seeds x 40 s,
+# fixed 1/60, before = master e9a3711a5, after = this branch. The original: SPEED2.EXE under Wine (DXVK, fixed 1/60),
+# stand 5 boots x 300 s (TRAFH_NAT_ENT=1), qr:drag 4 boots x 40 s (TRAFH_NAT_PREGREEN=1 in the last two).
+
+## Gap 2: where the head of a queue waits (tools/parity/trafh_waitline.py NATIVE BEFORE AFTER)
+stand-nat*/native-stand-r*.tsv: 52 head stands in 5 runs, 6 approaches
+ours/before/ours-stand-s*.tsv: 99 head stands in 6 runs; median offset along the heading over the approaches (weighted): +2.98 m
+   approach at (440, -74) heading 62: 8 / 14 stands, median offset +1.16 m
+   approach at (458, -33) heading -118: 25 / 26 stands, median offset +2.98 m
+   approach at (432, -89) heading 62: 2 / 5 stands, median offset +6.04 m
+   approach at (427, -49) heading -30: 15 / 5 stands, median offset +2.54 m
+   approach at (442, -54) heading -21: 1 / 5 stands, median offset -13.27 m
+   approach at (469, -8) heading -103: 1 / 1 stands, median offset +12.95 m
+ours/a1/ours-stand-s*.tsv: 107 head stands in 6 runs; median offset along the heading over the approaches (weighted): -0.03 m
+   approach at (440, -74) heading 62: 8 / 10 stands, median offset -0.95 m
+   approach at (458, -33) heading -118: 25 / 39 stands, median offset -0.03 m
+   approach at (432, -89) heading 62: 2 / 2 stands, median offset +8.81 m
+   approach at (427, -49) heading -30: 15 / 7 stands, median offset -0.34 m
+   approach at (442, -54) heading -21: 1 / 1 stands, median offset +8.25 m
+   approach at (469, -8) heading -103: 1 / 21 stands, median offset +4.48 m
+
+## Gap 2: the own road entry's +0x0C per model (metres)
+native (TRAFH_NAT_ENT=1, 260045 samples, 5 boots): 4DR_SEDAN 2.31, 4DR_SEDAN02 2.35, COUPE 2.31, HATCHBACK 1.98, HATCHBACK02 2.02, MINIVAN 2.15, PANELVAN 2.42, PARCELVAN 2.64, PICKUP 2.41-2.42, SUV 2.51, TAXI 2.30, TAXI02 2.38
+this game (TRAFH_ENT=1, own entry along, 1761 samples): 4DR_SEDAN 2.31, HATCHBACK 1.98, HATCHBACK02 2.02, PANELVAN 2.42, PARCELVAN 2.64, PICKUP 2.42, TAXI02 2.38
+
+## Gap 9: torn action reads (native tables, '# torn action reads'), other action types
+stand-nat/native-stand-r1.tsv: torn action reads 44
+stand-nat2/native-stand-r0.tsv: torn action reads 30
+stand-nat2/native-stand-r1.tsv: torn action reads 22
+stand-nat2/native-stand-r2.tsv: torn action reads 47
+drag-nat/native-qr-drag-r0.tsv: torn action reads 4
+drag-nat/native-qr-drag-r1.tsv: torn action reads 3
+drag-nat/native-qr-drag-r2.tsv: torn action reads 2
+drag-nat/native-qr-drag-r3.tsv: torn action reads 5
+traffic samples 250400, action types other than 7 / 2 / 0x11: 0
+before the check (23 older native tables, 375588 traffic samples): 10 one-sample types 6 / 0xC / 0xF, contexts 7->12->2 x3, 2->12->7 x2, 2->15->2 x2, 2->12->2 x2, 7->6->2 x1
+
+## Gap 10: the start scene and countdown (native .pregreen, r2 / r3; poll every ~0.7-1.2 s)
+status 0: 16 cars mode 4, speed 0; status 2 (the scene): mode 2, brake input 1.00, 19.2 / 15.7 m/s braking to 0 in about 6 s;
+status 3 (the countdown): speed 0.00, brake 1.00 for all 16 cars, some mode 3 (MeloMvr) at standstill.
+cars placed at the green, speed at t = 0 / 0.5 / 1 / 1.5 / 2 / 3 s after it:
+drag-nat/native-qr-drag-r*.tsv 4 runs, cars placed at the green per run 2
+   t0:  0.60 (stand 0.75, n 8)  t0.5:  2.33 (stand 0.00, n 8)  t1:  3.77 (stand 0.00, n 8)  t1.5:  5.36 (stand 0.00, n 8)  t2:  6.86 (stand 0.00, n 8)  t3:  9.64 (stand 0.00, n 8)
+ours/before/ours-qr-drag-s*.tsv 12 runs, cars placed at the green per run 2
+   t0:  0.03 (stand 1.00, n 24)  t0.5:  1.77 (stand 0.00, n 24)  t1:  3.30 (stand 0.00, n 24)  t1.5:  4.88 (stand 0.00, n 24)  t2:  6.36 (stand 0.00, n 24)  t3:  9.25 (stand 0.00, n 24)
+ours/a1/ours-qr-drag-s*.tsv 12 runs, cars placed at the green per run 2
+   t0:  0.03 (stand 1.00, n 24)  t0.5:  1.77 (stand 0.00, n 24)  t1:  3.30 (stand 0.00, n 24)  t1.5:  4.88 (stand 0.00, n 24)  t2:  6.36 (stand 0.00, n 24)  t3:  9.25 (stand 0.00, n 24)
+(inferred: the original's t = 0 row comes up to about 0.15 s after the green, its poll's green detection and first sample; the steps after it match)
