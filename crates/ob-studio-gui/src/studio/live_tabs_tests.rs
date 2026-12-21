@@ -90,7 +90,7 @@ fn a_watcher_sees_everything_and_is_offered_no_action() {
     assert!(s.chip_labels(Id::Player(4)).is_empty());
     // The Overview's newest action is inside its window, yet a watcher has no Undo.
     let o = page(Role::Watch, Tab::Overview, true);
-    assert!(o.chip_labels(Id::Action(0)).is_empty());
+    assert!(o.chip_labels(Id::Action(2)).is_empty());
     assert!(o.undo_status().is_none());
 }
 
@@ -107,7 +107,7 @@ fn the_panel_opens_under_the_row_and_apply_waits_for_a_reason() {
     assert!(!s.chip_main(Id::Player(1), 2));
     let t = text(&s);
     assert!(t.contains("Ban | Racer (1f26"), "{t}");
-    assert!(t.contains("Reason | Cheating: "), "the category's sentence fills the reason: {t}");
+    assert!(t.contains("Reason | an impossible "), "the category's sentence fills the reason: {t}");
     assert!(t.contains("you can undo it for 10 minutes"), "{t}");
     assert_eq!(s.chip_labels(Id::PanelWhy), vec!["Cheating", "Abuse", "Griefing", "Spam", "Name", "Other"]);
     assert_eq!(s.chip_labels(Id::PanelFor), vec!["1 day", "7 days", "30 days"], "no Permanent for a moderator");
@@ -116,7 +116,7 @@ fn the_panel_opens_under_the_row_and_apply_waits_for_a_reason() {
     assert_eq!(s.default_chip(Id::PanelFor), 1, "7 days is the middle choice");
     // Another category changes the reason until one is typed; a short one switches Apply off and says why.
     let _ = s.activate(Id::PanelWhy, 2);
-    assert!(text(&s).contains("Reason | Griefing: "));
+    assert!(text(&s).contains("Reason | spoiling "));
     s.commit_text(Id::PanelReason, "ab");
     assert!(s.chip_off(Id::PanelGo, 0));
     assert!(text(&s).contains("A reason is needed"));
@@ -148,7 +148,7 @@ fn the_owner_is_offered_permanent_and_the_chain_check() {
     let m = page(Role::Moderate, Tab::Audit, true);
     assert!(m.chip_labels(Id::Chain).is_empty(), "hidden, not disabled");
     let t = text(&m);
-    assert!(t.contains("Audit chain | Checked to #41"), "{t}");
+    assert!(t.contains("Audit chain | Checked to #43"), "{t}");
     assert!(t.contains("last result"), "{t}");
 }
 
@@ -159,8 +159,8 @@ fn the_audit_tab_lists_newest_first_and_filters_by_target_or_actor() {
     assert!(t.find("14:02 ban 7 days").unwrap() < t.find("13:39 mute 1 h").unwrap(), "{t}");
     assert_eq!(
         s.lines().iter().filter(|i| matches!(i, Id::Action(_))).count(),
-        6,
-        "all six lines, not the Overview's five"
+        8,
+        "all eight lines, session rows too, not the Overview's five"
     );
     s.commit_text(Id::Find, "anna");
     assert_eq!(s.lines().iter().filter(|i| matches!(i, Id::Action(_))).count(), 1);
@@ -170,7 +170,7 @@ fn the_audit_tab_lists_newest_first_and_filters_by_target_or_actor() {
     assert_eq!(s.lines().iter().filter(|i| matches!(i, Id::Action(_))).count(), 1);
     // The newest line is inside its undo window, here too.
     s.commit_text(Id::Find, "");
-    assert_eq!(s.chip_labels(Id::Action(0)), vec!["Undo 2:50"]);
+    assert_eq!(s.chip_labels(Id::Action(2)), vec!["Undo 2:50"]);
     let st = s.undo_status().unwrap();
     assert!(st.starts_with("Undo: Banned for 7 days, Racer (") && st.ends_with("(2:50)"), "{st}");
 }

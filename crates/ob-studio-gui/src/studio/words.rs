@@ -3208,7 +3208,12 @@ fn live_rate(b: u64) -> String {
 }
 
 pub fn live_tile_tick(p99_us: u32) -> String {
-    format!("p99 {:.1} ms", p99_us as f32 / 1000.0)
+    // An idle hub ticks in tens of microseconds: one decimal would show 0.0 ms.
+    match p99_us {
+        0..=9 => "p99 < 0.01 ms".to_string(),
+        10..=999 => format!("p99 {:.2} ms", p99_us as f32 / 1000.0),
+        _ => format!("p99 {:.1} ms", p99_us as f32 / 1000.0),
+    }
 }
 
 pub fn live_session_name(id: &ob_net_proto::admin::SessionId, name: &str) -> String {

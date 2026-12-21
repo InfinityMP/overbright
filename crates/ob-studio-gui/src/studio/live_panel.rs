@@ -216,6 +216,19 @@ mod tests {
     }
 
     #[test]
+    fn a_default_reason_does_not_repeat_the_category_word() {
+        // The category is stored and shown beside the text ("griefing: spoiling ..."), so the sentence must not start
+        // with it again.
+        for c in Category::ALL {
+            let r = c.default_reason().to_ascii_lowercase();
+            assert!(!r.starts_with(c.word()), "{c:?}: {r}");
+            assert!(!r.contains(':'), "{c:?}: {r}");
+        }
+        let line = format!("{}: {}", Category::Griefing.word(), Category::Griefing.default_reason());
+        assert_eq!(line, "griefing: spoiling other players' races on purpose");
+    }
+
+    #[test]
     fn the_reason_follows_the_category_until_the_operator_types_one() {
         let mut p = Panel::new(Kind::Ban, who(), None);
         assert_eq!(p.reason, Category::Cheating.default_reason());

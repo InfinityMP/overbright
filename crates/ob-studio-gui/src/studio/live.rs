@@ -19,7 +19,7 @@ use ob_admin::client::CaseDetail;
 use ob_admin::live::{Link, Live, Snapshot};
 use ob_admin::Error;
 use ob_look::lamp::Mark;
-use ob_net_proto::admin::{Act as AuditAct, AdminDown, AuditCheck, AuditRow, Role, SessionState, Target};
+use ob_net_proto::admin::{Act as AuditAct, AdminDown, AuditCheck, AuditRow, Role, SessionId, SessionState, Target};
 
 use super::live_panel::Panel;
 
@@ -358,6 +358,36 @@ impl State {
         }))
     }
 
+    /// The Overview's "Last actions": indexes into the snapshot's lines of the newest [`LAST_ACTIONS`] that an operator
+    /// did or cares about. The admin tool's own session rows and failed sign-ins stay in the Audit tab.
+    pub(super) fn overview_actions(&self) -> Vec<usize> {
+        let Some(s) = &self.snap else { return vec![] };
+        (0..s.recent.len())
+            .filter(|i| !matches!(s.recent[*i].act, AuditAct::SessionOpen | AuditAct::SessionClose | AuditAct::AuthFailed))
+            .take(LAST_ACTIONS)
+            .collect()
+    }
+
+    /// A session's name for the lists. A plain room has no name the admin view may show (its id is a hash of the join
+    /// code's room part), so it reads "Room 1", "Room 2" by the order of the ids in the snapshot.
+    pub(super) fn session_label(&self, id: &SessionId, name: &str) -> String {
+        if let SessionId::Room(n) = id {
+            let mut rooms: Vec<u32> = self
+                .snap
+                .iter()
+                .flat_map(|s| s.sessions.iter())
+                .filter_map(|r| if let SessionId::Room(n) = r.id { Some(n) } else { None })
+                .collect();
+            rooms.sort_unstable();
+            rooms.dedup();
+            if let Some(k) = rooms.iter().position(|x| x == n) {
+                return format!("{} {}", words::t(words::LIVE_ROOM), k + 1);
+            }
+            return words::t(words::LIVE_ROOM).to_string();
+        }
+        words::live_session_name(id, name)
+    }
+
     /// Whether the page shows the server (else the servers list).
     fn on_server(&self) -> bool {
         self.current.is_some() && !self.servers_open
@@ -369,7 +399,7 @@ impl State {
             match (&self.snap, self.tab_now()) {
                 (Some(s), Tab::Overview) => {
                     v.extend((0..s.sessions.len()).map(Id::Session));
-                    v.extend((0..s.recent.len().min(LAST_ACTIONS)).map(Id::Action));
+                    v.extend(self.overview_actions().into_iter().map(Id::Action));
                 }
                 (Some(_), t) => v.extend(self.tab_body(t).0),
                 _ => {}
@@ -662,7 +692,9 @@ impl State {
             }
             Link::Stopped { why } => v.push(Item::Text { text: words::live_stopped(why), dim: false, mark: Some(Mark::Error) }),
             Link::Fixture => v.push(Item::Text { text: t(words::LIVE_FIXTURE).into(), dim: true, mark: Some(Mark::Info) }),
-            Link::Connected => {}
+            // The status line keeps its row when there is nothing to say, so the tabs below do not move (and the clicks
+            // aimed at them do not miss) when the link comes up or drops.
+            Link::Connected => v.push(Item::Text { text: " ".into(), dim: true, mark: None }),
         }
         v.push(Item::Chips(Line::Live(Id::Tab)));
         let Some(s) = snap else { return v };
@@ -714,18 +746,18 @@ impl State {
             v.push(Item::Row {
                 line: Some(Line::Live(Id::Session(i))),
                 mark,
-                name: words::live_session_name(&r.id, &r.name),
+                name: self.session_label(&r.id, &r.name),
                 value: words::live_session_value(r.players, r.capacity, st, r.mode, r.track, r.age_s),
                 tag: None,
             });
         }
         v.push(Item::Head(t(words::LIVE_LAST_ACTIONS).into()));
-        if s.recent.is_empty() {
+        if self.overview_actions().is_empty() {
             v.push(Item::Text { text: t(words::LIVE_NO_ACTIONS).into(), dim: true, mark: None });
         }
         let now = self.now_ms();
-        for (i, r) in s.recent.iter().take(LAST_ACTIONS).enumerate() {
-            v.extend(self.action_items(i, r, now).1);
+        for i in self.overview_actions() {
+            v.extend(self.action_items(i, &s.recent[i], now).1);
         }
         v
     }

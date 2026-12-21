@@ -411,12 +411,12 @@ No row anywhere holds an address.
 
   | Category | Default reason |
   |---|---|
-  | `Cheating` | Cheating: an impossible result or a modified game |
-  | `Abuse` | Abuse: insults or harassment of other players |
-  | `Griefing` | Griefing: spoiling other players' races on purpose |
-  | `Spam` | Spam: flooding the chat or the server |
-  | `Name` | Name: an offensive or misleading name |
-  | `Other` | Other: against this server's rules |
+  | `Cheating` | an impossible result or a modified game |
+  | `Abuse` | insults or harassment of other players |
+  | `Griefing` | spoiling other players' races on purpose |
+  | `Spam` | flooding the chat or the server |
+  | `Name` | an offensive or misleading name |
+  | `Other` | against this server's rules |
 
 - A kicked player sees `Kicked(Other("Removed by the server's operator: <words>."))` with the category's fixed words
   (`admin::kick_text`): never the moderator's own text, which may hold names or notes not meant for the player. Each
