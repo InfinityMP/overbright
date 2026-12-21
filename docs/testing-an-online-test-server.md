@@ -63,6 +63,12 @@ SMOKE-OK
   challenge protocol (#778).
 - **leave**: both close their connections.
 
+Beyond `ob-rv-probe smoke`, the project's check adds one **admin kick** to the same server (the server has an
+`admin-socket`, [Admin access](running-a-lobby-server.md#admin-access)): a game joins, `ob-server admin kick` with a
+category and a reason runs on the server's socket, the game is shown "Removed by the server's operator: cheating.", the audit
+log holds the kick line with its reason, and `ob-server admin audit verify` says `chain checked to #N`. You can do the same
+by hand after a deploy: `ob-server admin players`, then `kick conn:N --why other --reason "deploy check"`.
+
 The same case runs in the project's checks on a container network (`scripts/checks/online_two_hosts.sh OUTDIR test-server`),
 together with the pin and the wipe below, so a change to the server cannot break the checklist unnoticed.
 
@@ -84,7 +90,9 @@ In this order, and the script stops at the first step that fails:
    stops, **every connected game is shown the notice** as the reason it was disconnected, in place of "the server stopped".
 3. It removes the identity file and its `.secret` (and the notice file once it was read). That is everything the server
    keeps: every join code, saved or typed, stops working and the server's key changes, so a game that pinned the old key
-   asks its player to trust the new one. The config and the ban list are never touched.
+   asks its player to trust the new one. The config and the ban list are never touched, and neither are the admin side's files (`moderation.json` and the
+   `admin-audit-*.jsonl` files, [Admin access](running-a-lobby-server.md#admin-access)): the audit log goes on across a wipe, and
+   bans and mutes the admin made stay. Remove them by hand, with the server stopped, if a test server must start from nothing.
 4. It starts the server again (`systemctl start ob-server`; `--start-cmd`) and prints what was removed.
 
 Afterwards read the new join code from the server's log, run the smoke case with it, and hand the new code to your testers.

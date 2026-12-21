@@ -188,13 +188,21 @@ podman logs ob-lobby
 `podman stop ob-lobby` ends it cleanly (exit code 0). The config, the ban list and the identity are all in the one folder you mount.
 
 **Admin access in the container.** Put the socket in the mounted state folder, in a folder of its own, and the keys file there
-too: `admin-socket = /data/admin/admin.sock` and `admin-keys = /data/admin-keys` in `~/ob-server-data/ob-server.conf`. With
+too: `admin-socket = /data/admin/admin.sock` and `admin-keys = /data/admin-keys` in `~/ob-server-data/ob-server.conf`. (Name a
+folder that does not exist yet: the server makes it with the right mode. If you use the key way, make the keys file first, even
+empty, with `touch ~/ob-server-data/admin-keys`: a server whose `admin-keys` file is missing does not start and says it cannot
+read it.) With
 `--userns=keep-id:uid=10001,gid=10001` the host user who owns `~/ob-server-data` is the container's user, so the socket is theirs
 and needs no group:
 
 ```
 ob-server admin --socket ~/ob-server-data/admin/admin.sock status
+podman exec ob-lobby ob-server admin --socket /data/admin/admin.sock status     # the same, with the image's own program
 ```
+
+The second line needs no `ob-server` on the host. Either way the audit log names the moderator as the container's user
+(`ob-server`, id 10001), not your own account: that is who the server sees on the socket. To test on one machine only, publish the
+port on the loopback address, `-p 127.0.0.1:27040:27040/udp`; the start log then still says the code "names 127.0.0.1".
 
 Nothing is published for the socket; the container's one port is `-p 27040:27040/udp`. The key way (`admin-remote = on`)
 uses that same UDP port, so a moderator connects to `HOST:27040` and nothing else has to be opened. The mounted folder must be
@@ -474,7 +482,7 @@ admin-from = 192.0.2.0/24, 2001:db8::/32
 
 It uses the server's existing UDP port (27020, or the container's 27040), told apart from players by its own name inside the
 connection. `admin-from` is optional: connections from other addresses are refused. The server never writes the keys file;
-you do.
+you do, and it has to exist (an empty file is fine) when the server starts.
 
 1. **The moderator makes a key** on their PC:
 
@@ -546,7 +554,7 @@ most 4 remote sessions are open at once. The players' connections on the same po
 
 A mute lasts 30 days at most, for every role. Every action needs a category (`cheating`, `abuse`, `griefing`, `spam`, `name` or
 `other`) and a reason of 3 to 200 characters. A kicked player sees fixed words for the category ("Removed by the server's
-operator: cheating"), never the moderator's own text. A ban or mute that comes from your own files (`ban-file`, `chat-ban-file`, the
+operator: cheating"), never the moderator's own text. A ban or mute that comes from your own files (`ban-file`, `chat-ban-file`, the A kick of a player with a key also keeps that key out of the server for 10 minutes (the audit line says `kick 10 min`); a player without a key can rejoin at once.
 command line) cannot be lifted through the admin side: the answer names the file and the line, and you remove it there.
 Every action takes effect at once and can be undone exactly for `admin-undo-minutes`; after that a moderator lifts it with the
 opposite action (`unban`, `unmute`) and the owner may still `undo` it.

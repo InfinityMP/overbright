@@ -880,9 +880,12 @@ Nothing connects until you choose a server.
 
 - **No connection**: what Live is and the three ways in. *This machine*: the server's own admin socket, no port and no
   password (Connect uses the socket of `ob-server` under your user, `$XDG_RUNTIME_DIR/ob-server-27020/admin.sock`, else
-  the service's `/run/ob-server/admin.sock`). *Through SSH*: Studio starts `ssh -N -L` itself; your ssh agent and keys
-  sign you in and Studio keeps no password. *With an operator key*: over the game's own port, for a moderator without an
-  account on the server (the address, the server's fingerprint, which `ob-server --check-config` prints, and the key
+  the service's `/run/ob-server/admin.sock`; a server in a container or with another socket path is added with **Add a
+  server…**, whose *Socket* field takes that path, for example `~/ob-server-data/admin/admin.sock` written out in full). *Through SSH*: Studio starts `ssh -N -L` itself; your ssh agent and keys
+  sign you in and Studio keeps no password (the dialog's *Where to ssh* is `user@host` or a Host of your ssh config; *Server's
+  socket* is the socket's path on that machine, empty for `/run/ob-server/admin.sock`; a host key ssh does not know yet fails
+  with ssh's own words, so connect once with `ssh user@host` first). Adding a server does not connect: press its Connect. *With an operator key*: over the game's own port, for a moderator without an
+  account on the server (the address, the server's pin, which is the `admin pin:` line of `ob-server --check-config` and of the server's start log (dashes allowed), and the key
   file; the server must have `admin-remote` on and the key's line in its keys file). Add a server… opens the dialog
   (a name and the way). **Make an operator key** writes a new key file in `~/.config/overbright/operator-keys/` (never
   over an old one), puts the line for the server's keys file on the clipboard and shows it; the Add dialog's key way

@@ -57,7 +57,9 @@
 #   test-server      the test server's checklist (#783, docs/testing-an-online-test-server.md): ob-server started from a config
 #                    file that pins one build (accept-build) and names a reset notice file, on the public network: the smoke
 #                    case (ob-rv-probe smoke: connect, lobby, chat, race, challenge, leave; the challenge step is a printed SKIP
-#                    until #778 is in) passes with the pinned build; another build is refused with words naming the build
+#                    until #778 is in) passes with the pinned build; one admin kick follows (#1079): a game joins, `ob-server admin kick`
+#                    through the server's local socket with a reason, the game is shown the operator's words (naming the category),
+#                    the audit log has the kick and its reason, `audit verify` says the chain is checked; another build is refused with words naming the build
 #                    wanted and fails at connect; a connected game then sees the reset notice when deploy/server/
 #                    wipe-test-server.sh stops the server, the identity files are gone while the server is down, the new
 #                    join code is another one, the old code no longer connects, and the smoke case passes again on the new
@@ -1002,6 +1004,7 @@ world
 countdown = 3
 accept-build = $want
 reset-notice-file = $st/reset-notice.txt
+admin-socket = $st/admin/admin.sock
 CONF
   # The server's own start (a detached container) and stop, as the wipe script is told them.
   cat > "$d/start.sh" <<START
@@ -1033,6 +1036,28 @@ START
   grep -q '^SMOKE-FAIL' "$d/smoke-wrong.log" && grep -q "^SMOKE connect FAIL .*takes only build $want" "$d/smoke-wrong.log" \
     || why+=("the other build was not refused with words naming $want ($d/smoke-wrong.log)")
   sum="$sum; refused build $wrong: $(sed -n 's/^SMOKE connect FAIL //p' "$d/smoke-wrong.log" | head -1)"
+  # 2b. one admin kick (#1079, docs/running-a-lobby-server.md "Admin access"): a player joins, the operator kicks it with a
+  # reason through `ob-server admin` on the server's local socket (run inside the server's container, as its own user),
+  # the player sees the kick's words, the audit log has the line and the chain verifies
+  local adm=("$PODMAN" exec "$sctr" /ob/ob-server admin --socket "$st/admin/admin.sock")
+  rv_ctr "ob-online-$$-$N-kick" pub $pub.35 : /ob/ob-rv-probe hold "$jc1" "$want" 40 > "$d/kick.log" 2>&1 &
+  local kpid=$!
+  rv_wait "$d/kick.log" '^JOINED' 20 || why+=("the game to kick did not join ($d/kick.log)")
+  "${adm[@]}" players --find Holder > "$d/admin-players.txt" 2>&1 || why+=("ob-server admin players failed ($d/admin-players.txt)")
+  local kconn; kconn=$(grep -o 'conn:[0-9]*' "$d/admin-players.txt" | head -1)
+  [ -n "$kconn" ] || why+=("the admin's player list does not show the joined game ($d/admin-players.txt)")
+  "${adm[@]}" kick "${kconn:-conn:0}" --why cheating --reason "smoke check: kick through the admin socket" > "$d/admin-kick.txt" 2>&1 \
+    || why+=("the admin kick was refused ($d/admin-kick.txt)")
+  rv_wait "$d/kick.log" '^\(KICKED\|CLOSED\)' 10 || why+=("the kicked game saw nothing ($d/kick.log)")
+  grep -q "^KICKED .*cheating" "$d/kick.log" || why+=("the kicked game was not shown the operator's words naming the category ($d/kick.log)")
+  wait "$kpid" 2> /dev/null
+  sed 's/^/test-server admin: /' "$d/admin-kick.txt" >> "$REP"
+  "${adm[@]}" audit --last 10 > "$d/admin-audit.txt" 2>&1
+  grep -q 'kick' "$d/admin-audit.txt" && grep -q 'smoke check: kick through the admin socket' "$d/admin-audit.txt" \
+    || why+=("the audit log has no line for the kick, with its reason ($d/admin-audit.txt)")
+  "${adm[@]}" audit verify > "$d/admin-verify.txt" 2>&1
+  grep -q '^chain checked to #' "$d/admin-verify.txt" || why+=("the audit chain does not verify ($d/admin-verify.txt)")
+  sum="$sum; admin kick: $(head -1 "$d/admin-verify.txt")"
   # 3. a game stays connected, then the wipe runs
   cp "$st/server.id.secret" "$d/secret-before" 2> /dev/null || why+=("the server kept no identity secret before the wipe")
   rv_ctr "ob-online-$$-$N-hold" pub $pub.32 : /ob/ob-rv-probe hold "$jc1" "$want" 60 > "$d/hold.log" 2>&1 &
