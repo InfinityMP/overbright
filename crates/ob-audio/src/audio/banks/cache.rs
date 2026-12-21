@@ -56,7 +56,7 @@ pub fn shared_bank(root: &Path, path: &str) -> Option<Arc<Bank>> {
 /// file's parse. A file that does not decode, or a slot the bank does not have, is named in the log and left alone.
 pub fn apply_pack_sounds(bank: &mut Bank, path: &str) {
     use ob_assets::mod_packs::sounds;
-    let roots = ob_assets::mod_packs::overlay_roots();
+    let roots = crate::pack_roots();
     if roots.is_empty() {
         return;
     }
