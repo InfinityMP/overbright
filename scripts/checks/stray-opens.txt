@@ -107,6 +107,7 @@ crates/ob-net/src/chat_filter.rs	1	own data: the chat word list the player edits
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
 crates/ob-net/src/server_choice.rs	2	own data: the Online tab's remembered server, profile per server and server-key pins (online-choices.txt beside online.txt), read and written only when the player connects to a listed server with online play on
+crates/ob-admin/src/find.rs	1	the server's admin socket folders (`ob-server admin` without --socket, #1079): listed to find the socket, nothing read
 crates/ob-admin/src/fixture.rs	1	an admin fixture file the user names (Studio's --live-fixture, #1079): read once, no game file
 crates/ob-admin/src/keys.rs	2	the operator's own key file (`ob-server admin key new`, #1079): read when signing, made new owner-only (never overwritten)
 crates/ob-server/src/admin/cli.rs	1	the operator's own key folder (`ob-server admin --remote` without --key, #1079): listed to find its one key file, nothing read
@@ -114,6 +115,7 @@ crates/ob-server/src/admin/keys.rs	2	the operator keys file named by the operato
 crates/ob-server/src/admin/audit.rs	6	the admin audit log's own month files beside the state file named by the operator (--admin-audit, #1079): read, appended owner-only, a torn last line cut, old months pruned
 crates/ob-server/src/admin/moderation.rs	3	the admin state file named by the operator (--admin-state, #1079): read at the start, replaced atomically owner-only (a temporary file beside it, then its folder synced)
 crates/ob-server/src/config.rs	2	the server operator's own config file and ban list named on the command line (--config, --chat-ban-file)
+crates/ob-server/src/option_words.rs	1	the operator's own config file (--config): read again only after a refused value, to name its line (#1079)
 crates/ob-server/src/report.rs	1	the chat report log named by the operator (--report-log, #761), appended owner-only and only when a player presses Report
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
 crates/ob-server/src/rv_probe.rs	4	the test-network probe (not part of the game) reads the system's /proc: its server thread's CPU time and the load average (#793)
