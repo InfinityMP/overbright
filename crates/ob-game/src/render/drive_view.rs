@@ -27,6 +27,12 @@ pub struct DriveView {
     pub(crate) flare_lights: Vec<usize>,
     /// The particle effects.
     pub effects: Effects,
+    /// The tyre skid marks (`ob_sim::skidmarks`), laid on the world's
+    /// update; the world's own, made with it (0x5FF62A) and gone with it.
+    pub skids: ob_sim::skidmarks::Skids,
+    /// The main view's aspect the last frame drew with (the skid marks'
+    /// list touches on the update test against the main view's frustum).
+    pub skid_aspect: f32,
 }
 
 impl Default for DriveView {
@@ -42,6 +48,8 @@ impl Default for DriveView {
             vis: Default::default(),
             flare_lights: Vec::new(),
             effects: Effects::default(),
+            skids: Default::default(),
+            skid_aspect: 4.0 / 3.0,
         }
     }
 }

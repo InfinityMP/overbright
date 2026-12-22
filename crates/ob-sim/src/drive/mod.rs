@@ -30,6 +30,7 @@ mod integrate;
 mod rest;
 pub(crate) mod rigid;
 mod simulate;
+mod skid_in;
 mod state;
 mod tables;
 

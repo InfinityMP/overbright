@@ -16,6 +16,7 @@ pub mod shadows;
 mod extra_slots;
 pub use extra_slots::SlotReturns;
 pub mod sprites;
+pub mod skids;
 pub mod rear_view;
 mod build;
 pub mod core;
@@ -205,6 +206,10 @@ pub struct WorldRenderer {
     pub(in crate::render) particle_instance: wgpu::Buffer,
     /// This frame's runs: (texture, first quad, quads).
     pub(in crate::render) particle_runs: Vec<(u32, u32, u32)>,
+    /// The skid marks' segments this frame (`skids`): their vertices and
+    /// (texture, first quad, quads) runs.
+    pub(in crate::render) skid_vertices: wgpu::Buffer,
+    pub(in crate::render) skid_runs: Vec<(u32, u32, u32)>,
     /// The rain drops lit at their corners (the lamps' module): their
     /// probe's target and vertices, made with the first drops
     /// (`sprites::DropProbe`); `drops_lit` this frame's drops take it.
@@ -318,6 +323,7 @@ impl WorldRenderer {
             pool_indices,
             pool_instances,
             particle_vertices,
+            skid_vertices,
             glow_vertices,
             reflection_glow_vertices,
             reflection_glow_indices,
@@ -436,6 +442,8 @@ impl WorldRenderer {
             particle_indices,
             particle_instance,
             particle_runs: Vec::new(),
+            skid_vertices,
+            skid_runs: Vec::new(),
             drop_probe: None,
             drops_lit: false,
             glow_textures,

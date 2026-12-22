@@ -635,6 +635,14 @@ impl WorldScene<'_, '_> {
             );
             drop(span);
             self.out.drawn = true;
+            // 0x5CB2B5 → 0x5D7E80: the skid marks after the scenery, in
+            // the main view only, before the motion blur and the cars.
+            v.skid_aspect = aspect;
+            let skid_view = ob_sim::skidmarks::View::new(cam.position, cam.forward(), cam.game_fov.unwrap_or(cam.fov_y), cam.view_projection(aspect));
+            let mut skid_quads = Vec::new();
+            v.skids.visit(&skid_view, |s, fade| skid_quads.extend(s.quads(fade)));
+            r.upload_skids(gpu, &skid_quads);
+            r.draw_skids(encoder, color, depth);
             // 0x5CB31F: motion blur after the world, before the cars.
             // The clone's Camera / Per-Object tiers replace it.
             let stepped = inp.stepped();

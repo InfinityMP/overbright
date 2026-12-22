@@ -12,6 +12,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("drag", drift),
     Target::name("streetx", drift),
     Target::name("drift_angle", drift_angle),
+    Target::name("skid_stop", skid),
+    Target::name("skid_handbrake", skid),
     Target::name("dragat", dragat),
     Target::name("draghud", draghud),
     Target::name("dragline", draghud),
@@ -101,6 +103,102 @@ pub(super) fn drift_angle(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         game.hud(now);
     }
     game.platform.keys.clear();
+    finish_scene(game, gpu, format);
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
+}
+
+/// The tyre skid marks (`ob_sim::skidmarks`) in Quick Race's first
+/// circuit with the Peugeot 206 (the original's Quick Race defaults, to
+/// compare with it at the same place and camera): from the green light a
+/// key script, NFSU2_SKID_SCRIPT="KEYS:SECS;..." (keys W gas, S brake,
+/// A / D steer, H handbrake; an empty set coasts), stepped at 1/60 s
+/// (NFSU2_SHOT_SKID_DT). `skid_stop`: "W:5;S:2.5;WD:1.2", a hard stop
+/// and a pull away to the right, the strips left in view;
+/// `skid_handbrake`: "W:5;DH:0.8;:1.0", a right turn on the handbrake,
+/// then coasting.
+pub(super) fn skid(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let &ShotCtx { gpu, format, screen, .. } = cx;
+    let mode = qr_mode_env();
+    game.quick.tracks = game.quick_track_select(mode, 0.0);
+    let e = game.quick_event(mode);
+    game.quick.car = Some(std::env::var("NFSU2_QR_CAR").unwrap_or_else(|_| "PEUGOT".into()));
+    game.start_race(e, true, false)?;
+    let script = std::env::var("NFSU2_SKID_SCRIPT").unwrap_or_else(|_| {
+        if screen == "skid_stop" { "W:5;S:2.5;WD:1.2" } else { "W:5;DH:0.8;:1.0" }.into()
+    });
+    let mut steps = Vec::new();
+    let mut end = 0.0;
+    for part in script.split(';').filter(|p| !p.is_empty()) {
+        let (keys, secs) = part.split_once(':').context("KEYS:SECS")?;
+        end += secs.parse::<f32>()?;
+        steps.push((keys.to_string(), end));
+    }
+    let dt = std::env::var("NFSU2_SHOT_SKID_DT").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0 / 60.0);
+    for _ in 0..(((end + 15.0) / dt) as usize) {
+        let clock = match &game.mode {
+            Mode::Race(r) => r.timing.clock,
+            _ => f32::MIN,
+        };
+        if clock >= end {
+            break;
+        }
+        game.platform.keys.clear();
+        if let Some((keys, _)) = steps.iter().find(|(_, until)| clock.max(0.0) < *until) {
+            for k in keys.chars() {
+                game.platform.keys.insert(match k {
+                    'W' => KeyCode::KeyW,
+                    'S' => KeyCode::KeyS,
+                    'A' => KeyCode::KeyA,
+                    'D' => KeyCode::KeyD,
+                    _ => KeyCode::Space,
+                });
+            }
+        }
+        game.advance_for(dt)?;
+    }
+    game.platform.keys.clear();
+    if let Some(v) = game.sim.view.as_ref() {
+        let s = &v.skids;
+        eprintln!("skid marks: {} strips, {} points, digest {:016x}", s.len(), s.strips_in_order().map(|x| x.count).sum::<usize>(), s.digest());
+    }
+    // NFSU2_SKID_INJECT=FILE: the marks replaced by strips read from the
+    // original's memory (one per line, list order: "surface x y z cx cy cz
+    // i | ..."), to compare the two draws at the same marks.
+    if let Some(path) = std::env::var_os("NFSU2_SKID_INJECT") {
+        let text = std::fs::read_to_string(&path)?;
+        let v = game.sim.view.as_mut().context("a drive view")?;
+        v.skids = ob_sim::skidmarks::Skids::default();
+        for line in text.lines().rev().filter(|l| !l.trim().is_empty()) {
+            let (surface, rest) = line.trim().split_once(' ').context("surface")?;
+            let mut points = Vec::new();
+            for p in rest.split('|') {
+                let n: Vec<f32> = p.split_whitespace().map(|x| x.parse::<f32>()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(n.len() == 7, "x y z cx cy cz i");
+                points.push(ob_sim::skidmarks::Point {
+                    pos: Vec3::new(n[0], n[1], n[2]),
+                    cross: [n[3] as i8, n[4] as i8, n[5] as i8],
+                    intensity: n[6] as u8,
+                });
+            }
+            v.skids.restore(1, surface.parse()?, &points, 0);
+        }
+    }
+    // NFSU2_SHOT_EYE="x,y,z,fx,fy,fz,fov": a camera read from the
+    // original (camera +0x40 eye, +0x50 forward, +0xC4 field of view in
+    // radians), to compare the two at the same view.
+    if let Some(v) = std::env::var("NFSU2_SHOT_EYE").ok() {
+        let n: Vec<f32> = v.split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>()?;
+        anyhow::ensure!(n.len() == 7, "NFSU2_SHOT_EYE needs x,y,z,fx,fy,fz,fov");
+        let d = game.sim.drive.as_mut().unwrap();
+        let f = Vec3::new(n[3], n[4], n[5]).normalize();
+        d.camera.position = Vec3::new(n[0], n[1], n[2]);
+        d.camera.yaw = ob_core::detmath::atan2(f.x, f.y);
+        d.camera.pitch = ob_core::detmath::atan2(f.z, (f.x * f.x + f.y * f.y).sqrt());
+        d.camera.up = Vec3::Z;
+        d.camera.game_fov = Some(n[6]);
+    }
+    let d = game.sim.drive.as_ref().unwrap();
+    eprintln!("skid shot: car {:?} speed {:.2} camera {:?} fwd {:?}", d.state.position, d.state.velocity.length(), d.camera.position, d.camera.forward());
     finish_scene(game, gpu, format);
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }
