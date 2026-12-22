@@ -311,7 +311,7 @@ fn label_of(world: &World, verb: &str, of: &[usize]) -> String {
 fn run_on(s: &mut EditorState, verb: &str, of: &[usize], ops: Vec<Op>) -> Option<Change> {
     if ops.is_empty() {
         if !s.selection.is_empty() {
-            s.status = Refused::OtherMod.to_string();
+            s.refuse(Refused::OtherMod.to_string());
         }
         return None;
     }
@@ -370,7 +370,7 @@ pub fn drop_selection(s: &mut EditorState) {
     let (of, ops): (Vec<usize>, Vec<Op>) =
         editable(s).into_iter().map(|(i, key)| (i, Op::DropToGround { key })).unzip();
     if run_on(s, "Drop to ground", &of, ops).is_some_and(|c| !c.changed) {
-        s.status = "No ground under the selection".into();
+        s.refuse("No ground under the selection");
     }
 }
 
@@ -1110,6 +1110,15 @@ pub(super) fn finished(r: &egui::Response) -> bool {
     r.drag_stopped() || r.lost_focus() || (r.changed() && !r.dragged() && !r.has_focus())
 }
 
+/// The width of the Look section's texture lists.
+const LOOK_LIST_W: f32 = 170.0;
+
+/// How wide `text` is on one line.
+fn text_width(ui: &Ui, text: RichText) -> f32 {
+    use egui::{FontSelection, TextWrapMode, WidgetText};
+    WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, FontSelection::Default).size().x
+}
+
 impl Props {
     /// The Look section: a texture list for each surface of the model, the tint and Revert look. The first selected
     /// prop is shown; a change goes to every selected prop this mod can edit.
@@ -1125,10 +1134,18 @@ impl Props {
         ui.add_enabled_ui(editable, |ui| {
             for from in &surfaces {
                 let now = look.as_ref().and_then(|l| l.swaps.iter().find(|w| w.from == *from)).map(|w| w.to.clone());
+                let of = RichText::new(from).small().color(colour(THEME_A.dim));
+                // A long texture name has a line of its own over its list.
+                let own_line = text_width(ui, of.clone()) + LOOK_LIST_W + 40.0 > ui.available_width();
+                if own_line {
+                    ui.add(egui::Label::new(of.clone()).wrap());
+                }
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(from).small().color(colour(THEME_A.dim)));
+                    if !own_line {
+                        ui.label(of);
+                    }
                     egui::ComboBox::from_id_salt(("look-texture", from))
-                        .width(170.0)
+                        .width(LOOK_LIST_W)
                         .selected_text(now.clone().unwrap_or_else(|| words::t(words::TEXTURE_AS_GAME).to_string()))
                         .show_ui(ui, |ui| {
                             ui.add(egui::TextEdit::singleline(&mut self.texture_filter).hint_text(words::t(words::FIND_TEXTURE)));
@@ -1227,8 +1244,17 @@ impl Panel for Props {
         }
         let state = edit::prop_state(&s.session.map, &s.session.folder, &s.session.world, &s.session.region, first);
         let knock = knock_over(&s.session.world, first);
+        // The name and its marks on one line; a name too long for that has a line of its own.
+        let title = RichText::new(name(&s.session.world, first)).strong().color(colour(THEME_A.ink));
+        let marks = if state == PropState::Original { 90.0 } else { 190.0 };
+        let own_line = text_width(ui, title.clone()) + marks > ui.available_width();
+        if own_line {
+            ui.add(egui::Label::new(title.clone()).wrap());
+        }
         ui.horizontal(|ui| {
-            ui.label(RichText::new(name(&s.session.world, first)).strong().color(colour(THEME_A.ink)));
+            if !own_line {
+                ui.label(title);
+            }
             tag(ui, if knock { "knock-over" } else { "static" }, colour(THEME_A.dim));
             if state != PropState::Original {
                 let col = match state {

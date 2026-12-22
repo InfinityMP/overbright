@@ -68,6 +68,27 @@ pub fn outside_label(file: &str) -> String {
     format!("Outside change: {file}")
 }
 
+/// The front of a step label a request of one of Studio's own programs got ("overbright-studio (Looks): "): the
+/// program's word and the label after it.
+fn asked(label: &str) -> Option<(&str, &str)> {
+    label.strip_prefix("overbright-studio (")?.split_once("): ")
+}
+
+/// A step's name without the program that asked for it ("overbright-studio (Looks): Paint X" is "Paint X").
+pub fn plain(label: &str) -> &str {
+    asked(label).map_or(label, |(_, l)| l)
+}
+
+/// A step's name in a list of steps: plain, and who asked for it behind it unless it was one of Studio's own
+/// windows ("Set laps · command line").
+pub fn step_words(label: &str) -> String {
+    match asked(label) {
+        None => label.to_string(),
+        Some(("Looks" | "Models", l)) => l.to_string(),
+        Some((who, l)) => format!("{l} · {}", who.strip_prefix("MCP, ").unwrap_or(who)),
+    }
+}
+
 /// Unix time in ms.
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)

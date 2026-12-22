@@ -1487,10 +1487,27 @@ pub fn hint_line(s: &EditorState, p: &Props, r: &Races, ui: &mut egui::Ui, out: 
                 out.push(Action::Hint(false));
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(egui::Label::new(job).truncate());
+                let all = job.text.clone();
+                let job = whole_parts(ui, job, ui.available_width());
+                let cut = job.text != all;
+                let r = ui.add(egui::Label::new(job).truncate());
+                if cut {
+                    r.on_hover_text(all);
+                }
             });
         });
     });
+}
+
+/// `job` without the last parts that have no room in `width` (a part starts with its gap): no part is shown cut.
+fn whole_parts(ui: &egui::Ui, mut job: egui::text::LayoutJob, width: f32) -> egui::text::LayoutJob {
+    while ui.fonts_mut(|f| f.layout_job(job.clone())).size().x > width {
+        let Some(at) = job.sections.iter().rposition(|s| s.leading_space > 0.0).filter(|&i| i > 0) else { break };
+        let end = job.sections[at].byte_range.start;
+        job.sections.truncate(at);
+        job.text.truncate(end.into());
+    }
+    job
 }
 
 /// The status bar: save state, issues, the mod and region, the camera,

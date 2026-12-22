@@ -88,7 +88,7 @@ fn rows_are_the_painted_textures_then_the_search_and_say_where_they_are_from() {
     p.ensure(&src(&w, &d, &e, Some(&text)));
     let names: Vec<_> = p.rows().iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["TEX_1", "TEX_0", "TEX_2"], "the painted one once, first");
-    assert_eq!(p.rows()[1].used, "unused");
+    assert_eq!(p.rows()[1].used, super::words::NOT_USED_HERE);
     p.query = "0x0000000C".into();
     p.ensure(&src(&w, &d, &e, Some(&text)));
     assert_eq!(p.rows().len(), 1);

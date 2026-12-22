@@ -878,10 +878,8 @@ the prop's place:
 - **would pop in**: an added or moved prop that some road section within sight of it (its cull radius: about 135 m
   for an ordinary prop, at most 400 m) does not draw its section for. A moved prop is reported only for the road
   sections it is newly out of: the ones that already did not draw it at its old place are the original's own.
-- **cannot be loaded**: an added prop none of whose drawn sections (the road sections that draw the prop's
-  section, with their lists) has a placement of its model is an error, one some of them lack a warning. This is
-  inferred from the region's placements; the game's loader itself is not consulted. An added prop whose model has
-  no triangles is an error.
+- **no model**: an added prop whose model has no triangles is an error. Any other model of the region can stand
+  anywhere in it: the game keeps every model of the region loaded, so where the original placed it does not matter.
 
 At most 25 of each are listed, the rest counted. The checks only read the world; nothing is written to the mod.
 

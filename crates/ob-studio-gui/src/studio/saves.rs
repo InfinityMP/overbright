@@ -417,6 +417,11 @@ impl State {
         Ok(())
     }
 
+    /// Something is drafted and not applied to the copy.
+    pub fn has_draft(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| !o.draft.is_empty())
+    }
+
     /// Put `field=value` in the draft (a `--shot`, the tests); the fields are the command line's.
     pub fn edit_text(&mut self, text: &str) -> anyhow::Result<()> {
         let (k, v) = text.split_once('=').ok_or_else(|| anyhow::anyhow!("`{text}`: say field=value"))?;

@@ -128,3 +128,15 @@ fn the_tab_draws_at_the_two_shot_sizes() {
         assert!(used.height() < h, "the strip fits its tab at {w}: {used:?}");
     }
 }
+
+/// One length on every page: the legs added up, a circuit's way from the start to its first checkpoint not counted twice, and
+/// "—" (never "-0 m") while nothing is placed.
+#[test]
+fn the_length_is_the_legs_added_up() {
+    let mut r = CustomRace::new("r", 1, ob_map::tools::map::format::RaceKind::Sprint);
+    assert_eq!(race_length(&r, 0, None), "—");
+    r.checkpoints = vec![Vec2::new(0.0, 0.0), Vec2::new(100.0, 0.0), Vec2::new(100.0, 50.0)];
+    assert_eq!(race_length(&r, 0, None), "150 m");
+    let strip = strip(&r, 0, None, &[]);
+    assert_eq!(length_words(&r, &strip), "150 m");
+}

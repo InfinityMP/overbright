@@ -995,3 +995,16 @@ fn a_corner_under_the_drawer_is_not_grabbed_through_it() {
         press(&mut s, size, vec![button(at, false)]);
     }
 }
+
+/// Something the editor refused stands over the view, where the drop was made, not only in the log.
+#[test]
+fn a_refused_drop_is_said_over_the_view() {
+    let sc = Scratch::new("studio-refused");
+    let mut s = studio(&sc);
+    s.command(super::nav::Command::Workspace(Workspace::World), None);
+    frames(&mut s, (1280, 800), 1.0, 2);
+    let st = s.editor.as_mut().unwrap().app.state.as_mut().unwrap();
+    st.refuse(super::words::NO_GROUND_FOR_DROP);
+    frames(&mut s, (1280, 800), 1.0, 1);
+    assert_eq!(s.verdict.as_deref(), Some(super::words::NO_GROUND_FOR_DROP));
+}

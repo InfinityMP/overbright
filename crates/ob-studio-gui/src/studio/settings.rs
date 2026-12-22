@@ -190,6 +190,10 @@ impl Page {
             rgb(t.dim),
         );
         let col_w = ((inner.width() - COLUMN_GAP) / 2.0).clamp(240.0, 560.0);
+        // The window's size at the system's scale, for the UI size it has room for.
+        let ctx = ui.ctx();
+        let size = ctx.content_rect().size() * ctx.pixels_per_point() / ctx.native_pixels_per_point().unwrap_or(1.0);
+        let room = super::layout::room(size.x, size.y);
         let mut act = None;
         self.drawn.clear();
         let per_col = ROWS.len().div_ceil(2) as f32;
@@ -223,7 +227,11 @@ impl Page {
                     });
                 },
             );
-            let g = p.layout(row.line().to_string(), font("body", 13.0), rgb(t.dim), col_w);
+            let line = match access::current().ui_size.factor().filter(|_| row == Row::UiSize) {
+                Some(f) if f > room => words::ui_size_room((f * 100.0) as u32, (room * 100.0) as u32),
+                _ => row.line().to_string(),
+            };
+            let g = p.layout(line, font("body", 13.0), rgb(t.dim), col_w);
             p.galley(at + vec2(0.0, 62.0), g, rgb(t.dim));
             if on {
                 focus::ring(&p, block.expand(4.0));

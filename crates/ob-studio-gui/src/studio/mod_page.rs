@@ -123,6 +123,8 @@ pub struct Data {
     pub ready: Vec<Point>,
     /// The map checks' warnings (the ready list says them in one line).
     pub check_warnings: usize,
+    /// What the map checks found wrong, worst first (None: they could not run).
+    pub found: Option<Vec<(Level, String)>>,
 }
 
 fn read_map(maps: &Path, folder: &str) -> Result<MapMod> {
@@ -224,13 +226,19 @@ pub fn load(maps: &Path, folder: &str, game: Option<&Path>, given: Option<GivenT
         .collect();
     let derived = share::derived(&dir);
     let checks = run_checks(&map, &dir, game, given);
+    let found = checks.as_deref().map(|c| {
+        let mut v: Vec<_> = c.iter().filter(|c| !c.ok && c.level > Level::Info).map(|c| (c.level, c.text.clone())).collect();
+        v.sort_by_key(|(l, _)| std::cmp::Reverse(*l));
+        v
+    });
     let mut ready = share::ready(&map, checks.as_deref(), derived.len());
     ready.extend(share::looks(&dir));
     ready.extend(ob_studio::builds::share_points(&dir));
     let check_warnings = checks
         .as_deref()
-        .map_or(0, |c| c.iter().filter(|c| c.level == ob_studio::session::Level::Warning && !c.ok).count());
+        .map_or(0, |c| c.iter().filter(|c| c.level == Level::Warning && !c.ok).count());
     Ok(Data {
+        found,
         check_warnings,
         folder: folder.into(),
         files: share::files(&dir).unwrap_or_default(),
@@ -301,6 +309,8 @@ pub struct Page {
     pub error: Option<String>,
     /// The mod's map file does not read and has a safe repair (the page then offers Repair).
     pub repairable: bool,
+    /// The open mod's files do not read.
+    pub damaged: bool,
     pub focus: usize,
     /// The detail row's text while it is being edited.
     pub editing: Option<String>,
@@ -335,6 +345,7 @@ impl Page {
             data: None,
             error: None,
             repairable: false,
+            damaged: false,
             focus: 0,
             editing: None,
             files_open: false,
@@ -363,6 +374,7 @@ impl Page {
             self.data = None;
             self.error = None;
             self.repairable = false;
+            self.damaged = false;
             return;
         };
         if self.game.is_none() {
@@ -375,11 +387,13 @@ impl Page {
                 self.data = Some(d);
                 self.error = None;
                 self.repairable = false;
+                self.damaged = false;
             }
             Err(e) => {
                 self.data = None;
                 self.error = Some(format!("{e:#}"));
                 self.repairable = can_repair(&self.maps, folder);
+                self.damaged = true;
             }
         }
         if other {
@@ -395,12 +409,44 @@ impl Page {
         }
     }
 
-    /// What the ready list says is wrong: (problems: points that stop the export, warnings: the rest, the map
-    /// checks' warnings among them). The status bar shows them.
+    /// Everything wrong with the mod, one line each: what the map checks found, then the ready list's other points
+    /// (the name, the textures, the builds). The status bar's counts, Home, the Problems tab and the ready list all
+    /// come from it.
+    pub fn problems(&self) -> Option<Vec<(Level, String)>> {
+        let mut v = self.data.as_ref()?.found.clone().unwrap_or_default();
+        v.extend(self.other_problems());
+        Some(v)
+    }
+
+    /// The ready list's own problems, without the map checks'.
+    pub fn other_problems(&self) -> Vec<(Level, String)> {
+        let Some(d) = self.data.as_ref() else { return vec![] };
+        // The first point sums the map checks up; it is a finding of its own only when they could not run.
+        let rest = d.ready.iter().skip(usize::from(d.found.is_some()));
+        rest.filter(|p| !p.ok).map(|p| (p.level, p.text.clone())).collect()
+    }
+
+    /// How many of [`problems`](Self::problems) are errors (they stop a test or the export) and how many warnings.
     pub fn counts(&self) -> Option<(usize, usize)> {
-        let d = self.data.as_ref()?;
-        let bad = |l| d.ready.iter().filter(|p| !p.ok && p.level == l).count();
-        Some((bad(ob_studio::session::Level::Error), bad(ob_studio::session::Level::Warning) + d.check_warnings))
+        let v = self.problems()?;
+        let n = |l| v.iter().filter(|(x, _)| *x == l).count();
+        Some((n(Level::Error), n(Level::Warning)))
+    }
+
+    /// The map editor's checks in place of the page's own: it has the city, so it finds more.
+    pub fn take_checks(&mut self, issues: &[ob_studio::session::Issue]) {
+        let Some(d) = self.data.as_mut() else { return };
+        let bad = || issues.iter().filter(|i| i.level > Level::Info);
+        if d.found.as_ref().is_some_and(|f| f.len() == bad().count() && f.iter().zip(bad()).all(|(f, i)| f.0 == i.level && f.1 == i.text)) {
+            return;
+        }
+        let found: Vec<_> = bad().map(|i| (i.level, i.text.clone())).collect();
+        let n = |l| found.iter().filter(|(x, _)| *x == l).count();
+        d.check_warnings = n(Level::Warning);
+        if let Some(p) = d.ready.first_mut() {
+            *p = share::checks_point(n(Level::Error), n(Level::Warning));
+        }
+        d.found = Some(found);
     }
 
     pub fn line(&self) -> Line {
@@ -429,7 +475,7 @@ impl Page {
     /// Enter / A on the focused row: what the shell must do (go to an address, export, keep a detail).
     pub fn activate(&mut self) -> Option<Act> {
         if self.data.is_none() {
-            return self.repairable.then_some(Act::Repair);
+            return self.damaged.then_some(if self.repairable { Act::Repair } else { Act::ShowFolder });
         }
         if self.confirm {
             self.confirm = false;
@@ -476,6 +522,12 @@ impl Page {
             }
             _ => Some(Act::Export { derived_ok: false }),
         }
+    }
+
+    /// The detail `line` open again with the text that was refused.
+    pub fn reopen(&mut self, line: Line, text: String) {
+        self.focus = LINES.iter().position(|x| *x == line).unwrap_or(self.focus);
+        self.editing = Some(text);
     }
 
     /// Esc / B: out of the text field or the warning (true), else nothing of the page's (false).
@@ -592,13 +644,14 @@ impl Page {
             let g = p.layout(line, font("body", 16.0), rgb(t.dim), inner.width());
             let h = g.size().y;
             p.galley(inner.left_top() + vec2(0.0, 58.0), g, rgb(t.dim));
-            if self.repairable {
-                // The damaged mod and its safe repair, in the window (the command line's `pack repair`).
+            if self.damaged {
+                // The damaged mod and its safe repair, in the window (the command line's `pack repair`); without one, its
+                // folder, to mend the file by hand.
                 let b = Rect::from_min_size(inner.left_top() + vec2(0.0, 58.0 + h + 16.0), vec2(inner.width().min(320.0), 38.0));
                 let resp = ui
                     .scope_builder(UiBuilder::new().max_rect(b), |ui| {
                         ui.spacing_mut().button_padding = vec2(18.0, 8.0);
-                        ui.add(theme::main_action(words::t(words::REPAIR)).min_size(vec2(0.0, 36.0)))
+                        ui.add(theme::main_action(words::t(if self.repairable { words::REPAIR } else { words::SHOW_ITS_FOLDER })).min_size(vec2(0.0, 36.0)))
                     })
                     .inner;
                 drawn.rows.push(b);
@@ -607,7 +660,7 @@ impl Page {
                     drawn.focus = Some(resp.rect);
                 }
                 if resp.clicked() {
-                    return Some(Act::Repair);
+                    return Some(if self.repairable { Act::Repair } else { Act::ShowFolder });
                 }
             }
             return None;
@@ -894,10 +947,14 @@ impl Page {
             drawn.warning = Some(card);
         }
 
-        if let Some(l) = clicked {
+        if let Some(l) = clicked.filter(|l| self.editing.is_none() || *l != self.line()) {
+            // What is typed on another row is kept there first.
+            if self.editing.is_some() {
+                act = self.activate();
+            }
             self.focus = LINES.iter().position(|x| *x == l).unwrap_or(0);
-            if self.editing.is_none() {
-                act = act.or_else(|| self.activate());
+            if act.is_none() {
+                act = self.activate();
             }
         }
         act
@@ -916,6 +973,8 @@ pub enum Act {
     Report,
     /// Repair the mod's map file (as the command line's `pack repair` does).
     Repair,
+    /// Show the mod's folder (its file does not read and has no safe repair).
+    ShowFolder,
     Go(String),
     Detail(Line, String),
     Export { derived_ok: bool },

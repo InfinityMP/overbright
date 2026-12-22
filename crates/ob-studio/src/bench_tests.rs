@@ -146,3 +146,84 @@ fn an_added_car_launches_with_its_own_factors() {
     assert_eq!((own.zero_100, own.quarter), (b.zero_100, b.quarter));
     assert_eq!((orig.zero_60, orig.zero_100), (b.zero_60, b.zero_100), "the copy before the mod's values");
 }
+
+/// The graph's run meets the figures beside it at 60 and at 100 mph, and never turns back in time.
+fn the_graph_meets_the_table(c: &Car) {
+    let l = launch(c);
+    for (mph, table) in [(60.0, l.times.zero_60), (100.0, l.times.zero_100)] {
+        if let Some(s) = l.at_mph(mph) {
+            let (at, table) = (l.seconds(s.t, s.mph), f64::from(table));
+            assert!((at - table).abs() < 0.06, "{} at {mph} mph: graph {at}, table {table}", c.name);
+        }
+    }
+    let times: Vec<f64> = l.samples.iter().map(|s| l.seconds(s.t, s.mph)).collect();
+    assert!(times.windows(2).all(|w| w[1] >= w[0]), "{}", c.name);
+}
+
+#[test]
+fn the_launch_graph_says_what_the_table_says() {
+    let o = cars();
+    for name in ["AAA", "BBB", "CCC"] {
+        the_graph_meets_the_table(&car(&o, &File::new(rec::CAR), name, Version::Original).unwrap());
+    }
+}
+
+mod testkit {
+    #![allow(dead_code)]
+    ob_testkit::bind!();
+}
+
+/// Seconds a stock car of the game takes from a standstill to 60 and to 100 mph, and over 400.5 m, driven by the
+/// game's physics on a flat road at full throttle, the gearbox automatic.
+fn driven(root: &std::path::Path, name: &str) -> [f64; 3] {
+    use ob_sim::drive::{CarField, CarState, Controls, Input, Racer, step_cars_posting};
+    let c = ob_assets::car::Car::load(root, name).unwrap();
+    let w = c.car_type.wheels[0];
+    let world = ob_assets::world::World::flat(4000.0);
+    let mut state = CarState::new(glam::Vec3::new(-1500.0, 0.0, w.radius - w.position.z), 0.0);
+    let (mut field, mut sounds) = (CarField::default(), Default::default());
+    let mut step = |state: &mut CarState, throttle: f32| {
+        let input = Input::Player(Controls { throttle, ..Default::default() });
+        step_cars_posting(&mut [Racer { car: &c, state, input }], &mut field, &world, 1.0 / 60.0, &mut sounds);
+    };
+    for _ in 0..120 {
+        step(&mut state, 0.0);
+    }
+    let start = state.position;
+    let mut out = [f64::NAN; 3];
+    for n in 1..60 * 60 {
+        step(&mut state, 1.0);
+        let t = f64::from(n) / 60.0;
+        let mph = f64::from(state.speed()) * MPH;
+        for (slot, done) in [mph >= 60.0, mph >= 100.0, state.position.distance(start) >= 400.5].into_iter().enumerate() {
+            if done && out[slot].is_nan() {
+                out[slot] = t;
+            }
+        }
+        if out.iter().all(|t| !t.is_nan()) {
+            break;
+        }
+    }
+    out
+}
+
+/// Which times are the car's: the game's figures (the loop's times by the car's factors) are nearer to a standing start driven
+/// with the game's physics than the bare loop is, so the graph takes the factors.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_figures_and_not_the_bare_loop_are_near_a_driven_car() {
+    let root = testkit::game_root();
+    let originals = crate::records::originals(&root, rec::CAR).unwrap();
+    let (mut graph, mut bare) = ([0.0; 2], [0.0; 2]);
+    for name in ["PEUGOT", "FOCUS", "COROLLA", "240SX", "MIATA"] {
+        let c = car(&originals, &File::new(rec::CAR), name, Version::Original).unwrap();
+        the_graph_meets_the_table(&c);
+        let (l, real) = (launch(&c), driven(&root, name));
+        for (k, mph) in [60.0, 100.0].into_iter().enumerate() {
+            let s = l.at_mph(mph).unwrap();
+            graph[k] += (l.seconds(s.t, s.mph) - real[k]).abs();
+            bare[k] += (s.t - real[k]).abs();
+        }
+    }
+    assert!(graph[0] < bare[0] && graph[1] < bare[1], "off the driven cars: graph {graph:?}, bare loop {bare:?}");
+}

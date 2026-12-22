@@ -119,7 +119,9 @@ that has the mod open keeps it; Studio then only looks). Beside them: your mods 
 it is read from the mod's history, as the program that writes it has it. Under the rows, **What each place does**
 lists every place (World, Races, Browser, Runs, HUD, Bench, Data, Changes, Mod, Settings) with its Ctrl+number and one line each,
 as many as the window has room for (one line each when the tall rows do not fit); a row goes there. A mod whose file
-does not read and has a safe repair gets a card of its own with **Repair** (see [The Mod page](#the-mod-page)). Over your mods,
+does not read gets a card of its own that says why, with **Repair** when there is a safe one and **Show its folder** when
+there is none (see [The Mod page](#the-mod-page)); its rows then say that its changes are not known. The changes row
+counts everything the mod changes: props, races, roads, textures, cars, data, texts. Over your mods,
 **Start here** has the two tutorials, *Your first mod* and *Make your first race*. Rows that do not fit the window
 are left out (the Mod menu lists all your mods).
 
@@ -137,16 +139,35 @@ and Ctrl+N open the New mod dialog: a name, and the folder made from it (or type
 says as you type where the mod goes, or why it cannot be made: no name, a name over 60 characters, a name another
 of your mods has, a folder in use or a bad folder name; nothing is ever written over a mod. Create makes it the
 way the map editor's New map mod… and `overbright-studio-cli pack create` do, opens it and goes to Home, which
-says "Your new mod is ready". Tab and the arrows (the D-pad) move between Name, Folder, Create and Cancel; Enter
+says "Your new mod is ready". An accented letter goes into the folder as its plain one ("Müller Straße" is
+`mueller-strasse`). Tab and the arrows (the D-pad) move between Name, Folder, Create and Cancel; Enter
 (A) creates, or cancels on Cancel; Esc (B) cancels. On Home itself ↑ ↓ (the D-pad) move between the card's
 buttons, the places, Start here, your mods, Empty map mod, the templates and the sample, and Enter (A) takes the one
 with the lime ring.
+
+### Undo
+
+A mod has one history. Ctrl+Z takes back the step the status bar names ("Undo: …") and Ctrl+Y makes it again, on every
+page: in World and Races through the map editor, elsewhere on the mod itself, with the page read again after it. The status bar,
+the Edit menu, Home, the History tab and Changes name the same step, and a load order changed on Changes is taken back in its turn.
+Two pages change something that is not a mod: on **Saves** the keys do nothing to the mod and the page says that
+**Undo the last apply** brings a save back, and on **Live** that an action has its own Undo chip. A few actions write files
+beside the history (removing a car build, adding media or engine sound files): Ctrl+Z does not reach those.
+
+### Typed text
+
+Text typed into a field of the Mod page or a cell of the Data page is kept as Enter keeps it when you go to another page, open
+another mod or close the window; a value that is refused stays in its field, and the message says where the text waits. Text that
+Studio cannot keep by itself (a name on Cars, a dialog, a draft on Saves) holds the window open: **Close and lose what is
+typed?** names where it is, with **Keep editing** (Esc, B) and **Close anyway**.
+
+A message under the address goes by itself after some seconds, or with the next key or click.
 
 ### The tutorials
 
 *Your first mod* walks through five real steps: **Make a mod** (the New mod dialog, with "My first mod" typed in),
 **Go to a street** (World, the camera taken down to street level in the city), **Place a prop** (drag one from the
-Prop browser, or let Studio place a cone where you look: the editor's own add, one step to undo), **Drive it**
+Prop browser, or let Studio place a crash barrel where you look: the editor's own add, one step to undo), **Drive it**
 (Drive here: the game starts at that spot with the mod) and **Share it** (the Mod page and its Export). Each step
 ticks by itself when the mod shows it done, however it was done; only the mod the tutorial made counts, so a mod
 you had before is never changed by it. The card with the step is Home's card while Home is open and sits over the
@@ -162,7 +183,7 @@ the Checkpoint and Finish tools, or let Studio add four checkpoints and the fini
 ahead of the start, each one step to undo; the step ticks when the race has no error left), **Test the race**
 (Test race; F5 tests it again) and **Share it**. While a race is selected, its base track's roads are drawn faint green over the
 view and the map, so you can see where race points may go. The last card's **Open the sample** opens the sample
-race pack. Start it from Home's Start here or Help ▸ Make your first race. While either tutorial runs, F1 does
+race pack. **Go to the docks** always takes the base track that passes the spot the tutorial builds on. Start it from Home's Start here or Help ▸ Make your first race. While either tutorial runs, F1 does
 its current step.
 
 **How Home's output is checked.** `studio::tests` draws it at the six matrix sizes for the mouse, keys and pad with the clip and overlap check, `studio::inside_tests` tabs round every control, and `studio::guide_tests` walks it by keyboard and pad from Start here to an exported pack.
@@ -245,7 +266,7 @@ change one step of the mod's history ([Studio HUD](studio-hud.md)).
 Ctrl+8 (MAKE ▸ Bench, `ob://<mod id>/@bench`) tests one car as the game has it and as the open mod makes it. Six views, chosen with ← → on the first row: **Turntable**, **Launch test**, **Dyno**, **Compare**, **Run compare** and **Find the broken mod**; in the first four the second row picks the car (← → step through the game's cars). Without a mod the Bench shows the game's own cars.
 
 - **Turntable.** The car's own model from your game files, textured and lit as the garage lights a car, turning on the stage: it is drawn by the game's car renderer from the player's copy, as the Browser and Looks read it, and nothing of it is kept or shipped. Drag on the picture to turn the car and raise the camera, scroll to zoom; the rows below the car do the same with ← → (Turn, Zoom; Enter turns or holds it, Enter on Zoom resets it). **Show dimensions** (also a row in Compare) draws the record's body box, wheels and centre of mass over the car, and the original's in grey behind them when the mod changes them. The line under the picture gives the car's length, width, height, wheelbase and track. The model is the stock one: a record does not name parts or paint, so none are applied. Without a graphics card for the picture (or while the model loads) the dimensions alone are drawn. Space turns or holds the car; the reduced-motion setting starts it held.
-- **Launch test.** The garage's own standing start, shown as speed over time for the original (grey) and the mod (lime), with a dot at each gear change, and the numbers under it: 0-60 and 0-100 mph, the quarter mile and its speed, and the top speed, with the difference. The figures are the game's: the standing-start loop of the garage's performance figures (1/60 s steps from a standstill at full throttle, the game's own gear changes), the same one the race belt reads, not a new model. **Run the launch test** (Enter, or R) plays the curves from the start; it plays three times faster than real time. Nothing in the figures depends on how often the window draws: the loop has fixed steps and the run is shown for the time since it was started, so 30, 60, 120 and 200 frames a second, irregular frames and stalls all show the same step at the same time and end on the same numbers. Where the original's loop hands a gear change a step with no push, the curve joins the steps that were pushed.
+- **Launch test.** The garage's own standing start, shown as speed over time for the original (grey) and the mod (lime), with a dot at each gear change, and the numbers under it: 0-60 and 0-100 mph, the quarter mile and its speed, and the top speed, with the difference. The figures are the game's: the standing-start loop of the garage's performance figures (1/60 s steps from a standstill at full throttle, the game's own gear changes), the same one the race belt reads, not a new model. **Run the launch test** (Enter, or R) plays the curves from the start; it plays three times faster than real time. Nothing in the figures depends on how often the window draws: the loop has fixed steps and the run is shown for the time since it was started, so 30, 60, 120 and 200 frames a second, irregular frames and stalls all show the same step at the same time and end on the same numbers. The curve takes the same per-car factors as the 0-60 and 0-100 figures, so it crosses the 60 and 100 mph lines at the times in the table (between the two lines the mix of the two factors is Studio's own). Where the original's loop hands a gear change a step with no push, the curve joins the steps that were pushed.
 - **Dyno.** The Dyno of the Data page's Cars table, the same view and the same edits (one undo step each, the shaded range, **Beyond the original's limits**, **Test drive**), hosted here. Enter on **Edit the values** goes into its list, where ↑ ↓ change the focused value (Shift: big steps), ← → choose a value (past the ends, the car before or after) and Enter types one; Esc goes back. A value stays inside the range the game's own cars use unless the mod turned on **Beyond the original's limits**.
 - **Compare.** Two cars side by side: A on the left, B on the right, the game's models drawn at the same scale and the same angle (the turn, raise and zoom are shared; a car and its mod look alike unless the mod changes the model's files), then **What changed in play** (the rows a driver feels: 0-60, 0-100, the quarter mile, the top speed, the performance class, where the first gear ends, the weight, the peak power; each with how far it moved and what it was, green when B is better, red when it is worse), the count of other values that differ by group (body, wheels, tyres, suspension, aero, driving), and the full table of numbers with the difference. B is read against A. The third row picks what A is compared with: *Its original* (A is the car as the game has it, B the same car with the mod's values) or another car (A is the car with the mod's values, B the other car as the mod has it). The rows of the table are rows of the focus, so the keys scroll to the last one.
 
@@ -669,10 +690,12 @@ holds only what the mod gives.
 
 - **Sort.** Click a header, or ↑ to the header, ← → to a column and Enter (A): up, then down, then off.
 - **Search** narrows the rows to those with the words in any cell.
-- **Edit.** ↑ ↓ ← → (the D-pad) move between cells. Enter (A) edits a cell, Enter keeps it, Esc (B) leaves it. A
+- **Edit.** ↑ ↓ ← → (the D-pad) move between cells. Enter (A) or a double click edits a cell, Enter keeps it, Esc (B) leaves
+  it; a click on another cell keeps what was typed first. A number is edited as it is shown (six digits), and one that was not
+  touched keeps its exact value. A
   yes / no cell flips at once. Each edit is one undo step of the mod's history, named as the editor names it
   ("Laps 4"), and Ctrl+Z takes it back; the same op runs from the editor, the command line and agents. A value the
-  format refuses leaves the mod as it was and says why.
+  format refuses leaves the mod as it was, says why in the error colour and stays in the open cell.
 - **Select.** Shift+↑ ↓ ← → (or Shift and a click) grows the selection from the focused cell, Ctrl+A selects every shown
   cell, Esc ends it. On the pad, View starts and ends selecting: the D-pad then grows the selection.
 - **Fill.** With several cells selected, Enter (A) edits the focused one and Enter keeps the value in every selected
@@ -699,7 +722,7 @@ and Hidden are edited while World has the mod open (they need the city loaded); 
 
 ### Dyno
 
-On **Cars**, the **Dyno** button (or Enter, A on a car's name) shows one car's engine and gearbox as curves; **Table** (or Esc, B) goes back. It edits the same values as the table, so every change is one undo step of the mod's history and shows in the table.
+On **Cars**, the **Dyno** button (or Enter, A on a car's name: ← from the first value, or a click on it) shows one car's engine and gearbox as curves; **Table** (or Esc, B) goes back. It edits the same values as the table, so every change is one undo step of the mod's history and shows in the table.
 
 - **The chart.** Torque (lime, N m, left scale) and power (blue, hp, right scale) over rpm, from idle to maximum rpm. The original car's curves are the grey base line behind yours. The game reads the nine torque points as a line through nine evenly spaced values, and the chart draws them the same way. The orange line is the redline; the game shifts up 100 rpm under it (the top gear at maximum rpm + 500), and the chart says where.
 - **Change a value.** Drag a torque point up or down, or the redline sideways: the curve follows while you drag, and letting go is one step. Or use the list at the right, which has every value (torque points, idle, redline and maximum rpm, the gears' ratios, the final drives) with "was" beside a changed one, and for each gear its shift rpm and speed in mph. ↑ ↓ (D-pad) change the focused value by one step (torque 1 N m, rpm 50, ratios 0.01); Shift (View on the pad) makes it ten steps. ← → (D-pad) move to the next value, and past the last one to the next car; Page Up and Page Down (or ◀ ▶) change the car. Enter (A, or a double click) types a value over the focused one in the unit shown.
@@ -1059,7 +1082,8 @@ The command-line tool exports the same way: `overbright-studio-cli pack export -
 
 A mod whose `map.obmap` does not read, and has a safe repair (a sprint or drift race with more than one lap, the
 known writer bug), shows **Repair** here and on Home instead of the page: it is `pack repair`, one undo step
-named "Repair mod", and the report says what was put right. A file with no safe repair is left as it is.
+named "Repair mod", and the report says what was put right. A file with no safe repair is left as it is: the page and Home say
+which line does not read and have **Show its folder**; once the file is mended, Studio reads it again by itself.
 
 **How the Mod page's output is checked.** `studio::mod_page_tests` draws it at the six matrix sizes for the mouse, keys and pad, keeps a detail as one step, and exports a pack and imports it again as the same mod.
 
@@ -1160,7 +1184,7 @@ takes the next one, and a click takes the one clicked. A change is in force at o
 | Setting | Choices | Does |
 |---|---|---|
 | World view | Auto, Full, Weak GPU | The lighter picture on slow graphics (see World and Races). |
-| UI size | Auto, 100%, 125%, 150%, 200% | Auto sizes the window's text and shapes by the window's height (1.25 from 1000 points, 1.5 from 1400, 2 from 2000). A fixed size replaces that rule and keeps its limit: the window never falls under its smallest size, so a large choice in a small window is held back. |
+| UI size | Auto, 100%, 125%, 150%, 200% | Auto sizes the window's text and shapes by the window's height (1.25 from 1000 points, 1.5 from 1400, 2 from 2000). A fixed size replaces that rule and keeps its limit: the window never falls under its smallest size, so a large choice in a small window is held back, and the row then says at which size it is shown. |
 | High contrast | Off, On | A black page, white text, stronger lines and outlines, and status colours chosen to stay apart for the common kinds of colour blindness (blue for passed, vermilion for a problem, yellow for a warning). Text and marks read at 7:1 or better; a test checks every pair. |
 | Reduced motion | Off, On | Busy marks stand still and animations run for no time. |
 | Performance overlay | Off, On | A small panel at the top right, under the menu bar: what building a frame costs (mean and longest of the last 240 frames) and, while the window repaints without a pause, the frame rate, the mean frame time, the slowest 1 in 100 and the longest. Studio only repaints when something changes, so a gap of more than a quarter second is a rest and not a slow frame, and is left out. Off until chosen; while it is off nothing of it runs, not even the clock. The game has its own overlay (docs/playing/perf-overlay.md); Studio's does not read the game's spans. |
@@ -1282,7 +1306,9 @@ and a place from Find, goes back and forward by the mouse's buttons 4 and 5, dra
 kept with the mod) and reads the busy line and the counts in the status bar. `studio::world_tests` draws World and Races with the map editor at
 the six matrix sizes with the same check and the editor's
 toolbar check, and walks into and out of World by keyboard and pad. `studio::guide_tests` runs both tutorials by
-keyboard and by pad on a stand-in city and makes the templates and the sample from Home; `studio::mod_page_tests`
+keyboard and by pad on a stand-in city and makes the templates and the sample from Home;
+`studio::guide_game_tests` takes both through every step on the player's own city; `studio::undo_tests` presses
+Ctrl+Z on every page and closes the window with text typed; `studio::mod_page_tests`
 keeps a detail as one step, exports a mod with derived textures and imports it again; `studio::changes_tests`
 resets values and textures as single undoable steps and walks the rows by keyboard and pad.
 `studio::access_tests` draws every workspace at the six matrix sizes in both looks, reads every text of every workspace against what is under it at 7:1 in high contrast, draws the Settings, Home and Mod pages at the six matrix sizes for the mouse, the keyboard and a pad at every UI size (and the pages in high contrast), tabs round every control of every page and checks that each step moves on and the focus is on screen, checks that every actionable control has a label in the accessibility tree, drives the Settings page by keys and by the pad and reads the settings file back, and checks that no status mark is told by colour alone; the high-contrast colours' ratios are tested in `ob-look`. `studio::docs_tests` reads this page against the code: the Keyboard and pad table is the key table both ways, and

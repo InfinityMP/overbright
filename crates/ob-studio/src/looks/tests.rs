@@ -407,7 +407,8 @@ fn open_in_paint_program_writes_the_work_file_hands_it_over_and_watches_each_sav
     while b.state().error.is_none() && t0.elapsed() < std::time::Duration::from_secs(120) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert!(b.state().error.is_some_and(|e| e.contains("world:0x1A2B3C4D")));
+    let why = b.state().error.unwrap();
+    assert!(why.starts_with(&format!("{}: ", o.name)) && !why.contains("0x"), "by its name: {why}");
     drop(b);
     // Nothing outside the mod's folder was written.
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());

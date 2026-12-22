@@ -1035,18 +1035,14 @@ impl Page {
                 play_mark(&clip, pic, rgb(t.lime));
             }
             let used_w = clip.layout_no_wrap(used.clone(), font("body", 13.0), rgb(t.dim)).size().x;
-            let name_clip = {
-                let mut c = clip.clone();
-                c.set_clip_rect(
-                    Rect::from_min_max(
-                        pos2(text_x - 2.0, row.top()),
-                        pos2(row.right() - used_w - 70.0, row.bottom()),
-                    )
-                    .intersect(*list),
-                );
-                c
-            };
-            name_clip.text(
+            // A name longer than its room ends in "…"; the whole of it is in the detail and under the pointer.
+            let room = row.right() - used_w - 70.0 - text_x;
+            let short = super::draw::elide(&clip, &name, font("body", 15.0), room.max(0.0), false);
+            if short != name {
+                resp.clone().on_hover_text(&name);
+            }
+            let name = short;
+            clip.text(
                 pos2(text_x, row.center().y),
                 Align2::LEFT_CENTER,
                 name,

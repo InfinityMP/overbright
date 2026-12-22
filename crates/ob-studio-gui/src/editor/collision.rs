@@ -523,7 +523,7 @@ fn draw_input(
                     true
                 }
                 Some((_, None)) => {
-                    s.status = "No ground under the mouse: fly closer".into();
+                    s.refuse("No ground under the mouse: fly closer");
                     true
                 }
                 None => false,
@@ -547,7 +547,7 @@ fn draw_input(
                     true
                 }
                 Some((_, None)) => {
-                    s.status = "No ground under the mouse: fly closer".into();
+                    s.refuse("No ground under the mouse: fly closer");
                     true
                 }
                 None => false,

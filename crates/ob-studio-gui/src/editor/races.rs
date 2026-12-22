@@ -534,7 +534,7 @@ impl Races {
     pub fn click(&mut self, s: &mut EditorState, at: Vec3, shift: bool) {
         self.update(s);
         let Some(k) = s.race.filter(|&k| k < s.session.map.races.len()) else {
-            s.status = "Make a race first: Race > New race".into();
+            s.refuse("Make a race first: Race > New race");
             return;
         };
         if !shift && let Some(p) = pick(&s.session.map.races[k], at.truncate(), self.pick_m.unwrap_or(PICK_M)) {
@@ -561,7 +561,7 @@ impl Races {
                     }
                 }
             }
-            Err(why) => s.status = why,
+            Err(why) => s.refuse(why),
         }
     }
 
@@ -611,22 +611,33 @@ impl Races {
     }
 
     /// A new race on the region's track whose roads pass nearest the
-    /// camera's view (the selected race's track when there is one); arms
-    /// Start, and the start placed arms Checkpoint.
+    /// ground the camera looks at (the selected race's track when there is
+    /// one); arms Start, and the start placed arms Checkpoint.
     pub fn new_race(&mut self, s: &mut EditorState) {
-        let f = s.camera.forward();
-        let look = s.camera.position + f * if f.z < -0.05 { (s.camera.position.z / -f.z).min(300.0) } else { 50.0 };
+        let (eye, f) = (s.camera.position, s.camera.forward());
+        // Where the view meets the ground; without any, a point ahead of the camera.
+        let look = ob_assets::tools::map::edit::ray_ground(&s.session.world, eye, f, 1500.0)
+            .unwrap_or_else(|| eye + f * if f.z < -0.05 { (eye.z / -f.z).min(300.0) } else { 50.0 });
         let current = s.race.and_then(|k| s.session.map.races.get(k)).map(|r| r.track);
+        let track = current.or_else(|| self.track_at(s, look.truncate()));
+        self.new_race_on(s, track);
+    }
+
+    /// The region's track whose roads pass nearest `at` (None: no track's roads read).
+    pub fn track_at(&mut self, s: &mut EditorState, at: Vec2) -> Option<u16> {
         let tracks: Vec<u16> = self.tracks(s).iter().map(|t| t.number).collect();
-        let track = current.or_else(|| {
-            tracks
-                .iter()
-                .filter_map(|&t| self.net(s, t).and_then(|n| race::snap(n, look.truncate())).map(|rp| (t, rp.distance)))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(t, _)| t)
-        });
+        tracks
+            .iter()
+            .filter_map(|&t| self.net(s, t).and_then(|n| race::snap(n, at)).map(|rp| (t, rp.distance)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(t, _)| t)
+    }
+
+    /// A new race on `track`, Start armed.
+    pub fn new_race_on(&mut self, s: &mut EditorState, track: Option<u16>) {
         let Some(track) = track else {
-            s.status = format!("No race track of region {} found", s.session.region);
+            let why = format!("No race track of region {} found", s.session.region);
+            s.refuse(why);
             return;
         };
         let Ok(c) = undo::run(s, Op::NewRace { track, kind: RaceKind::Sprint, id: None }) else { return };
@@ -989,8 +1000,9 @@ impl Races {
         let r = &s.session.map.races[k];
         let pv = self.previews.get(k).cloned().unwrap_or_default();
         row(ui, "Length", |ui| {
-            let km = if pv.road.is_some() { format!("{:.1} km", pv.length / 1000.0) } else { "—".into() };
-            ui.label(format!("{km} · {} checkpoints", r.checkpoints.len()));
+            // The Race tab's figure.
+            let long = super::race_strip::race_length(r, k, Some(&pv));
+            ui.label(format!("{long} · {} checkpoints", r.checkpoints.len()));
         });
         row(ui, "Status", |ui| {
             let broken = validate::blocks(&self.checks, k);
