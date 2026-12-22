@@ -233,6 +233,13 @@ impl Studio {
         }
     }
 
+    /// What the editor could not do this frame, shown (its own message line is only the log here).
+    pub(super) fn editor_refusals(&mut self) {
+        if let Some(why) = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).and_then(|s| s.refused.take()) {
+            self.verdict = Some(why);
+        }
+    }
+
     /// F5 (Test): the test target that stays, tested again, from any workspace. In World and Races the editor's own
     /// part takes it; elsewhere the mod is opened in the editor out of sight and the same part takes it, so every
     /// workspace starts the same target.
@@ -563,8 +570,12 @@ impl Studio {
         self.editor.as_ref().filter(|h| h.app.state.is_some()).map(|h| h.app.next_tick())
     }
 
-    /// The window's close button: the editor saves first (and asks only when that fails). True: close now.
+    /// The window's close button: typed text is kept or asked about, then the editor saves (and asks only when that
+    /// fails). True: close now.
     pub fn close_requested(&mut self) -> bool {
+        if !self.may_close() {
+            return false;
+        }
         match self.editor.as_mut() {
             Some(h) => h.app.close_requested(),
             None => true,
@@ -690,6 +701,16 @@ impl Studio {
     /// A bottom tab's body: the editor's tab, its log, or its problems.
     pub(super) fn editor_bottom(&mut self, ui: &mut egui::Ui, r: Rect, what: EditorBody) {
         let time = if self.fixed_clock { 0.15 } else { self.ctx.input(|i| i.time as f32) };
+        // The points of the mod's ready list the map checks do not cover (its name, its textures), counted with them.
+        let more = self.mod_page.other_problems().into_iter().map(|(level, text)| crate::editor::state::Issue {
+            level,
+            text,
+            race: None,
+            at: None,
+            prop: None,
+            wall: None,
+            point: None,
+        });
         let Some(app) = self.editor_app() else { return };
         match what {
             EditorBody::Tab => {
@@ -710,7 +731,8 @@ impl Studio {
             EditorBody::Problems => {
                 let t = tokens();
                 let p = ui.painter().with_clip_rect(r);
-                let issues = app.state.as_ref().map(|s| s.session.issues.clone()).unwrap_or_default();
+                let mut issues = app.state.as_ref().map(|s| s.session.issues.clone()).unwrap_or_default();
+                issues.extend(more);
                 let mut y = r.top() + 14.0;
                 if issues.is_empty() {
                     draw::lamp(&p, pos2(r.left() + 8.0, y), 10.0, Mark::Ok, 0.0);

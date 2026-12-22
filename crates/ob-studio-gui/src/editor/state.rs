@@ -167,6 +167,9 @@ pub struct EditorState {
     pub road_edit: super::road_edit::RoadUi,
     /// The status bar's last message.
     pub status: String,
+    /// What the last action could not do, and why ([`EditorState::refuse`]); the window that hosts the editor takes
+    /// it and shows it, as the message alone may only reach a log.
+    pub refused: Option<String>,
     /// The snap mode every placing and moving tool follows.
     pub snap_mode: SnapMode,
     /// Road networks by base track, read on first use through `assets`
@@ -183,6 +186,13 @@ pub trait Panel {
 }
 
 impl EditorState {
+    /// Say that an action did nothing, and why.
+    pub fn refuse(&mut self, why: impl Into<String>) {
+        let why = why.into();
+        self.status = why.clone();
+        self.refused = Some(why);
+    }
+
     /// The region's named neighbourhoods (the game's world map; empty where it names none).
     pub fn places(&self) -> Vec<ob_menus::tools::map::assets::Place> {
         self.assets.places(&self.session.region)
@@ -248,6 +258,7 @@ impl EditorState {
             lamps: Default::default(),
             road_edit: Default::default(),
             status: String::new(),
+            refused: None,
             nets: HashMap::new(),
         };
         super::road_edit::sync(&mut s);

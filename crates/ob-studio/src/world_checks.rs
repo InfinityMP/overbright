@@ -5,8 +5,7 @@
 //!   `docs/notes/graphics/pop-in.md`). A prop added or moved to a place some road section within sight of it does
 //!   not draw its section for appears only once the car is in a section that lists it, or not at all from there.
 //!   An added prop takes the section of the nearest placement; a moved one keeps its own.
-//! * **model**: an added prop whose model no section drawn with the prop's section has a placement of is likely
-//!   not loaded there (inferred from the region's placements; the game's own loader is not consulted).
+//! * **model**: an added prop whose model has no triangles is never seen.
 //!
 //! The checks are pure functions of [`Prop`]s and the region's visibility lists; [`of`] reads them off a world.
 
@@ -164,57 +163,16 @@ pub fn popin(props: &[Prop], vis: &Visibility) -> Vec<Check> {
     out
 }
 
-/// Which sections have a placement of each model: the region's own, before the mod.
-pub type Models = HashSet<(usize, u32)>;
-
-/// The (model, section) pairs of the original placements of `world`.
-pub fn models_of(world: &World) -> Models {
-    let last = world.map_overlay.first_added.unwrap_or(world.placements.len());
-    world.placements.iter().take(last).map(|p| (p.solid, p.section)).collect()
-}
-
-/// The entries for added props whose model has no triangles, or that no section drawn with their own section has a
-/// placement of.
-pub fn models(props: &[Prop], vis: &Visibility, have: &Models) -> Vec<Check> {
-    let lists = visible_lists(vis);
-    let mut out = Vec::new();
-    for p in props.iter().filter(|p| p.added) {
-        if out.len() >= MAX_LISTED {
-            break;
-        }
-        if p.empty {
-            out.push(Check::general(
-                Level::Error,
-                format!("The added prop {} has no model to draw", p.name),
-                p.at.truncate(),
-            ));
-            continue;
-        }
-        // The road sections that draw the prop's section, and which of them draw a section with this model.
-        let drawn: Vec<&[u32]> = lists.values().copied().filter(|l| l.contains(&p.section)).collect();
-        if drawn.is_empty() {
-            continue;
-        }
-        let without = drawn
-            .iter()
-            .filter(|l| !l.iter().chain(std::iter::once(&p.section)).any(|&s| have.contains(&(p.solid, s))))
-            .count();
-        if without == 0 {
-            continue;
-        }
-        let level = if without == drawn.len() { Level::Error } else { Level::Warning };
-        out.push(Check::general(
-            level,
-            format!(
-                "The added prop {} likely cannot be loaded where {without} of the {} road sections that draw its section {} are: no section drawn with it has a placement of its model",
-                p.name,
-                drawn.len(),
-                p.section
-            ),
-            p.at.truncate(),
-        ));
-    }
-    out
+/// The entries for added props whose model has no triangles: nothing is drawn. Which section has a placement of the
+/// model does not matter: the game keeps every model of the region loaded (one buffer for all of them), so a prop is
+/// drawn wherever its section is ([`popin`] checks that).
+pub fn models(props: &[Prop]) -> Vec<Check> {
+    props
+        .iter()
+        .filter(|p| p.added && p.empty)
+        .take(MAX_LISTED)
+        .map(|p| Check::general(Level::Error, format!("The added prop {} has no model to draw", p.name), p.at.truncate()))
+        .collect()
 }
 
 /// Every entry for the props `world` added or moved.
@@ -226,7 +184,7 @@ pub fn of(world: &World) -> Vec<Check> {
     if props.is_empty() {
         return Vec::new();
     }
-    let mut out = models(&props, &world.visibility, &models_of(world));
+    let mut out = models(&props);
     out.extend(popin(&props, &world.visibility));
     out
 }

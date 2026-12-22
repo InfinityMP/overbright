@@ -118,6 +118,26 @@ pub struct Drawn {
     pub focus: Option<Rect>,
 }
 
+/// A click in the table: a cell's (`col`) or a row's name (`named`: the name is a cell of its own, the Dyno's).
+#[derive(Clone, Copy, Debug)]
+struct Click {
+    row: usize,
+    col: Option<usize>,
+    named: bool,
+    shift: bool,
+    twice: bool,
+}
+
+/// A cell's text on its way to the mod.
+#[derive(Clone, Debug)]
+struct Typed {
+    kind: &'static str,
+    key: String,
+    col: usize,
+    anchor: Option<(usize, usize)>,
+    text: String,
+}
+
 /// The page's state in one window.
 #[derive(Debug)]
 pub struct Page {
@@ -136,6 +156,13 @@ pub struct Page {
     pub searching: bool,
     release: bool,
     pub note: Option<String>,
+    /// The note that says why something was refused, while it is the one shown (drawn as an error).
+    bad: Option<String>,
+    /// The cell whose typed text was handed on and what it said, until the shell says whether it was written
+    /// ([`Page::wrote`]): a refused one is open again with its text.
+    typed: Option<Typed>,
+    /// The car's name is the focused cell (← from the first value, or a click on it): Enter opens the Dyno.
+    pub on_name: bool,
     /// The last input was a pad (the Dyno's hint names its buttons).
     pub pad_hint: bool,
     /// Open the Dyno on this car when the Cars table is next shown (`--dyno`).
@@ -169,6 +196,9 @@ impl Default for Page {
             searching: false,
             release: false,
             note: None,
+            bad: None,
+            typed: None,
+            on_name: false,
             pad_hint: false,
             dyno_open: None,
             queued: Vec::new(),
@@ -184,6 +214,47 @@ impl Default for Page {
 }
 
 impl Page {
+    /// Say why something was refused.
+    pub fn refuse(&mut self, why: String) {
+        self.bad = Some(why.clone());
+        self.note = Some(why);
+    }
+
+    /// The note says a refusal.
+    pub fn refused(&self) -> bool {
+        self.note.is_some() && self.note == self.bad
+    }
+
+    /// What came of an edit handed to the shell, once the page's rows are read again. A refused cell is open again
+    /// with the text typed into it.
+    pub fn wrote(&mut self, done: Result<String, String>) {
+        let typed = self.typed.take();
+        match done {
+            Ok(l) => {
+                (self.note, self.bad) = (Some(l), None);
+            }
+            Err(e) => {
+                self.refuse(e);
+                if let Some(t) = typed.filter(|t| t.kind == self.kind) {
+                    self.reopen(t);
+                }
+            }
+        }
+    }
+
+    fn reopen(&mut self, t: Typed) {
+        let Some(g) = &self.grid else { return };
+        // The search may hide the row now: then the text only stays in the note.
+        let Some(r) = (0..g.counts().1).find(|i| g.key(*i) == Some(t.key.as_str())) else { return };
+        (self.row, self.col, self.anchor, self.on_name) = (Some(r), t.col, t.anchor, false);
+        self.editing = Some(t.text);
+    }
+
+    /// Before the focus goes elsewhere: what is typed is taken as Enter takes it.
+    pub fn leave_cell(&mut self) -> Option<Ask> {
+        if self.editing.is_some() && !self.on_dyno() { self.activate() } else { None }
+    }
+
     /// Take the Changes view's rows (again), keeping the kind, the sort, the search and the focus.
     pub fn load(&mut self, rows: &[Row]) {
         match &mut self.grid {
@@ -224,7 +295,7 @@ impl Page {
     fn dyno_step(&mut self, d: i32) {
         match self.dyno.nudge(-d) {
             Ok(a) => self.queued.push(a),
-            Err(e) => self.note = Some(e),
+            Err(e) => self.refuse(e),
         }
     }
 
@@ -234,7 +305,7 @@ impl Page {
             return match self.dyno.typed(&text) {
                 Ok(a) => Some(a),
                 Err(e) => {
-                    self.note = Some(e);
+                    self.refuse(e);
                     self.editing = Some(text);
                     None
                 }
@@ -264,6 +335,7 @@ impl Page {
         let kind = ob_studio::records::kind(kind).unwrap_or(kind);
         if self.kind != kind {
             self.kind = kind;
+            self.on_name = false;
             self.grid = None;
             self.col = 0;
             self.row = Some(0);
@@ -331,6 +403,18 @@ impl Page {
             return true;
         }
         let n = self.grid.as_ref().map_or(0, |g| g.columns.len()) as i32;
+        // The car's name is the cell before the first value.
+        if self.kind == ob_studio::records::CAR && self.row.is_some() && !extend && !self.extend {
+            if d > 0 && self.on_name {
+                self.on_name = false;
+                return true;
+            }
+            if d < 0 && self.col == 0 && !self.on_name {
+                self.on_name = true;
+                self.anchor = None;
+                return true;
+            }
+        }
         self.start_extending(extend);
         let to = (self.col as i32 + d).clamp(0, (n - 1).max(0)) as usize;
         let moved = to != self.col;
@@ -399,7 +483,7 @@ impl Page {
                 Some(Ask::Cells { kind, edits, label, refused: refused.to_string() })
             }
             Err(r) => {
-                self.note = Some(format!("{refused}: {}", refusals_sentence(&r)));
+                self.wrote(Err(format!("{refused}: {}", refusals_sentence(&r))));
                 None
             }
         }
@@ -416,16 +500,25 @@ impl Page {
         if self.on_dyno() {
             return self.dyno_activate();
         }
-        if self.kind == ob_studio::records::CAR && self.editing.is_none() && self.col == 0 && self.row.is_some() {
+        if self.kind == ob_studio::records::CAR && self.editing.is_none() && self.on_name && self.row.is_some() {
             return self.open_dyno().then_some(Ask::Moved);
         }
         let g = self.grid.as_ref()?;
         if let Some(text) = self.editing.take() {
-            if let Some(span) = self.span().filter(|s| s.cells() > 1) {
+            let r = self.row?;
+            let col = self.col.min(g.columns.len().saturating_sub(1));
+            let c = g.columns[col];
+            let several = self.span().filter(|s| s.cells() > 1);
+            // Shown with six digits and not touched: the value stays as it is, to the last digit.
+            if several.is_none() && g.cell(r, col).is_some_and(|x| ob_studio::data::shown(c.ty, &x.text) == text) {
+                return None;
+            }
+            self.typed = Some(Typed { kind: self.kind, key: g.key(r)?.to_string(), col, anchor: self.anchor, text: text.clone() });
+            if let Some(span) = several {
                 let done = g.fill(span, &text);
                 return self.cells(done, words::t(words::FILL), words::t(words::NOT_CHANGED));
             }
-            let (key, c) = (g.key(self.row?)?.to_string(), g.columns[self.col]);
+            let key = g.key(r)?.to_string();
             return Some(Ask::Edit { kind: g.kind, key, field: c.field, text });
         }
         let Some(r) = self.row else {
@@ -434,7 +527,7 @@ impl Page {
         };
         let c = g.columns[self.col];
         if !c.editable && !self.multi() {
-            self.note = Some(format!("{} cannot be changed here yet", c.label));
+            self.refuse(format!("{} cannot be changed here yet", c.label));
             return None;
         }
         // A switch flips; the rest is typed.
@@ -443,8 +536,32 @@ impl Page {
             let text = if g.cell(r, self.col)?.text == "yes" { "no" } else { "yes" };
             return Some(Ask::Edit { kind: g.kind, key, field: c.field, text: text.into() });
         }
-        self.editing = Some(g.cell(r, self.col)?.text);
+        self.editing = Some(ob_studio::data::shown(c.ty, &g.cell(r, self.col)?.text));
         None
+    }
+
+    /// A click on a cell or a row's name: what was typed elsewhere is kept first, then the focus goes there; the
+    /// second click of a double click starts the cell's edit (as Enter does).
+    fn click(&mut self, c: Click) -> Option<Ask> {
+        let kept = self.leave_cell();
+        if self.editing.is_some() {
+            // Refused: the cell is open again with its text.
+            return kept;
+        }
+        if c.shift && self.row.is_some() {
+            self.anchor = self.anchor.or(self.row.map(|r| (r, self.col)));
+        } else {
+            self.anchor = None;
+        }
+        self.row = Some(c.row);
+        self.on_name = c.named;
+        if let Some(col) = c.col {
+            self.col = col;
+        }
+        if c.twice && kept.is_none() {
+            return self.activate();
+        }
+        kept
     }
 
     /// Esc / pad B: leave an edit or the search; false when there was none.
@@ -619,11 +736,14 @@ impl Page {
             let w = p.layout_no_wrap(label.into(), font(LABEL, 14.0), rgb(t.ink)).size().x + 20.0;
             let br = Rect::from_min_size(pos2(bx - w, top), vec2(w, 22.0));
             if ui.put(br, super::changes::small_button(label, false)).clicked() {
-                if matches!(what, Ask::Moved) {
-                    self.dyno.on = false;
-                    self.editing = None;
-                }
                 ask = Some(what);
+                if matches!(ask, Some(Ask::Moved)) {
+                    if self.editing.is_some() {
+                        // The value typed in the Dyno is kept as Enter keeps it; a refused one stays open.
+                        ask = self.dyno_activate();
+                    }
+                    self.dyno.on = self.editing.is_some();
+                }
             }
             bx = br.left() - 6.0;
         }
@@ -632,19 +752,21 @@ impl Page {
             let w = p.layout_no_wrap(label.into(), font(LABEL, 14.0), rgb(t.ink)).size().x + 20.0;
             let br = Rect::from_min_size(pos2(bx - w, top), vec2(w, 22.0));
             if ui.put(br, super::changes::small_button(label, false)).on_hover_text(words::t(words::DYNO_OPEN_HELP)).clicked() && self.row.is_some() {
-                if let Some(k) = self.row.and_then(|r| grid.key(r)) {
-                    let name = k.strip_prefix("car:").unwrap_or(k).to_string();
+                let name = self.row.and_then(|r| grid.key(r)).map(|k| k.strip_prefix("car:").unwrap_or(k).to_string());
+                // `leave_cell` reads the grid, which this draw holds.
+                self.grid = Some(grid.clone());
+                ask = self.leave_cell().or(Some(Ask::Moved));
+                if let Some(name) = name.filter(|_| self.editing.is_none()) {
                     self.dyno.open(&name);
-                    self.editing = None;
                 }
-                ask = Some(Ask::Moved);
             }
             bx = br.left() - 6.0;
         }
         if let Some(n) = &self.note {
+            let col = if self.refused() { rgb(t.err) } else { rgb(t.lime) };
             let mut clip = p.clone();
             clip.set_clip_rect(Rect::from_min_max(pos2(inner.left(), top), pos2(bx, top + 22.0)));
-            clip.text(pos2(inner.left(), top + 11.0), Align2::LEFT_CENTER, n, font("body", 13.0), rgb(t.lime));
+            clip.text(pos2(inner.left(), top + 11.0), Align2::LEFT_CENTER, n, font("body", 13.0), col);
         }
         top += 26.0;
         // A table with experimental columns says what that means, in the save editor's words, until a note of the
@@ -666,9 +788,13 @@ impl Page {
             let mut editing = self.editing.take();
             let a = self.dyno.draw(ui, body, focused, &mut editing);
             self.editing = editing;
+            if let Some(e) = self.dyno.refused.take() {
+                self.refuse(e);
+            }
             return (a.or(ask), drawn);
         }
         let mut sort_to = None;
+        let mut clicked: Option<Click> = None;
         let name_w = if ob_studio::records::kind(grid.kind).is_some() { NAME_W } else { 0.0 };
         let x0 = inner.left() + name_w;
         let width = (inner.width() - SHOW_W - 8.0 - name_w).max(200.0);
@@ -764,11 +890,7 @@ impl Page {
                 head_resp.clone().on_hover_text(format!("{}: {why}", words::t(words::SAVES_EXPERIMENTAL)));
             }
             if head_resp.clicked() {
-                self.col = i;
-                self.row = None;
-                self.anchor = None;
                 sort_to = Some(i);
-                ask = Some(Ask::Moved);
             }
             cx += widths[i];
         }
@@ -849,9 +971,13 @@ impl Page {
                 let mut nc = clip.clone();
                 nc.set_clip_rect(clip.clip_rect().intersect(nr));
                 nc.text(pos2(nr.left() + 10.0, nr.center().y), Align2::LEFT_CENTER, name, font(SEMI, 15.0), rgb(t.ink));
+                let named = grid.kind == ob_studio::records::CAR;
+                if on_row && self.on_name && focused {
+                    clip.rect_stroke(nr.shrink(1.0), 4.0, Stroke::new(2.0, rgb(t.lime)), StrokeKind::Inside);
+                    drawn.focus = Some(nr);
+                }
                 if super::draw::named(ui.interact(nr.intersect(body), egui::Id::new(("data-name", i)), egui::Sense::click()), name.to_string()).clicked() {
-                    self.row = Some(i);
-                    self.editing = None;
+                    clicked = Some(Click { row: i, col: None, named, shift: false, twice: false });
                 }
             }
             let mut cx = x0 - self.hscroll;
@@ -867,7 +993,7 @@ impl Page {
                     yours: false,
                     original: None,
                 });
-                let here = on_row && self.col == ci;
+                let here = on_row && self.col == ci && !self.on_name;
                 if span.is_some_and(|sp| sp.contains(i, ci)) {
                     cells.rect_filled(r.shrink(1.0), 4.0, rgb(t.lime).gamma_multiply(0.16));
                 }
@@ -917,18 +1043,11 @@ impl Page {
                             rgb(t.dim),
                         );
                     }
-                    if super::draw::named(ui
-                        .interact(r.intersect(body).intersect(cols_x(body.top(), body.height())), egui::Id::new(("data-cell", i, ci)), egui::Sense::click()), words::t(words::CELL))
-                        .clicked()
-                    {
-                        if ui.input(|i| i.modifiers.shift) && self.row.is_some() {
-                            self.anchor = self.anchor.or(self.row.map(|r| (r, self.col)));
-                        } else {
-                            self.anchor = None;
-                        }
-                        self.row = Some(i);
-                        self.col = ci;
-                        self.editing = None;
+                    let resp = super::draw::named(ui
+                        .interact(r.intersect(body).intersect(cols_x(body.top(), body.height())), egui::Id::new(("data-cell", i, ci)), egui::Sense::click()), words::t(words::CELL));
+                    if resp.clicked() {
+                        let shift = ui.input(|i| i.modifiers.shift);
+                        clicked = Some(Click { row: i, col: Some(ci), named: false, shift, twice: resp.double_clicked() });
                     }
                     if let Some((k, n)) = chip {
                         let w = super::stack::chip_width(ui, n);
@@ -953,10 +1072,18 @@ impl Page {
             drawn.rows.push(line);
         }
         self.grid = Some(grid);
-        if let Some(c) = sort_to
-            && let Some(g) = self.grid.as_mut()
-        {
-            g.sort_by(c);
+        if let Some(c) = clicked {
+            ask = self.click(c).or(ask);
+        }
+        if let Some(c) = sort_to {
+            let kept = self.leave_cell();
+            if self.editing.is_none() {
+                (self.col, self.row, self.anchor, self.on_name) = (c, None, None, false);
+                if let Some(g) = self.grid.as_mut() {
+                    g.sort_by(c);
+                }
+                ask = kept.or(Some(Ask::Moved));
+            }
         }
         (ask, drawn)
     }

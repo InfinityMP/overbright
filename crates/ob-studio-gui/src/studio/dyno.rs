@@ -45,6 +45,8 @@ pub struct State {
     pub sheet: Option<Sheet>,
     /// A value being dragged on the chart: the handle and its value in the field's unit.
     preview: Option<(usize, f64)>,
+    /// Why a typed value was not taken when another was clicked (the page says it).
+    pub refused: Option<String>,
     scroll: f32,
     pub last: Drawn,
 }
@@ -245,7 +247,7 @@ impl State {
         if let Some(a) = self.draw_chart(ui, chart, &s, focused, &mut drawn) {
             ask = Some(a);
         }
-        self.draw_list(ui, list, &s, focused, editing, &mut drawn);
+        ask = self.draw_list(ui, list, &s, focused, editing, &mut drawn).or(ask);
         self.last = drawn;
         ask
     }
@@ -458,7 +460,8 @@ impl State {
         focused: bool,
         editing: &mut Option<String>,
         drawn: &mut Drawn,
-    ) {
+    ) -> Option<Ask> {
+        let mut typed_ask = None;
         let t = tokens();
         let p = ui.painter().clone();
         let shown = s.shown();
@@ -564,12 +567,20 @@ impl State {
             }
             let resp = ui.interact(line.intersect(rows), egui::Id::new(("dyno-row", i)), Sense::click());
             if resp.clicked() {
-                self.focus = k;
-                *editing = None;
-            }
-            if resp.double_clicked() {
-                self.focus = k;
-                *editing = self.text_of_focused();
+                // What is typed over another value is kept as Enter keeps it; a refused one stays open.
+                let kept = editing.as_ref().map(|text| self.typed(text));
+                match kept {
+                    Some(Err(e)) => self.refused = Some(e),
+                    kept => {
+                        *editing = None;
+                        self.focus = k;
+                        if let Some(Ok(a)) = kept {
+                            typed_ask = Some(a);
+                        } else if resp.double_clicked() {
+                            *editing = self.text_of_focused();
+                        }
+                    }
+                }
             }
             if on && focused {
                 clip.rect_stroke(line.shrink(1.0), 4.0, Stroke::new(2.0, rgb(t.lime)), StrokeKind::Inside);
@@ -588,6 +599,7 @@ impl State {
             None => String::new(),
         };
         dc.text(detail.left_center(), Align2::LEFT_CENTER, text, font("body", 12.0), rgb(t.dim));
+        typed_ask
     }
 }
 

@@ -310,7 +310,7 @@ impl MapSession {
     /// The name of the step Undo takes back.
     pub fn undo_label(&self) -> Option<&str> {
         match &self.history {
-            Some(h) => h.steps().last().map(|s| s.label.as_str()),
+            Some(h) => h.steps().last().map(|s| crate::history::plain(&s.label)),
             None => self.undo.undo_label(),
         }
     }
@@ -318,7 +318,7 @@ impl MapSession {
     /// The name of the step Redo makes again.
     pub fn redo_label(&self) -> Option<&str> {
         match &self.history {
-            Some(h) => h.undone().last().map(|s| s.label.as_str()),
+            Some(h) => h.undone().last().map(|s| crate::history::plain(&s.label)),
             None => self.undo.redo_label(),
         }
     }
@@ -351,7 +351,7 @@ impl MapSession {
         match r {
             Ok(label) => {
                 self.sync();
-                label
+                label.map(|l| crate::history::plain(&l).to_string())
             }
             Err(e) => {
                 self.note = Some(format!("Not kept: {e}"));

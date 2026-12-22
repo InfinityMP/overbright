@@ -109,8 +109,11 @@ pub struct Sample {
 /// A finished launch: every step the game's loop walked, and its figures.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Launch {
+    /// Every step as the loop walked it, `t` the loop's own seconds ([`Launch::seconds`] has the car's).
     pub samples: Vec<Sample>,
     pub times: LaunchTimes,
+    /// The car's 0-60 and 0-100 mph factors.
+    factors: [f32; 2],
 }
 
 /// The standing start of `car`, run to the end of the game's loop (all four figures known, or the loop's own limit).
@@ -129,7 +132,7 @@ pub fn launch(car: &Car) -> Launch {
             });
         }
     });
-    Launch { samples, times }
+    Launch { samples, times, factors: car.factors }
 }
 
 impl Launch {
@@ -138,7 +141,16 @@ impl Launch {
         self.samples.iter().find(|s| s.mph >= mph)
     }
 
-    /// Where the gears change: (the gear it leaves, seconds, mph).
+    /// When the car is at `mph`, `t` of the loop's seconds in. The game multiplies the loop's time to 60 and to 100 mph by
+    /// the car's own factors before it shows them (`handling::launch_run_by`), so the bare loop is up to a third too fast
+    /// beside its figures. A graph of the run takes the same factors: the first up to 60 mph, the second from 100 on,
+    /// and between the two a straight mix, which is Studio's own (the game has no figure there).
+    pub fn seconds(&self, t: f64, mph: f64) -> f64 {
+        let [a, b] = self.factors.map(|f| if f > 0.0 { f64::from(f) } else { 1.0 });
+        t * (a + (b - a) * ((mph - 60.0) / 40.0).clamp(0.0, 1.0))
+    }
+
+    /// Where the gears change: (the gear it leaves, the loop's seconds, mph).
     pub fn shifts(&self) -> Vec<(usize, f64, f64)> {
         self.samples.windows(2).filter(|w| w[1].gear != w[0].gear).map(|w| (w[0].gear, w[0].t, w[0].mph)).collect()
     }

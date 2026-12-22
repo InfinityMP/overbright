@@ -596,7 +596,7 @@ impl State {
         if self.has_mod {
             v.push(Self::text(t(words::CARS_PARTS_NOTE), true, None));
             let target = self.part_targets().get(self.part_car).cloned().unwrap_or_default();
-            v.push(Self::row(Id::PartCar, Mark::Info, t(words::CARS_PART_FOR).into(), target));
+            v.push(Self::row(Id::PartCar, Mark::Info, t(words::CARS_PART_FOR).into(), if target == "*" { t(words::CARS_EVERY).into() } else { target }));
             v.push(Item::Chips(Line::Car(Id::PartCar)));
             let hint = |s: &str, h: &'static str| if s.is_empty() { t(h).to_string() } else { s.to_string() };
             let slot = self.part_slot.map_or_else(|| t(words::CARS_PART_SLOT_HINT).to_string(), |s| words::cars_part_slot(s));

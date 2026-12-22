@@ -65,8 +65,8 @@ pub enum Act {
     NewMod,
     /// World, the camera at street height over an open street.
     TakeMeThere,
-    /// A cone where the camera looks (the editor's own add, as a drop from the Prop browser).
-    PlaceCone,
+    /// A crash barrel where the camera looks (the editor's own add, as a drop from the Prop browser).
+    PlaceBarrel,
     /// Drive here (Shift+F5): the game starts at the spot looked at, with the mod.
     DriveHere,
     /// Races, the camera over a dock road, then the editor's New race (on the base track whose roads are nearest).
@@ -116,7 +116,7 @@ impl Step {
                  mouse button and use W A S D."
             }
             Step::PlaceProp => {
-                "Drag a prop from the Prop browser at the bottom onto the road, or let Studio place a cone where you \
+                "Drag a prop from the Prop browser at the bottom onto the road, or let Studio place a crash barrel where you \
                  look. Ctrl+Z takes it back."
             }
             Step::DriveIt => {
@@ -159,7 +159,7 @@ impl Step {
         match self {
             Step::MakeMod => (Act::NewMod, words::t(words::NEW_MOD)),
             Step::GoToStreet => (Act::TakeMeThere, words::t(words::TAKE_ME_THERE)),
-            Step::PlaceProp => (Act::PlaceCone, words::t(words::PLACE_A_CONE)),
+            Step::PlaceProp => (Act::PlaceBarrel, words::t(words::PLACE_A_BARREL)),
             Step::DriveIt => (Act::DriveHere, words::t(words::DRIVE_HERE)),
             Step::BaseTrack => (Act::NewRace, words::t(words::GO_TO_THE_DOCKS)),
             Step::PlaceStart => (Act::PlaceStart, words::t(words::PLACE_THE_START)),
@@ -200,7 +200,7 @@ pub struct Guide {
     /// The mod the tutorial made (its folder): the steps work on it, never on a mod made before.
     pub made: Option<String>,
     /// A step's action that waits for the map editor to have the tutorial's mod open (Take me there, Place a
-    /// cone, Drive here, the race steps).
+    /// barrel, Drive here, the race steps).
     pub pending: Option<Act>,
     /// The counters when their step began (a test or export from before does not count).
     tests_at: u64,
@@ -211,23 +211,34 @@ pub struct Guide {
 pub const MOD_NAME: &str = words::MY_FIRST_MOD;
 pub const RACE_MOD_NAME: &str = words::MY_FIRST_RACE;
 
-/// The spot Take me there goes to: an open street in the default region (L4RA), and the camera's place
-/// over it (behind and above, looking at it; well within the editor's ground reach).
-pub const SPOT: [f32; 3] = [-805.1, -309.9, 11.8];
-pub const EYE_BACK: [f32; 3] = [-28.0, -32.0, 14.0];
+/// The spot Take me there goes to: the middle of a street in the default region (L4RA, road 429 of the original's
+/// road network in City Core), on a road floor and drawn from every road
+/// near it (a prop there gives no warning), and the camera's place over it (behind it along the street and
+/// above, looking at it; well within the editor's ground reach).
+pub const SPOT: [f32; 3] = [-841.3, -286.8, 23.6];
+pub const EYE_BACK: [f32; 3] = [-8.8, -7.0, 4.1];
 
 /// The race tutorial's start: the dock road at the rail crossing in Coal Harbor (base track 4041's roads, the
-/// sample's Harbour Line), the race running south; the camera behind it, looking down the road.
+/// sample's Harbour Line), the race running south; the camera behind it, looking down the road
+/// and a little to its right (the card stands over the view's lower right corner).
 pub const RACE_SPOT: [f32; 3] = [-1101.6, -1772.0, 13.6];
 pub const RACE_EYE_BACK: [f32; 3] = [0.0, 45.0, 22.0];
-pub const RACE_LOOK: [f32; 2] = [0.0, -1.0];
+pub const RACE_LOOK: [f32; 2] = [-0.35, -0.9];
 /// The race points Add them ahead places: checkpoints this far along the road from the start (metres), then the
 /// finish (a short first sprint).
 pub const CHECKPOINTS_AT: [f32; 4] = [40.0, 120.0, 200.0, 280.0];
 pub const FINISH_AT: f32 = 350.0;
 
-/// The props the tutorial places, the first the world has.
-pub const CONES: [&str; 2] = ["XO_CONE_01", "XC_CONE_01"];
+/// The camera after the race points were placed: this far behind the start and up, looking this far ahead of it, so
+/// the start and the way to the finish are in the view.
+pub const POINTS_BACK_UP: [f32; 2] = [70.0, 80.0];
+pub const POINTS_AHEAD: f32 = 120.0;
+
+/// The prop the tutorial places: a crash barrel, which the default region has (it has no cone).
+pub const BARREL: &str = "XO_CRASHBARRELA_1A_00";
+/// How far from the camera the tutorial places it (metres). The street counts as reached from there on, not from the
+/// whole-map or top view, where the next step would find no ground.
+const PLACE_REACH: f32 = 300.0;
 
 impl Guide {
     pub fn new(tutorial: Tutorial, f: &Facts) -> Guide {
@@ -333,7 +344,7 @@ impl Studio {
                     d.name = name.into();
                 }
             }
-            a @ (Act::TakeMeThere | Act::PlaceCone | Act::DriveHere) => {
+            a @ (Act::TakeMeThere | Act::PlaceBarrel | Act::DriveHere) => {
                 g.pending = Some(a);
                 if self.nav.workspace != Workspace::World {
                     self.workspace(Workspace::World);
@@ -375,7 +386,7 @@ impl Studio {
             .filter(|s| open.as_deref() == Some(s.session.folder.as_str()));
         let (ground_in_view, added) = match st {
             Some(s) => (
-                ray_ground(&s.session.world, s.camera.position, s.camera.forward(), 1500.0).is_some(),
+                ray_ground(&s.session.world, s.camera.position, s.camera.forward(), PLACE_REACH).is_some(),
                 s.session.map.props.iter().filter(|p| matches!(p, PropEdit::Add { .. })).count(),
             ),
             None => (false, self.open_mod().map_or(0, |m| m.added)),
@@ -417,25 +428,33 @@ impl Studio {
                 match a {
                     Act::TakeMeThere => {
                         let spot = Vec3::from(SPOT);
-                        s.camera = ob_core::draw::camera::Camera::looking_at(spot + Vec3::from(EYE_BACK), spot);
+                        // The look first: leaving the top view puts the camera from before it back.
                         app.panels.viewport.set_look(s, "street");
+                        s.camera = ob_core::draw::camera::Camera::looking_at(spot + Vec3::from(EYE_BACK), spot);
                         s.status = words::t(words::HERE_STREET_LEVEL_A_PLACE_TO).into();
                     }
-                    Act::PlaceCone => place_cone(s),
+                    Act::PlaceBarrel => place_barrel(s),
                     Act::NewRace => {
                         let spot = Vec3::from(RACE_SPOT);
                         let look = spot + Vec3::from((Vec2::from(RACE_LOOK) * 30.0, 0.0));
-                        s.camera = ob_core::draw::camera::Camera::looking_at(spot + Vec3::from(RACE_EYE_BACK), look);
                         app.panels.viewport.set_look(s, "street");
+                        s.camera = ob_core::draw::camera::Camera::looking_at(spot + Vec3::from(RACE_EYE_BACK), look);
                         let mut races = app.panels.races.borrow_mut();
                         if s.session.map.races.is_empty() {
-                            races.new_race(s);
+                            // The base track that passes the tutorial's own spot, wherever the view was before.
+                            let track = races.track_at(s, spot.truncate());
+                            races.new_race_on(s, track);
                         } else {
                             (s.race, s.mode) = (Some(0), crate::editor::state::Mode::Races);
                         }
                     }
                     Act::PlaceStart => place_start(s, &mut app.panels.races.borrow_mut()),
-                    Act::AddPoints => add_points(s, &mut app.panels.races.borrow_mut()),
+                    Act::AddPoints => {
+                        if add_points(s, &mut app.panels.races.borrow_mut()) {
+                            app.panels.viewport.set_look(s, "street");
+                            look_over_the_points(s);
+                        }
+                    }
                     Act::TestRace => crate::editor::menu::post(&ctx, crate::editor::menu::Command::TestRace),
                     _ => crate::editor::menu::post(&ctx, crate::editor::menu::Command::DriveHere),
                 }
@@ -512,7 +531,7 @@ impl Studio {
 /// track's road, facing down it, its height the road's).
 fn place_start(s: &mut crate::editor::state::EditorState, races: &mut crate::editor::races::Races) {
     if s.race.is_none_or(|k| k >= s.session.map.races.len()) {
-        s.status = words::t(words::MAKE_A_RACE_FIRST_GO_TO).into();
+        s.refuse(words::t(words::MAKE_A_RACE_FIRST_GO_TO));
         return;
     }
     s.mode = crate::editor::state::Mode::Races;
@@ -524,17 +543,17 @@ fn place_start(s: &mut crate::editor::state::EditorState, races: &mut crate::edi
 }
 
 /// The race points ahead of the start along the base track's roads: the Checkpoint tool's clicks, then the
-/// Finish tool's (one undo step each, as clicked by hand).
-fn add_points(s: &mut crate::editor::state::EditorState, races: &mut crate::editor::races::Races) {
+/// Finish tool's (one undo step each, as clicked by hand). False when there was nothing to place them on.
+fn add_points(s: &mut crate::editor::state::EditorState, races: &mut crate::editor::races::Races) -> bool {
     use crate::editor::races::{Tool, ahead};
     use crate::editor::validate::ground;
     let Some((track, start)) = s.race.and_then(|k| s.session.map.races.get(k)).map(|r| (r.track, r.start)) else {
-        s.status = words::t(words::MAKE_A_RACE_FIRST_GO_TO).into();
-        return;
+        s.refuse(words::t(words::MAKE_A_RACE_FIRST_GO_TO));
+        return false;
     };
     let Some(start) = start else {
-        s.status = words::t(words::PLACE_THE_START_LINE_FIRST).into();
-        return;
+        s.refuse(words::t(words::PLACE_THE_START_LINE_FIRST));
+        return false;
     };
     let h = start.heading.to_radians();
     let at: Vec<f32> = CHECKPOINTS_AT.into_iter().chain([FINISH_AT]).collect();
@@ -543,8 +562,8 @@ fn add_points(s: &mut crate::editor::state::EditorState, races: &mut crate::edit
         None => Vec::new(),
     };
     if pts.len() < 3 {
-        s.status = format!("Base track {track} has no road far enough ahead: click the road for the points");
-        return;
+        s.refuse(format!("Base track {track} has no road far enough ahead: click the road for the points"));
+        return false;
     }
     s.mode = crate::editor::state::Mode::Races;
     let (cps, finish) = pts.split_at(pts.len().min(CHECKPOINTS_AT.len()));
@@ -559,20 +578,31 @@ fn add_points(s: &mut crate::editor::state::EditorState, races: &mut crate::edit
     races.tool = Tool::Select;
     races.update(s);
     s.status = format!("{} checkpoints and the finish placed on the base track's roads", cps.len());
+    true
 }
 
-/// Place a cone where the camera looks (the editor's own add, the step a drop from the Prop browser makes).
-fn place_cone(s: &mut crate::editor::state::EditorState) {
+/// The camera behind and over the selected race's start, looking down the way its points were placed.
+fn look_over_the_points(s: &mut crate::editor::state::EditorState) {
+    let Some(start) = s.race.and_then(|k| s.session.map.races.get(k)).and_then(|r| r.start) else { return };
+    let h = start.heading.to_radians();
+    let ahead = Vec3::new(h.cos(), h.sin(), 0.0);
+    let [back, up] = POINTS_BACK_UP;
+    let eye = start.position - ahead * back + Vec3::Z * up;
+    s.camera = ob_core::draw::camera::Camera::looking_at(eye, start.position + ahead * POINTS_AHEAD);
+}
+
+/// Place a crash barrel where the camera looks (the editor's own add, the step a drop from the Prop browser makes).
+fn place_barrel(s: &mut crate::editor::state::EditorState) {
     let (eye, f) = (s.camera.position, s.camera.forward());
-    let Some(at) = ray_ground(&s.session.world, eye, f, 300.0) else {
-        s.status = words::t(words::NO_GROUND_IN_VIEW_PRESS_TAKE).into();
+    let Some(at) = ray_ground(&s.session.world, eye, f, PLACE_REACH) else {
+        s.refuse(words::t(words::NO_GROUND_IN_VIEW_PRESS_TAKE));
         return;
     };
-    let Some(solid) = CONES.into_iter().find(|c| s.session.world.solids.iter().any(|x| x.name.eq_ignore_ascii_case(c)))
-    else {
-        s.status = words::t(words::NO_CONE_IN_THIS_CITY_DRAG).into();
+    let solid = BARREL;
+    if !s.session.world.solids.iter().any(|x| x.name.eq_ignore_ascii_case(solid)) {
+        s.refuse(words::t(words::NO_BARREL_IN_THIS_CITY_DRAG));
         return;
-    };
+    }
     let heading = f.y.atan2(f.x).to_degrees() + 180.0;
     if crate::editor::props::place_new(s, solid, at, heading).is_some() {
         s.status = format!("Placed {solid} · Ctrl+Z takes it back");

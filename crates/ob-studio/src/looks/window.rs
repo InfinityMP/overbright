@@ -83,6 +83,8 @@ pub struct Opened {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Take {
     pub id: TextureId,
+    /// Its name (the id when it has none).
+    pub name: String,
     /// For people: `made step 4`, `unchanged`, `sent to Studio`.
     pub words: String,
 }
@@ -102,6 +104,15 @@ pub struct WatchState {
 struct Shared {
     stop: AtomicBool,
     state: Mutex<WatchState>,
+    /// The names of the textures opened here, for the messages.
+    names: Mutex<std::collections::HashMap<TextureId, String>>,
+}
+
+impl Shared {
+    /// A texture as its messages name it (its id when it has no name).
+    fn name(&self, id: TextureId) -> String {
+        self.names.lock().ok().and_then(|n| n.get(&id).cloned()).unwrap_or_else(|| id.to_string())
+    }
 }
 
 /// The mod's work files, opened from the window and watched.
@@ -120,7 +131,7 @@ impl Bench {
             dir: dir.to_path_buf(),
             edir: edir.to_path_buf(),
             bench: Arc::new(Mutex::new(Workbench::open(dir, edir))),
-            shared: Arc::new(Shared { stop: AtomicBool::new(false), state: Mutex::new(WatchState::default()) }),
+            shared: Arc::new(Shared { stop: AtomicBool::new(false), state: Mutex::new(WatchState::default()), names: Mutex::default() }),
             handle: None,
         }
     }
@@ -152,6 +163,11 @@ impl Bench {
             let path = w.path(&f);
             (f, path)
         };
+        if !f.name.is_empty()
+            && let Ok(mut n) = self.shared.names.lock()
+        {
+            n.insert(id, f.name.clone());
+        }
         opener.open(&path)?;
         self.watch();
         Ok(Opened { id, name: f.name, work_file: path, origin: f.origin })
@@ -193,9 +209,9 @@ impl Bench {
                             Ok(i) => {
                                 s.takes += 1;
                                 s.error = None;
-                                s.last = Some(Take { id, words: words(&i) });
+                                s.last = Some(Take { id, name: shared.name(id), words: words(&i) });
                             }
-                            Err(e) => s.error = Some(format!("{id}: {e}")),
+                            Err(e) => s.error = Some(format!("{}: {e}", shared.name(id))),
                         }
                     }),
                     Err(_) => break,

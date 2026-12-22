@@ -42,6 +42,19 @@ pub struct Point {
     pub text: String,
 }
 
+/// The "Ready to share" list's first point: what the map checks came to.
+pub fn checks_point(errors: usize, warnings: usize) -> Point {
+    Point {
+        level: Level::Error,
+        ok: errors == 0,
+        text: match (errors, warnings) {
+            (0, 0) => "Map checks pass".into(),
+            (0, w) => format!("Map checks pass · {}", plural(w, "warning")),
+            (e, _) => format!("Map checks: {}", plural(e, "error")),
+        },
+    }
+}
+
 /// The "Ready to share" list: the map checks (`None`: they could not run, the game's race tracks are not known),
 /// the name, the derived textures (a warning, never a block). The tested mark comes with the proof runs.
 pub fn ready(map: &MapMod, checks: Option<&[Check]>, derived: usize) -> Vec<Point> {
@@ -50,15 +63,7 @@ pub fn ready(map: &MapMod, checks: Option<&[Check]>, derived: usize) -> Vec<Poin
         Some(c) => {
             let errors = c.iter().filter(|c| c.level == Level::Error && !c.ok).count();
             let warnings = c.iter().filter(|c| c.level == Level::Warning && !c.ok).count();
-            v.push(Point {
-                level: Level::Error,
-                ok: errors == 0,
-                text: match (errors, warnings) {
-                    (0, 0) => "Map checks pass".into(),
-                    (0, w) => format!("Map checks pass · {}", plural(w, "warning")),
-                    (e, _) => format!("Map checks: {}", plural(e, "error")),
-                },
-            });
+            v.push(checks_point(errors, warnings));
         }
         None if map.races.is_empty() => {
             v.push(Point { level: Level::Error, ok: true, text: "Map checks pass".into() });

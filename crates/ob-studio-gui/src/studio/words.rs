@@ -141,10 +141,20 @@ pub fn take_from(with: &str) -> String {
     format!("Take it from {with}")
 }
 pub const SETTINGS_PAGE: &str =
-    "Studio's settings: the world view, the size of the window, contrast and motion. Keys and pads come next.";
+    "Studio's settings: the world view, the size of the window, contrast and motion, and the keys and pad buttons.";
 pub const WORLD_VIEW: &str = "WORLD VIEW";
 pub const WORLD_VIEW_LINE: &str = "Auto draws the lighter picture on integrated and software graphics. Weak GPU draws smaller, shorter and without shadows or reflections. Only Studio's view changes, never the game.";
 pub const TOOLS_COME: &str = "Open a mod to edit its world";
+pub const DOES_NOT_READ: &str = "Does not read";
+/// [`DOES_NOT_READ`] after a name or in a line ("Harbour does not read").
+pub fn does_not_read() -> String {
+    t(DOES_NOT_READ).to_lowercase()
+}
+pub const CHANGES_NOT_KNOWN: &str = "Not known: its file does not read";
+pub const OPEN_WHEN_IT_READS: &str = "Nothing until it reads";
+pub const CANNOT_READ_LINE: &str = "Nothing was changed in it. Correct that line in the file, and Studio reads it again.";
+pub const HOME_HAS_ITS_REPAIR: &str = "Home and Problems say what is wrong with its file";
+pub const SHOW_ITS_FOLDER: &str = "Show its folder";
 pub const VIEW_PLACEHOLDER: &str = "Open a mod on Home or in the Mod menu";
 pub const INSPECTOR_EMPTY: &str = "Pick something in the view or the tree.";
 pub const LEGEND_NOTE_KEYS: &str = "Keyboard: the legend follows the device you used last";
@@ -538,6 +548,10 @@ pub const NOTHING_TO_RESET_HERE_PICK_A: &str = "Nothing to reset here: pick a va
 pub const UNDONE: &str = "Undone";
 pub const REDONE: &str = "Redone";
 pub const NOTHING_TO_TAKE_BACK: &str = "Nothing to take back";
+pub const ORDER_CHANGED_SINCE: &str = "Not undone: the load order was changed again since, in the launcher or by another program";
+pub const UNDO_NO_MOD: &str = "Nothing to take back: no mod is open";
+pub const UNDO_NOT_SAVES: &str = "A save belongs to no mod, so Ctrl+Z does not reach it: Undo the last apply takes the last change back";
+pub const UNDO_NOT_LIVE: &str = "What was done on the server is not a step of a mod: its own Undo in the log takes it back";
 pub const SHOW_IN_RACES: &str = "Show in Races";
 pub const SHOW_IN_HISTORY: &str = "Show in History";
 pub const WORLD: &str = "← World";
@@ -623,21 +637,36 @@ pub const SHARE_IT: &str = "Share it";
 pub const YOUR_FIRST_RACE_IS_DONE: &str = "Your first race is done";
 pub const YOUR_FIRST_MOD_IS_DONE: &str = "Your first mod is done";
 pub const TAKE_ME_THERE: &str = "Take me there";
-pub const PLACE_A_CONE: &str = "Place a cone";
+pub const PLACE_A_BARREL: &str = "Place a barrel";
 pub const DRIVE_HERE: &str = "Drive here";
 pub const GO_TO_THE_DOCKS: &str = "Go to the docks";
 pub const ADD_THEM_AHEAD: &str = "Add them ahead";
 pub const TEST_RACE: &str = "Test race";
 pub const GO_TO_MOD: &str = "Go to Mod";
 pub const CLOSE: &str = "Close";
+/// The question before the window closes with text that is not kept.
+pub const CLOSE_ASK: &str = "Close and lose what is typed?";
+pub const KEEP_EDITING: &str = "Keep editing";
+pub const CLOSE_ANYWAY: &str = "Close anyway";
+pub const UNKEPT_DRAFT: &str = "Saves: the draft is not applied to the copy yet";
+pub const TEXT_WAITS: &str = "The text waits in its field";
+/// "Cars: what is typed there is not kept yet".
+pub fn typed_on(place: &str) -> String {
+    format!("{place}: what is typed there is not kept yet")
+}
+/// "Not kept in the mod that was open: 12x".
+pub fn typed_dropped(text: &str) -> String {
+    format!("Not kept in the mod that was open: {text}")
+}
 pub const MY_FIRST_MOD: &str = "My first mod";
 pub const MY_FIRST_RACE: &str = "My first race";
 pub const HERE_STREET_LEVEL_A_PLACE_TO: &str = "Here: street level, a place to start";
 pub const MAKE_A_RACE_FIRST_GO_TO: &str = "Make a race first: Go to the docks, or Test › New race";
 pub const START_LINE_PLACED_THE_CARS_LINE: &str = "Start line placed: the cars line up behind it, facing down the road";
 pub const PLACE_THE_START_LINE_FIRST: &str = "Place the start line first";
+pub const NO_GROUND_FOR_DROP: &str = "Nothing placed: there is no ground under the pointer. Drop it on a road or a pavement.";
 pub const NO_GROUND_IN_VIEW_PRESS_TAKE: &str = "No ground in view: press Take me there, or fly down to a street";
-pub const NO_CONE_IN_THIS_CITY_DRAG: &str = "No cone in this city: drag a prop from the Prop browser";
+pub const NO_BARREL_IN_THIS_CITY_DRAG: &str = "No crash barrel in this city: drag a prop from the Prop browser";
 pub const NONE_YET_THE_ORIGINAL_EVERYWHERE: &str = "None yet · the original everywhere";
 pub const AUTHOR: &str = "Author";
 pub const DESCRIPTION: &str = "Description";
@@ -905,10 +934,11 @@ pub fn ui_art_sub((textures, fonts, packages): (usize, usize, usize)) -> String 
     }
 }
 pub const UI_ART: &str = "UI art from this mod";
+pub const NOT_USED_HERE: &str = "Not used in this region";
 /// Looks: how many models draw a texture.
 pub fn models(n: usize) -> String {
     match n {
-        0 => "unused".to_string(),
+        0 => t(NOT_USED_HERE).to_string(),
         1 => "1 model".to_string(),
         n => format!("{n} models"),
     }
@@ -961,6 +991,10 @@ pub const COLLISION_FLOOR_OFF: &str = "A floor that is not ground";
 /// Settings ▸ UI size, High contrast and Reduced motion (the window's own settings, kept for every mod).
 pub const UI_SIZE: &str = "UI SIZE";
 pub const UI_SIZE_LINE: &str = "Auto sizes the window's text and shapes to the screen. A fixed size keeps it, as far as the window has room. Only Studio's window changes, never the game.";
+/// The chosen UI size (`chosen`) does not fit: the size it is shown at (`room`), both in percent.
+pub fn ui_size_room(chosen: u32, room: u32) -> String {
+    format!("This window has room for {room}%, so {chosen}% shows as {room}%. A larger window shows it larger.")
+}
 pub const UI_SIZE_AUTO: &str = "Auto";
 pub const HIGH_CONTRAST: &str = "HIGH CONTRAST";
 pub const HIGH_CONTRAST_LINE: &str = "A black page, white text, stronger lines, and status colours that stay apart for colour blindness. Statuses always carry a shape or words as well.";
@@ -1442,6 +1476,9 @@ pub const CARS_WHAT: &str = "Make a new car from a copy of one the game has: nam
 pub const CARS_NOTE: &str = "A new car starts as a copy of a car the game has. The mod keeps the list of added cars; the game's own files and saves stay as they are. Removing a car takes it off the list and keeps its files in cars/NAME/; importing a car of that name again takes the folder over.";
 pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
 pub const CARS_MAKE: &str = "Make a car";
+/// What an added car is on the Changes page, and the part form's choice of every car.
+pub const CARS_ONE: &str = "Car";
+pub const CARS_EVERY: &str = "Every car";
 pub const CARS_COPY_OF: &str = "Copy of";
 pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
 pub const CARS_UNLOCK: &str = "Unlocked by";
@@ -1813,6 +1850,7 @@ pub const ALL: &[&str] = &[
     CARS_NOTE,
     CARS_NO_MOD,
     CARS_MAKE,
+    CARS_EVERY,
     CARS_COPY_OF,
     CARS_NAME_HINT,
     CARS_UNLOCK,
@@ -2119,6 +2157,12 @@ pub const ALL: &[&str] = &[
     WORLD_VIEW,
     WORLD_VIEW_LINE,
     TOOLS_COME,
+    DOES_NOT_READ,
+    CHANGES_NOT_KNOWN,
+    OPEN_WHEN_IT_READS,
+    CANNOT_READ_LINE,
+    SHOW_ITS_FOLDER,
+    HOME_HAS_ITS_REPAIR,
     VIEW_PLACEHOLDER,
     INSPECTOR_EMPTY,
     LEGEND_NOTE_KEYS,
@@ -2442,6 +2486,16 @@ pub const ALL: &[&str] = &[
     UNDONE,
     REDONE,
     NOTHING_TO_TAKE_BACK,
+    ORDER_CHANGED_SINCE,
+    UNDO_NO_MOD,
+    UNDO_NOT_SAVES,
+    UNDO_NOT_LIVE,
+    NOT_USED_HERE,
+    CLOSE_ASK,
+    KEEP_EDITING,
+    CLOSE_ANYWAY,
+    UNKEPT_DRAFT,
+    TEXT_WAITS,
     SHOW_IN_RACES,
     SHOW_IN_HISTORY,
     WORLD,
@@ -2526,7 +2580,7 @@ pub const ALL: &[&str] = &[
     YOUR_FIRST_RACE_IS_DONE,
     YOUR_FIRST_MOD_IS_DONE,
     TAKE_ME_THERE,
-    PLACE_A_CONE,
+    PLACE_A_BARREL,
     DRIVE_HERE,
     GO_TO_THE_DOCKS,
     ADD_THEM_AHEAD,
@@ -2539,6 +2593,7 @@ pub const ALL: &[&str] = &[
     MAKE_A_RACE_FIRST_GO_TO,
     START_LINE_PLACED_THE_CARS_LINE,
     PLACE_THE_START_LINE_FIRST,
+    NO_GROUND_FOR_DROP,
     NO_GROUND_IN_VIEW_PRESS_TAKE,
     DRAG_CANCELLED,
     SNAP_TO_SURFACE,
@@ -2550,7 +2605,7 @@ pub const ALL: &[&str] = &[
     NO_STREET_HERE,
     APPLY,
     TYPED_VALUE_WAITING,
-    NO_CONE_IN_THIS_CITY_DRAG,
+    NO_BARREL_IN_THIS_CITY_DRAG,
     NONE_YET_THE_ORIGINAL_EVERYWHERE,
     AUTHOR,
     DESCRIPTION,

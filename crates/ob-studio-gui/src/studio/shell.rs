@@ -142,6 +142,17 @@ pub struct Studio {
     pub data: data::Page,
     /// The Mod page.
     pub mod_page: mod_page::Page,
+    /// The open mod's files as last read ([`super::undo`]).
+    pub(super) seen: Option<super::undo::Seen>,
+    /// The message under the address bar as drawn: its text, when it came up and where it is.
+    verdict_shown: Option<(String, f64, Rect)>,
+    /// The message is good news (its lamp and edge are not the warning's).
+    pub(super) verdict_ok: Option<String>,
+    /// The question before the window closes with text that is not kept ([`super::close_ask`]).
+    pub close_ask: Option<super::close_ask::Ask>,
+    pub(super) close_anyway: bool,
+    /// A page was left with a value that was refused: said once.
+    pub(super) typed_waits: bool,
     /// The Settings page.
     pub settings: settings::Page,
     /// The performance overlay's figures (filled only while the setting is on).
@@ -251,6 +262,8 @@ pub struct Studio {
 pub enum HomeAct {
     /// Repair the open mod's map file (the command line's `pack repair`).
     Repair,
+    /// Show the open mod's folder (a mod that does not read and has no safe repair).
+    ShowFolder,
     GoToWorld,
     MakeARace,
     OpenAMod,
@@ -307,6 +320,12 @@ impl Studio {
             ghost: None,
             data: data::Page::default(),
             mod_page: mod_page::Page::new(maps.clone()),
+            seen: None,
+            verdict_shown: None,
+            verdict_ok: None,
+            close_ask: None,
+            close_anyway: false,
+            typed_waits: false,
             settings: Default::default(),
             perf: Default::default(),
             agents: super::agents::Page::new(maps.clone()),
@@ -508,6 +527,11 @@ impl Studio {
     }
 
     pub(super) fn switch_mod(&mut self, i: usize) {
+        if self.open != Some(i) && !self.keep_typed() {
+            // It belongs to the mod that is left: the text is named, then gone with it.
+            let text = self.data.editing.take().or(self.mod_page.editing.take()).unwrap_or_default();
+            self.verdict = Some(words::typed_dropped(&text));
+        }
         self.ghost_pin = None;
         self.ghost_fixed = None;
         self.open = Some(i);
@@ -702,6 +726,12 @@ impl Studio {
                 }
                 return;
             }
+            // Anywhere else: the same history, one step.
+            Command::Undo | Command::Redo => {
+                self.nav.run(c, pad, &l);
+                self.history_step(c == Command::Redo);
+                return;
+            }
             // Anywhere else: the same test target, tested again (the editor's part takes it out of sight).
             Command::Test => {
                 self.nav.run(c, pad, &l);
@@ -765,6 +795,21 @@ impl Studio {
 
     /// A pad button.
     pub fn pad(&mut self, b: Pad, kind: InputKind) {
+        if self.verdict.is_some() && b == Pad::B && !self.dialog_up() {
+            self.verdict = None;
+            return;
+        }
+        self.verdict_seen();
+        if self.close_ask.is_some() {
+            self.nav.input = kind;
+            match b {
+                Pad::Left | Pad::Right => self.close_ask_key(egui::Key::ArrowLeft),
+                Pad::A => self.close_ask_key(egui::Key::Enter),
+                Pad::B => self.close_ask_key(egui::Key::Escape),
+                _ => {}
+            }
+            return;
+        }
         if self.strings_form.is_some() {
             self.nav.input = kind;
             match b {
@@ -1247,7 +1292,7 @@ impl Studio {
 
     /// Whether a dialog of the shell's own is up (it has the keys and the pad).
     pub fn dialog_up(&self) -> bool {
-        self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.live_form.is_some() || self.engine_form.is_some() || self.media_form.is_some()
+        self.close_ask.is_some() || self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.live_form.is_some() || self.engine_form.is_some() || self.media_form.is_some()
     }
 
     /// Open the Import dialog (the Mod page's Import row, File ▸ Import…, Ctrl+Shift+I): a file goes into the open
@@ -1613,7 +1658,7 @@ impl Studio {
         let mut v = match self.open_mod() {
             _ if self.guide.is_some() => vec![HomeAct::GuideMain, HomeAct::GuideSecond],
             Some(m) if m.repairable => vec![HomeAct::Repair, HomeAct::OpenAMod],
-            Some(m) if matches!(m.saved, Saved::Error(_)) => vec![HomeAct::OpenAMod, HomeAct::NewMod],
+            Some(m) if m.unreadable().is_some() => vec![HomeAct::ShowFolder, HomeAct::OpenAMod],
             Some(_) => vec![HomeAct::GoToWorld, HomeAct::MakeARace],
             None => vec![HomeAct::OpenAMod, HomeAct::NewMod],
         };
@@ -1644,6 +1689,7 @@ impl Studio {
     pub(super) fn home_act(&mut self, a: HomeAct) {
         match a {
             HomeAct::Repair => self.repair_open(),
+            HomeAct::ShowFolder => self.show_folder(),
             HomeAct::GoToWorld => self.workspace(Workspace::World),
             HomeAct::MakeARace => self.workspace(Workspace::Races),
             HomeAct::OpenAMod => self.find_mods(),
@@ -1668,7 +1714,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up()
     }
 
@@ -1678,7 +1723,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up()
     }
 
@@ -1712,7 +1756,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up()
     }
 
@@ -1725,7 +1768,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up()
     }
 
@@ -1792,7 +1834,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up()
     }
 
@@ -1803,7 +1844,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up()
     }
 
@@ -2499,7 +2539,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     /// The Mod page's rows have the keys (↑ ↓, Enter / A), as the Changes page's do.
@@ -2509,7 +2548,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     /// Do what the Mod page asks: follow an address, keep a detail as one step, export.
@@ -2517,6 +2555,7 @@ impl Studio {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         match a {
             Act::Repair => self.repair_open(),
+            Act::ShowFolder => self.show_folder(),
             Act::Convert => self.mod_page.convert(),
             Act::Import => self.open_import(),
             Act::Vcs => {
@@ -2569,7 +2608,10 @@ impl Studio {
                         self.mod_page.note = Some((ob_look::lamp::Mark::Ok, format!("{} changed", line.label())))
                     }
                     Ok(false) => {}
-                    Err(e) => self.mod_page.note = Some((ob_look::lamp::Mark::Error, format!("Not changed: {e:#}"))),
+                    Err(e) => {
+                        self.mod_page.note = Some((ob_look::lamp::Mark::Error, format!("Not changed: {e:#}")));
+                        self.mod_page.reopen(line, text);
+                    }
                 }
                 self.mod_page.load(Some(&folder));
                 self.refresh_mod(&folder);
@@ -2605,8 +2647,16 @@ impl Studio {
         self.refresh_mod(&folder);
     }
 
+    /// Show the open mod's folder in the system's file manager.
+    pub(super) fn show_folder(&mut self) {
+        let Some(dir) = self.open_mod().map(|m| m.dir.clone()) else { return };
+        if let Err(e) = crate::editor::crash_note::open_path(&dir) {
+            self.verdict = Some(format!("{}: {e}", dir.display()));
+        }
+    }
+
     /// Read the mod's summary again (its name on Home and in the status bar).
-    fn refresh_mod(&mut self, folder: &str) {
+    pub(super) fn refresh_mod(&mut self, folder: &str) {
         let mods = home::all(&self.maps);
         if let Some(i) = mods.iter().position(|m| m.folder == folder) {
             self.mods = mods;
@@ -2621,7 +2671,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     fn typing_in_lists(&self) -> bool {
@@ -2660,7 +2709,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     /// The Agents page's rows have the keys (↑ ↓ ← →, Enter / A): its view has focus and nothing else is typed.
@@ -2669,7 +2717,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     /// The Automation page's rows have the keys (↑ ↓ ← →, Enter / A): its view has focus; while a text is typed in, the text has them.
@@ -2679,7 +2726,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     /// What the Automation page asked for: the clipboard is the window's, the rest is the page's.
@@ -2714,7 +2760,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
     }
 
     /// Coming to the Data page: its table on the first kind this mod has values of, from the Changes page's rows.
@@ -2751,17 +2796,17 @@ impl Studio {
     fn dyno_edits(&mut self, edits: &[ob_studio::data::CellEdit], label: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let Some(originals) = self.records_for_mod(ob_studio::records::CAR) else {
-            self.data.note = Some(words::t(words::GAME_FOLDER_NOT_SET).into());
+            self.data.wrote(Err(words::t(words::GAME_FOLDER_NOT_SET).into()));
             return;
         };
         let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
         let done = self.changes.edit_dyno(session, &folder, &originals, edits, label);
-        self.data.note = Some(match done {
-            Ok(l) => format!("{l} · {}", words::t(words::TAKES_IT_BACK)),
-            Err(e) => format!("{}: {e}", words::t(words::NOT_CHANGED)),
-        });
         self.changes.load(&folder);
         self.data_reload();
+        self.data.wrote(match done {
+            Ok(l) => Ok(format!("{l} · {}", words::t(words::TAKES_IT_BACK))),
+            Err(e) => Err(format!("{}: {e}", words::t(words::NOT_CHANGED))),
+        });
     }
 
     /// "Beyond the original's limits" turned on or off, as one undo step.
@@ -2769,12 +2814,12 @@ impl Studio {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
         let done = self.changes.set_beyond_limits(session, &folder, on);
-        self.data.note = Some(match done {
-            Ok(l) => format!("{l} · {}", words::t(words::TAKES_IT_BACK)),
-            Err(e) => format!("{}: {e}", words::t(words::NOT_CHANGED)),
-        });
         self.changes.load(&folder);
         self.data_reload();
+        self.data.wrote(match done {
+            Ok(l) => Ok(format!("{l} · {}", words::t(words::TAKES_IT_BACK))),
+            Err(e) => Err(format!("{}: {e}", words::t(words::NOT_CHANGED))),
+        });
     }
 
     /// The rows of `kind` for the Data page: the Changes page's, or for a kind of the game's own records the
@@ -2822,17 +2867,17 @@ impl Studio {
     fn data_strings(&mut self, edits: &[ob_studio::data::CellEdit], label: &str, refused: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let Some((language, originals)) = self.texts_of() else {
-            self.data.note = Some(format!("{refused}: {}", words::t(words::GAME_FOLDER_NOT_SET)));
+            self.data.wrote(Err(format!("{refused}: {}", words::t(words::GAME_FOLDER_NOT_SET))));
             return;
         };
         let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
         let done = self.changes.edit_strings(session, &folder, &language, &originals, edits, label);
-        self.data.note = Some(match done {
-            Ok(l) => format!("{l} · {}", words::t(words::TAKES_IT_BACK)),
-            Err(e) => format!("{refused}: {e}"),
-        });
         self.changes.load(&folder);
         self.data_reload();
+        self.data.wrote(match done {
+            Ok(l) => Ok(format!("{l} · {}", words::t(words::TAKES_IT_BACK))),
+            Err(e) => Err(format!("{refused}: {e}")),
+        });
     }
 
     /// The game's records of `kind` and, for cars, the open mod's added cars (each a copy of the car it names): the
@@ -2865,17 +2910,17 @@ impl Studio {
     fn data_records(&mut self, kind: &'static str, edits: &[ob_studio::data::CellEdit], label: &str, refused: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let Some(originals) = self.records_for_mod(kind) else {
-            self.data.note = Some(format!("{refused}: {}", words::t(words::GAME_FOLDER_NOT_SET)));
+            self.data.wrote(Err(format!("{refused}: {}", words::t(words::GAME_FOLDER_NOT_SET))));
             return;
         };
         let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
         let done = self.changes.edit_records(session, &folder, kind, &originals, edits, label);
-        self.data.note = Some(match done {
-            Ok(l) => format!("{l} · {}", words::t(words::TAKES_IT_BACK)),
-            Err(e) => format!("{refused}: {e}"),
-        });
         self.changes.load(&folder);
         self.data_reload();
+        self.data.wrote(match done {
+            Ok(l) => Ok(format!("{l} · {}", words::t(words::TAKES_IT_BACK))),
+            Err(e) => Err(format!("{refused}: {e}")),
+        });
     }
 
     /// Write `text` in a cell of the Data page as one undo step: in the editor session that writes the mod when
@@ -2895,12 +2940,12 @@ impl Studio {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
         let done = self.changes.edit_cell(session, &folder, kind, key, field, text);
-        self.data.note = Some(match done {
-            Ok(l) => format!("{l} · Ctrl+Z takes it back"),
-            Err(e) => format!("Not changed: {e}"),
-        });
         self.changes.load(&folder);
         self.data_reload();
+        self.data.wrote(match done {
+            Ok(l) => Ok(format!("{l} · {}", words::t(words::TAKES_IT_BACK))),
+            Err(e) => Err(format!("{}: {e}", words::t(words::NOT_CHANGED))),
+        });
     }
 
     /// Enter / pad A on the Data page.
@@ -2938,7 +2983,7 @@ impl Studio {
             self.open_mod().map(|m| m.folder.clone()),
             self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone(),
         ) else {
-            self.data.note = Some(words::t(words::GAME_FOLDER_NOT_SET).into());
+            self.data.wrote(Err(words::t(words::GAME_FOLDER_NOT_SET).into()));
             return;
         };
         let dir = self.maps.join(folder);
@@ -3136,12 +3181,12 @@ impl Studio {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
         let done = self.changes.edit_cells(session, &folder, kind, edits, label);
-        self.data.note = Some(match done {
-            Ok(l) => format!("{l} · {}", words::t(words::TAKES_IT_BACK)),
-            Err(e) => format!("{refused}: {e}"),
-        });
         self.changes.load(&folder);
         self.data_reload();
+        self.data.wrote(match done {
+            Ok(l) => Ok(format!("{l} · {}", words::t(words::TAKES_IT_BACK))),
+            Err(e) => Err(format!("{refused}: {e}")),
+        });
     }
 
     /// Where the table's file is: the mod's reference folder, the place a model's export goes too (never the game's).
@@ -3158,10 +3203,10 @@ impl Studio {
         }
         let (Some(file), Some(g)) = (self.data_table_file(), self.data.grid.as_ref()) else { return };
         let game = self.game.clone().flatten();
-        self.data.note = Some(match ob_studio::data::export_file(g, &file, game.as_deref()) {
-            Ok(()) => format!("{} {}", words::t(words::TABLE_WRITTEN_TO), file.display()),
-            Err(e) => format!("{}: {e}", words::t(words::NOT_EXPORTED)),
-        });
+        match ob_studio::data::export_file(g, &file, game.as_deref()) {
+            Ok(()) => self.data.note = Some(format!("{} {}", words::t(words::TABLE_WRITTEN_TO), file.display())),
+            Err(e) => self.data.refuse(format!("{}: {e}", words::t(words::NOT_EXPORTED))),
+        }
     }
 
     /// Bring the table's file back as edits.
@@ -3171,13 +3216,13 @@ impl Studio {
         }
         let Some(file) = self.data_table_file() else { return };
         if !file.is_file() {
-            self.data.note = Some(words::t(words::NO_TABLE_FILE_YET).into());
+            self.data.refuse(words::t(words::NO_TABLE_FILE_YET).into());
             return;
         }
         let ask = match ob_studio::data::read_file(&file) {
             Ok(text) => self.data.import(&text),
             Err(e) => {
-                self.data.note = Some(format!("{}: {e}", words::t(words::NOT_IMPORTED)));
+                self.data.refuse(format!("{}: {e}", words::t(words::NOT_IMPORTED)));
                 None
             }
         };
@@ -3213,10 +3258,10 @@ impl Studio {
             ob_core::platform::fs::write_atomic(&csv, ob_studio::strings::export(&lines, &key, false).as_bytes(), false)?;
             ob_core::platform::fs::write_atomic(&po, ob_studio::strings::export(&lines, &key, true).as_bytes(), false)
         })();
-        self.data.note = Some(match done {
-            Ok(()) => format!("{} {} · {}", words::t(words::TABLE_WRITTEN_TO), csv.display(), po.display()),
-            Err(e) => format!("{}: {e}", words::t(words::NOT_EXPORTED)),
-        });
+        match done {
+            Ok(()) => self.data.note = Some(format!("{} {} · {}", words::t(words::TABLE_WRITTEN_TO), csv.display(), po.display())),
+            Err(e) => self.data.refuse(format!("{}: {e}", words::t(words::NOT_EXPORTED))),
+        }
     }
 
     /// Bring a translator's table back (the newer of the two files) as one undo step.
@@ -3228,7 +3273,7 @@ impl Studio {
             .max_by_key(|x| x.0)
             .map(|x| x.1.clone());
         let Some(file) = newest else {
-            self.data.note = Some(words::t(words::NO_TABLE_FILE_YET).into());
+            self.data.refuse(words::t(words::NO_TABLE_FILE_YET).into());
             return;
         };
         let (Some(folder), Some((_, originals))) = (self.open_mod().map(|m| m.folder.clone()), self.texts_of()) else { return };
@@ -3249,7 +3294,7 @@ impl Studio {
                     self.data_strings(&edits, &label, words::t(words::NOT_IMPORTED));
                 }
             }
-            Err(e) => self.data.note = Some(format!("{}: {e}", words::t(words::NOT_IMPORTED))),
+            Err(e) => self.data.refuse(format!("{}: {e}", words::t(words::NOT_IMPORTED))),
         }
     }
 
@@ -3263,6 +3308,10 @@ impl Studio {
 
     /// The keys of this frame's input that are the shell's: taken out of the input, run.
     fn take_keys(&mut self, raw: &mut egui::RawInput) {
+        if self.close_ask.is_some() {
+            self.close_ask_keys(raw);
+            return;
+        }
         if self.strings_form.is_some() {
             // The dialog has the keys: Tab, the arrows up and down (left and right on the language), Enter and Esc
             // are its own; the rest types.
@@ -3506,7 +3555,7 @@ impl Studio {
         let mut cmds = vec![];
         let typing = self.nav.address_text
             || self.nav.find_open
-            || self.mod_page.editing.is_some()
+            || (self.nav.workspace == Workspace::Mod && self.mod_page.editing.is_some())
             || self.conflicts.typing() && self.nav.workspace == Workspace::Conflicts
             || self.extensions.typing() && self.nav.workspace == Workspace::Extensions
             || self.saves.typing() && self.nav.workspace == Workspace::Saves
@@ -3794,6 +3843,13 @@ impl Studio {
                 match nav::key_command(k) {
                     Some(Command::Undo | Command::Redo | Command::Test) if editing => true,
                     Some(Command::Back | Command::Select | Command::Move | Command::Change) if inside => true,
+                    // A field on a page does not hold the workspaces' keys: its text is kept (`keep_left_pages`) or waits.
+                    Some(c @ (Command::Workspace(_) | Command::NextWorkspace | Command::PrevWorkspace))
+                        if !self.nav.address_text && !self.nav.find_open =>
+                    {
+                        cmds.push(c);
+                        false
+                    }
                     // While typing, only the keys that leave the field are the shell's.
                     Some(c)
                         if typing
@@ -4116,6 +4172,10 @@ impl Studio {
             }
         }
         for c in cmds {
+            if c == Command::Back && self.verdict.is_some() {
+                self.verdict = None;
+                continue;
+            }
             if self.nav.workspace == Workspace::Settings && c == Command::Back && self.settings.back() {
                 continue;
             }
@@ -4153,18 +4213,6 @@ impl Studio {
                 if c == Command::Back && self.data.back() {
                     continue;
                 }
-                if matches!(c, Command::Undo | Command::Redo) && !self.data.typing() {
-                    let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
-                    self.changes.undo_with(c == Command::Redo, session);
-                    self.data.note = self.changes.note.clone();
-                    self.data_reload();
-                    continue;
-                }
-            }
-            if matches!(c, Command::Undo | Command::Redo) && self.nav.workspace == Workspace::Changes {
-                let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
-                self.changes.undo_with(c == Command::Redo, session);
-                continue;
             }
             if let Some(page) = self.lists_open() {
                 if c == Command::Select && page.typing() {
@@ -4184,16 +4232,6 @@ impl Studio {
                     continue;
                 }
                 if c == Command::Back && self.mod_page.back() {
-                    continue;
-                }
-                if matches!(c, Command::Undo | Command::Redo) && self.mod_page.editing.is_none() {
-                    if let Some(f) = self.open_mod().map(|m| m.folder.clone()) {
-                        if let Err(e) = changes::undo(&self.maps, &f, c == Command::Redo) {
-                            self.mod_page.note = Some((ob_look::lamp::Mark::Error, format!("{e:#}")));
-                        }
-                        self.mod_page.load(Some(&f));
-                        self.refresh_mod(&f);
-                    }
                     continue;
                 }
             }
@@ -4243,8 +4281,13 @@ impl Studio {
             self.agents_dock_in = false;
         }
         self.guide_frame();
+        self.verdict_events(&raw);
         self.take_mouse_places(&mut raw);
         self.take_keys(&mut raw);
+        self.keep_left_pages();
+        self.follow_history();
+        self.follow_checks();
+        self.editor_refusals();
         let ctx = self.ctx.clone();
         self.spots.begin();
         self.refresh_stack();
@@ -4336,8 +4379,9 @@ impl Studio {
         }
         self.status(ui, &l);
         self.focus_line(ui, &l);
-        if let Some(v) = self.verdict.clone() {
-            self.verdict_box(ui, &l, &v);
+        match self.verdict.clone() {
+            Some(v) => self.verdict_box(ui, &l, &v),
+            None => self.verdict_shown = None,
         }
         if self.nav.find_open {
             self.find_list(ui, &l);
@@ -4395,6 +4439,7 @@ impl Studio {
                 self.import_ask(a);
             }
         }
+        self.close_ask_draw(ui, screen);
         if editing && let Some(app) = self.editor_app() {
             app.end_frame(ui.ctx());
             // The editor's own Quit (Ctrl+Q) closes the window.
@@ -4449,9 +4494,9 @@ impl Studio {
                     if let Some(app) = self.editor_app() {
                         app.menu_items(ui, menu::edit_items);
                         ui.separator();
-                    } else {
-                        let _ = ui.add_enabled(false, egui::Button::new(ob_look::words::t(ob_look::words::UNDO)).shortcut_text(bindings::label("undo")));
-                        let _ = ui.add_enabled(false, egui::Button::new(ob_look::words::t(ob_look::words::REDO)).shortcut_text(bindings::label("redo")));
+                    } else if let Some(c) = self.undo_items(ui) {
+                        self.command(c, None);
+                        ui.close();
                     }
                     if (self.nav.workspace == Workspace::Browser || self.in_browser_dock()) && self.browser.engine_use_act().is_some() {
                         ui.separator();
@@ -4705,12 +4750,53 @@ impl Studio {
         }
     }
 
-    /// Why an address was not followed: a message under the address bar (the launcher's message box: its left
-    /// edge in the mark's colour). Esc, B or a click closes it.
+    /// How long the message under the address bar stays (seconds): time to read it, never minutes.
+    fn verdict_stays(text: &str) -> f64 {
+        (5.0 + text.chars().count() as f64 / 15.0).min(15.0)
+    }
+
+    /// A key, a button or a click came: the message under the address bar has been seen and goes; what was pressed
+    /// does its own thing. (One that only just came up stays: the key was not an answer to it.)
+    fn verdict_seen(&mut self) {
+        let Some((text, since, _)) = &self.verdict_shown else { return };
+        if self.verdict.as_ref() == Some(text) && (self.fixed_clock || self.ctx.input(|i| i.time) - since > 0.7) {
+            self.verdict = None;
+        }
+    }
+
+    /// The keys and clicks of this frame that end the message (Esc is its own key and only closes it).
+    fn verdict_events(&mut self, raw: &egui::RawInput) {
+        let Some((_, _, r)) = &self.verdict_shown else { return };
+        let seen = raw.events.iter().any(|e| match e {
+            egui::Event::Key { key, pressed: true, repeat: false, .. } => *key != egui::Key::Escape,
+            egui::Event::PointerButton { pressed: true, pos, .. } => !r.contains(*pos),
+            _ => false,
+        });
+        if seen {
+            self.verdict_seen();
+        }
+    }
+
+    /// Why an address was not followed, what was undone, what an action came to: a message under the address bar
+    /// (the launcher's message box: its left edge in the mark's colour). It goes by itself after some seconds, with
+    /// the next key or click, or with Esc or B.
     fn verdict_box(&mut self, ui: &mut egui::Ui, l: &Layout, text: &str) {
+        let now = ui.input(|i| i.time);
+        let since = self.verdict_shown.as_ref().filter(|v| v.0 == text).map_or(now, |v| v.1);
+        let left = Self::verdict_stays(text) - (now - since);
+        if left <= 0.0 && !self.fixed_clock {
+            self.verdict = None;
+            self.verdict_shown = None;
+            return;
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left.clamp(0.05, 15.0)));
         let t = tokens();
         let p = ui.painter().clone();
         let a = l.menu.address;
+        let (mark, edge) = match self.verdict_ok.as_deref() == Some(text) {
+            true => (Mark::Ok, t.lime),
+            false => (Mark::Warn, t.warn),
+        };
         let galley = p.layout(text.to_string(), font("body", 15.0), rgb(t.ink), a.width().max(320.0) - 40.0);
         let r =
             Rect::from_min_size(pos2(a.left(), a.bottom() + 4.0), vec2(a.width().max(320.0), galley.size().y + 20.0));
@@ -4718,11 +4804,13 @@ impl Studio {
         p.rect_filled(
             Rect::from_min_size(r.min, vec2(4.0, r.height())),
             CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 },
-            rgb(t.warn),
+            rgb(edge),
         );
-        draw::lamp(&p, pos2(r.left() + 18.0, r.top() + 10.0 + 9.0), 10.0, Mark::Warn, 0.0);
+        draw::lamp(&p, pos2(r.left() + 18.0, r.top() + 10.0 + 9.0), 10.0, mark, 0.0);
         p.galley(pos2(r.left() + 32.0, r.top() + 10.0), galley, rgb(t.ink));
-        if super::draw::named(ui.interact(r, egui::Id::unique("verdict"), egui::Sense::click()), words::t(words::MARK_WARN)).clicked() {
+        self.verdict_shown = Some((text.to_string(), since, r));
+        let word = if mark == Mark::Ok { words::MARK_OK } else { words::MARK_WARN };
+        if super::draw::named(ui.interact(r, egui::Id::unique("verdict"), egui::Sense::click()), words::t(word)).clicked() {
             self.verdict = None;
         }
     }
@@ -4855,7 +4943,12 @@ impl Studio {
                 let focused = self.nav.area == Area::View && self.nav.legend();
                 self.data.pad_hint = self.nav.input != InputKind::Keyboard && self.nav.input != InputKind::Mouse;
                 let (ask, _) = self.data.draw(ui, inner, focused);
-                if let Some(k) = self.data.kind_pick.take() {
+                // What is typed is kept first; a refused value holds its table.
+                if self.data.kind_pick.is_some() && self.data.editing.is_some() {
+                    let kept = self.data.activate();
+                    self.data_ask(kept);
+                }
+                if let Some(k) = self.data.kind_pick.take().filter(|_| self.data.editing.is_none()) {
                     let rows = self.data_rows(k);
                     self.data.set_kind(k, &rows);
                     self.data_reload();
@@ -5026,7 +5119,6 @@ impl Studio {
             && self.nav.level != Level::Menu
             && !self.nav.find_open
             && !self.nav.address_text
-            && self.verdict.is_none()
             && !self.dialog_up();
         let has_mod = self.open_mod().is_some();
         let a = {
@@ -5108,7 +5200,7 @@ impl Studio {
                 if repairable {
                     (words::t(words::REPAIR_TITLE).to_string(), format!("{why}. {}", words::t(words::REPAIR_LINE)), None)
                 } else {
-                    (words::t(words::CANNOT_READ_TITLE).to_string(), why, None)
+                    (words::t(words::CANNOT_READ_TITLE).to_string(), format!("{why}. {}", words::t(words::CANNOT_READ_LINE)), None)
                 }
             }
             Some(m) if m.read_only_by.is_some() => (
@@ -5146,11 +5238,12 @@ impl Studio {
                 line: &line,
                 main: match (&damage, go.is_some()) {
                     (Some((_, true)), _) => words::t(words::REPAIR),
+                    (Some(_), _) => words::t(words::SHOW_ITS_FOLDER),
                     (_, true) => words::t(words::GO_TO_WORLD),
                     _ => words::t(words::OPEN_A_MOD),
                 },
                 second: match (&damage, go.is_some()) {
-                    (Some((_, true)), _) => words::t(words::OPEN_A_MOD),
+                    (Some(_), _) => words::t(words::OPEN_A_MOD),
                     (_, true) => words::t(words::MAKE_A_RACE),
                     _ => words::t(words::NEW_MOD),
                 },
@@ -5180,7 +5273,7 @@ impl Studio {
         // The summary rows, then the busy line (the launcher's Game check): what runs now.
         let mut rows: Vec<SummaryRow> = match self.open_mod() {
             Some(m) => vec![
-                SummaryRow::new(Mark::Ok, words::t(words::CHANGES), m.changes_text()),
+                SummaryRow::new(if m.unreadable().is_some() { Mark::Info } else { Mark::Ok }, words::t(words::CHANGES), m.changes_text()),
                 SummaryRow::new(
                     if m.in_game { Mark::Ok } else { Mark::Info },
                     words::t(words::IN_YOUR_GAME),
@@ -5193,9 +5286,16 @@ impl Studio {
                     Saved::Error(e) => SummaryRow::new(Mark::Error, words::t(words::ROW_SAVED), e.clone()),
                 },
                 SummaryRow::new(
-                    if m.read_only_by.is_some() { Mark::Warn } else { Mark::Ok },
+                    if m.read_only_by.is_some() {
+                        Mark::Warn
+                    } else if m.unreadable().is_some() {
+                        Mark::Info
+                    } else {
+                        Mark::Ok
+                    },
                     words::t(words::ROW_OPEN_FOR),
                     match &m.read_only_by {
+                        None if m.unreadable().is_some() => words::t(words::OPEN_WHEN_IT_READS).into(),
                         Some(o) => words::looking_only_row(o),
                         None => words::t(words::ONLY_THIS_WINDOW).into(),
                     },
@@ -5475,7 +5575,7 @@ impl Studio {
             p.text(
                 pos2(tb.left() + 12.0, tb.center().y),
                 Align2::LEFT_CENTER,
-                words::t(words::TOOLS_COME),
+                words::t(if self.open_mod().is_some_and(|m| m.unreadable().is_some()) { words::HOME_HAS_ITS_REPAIR } else { words::TOOLS_COME }),
                 draw::label_font(15.0),
                 rgb(t.dim),
             );
@@ -5488,11 +5588,16 @@ impl Studio {
             self.editor_view(ui, l);
         } else {
             p.rect_filled(l.view, 0.0, draw::page_fill());
-            p.text(l.view.center() - vec2(0.0, 14.0), Align2::CENTER_CENTER, "3D view", font(TITLE, 22.0), rgb(t.ink));
+            // A mod that does not read says so here too: the editor cannot open it.
+            let (title, line) = match self.open_mod().and_then(|m| Some((m.name.clone(), m.unreadable()?))) {
+                Some((name, _)) => (format!("{name} {}", words::does_not_read()), words::t(words::HOME_HAS_ITS_REPAIR)),
+                None => (words::t(words::VIEW_3D).to_string(), words::t(words::VIEW_PLACEHOLDER)),
+            };
+            p.text(l.view.center() - vec2(0.0, 14.0), Align2::CENTER_CENTER, title, font(TITLE, 22.0), rgb(t.ink));
             p.text(
                 l.view.center() + vec2(0.0, 14.0),
                 Align2::CENTER_CENTER,
-                words::t(words::VIEW_PLACEHOLDER),
+                line,
                 font("body", 15.0),
                 rgb(t.dim),
             );
@@ -5677,6 +5782,10 @@ impl Studio {
             p.text(r.left_top() + vec2(0.0, 8.0), Align2::LEFT_TOP, words::t(words::NO_MOD_TITLE), font("body", 15.0), rgb(t.dim));
             return;
         };
+        if m.unreadable().is_some() {
+            p.text(r.left_top() + vec2(0.0, 8.0), Align2::LEFT_TOP, words::t(words::DOES_NOT_READ), font("body", 15.0), rgb(t.dim));
+            return;
+        }
         let rows = [
             (format!("Props · {}", m.moved + m.added + m.hidden), 0.0),
             (format!("Moved · {}", m.moved), 18.0),
@@ -5801,8 +5910,7 @@ impl Studio {
             }
             RightTab::History => {
                 let line = self
-                    .open_mod()
-                    .and_then(|m| m.last_step.clone())
+                    .next_step(false)
                     .map_or(words::t(words::NO_STEPS).to_string(), |s| format!("Last step: {s}"));
                 let row = Rect::from_min_size(body.left_top() - vec2(6.0, 0.0), vec2(body.width() + 12.0, 28.0));
                 self.spot(&clip, Area::Right, Spot::RightRow(0), row, true);
@@ -5948,13 +6056,7 @@ impl Studio {
                         rgb(t.warn),
                     )
                     .right();
-            } else if let Some(label) = editor.and_then(|(_, s)| s.session.undo_label()) {
-                x = p
-                    .text(pos2(x + 18.0, cy), Align2::LEFT_CENTER, format!("Undo: {label}"), f.clone(), rgb(t.ink))
-                    .right();
-            } else if let Some(s) = &m.last_step
-                && live_undo.is_none()
-            {
+            } else if let Some(s) = self.next_step(false) {
                 x = p
                     .text(pos2(x + 18.0, cy), Align2::LEFT_CENTER, format!("Undo: {s}"), f.clone(), rgb(t.ink))
                     .right();
@@ -6234,8 +6336,9 @@ impl Studio {
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_min_width(240.0);
-                    let _ = ui.add_enabled(false, egui::Button::new(ob_look::words::t(ob_look::words::UNDO)).shortcut_text(bindings::label("undo")));
-                    let _ = ui.add_enabled(false, egui::Button::new(ob_look::words::t(ob_look::words::REDO)).shortcut_text(bindings::label("redo")));
+                    if let Some(c) = self.undo_items(ui) {
+                        pick = Some(c);
+                    }
                     ui.separator();
                     let _ = ui.add_enabled(false, egui::Button::new(words::t(words::TEST_HERE)).shortcut_text(words::SHIFT_F5));
                     if self.nav.workspace == Workspace::Changes && self.nav.area == Area::View {

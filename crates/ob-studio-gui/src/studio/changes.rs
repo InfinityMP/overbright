@@ -227,7 +227,7 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
             let rows = order(rows);
             StepInfo {
                 seq: s.seq,
-                label: s.label.clone(),
+                label: history::step_words(&s.label),
                 at: s.at,
                 items: rows.iter().map(|r| (r.kind.to_string(), r.key.clone())).collect(),
                 rows,
@@ -400,6 +400,13 @@ pub fn undo(maps: &Path, folder: &str, redo: bool) -> Result<Option<String>> {
     Ok(r)
 }
 
+/// The ends of the history of the mod in `maps/<folder>`, read from the disk.
+fn read_ends(maps: &Path, folder: &str) -> Result<Ends> {
+    let dir = maps.join(folder);
+    let h = History::open_read(&dir, &store::editor_dir(maps, folder), &ob_studio::mod_docs(&dir), Arc::new(history::disk::Real))?;
+    Ok(Ends::of(&h))
+}
+
 fn open_write(maps: &Path, folder: &str) -> Result<History> {
     let dir = maps.join(folder);
     let edir = store::editor_dir(maps, folder);
@@ -460,12 +467,18 @@ pub fn field_name(field: &str) -> String {
         "joins" => words::t(words::ROAD_JOINS).into(),
         "start" => words::t(words::ROAD_START_JOINS).into(),
         "end" => words::t(words::ROAD_END_JOINS).into(),
+        "unlock" => words::t(words::CARS_UNLOCK).into(),
+        "engine" => words::t(words::CARS_ENGINE).into(),
+        "zero_60_factor" => words::t(words::CARS_ZERO_60).into(),
+        "zero_100_factor" => words::t(words::CARS_ZERO_100).into(),
         other => {
             // A road's points by number, from 1 as the panels and the undo list name them.
             let road = [("point_", words::ROAD_POINT), ("width_", words::ROAD_WIDTH), ("split_", words::ROAD_SPLIT)];
             if let Some((name, n)) = road.iter().find_map(|(p, w)| Some((words::t(w), other.strip_prefix(p)?.parse::<u32>().ok()?))) {
                 return format!("{name} {}", n + 1);
             }
+            // A value without a word of its own: its key as words ("copy_of" is "Copy of").
+            let other = other.replace('_', " ");
             let mut c = other.chars();
             c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
         }
@@ -530,6 +543,14 @@ pub fn item_words(d: &Data, r: &Row) -> (String, String) {
         let name = road.split_once(':').map_or(road, |(_, id)| id);
         let loses = if r.loses() { ", loses" } else { "" };
         return (format!("Road {name}"), format!("Road · {region} · {what}{loses}"));
+    }
+    if r.kind == ob_studio::cars::KIND {
+        let name = r.key.split_once(':').map_or(r.key.as_str(), |k| k.1).to_string();
+        let mut what = vec![words::t(words::CARS_ONE), if r.added { "added" } else { "taken out" }];
+        if r.loses() {
+            what.push("loses");
+        }
+        return (name, what.join(" · "));
     }
     if world::is(r.kind) {
         let name = r.key.split_once(':').map_or(r.key.as_str(), |k| k.1).to_string();
@@ -605,12 +626,35 @@ impl Action {
     }
 }
 
-/// One action the page made, for its Ctrl+Z / Ctrl+Y: a step of the mod's history, or a change of the load order
-/// (`enabled.txt`'s text before and after, kept as it was so undo restores the file byte for byte).
+/// A change of the load order made from the page (`enabled.txt`'s text before and after, kept as it was so undo
+/// restores the file byte for byte). It belongs to no mod, so it is no step of a mod's history; `seq` is the last
+/// step the mod had then, which is its place among the steps Ctrl+Z takes back.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Act {
-    Step,
-    Order { before: Option<Vec<u8>>, after: Option<Vec<u8>>, label: String },
+struct Order {
+    folder: String,
+    seq: u64,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
+    label: String,
+}
+
+/// The ends of a mod's history: the step Ctrl+Z takes back and the one Ctrl+Y makes again (number, name).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ends {
+    pub last: Option<(u64, String)>,
+    pub next: Option<(u64, String)>,
+}
+
+impl Ends {
+    pub fn of(h: &History) -> Ends {
+        let end = |s: Option<&history::Step>| s.map(|s| (s.seq, history::plain(&s.label).to_string()));
+        Ends { last: end(h.steps().last()), next: end(h.undone().last()) }
+    }
+
+    /// The number of the last step (0: none).
+    fn seq(&self) -> u64 {
+        self.last.as_ref().map_or(0, |s| s.0)
+    }
 }
 
 /// What the page asks the shell to do.
@@ -646,9 +690,9 @@ pub struct Page {
     pub last: Drawn,
     /// The textures' thumbnails, loaded once.
     thumbs: Thumbs,
-    /// What the page made, oldest first (undo takes the last), and what it took back (redo).
-    acts: Vec<Act>,
-    undone: Vec<Act>,
+    /// The changes of the load order made here, oldest first, and those taken back (redo).
+    orders: Vec<Order>,
+    orders_undone: Vec<Order>,
     /// The city's section lists, for what an item touches (from the region World has loaded).
     vis: Option<std::sync::Arc<ob_formats::formats::visibility_data::Visibility>>,
 }
@@ -724,8 +768,8 @@ impl Page {
             inspector_open: false,
             last: Drawn::default(),
             thumbs: Thumbs::default(),
-            acts: vec![],
-            undone: vec![],
+            orders: vec![],
+            orders_undone: vec![],
             vis: None,
         }
     }
@@ -992,8 +1036,6 @@ impl Page {
         };
         self.note = Some(match done {
             Ok(l) => {
-                self.acts.push(Act::Step);
-                self.undone.clear();
                 format!("{l} · Ctrl+Z takes it back")
             }
             Err(e) => format!("{e:#}"),
@@ -1041,8 +1083,9 @@ impl Page {
         self.note = Some(match store::set_order(&self.maps, &order) {
             Ok(()) => {
                 let after = std::fs::read(self.maps.join("enabled.txt")).ok();
-                self.acts.push(Act::Order { before, after, label: label.clone() });
-                self.undone.clear();
+                let seq = self.data().and_then(|d| d.steps.last()).map_or(0, |s| s.seq);
+                self.orders.push(Order { folder: folder.clone(), seq, before, after, label: label.clone() });
+                self.orders_undone.clear();
                 format!("{label} · Ctrl+Z takes it back")
             }
             Err(e) => format!("{e:#}"),
@@ -1309,41 +1352,87 @@ impl Page {
     /// [`undo`](Self::undo), made in `session` when it is the one that writes the mod.
     pub fn undo_with(&mut self, redo: bool, session: Option<&mut MapSession>) {
         let Some(folder) = self.data().map(|d| d.folder.clone()) else { return };
-        // The page's own last action was a change of the load order: it is what Ctrl+Z takes back.
-        let next = if redo { self.undone.last() } else { self.acts.last() };
-        if let Some(Act::Order { before, after, label }) = next.cloned() {
-            let r = self.write_order(if redo { after.as_deref() } else { before.as_deref() });
-            self.note = Some(match r {
-                Ok(()) => {
-                    if redo {
-                        self.undone.pop();
-                        self.acts.push(Act::Order { before, after, label: label.clone() });
-                    } else {
-                        self.acts.pop();
-                        self.undone.push(Act::Order { before, after, label: label.clone() });
-                    }
-                    format!("{}: {label}", if redo { words::t(words::REDONE) } else { words::t(words::UNDONE) })
-                }
-                Err(e) => format!("{e}"),
-            });
-            self.load(&folder);
-            return;
+        self.note = Some(match self.step_back(&folder, redo, session) {
+            Ok(l) | Err(l) => l,
+        });
+        self.load(&folder);
+    }
+
+    /// The change of the load order Ctrl+Z (`redo`: Ctrl+Y) takes next on `folder`, when it is newer than every
+    /// step the mod's history would take back.
+    fn next_order(&self, folder: &str, redo: bool, ends: &Ends) -> Option<&Order> {
+        if redo {
+            // A step made since the change was taken back ends its redo; a step to make again came before it.
+            let o = self.orders_undone.last().filter(|o| o.folder == folder && ends.seq() == o.seq)?;
+            ends.next.as_ref().is_none_or(|(n, _)| *n > o.seq).then_some(o)
+        } else {
+            self.orders.last().filter(|o| o.folder == folder && ends.seq() <= o.seq)
         }
-        let was = if redo { self.undone.pop() } else { self.acts.pop() };
-        let done = match writer(session, &folder) {
+    }
+
+    /// The name of what Ctrl+Z (`redo`: Ctrl+Y) takes next on `folder`, whose history ends at `ends`.
+    pub fn next_words(&self, folder: &str, redo: bool, ends: &Ends) -> Option<String> {
+        if let Some(o) = self.next_order(folder, redo, ends) {
+            return Some(o.label.clone());
+        }
+        let end = if redo { &ends.next } else { &ends.last };
+        end.as_ref().map(|(_, l)| l.clone())
+    }
+
+    /// Take back (`redo`: make again) the last thing done to `folder`, from any page: a step of its history, made
+    /// in `session` when that one writes the mod, or a change of the load order. What it says; Err when nothing
+    /// was done. The pages' data are the caller's to read again.
+    pub fn step_back(
+        &mut self,
+        folder: &str,
+        redo: bool,
+        session: Option<&mut MapSession>,
+    ) -> std::result::Result<String, String> {
+        let mut session = writer(session, folder);
+        let ends = match session.as_deref().and_then(|s| s.history.as_ref()) {
+            Some(h) => Ends::of(h),
+            None => read_ends(&self.maps, folder).map_err(|e| format!("{e:#}"))?,
+        };
+        let word = if redo { words::t(words::REDONE) } else { words::t(words::UNDONE) };
+        if let Some(o) = self.next_order(folder, redo, &ends).cloned() {
+            let (from, to) = if redo { (&o.before, &o.after) } else { (&o.after, &o.before) };
+            let list = if redo { &mut self.orders_undone } else { &mut self.orders };
+            if std::fs::read(self.maps.join("enabled.txt")).ok() != *from {
+                // The launcher changed the list since: putting the old text back would take that away too.
+                list.pop();
+                return Err(words::t(words::ORDER_CHANGED_SINCE).into());
+            }
+            self.write_order(to.as_deref()).map_err(|e| e.to_string())?;
+            let (list, other) = if redo {
+                (&mut self.orders_undone, &mut self.orders)
+            } else {
+                (&mut self.orders, &mut self.orders_undone)
+            };
+            list.pop();
+            let line = format!("{word}: {}", o.label);
+            other.push(o);
+            return Ok(line);
+        }
+        let done = match session.as_mut() {
             Some(s) => {
                 let looks = s.history.as_ref().and_then(|h| h.doc(ob_studio::looks::FILE).map(str::to_string));
                 let models = s.history.as_ref().and_then(|h| h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string));
                 let r = if redo { s.redo() } else { s.undo() };
-                if let Some(h) = s.history.as_ref() {
-                    let (dir, edir) = (self.maps.join(&folder), store::editor_dir(&self.maps, &folder));
+                if let Some(h) = s.history.as_mut() {
+                    // The pages read the mod's files: written now, not at the next quiet point.
+                    if r.is_some()
+                        && let Err(e) = h.save()
+                    {
+                        log::warn!("undo: not written yet: {e}");
+                    }
+                    let (dir, edir) = (self.maps.join(folder), store::editor_dir(&self.maps, folder));
                     if let Err(e) = ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)) {
-                        log::warn!("changes: models not written: {e}");
+                        log::warn!("undo: models not written: {e}");
                     }
                     if let Err(e) =
                         ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
                     {
-                        log::warn!("changes: textures not written: {e}");
+                        log::warn!("undo: textures not written: {e}");
                     }
                 }
                 match s.note.take() {
@@ -1351,17 +1440,13 @@ impl Page {
                     _ => Ok(r),
                 }
             }
-            None => undo(&self.maps, &folder, redo),
+            None => undo(&self.maps, folder, redo),
         };
-        if matches!(done, Ok(Some(_))) && was.is_some() {
-            if redo { self.acts.push(Act::Step) } else { self.undone.push(Act::Step) }
+        match done {
+            Ok(Some(l)) => Ok(format!("{word}: {}", history::plain(&l))),
+            Ok(None) => Err(words::t(words::NOTHING_TO_TAKE_BACK).into()),
+            Err(e) => Err(format!("{e:#}")),
         }
-        self.note = Some(match done {
-            Ok(Some(l)) => format!("{}: {l}", if redo { words::t(words::REDONE) } else { words::t(words::UNDONE) }),
-            Ok(None) => words::t(words::NOTHING_TO_TAKE_BACK).into(),
-            Err(e) => format!("{e:#}"),
-        });
-        self.load(&folder);
     }
 
     /// The focused value row's group and value, when it loses to another mod (what Take theirs and Keep yours act on).

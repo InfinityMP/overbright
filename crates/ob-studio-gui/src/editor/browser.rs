@@ -121,7 +121,7 @@ impl Browser {
         }
         let Some(payload) = egui::DragAndDrop::take_payload::<DragSolid>(ctx) else { return false };
         let Some(at) = ground else {
-            s.status = "No ground under the pointer".into();
+            s.refuse(crate::studio::words::t(crate::studio::words::NO_GROUND_FOR_DROP));
             return false;
         };
         let h = heading_to_camera(s, at);
