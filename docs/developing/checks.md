@@ -216,10 +216,13 @@ scripts/checks/online_off.sh OUTDIR GAME [BASE_GAME]   # in fast and full (check
 
 The default must stay exactly the original's, so every online slice runs this. With online play off, the game
 runs the shots `explore` (the play), `lan` and `lan_list` (the LAN tab searching and finished) and `online` (the Online
-tab) under gdb with catchpoints on the `socket` and `socketpair` system calls (`socktrace.gdb`; no strace, no root).
+tab) under the socket tracer `socktrace.py`: a seccomp filter hands every `socket` and `socketpair` system call of the
+game, its threads and its children to the tracer before it runs (a seccomp user notification; no strace, no ptrace, no
+root). It replaced gdb catchpoints, which under load could lose a many-threaded game's exit ("Couldn't get registers:
+No such process") and so failed a run that had finished.
 The check passes when:
 
-- every traced run reached its end and made **no socket call**, and the player's folders stayed untouched (home mask);
+- every traced run reached its end (the tracer's `SOCKTRACE: exited normally`) and made **no socket call**, and the player's folders stayed untouched (home mask);
 - the tracer is not blind (three witnesses): a planted socket and a planted socketpair are both seen, and the game
   with online **on** (a host under `--flow online`) shows a network socket;
 - with a BASE_GAME (the gate gives it its master build, `a/game`, and its own, `b/game`): the same on the base, and each
@@ -228,7 +231,7 @@ The check passes when:
 A failing line names its file. The runs' asset caches are removed at the end (`ONLINE_OFF_KEEP_CACHE=1` keeps them). The
 gate prints `gate: online_off: PASS|FAIL` and counts it in its verdict; checks.sh prints an `online_off` line. It
 took 25 s for four shots on each of two builds plus the witnesses (a quiet machine, the cache cold).
-The socket-trace case of `online_two_hosts.sh` uses the same `socktrace.gdb`.
+The socket-trace case of `online_two_hosts.sh` uses the same `socktrace.py`.
 
 ## A shot never draws a substitute screen
 
