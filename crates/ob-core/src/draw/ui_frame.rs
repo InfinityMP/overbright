@@ -29,19 +29,22 @@ pub struct Place {
     /// the HUD's reach ([`UiFrame::hud_reach`], the Enhancements row "HUD
     /// Layout") instead of the front end's.
     pub hud: bool,
+    /// A quad meant to lie outside the 4:3 canvas (the loading screen's Wide Fill strips): drawn there, not
+    /// clipped to the canvas.
+    pub bleed: bool,
 }
 
 impl Place {
-    pub const CENTRE: Place = Place { x: 0, y: 0, fill: false, stretch: false, hud: false };
+    pub const CENTRE: Place = Place { x: 0, y: 0, fill: false, stretch: false, hud: false, bleed: false };
     /// Top centre (the rear-view mirror's quad).
-    pub const TOP_CENTRE: Place = Place { x: 0, y: -1, fill: false, stretch: false, hud: false };
+    pub const TOP_CENTRE: Place = Place { x: 0, y: -1, fill: false, stretch: false, hud: false, bleed: false };
     pub const fn new(x: i8, y: i8) -> Place {
-        Place { x, y, fill: false, stretch: false, hud: false }
+        Place { x, y, fill: false, stretch: false, hud: false, bleed: false }
     }
 
     /// [`Place::new`] for an in-game HUD element ([`Place::hud`]).
     pub const fn hud(x: i8, y: i8) -> Place {
-        Place { x, y, fill: false, stretch: false, hud: true }
+        Place { x, y, fill: false, stretch: false, hud: true, bleed: false }
     }
 
     /// The canvas point a part placed so, spanning `lo`..`hi`, keeps when
@@ -82,6 +85,20 @@ pub fn set_hud_full_width(on: bool) {
 
 pub fn hud_full_width() -> bool {
     HUD_FULL_WIDTH.load(Ordering::Relaxed)
+}
+
+static LOADING_FILL: AtomicBool = AtomicBool::new(false);
+
+/// Enhancements "Loading Screen": Wide Fill (true) lets the loading screens'
+/// picture carry on beside it, faded, on screens that are not 4:3
+/// (`screens::Loading::quads`); Original (false, the default) is the picture
+/// alone with black around it.
+pub fn set_loading_fill(on: bool) {
+    LOADING_FILL.store(on, Ordering::Relaxed);
+}
+
+pub fn loading_fill() -> bool {
+    LOADING_FILL.load(Ordering::Relaxed)
 }
 
 /// How far (pixels, whole) an element anchored to the left / right edge

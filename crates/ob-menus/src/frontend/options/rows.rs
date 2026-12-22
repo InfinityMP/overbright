@@ -83,6 +83,8 @@ pub enum RowId {
     HoodShiftVolume,
     /// Keep View After Drift (opt-in, a fix of the original): after a drift race the view the player had before it.
     KeepViewAfterDrift,
+    /// Loading Screen (opt-in, ultrawide): Original / Wide Fill.
+    LoadingFill,
     /// Drift Stability Off (opt-in): Stability Control is Off during a drift event.
     DriftStabilityOff,
     /// Skip Title Screen (docs/original/start-and-menus.md).

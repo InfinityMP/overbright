@@ -335,6 +335,23 @@ mod tests {
         assert!(e.is_native());
     }
 
+    /// Loading Screen fill: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn loading_fill_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.loading_fill);
+        assert!(e.parse("enh.loading_fill", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.loading_fill 1\n");
+        assert_eq!(e.deviations(), ["loading screen fill"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.loading_fill);
+        assert!(e.parse("enh.loading_fill", "0"));
+        assert!(e.is_native());
+    }
+
     /// Fix Original Model Errors: off by default, one line when on.
     #[test]
     fn fix_models_round_trip_and_native_default() {
@@ -587,6 +604,7 @@ mod tests {
             hood_shift_volume: true,
             outrun_road_gap: true,
             keep_view_after_drift: true,
+            loading_fill: true,
             drift_stability_off: true,
         };
         let mut out = String::new();
@@ -597,7 +615,7 @@ mod tests {
             assert!(back.parse(k, v));
         }
         assert_eq!(back, e);
-        assert_eq!(e.deviations().len(), 93);
+        assert_eq!(e.deviations().len(), 94);
         assert!(!back.parse("detail", "3"));
         // Volumetric Fog's Next-Gen tier (3) and the Sky row round-trip, clamped.
         let mut n = Enhancements::default();

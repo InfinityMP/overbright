@@ -243,6 +243,7 @@ fn every_ui_value_is_kept_by_the_table() {
         RowId::FreePurge,
         RowId::HoodShiftVolume,
         RowId::KeepViewAfterDrift,
+        RowId::LoadingFill,
         RowId::DriftStabilityOff,
         RowId::SkipMovies,
         RowId::SkipTitle,

@@ -67,7 +67,7 @@ mod tests {
         assert_eq!(UiFrame::new((1280, 960)).reach, (0.0, 0.0));
         assert_eq!(Place::new(1, 0).origin(v(500.0, 100.0), v(600.0, 200.0)), v(640.0, 150.0));
         // A stretched strip scales about its middle, its y as anchored.
-        let strip = Place { x: 0, y: 1, fill: false, stretch: true, hud: false };
+        let strip = Place { x: 0, y: 1, fill: false, stretch: true, hud: false, bleed: false };
         assert_eq!(strip.origin(v(170.0, 430.0), v(600.0, 480.0)), v(385.0, 480.0));
         set_aspect_mode(AspectMode::Stretched);
         assert_eq!(UiFrame::new((3840, 2160)).reach, (0.0, 0.0));
