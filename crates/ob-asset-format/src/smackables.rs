@@ -446,6 +446,7 @@ impl TrackRec {
                 mass: k.mass,
                 inertia: Mat3::from_cols_array(&[i[0], i[1], i[2], i[4], i[5], i[6], i[8], i[9], i[10]]),
                 centre_of_mass: Vec3::from(k.centre_of_mass),
+                life: f32::from_bits(k.u_0xc0),
                 break_impulse: k.break_impulse,
                 // The engine's clamps (0x5B1550), as the parser applies them.
                 restitution: k.restitution.min(0.005),

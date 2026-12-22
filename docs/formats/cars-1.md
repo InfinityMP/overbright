@@ -3090,6 +3090,67 @@ The game's world collision step (0x5FFA60) runs after the cars have moved.
     info's and the polygon's (vtable 0x7A22B0 +0x70 / +0x74 → 0x5AA060:
     0.001), j at least 0.3·m. Records (the pair's, refreshed by a push,
     gone 0.3 s after the last) count in +0x18 (0x5A05A0 / 0x59E540).
+  * Pool and clean-up (issue #1081; `smackable::pool`). **Traced**:
+    the prop bodies come from the pool [0x86B374] (0x5B4230: 0x20 slots
+    of 0x510 bytes for the factory 0x5B41C0; +0x18 used, +0x2C slots,
+    0x43CD20 the free count, 0x43CD10 full). With the pool full the wake
+    (0x5B13A0) makes no body and the prop stays unhit. A prop body keeps
+    its wake tick (+0x158, 0x5B1550), its first knock's tick (+0x15C, set
+    once by 0x5ADFA0), its made-bit index (+0x164) and its pair count
+    (+0x16: 0x5A0350 adds one per pair, the pair's deletion takes it off).
+    At the end of every woken prop's frame (0x5B1DE0 → 0x5ADE20): never
+    knocked (+0x15C 0 or 0x7FFFFFFF), +0x16 = 0 and more than 2 s
+    (0x7844C0) awake → its made bit is cleared, an unhit body is made
+    again (0x5AD900) and the prop body deleted: it stands at its rest pose
+    and can wake again. Knocked and its kind's life (info +0xC0; L4RA:
+    `ZCS_BarrelFireA` 7 s, `ZCS_XO_GreenHDoor_00` 0.1 s, all others 0)
+    passed since the first knock → vtable +0x90 (a bare `ret`) and
+    deleted, its made bit left set. The world update calls 0x59E360 at
+    0x60A037, after the cars' 0x5FBBF0 and before every body's frame
+    (0x5F0F10) and the collision step: under 4 free slots it runs
+    0x5AD430(1) every update, else 0x5AD430(0) when (0x7FB724 + 0x4D)
+    mod 128 = 0. 0x5AD430(0) first walks the body list 0x86B4C8: each
+    prop body (+0x11 = 1, +0x12 set, info +0xE4 = 0 — 0 for every kind on
+    disk, no writer found) whose ground query (body +0x60, 0x5E68E0 at its
+    centre of mass: it keeps the collision pack of the section under the
+    point, 0x5DFEC0 / 0x591390) holds no pack (its section not loaded), or whose centre of mass z plus its
+    reach (vtable +0x24 → +0x1C) is below the ground there (0x5E7E80), is
+    marked. The other walk (|v| over 1000 or the turn row's x over 50)
+    runs only while 0x7FC854 is 0: it is 1 in the data and nothing writes
+    it, so it never runs. Then (both arguments) with the free count read
+    again under 10: each prop body at rest (+0x506 clear) is marked when
+    its distance (0x5F1170: the smaller distance to world +0x80 and +0x90,
+    the player cars; observed +0x80 = the player's car, +0x90 = 9999999
+    with one player) is over 300 m (0x7852A8; 20 m, 0x7850D8, with fewer
+    than 4 free), or over 120 m (0x78AF80) with its first knock more than
+    15 s (0x787AF4) ago. The marked bodies are deleted after the walk in
+    list order (vtable +0) — their made bits stay set, so no unhit body is
+    made again (0x5B0C40 skips set bits) and the scenery instance stays
+    hidden (flag 0x10, set by the unhit body's destructor 0x5ADAA0): the
+    prop is gone until the track loads again (0x5B4230 clears the bits).
+    **Observed** under Wine (free roam, L4RA, the pool read through
+    /proc): unhit street signs (break impulse 0.2) went back to rest 1.98–
+    2.17 s after they woke, 36 times, once their car pair was gone; unhit
+    water drums (break 0) kept 4–9 pairs with track polygons (vtable
+    0x7A22B0, type 3) and their +0x19 set, and stayed awake for minutes; a
+    knocked drum that came to rest cleared +0x19 and lost its pairs. With
+    the pool's slot count lowered in memory so that 3 slots were free, a
+    resting drum 37 m from the car vanished on that update; with the car
+    put on its place again it did not wake. A drum whose ground had
+    streamed out went on a (0x7FB724 + 0x4D) mod 128 = 0 update. A woken
+    prop whose stream section unloads is deleted with it and does not come
+    back either (many at once, at any counter value). Pool use peaked at
+    21 of 32 in a 228 s session that put the car before 30 props in turn. **Inferred** in the
+    clone: which props have pairs (a car whose box meets the prop's, a
+    live record, a prop–prop pair, and the track under a prop without a
+    break impulse — the writer of +0x19 for those was not traced); the
+    props' tick as seconds since the world started × 4000 and the update
+    counter from 0 at the world's start; the ground sweep's "no pack"
+    never happens (0x5E68E0 finds the section under the point by 0x5DFEC0
+    and the clone keeps every section loaded), and a prop with no floor
+    found under it stays. **Not ported**: the deletion of
+    woken props when their stream section unloads (the clone keeps every
+    section). A deleted prop's placement is drawn with zeroed axes.
   * The clone (`src/smackable/`; `drive::step_world`, which
     `bin/game.rs` runs for the player in free roam, all racers in races
     and the cars in traffic, keeping the props' poses across renderers)

@@ -9,8 +9,7 @@
 //! +0x20, 0x59B950) at rest where it stood, with the info's mass, inertia
 //! and centre of mass and a convex shape — the `ZCS_` volume whose name
 //! hash is the info's key (0x5A18D0), else a box of the drawn solid's
-//! half size about the centre of mass (0x598770) — and it no longer comes
-//! back while the track is loaded. It does not move until hit: while
+//! half size about the centre of mass (0x598770). It does not move until hit: while
 //! +0x150 (the break impulse) is set vtable +0x5C / +0x60 give zero inverse
 //! mass and inertia, so a car bounces off it as off the track; an impulse
 //! at least that large (0x5B2080) starts it moving (0x5ADFA0), it takes
@@ -41,6 +40,10 @@
 //! contact takes the pair's last measured closest points (0x594010 reads
 //! them as the time of impact's search or the push-out left them).
 //!
+//! At most 32 props are awake at once, an unhit one goes back to rest 2 s
+//! after it woke once nothing pairs with it, and far or sunken ones are
+//! deleted for good when the pool runs low ([`pool`], 0x5ADE20, 0x59E360).
+//!
 //! Inferred: where the props' pairs sit among the cars' in the gather
 //! (after them; it decides only exact ties). Each record's first push
 //! posts the prop's impact sound ([`prop_sound`], `audio::collision`).
@@ -51,6 +54,9 @@
 mod body;
 mod contact;
 mod grid;
+mod pool;
+
+pub use pool::POOL_SLOTS;
 
 use self::contact::*;
 use body::*;
@@ -130,6 +136,19 @@ pub struct Props {
     woken: Vec<usize>,
     /// The sweep's candidate list, kept for its allocation.
     scratch: Vec<usize>,
+    /// Per prop, deleted for good while the track is loaded (its made bit
+    /// 0x86AD78 left set by 0x5ADE20 or 0x5AD430; `pool`).
+    #[serde(default)]
+    gone: Vec<bool>,
+    /// Seconds since the world started (the sim tick 0x865188 / 4000) and
+    /// the world updates counted (0x7FB724), as the props' upkeep reads them.
+    #[serde(default)]
+    clock: f64,
+    #[serde(default)]
+    updates: u64,
+    /// The props put back to rest or deleted since the last `finish`.
+    #[serde(default)]
+    changed: Vec<usize>,
 }
 
 /// A prop–prop pair (0x5A0350): the distance query's cache and when it
@@ -193,6 +212,13 @@ impl PropEvent {
     }
 }
 
+/// A prop deleted for good is drawn nowhere: its placement's axes are
+/// zeroed (the original keeps the scenery instance hidden, flag 0x10, and
+/// has no body to draw), at its rest place for the cull.
+fn hidden(prop: &Prop) -> Mat4 {
+    Mat4::from_cols(glam::Vec4::ZERO, glam::Vec4::ZERO, glam::Vec4::ZERO, prop.rest.w_axis)
+}
+
 /// Whether two woken props' boxes (centre of mass ± reach, x and y) meet.
 fn boxes_meet(pa: &Prop, a: &Body, pb: &Prop, b: &Body) -> bool {
     let d = (a.centre.truncate() - b.centre.truncate()).abs();
@@ -252,8 +278,10 @@ impl Props {
             .smackables
             .iter()
             .zip(&self.bodies)
-            .map(|(prop, b)| match b {
+            .enumerate()
+            .map(|(k, (prop, b))| match b {
                 Some(b) => (prop.placement, transform(prop, b), true),
+                None if self.is_gone(k) => (prop.placement, hidden(prop), true),
                 None => (prop.placement, prop.rest, false),
             })
             .collect()
@@ -263,7 +291,7 @@ impl Props {
     /// before the collision step): records aged, and each woken prop's
     /// frame (0x5B1DE0) — the start pose and span saved, a moving one
     /// simulated.
-    pub(crate) fn begin(&mut self, world: &World, dt: f32) {
+    pub(crate) fn begin(&mut self, world: &World, cars: &[Racer], dt: f32) {
         if ob_core::env_value_os!("NFSU2_PROP_LOG").is_some() {
             LOG_STEP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
@@ -274,6 +302,7 @@ impl Props {
         if !self.live(world) {
             return;
         }
+        self.clock += dt as f64;
         debug_assert!(
             self.woken.iter().copied().eq(self.bodies.iter().enumerate().filter(|b| b.1.is_some()).map(|b| b.0))
         );
@@ -289,6 +318,9 @@ impl Props {
             frame(prop, b, dt);
             self.moved.push(k);
         }
+        // 0x5ADE20 at the end of each frame (`pool`).
+        self.expire(world, cars);
+        self.updates += 1;
         // The pair list's upkeep (0x592E70): a pair stays while the two
         // boxes meet or a record of it lives.
         let bodies = &self.bodies;
@@ -379,6 +411,11 @@ impl Props {
                 if at.x + r < lo.x || hi.x < at.x - r || at.y + r < lo.y || hi.y < at.y - r {
                     continue;
                 }
+                // A prop deleted for good never wakes again; a full pool
+                // makes no body (0x5B13A0 → 0x43CD10).
+                if self.bodies[k].is_none() && (self.is_gone(k) || !self.has_room()) {
+                    continue;
+                }
                 if self.bodies[k].is_none()
                     && let Err(at) = self.woken.binary_search(&k)
                 {
@@ -396,9 +433,11 @@ impl Props {
                     }
                     self.woken.insert(at, k);
                 }
+                let now = self.now();
                 let b = self.bodies[k].get_or_insert_with(|| {
                     let mut b = wake(prop);
                     lift(world, prop, &mut b);
+                    b.woke_at = now;
                     b
                 });
                 b.car_first.entry(i).or_insert(at.x + r <= hi.x);
@@ -449,6 +488,9 @@ impl Props {
                 if hi.x < olo.x || ohi.x < lo.x || hi.y < olo.y || ohi.y < lo.y {
                     continue;
                 }
+                if self.bodies[j].is_none() && (self.is_gone(j) || !self.has_room()) {
+                    continue;
+                }
                 if self.bodies[j].is_none() {
                     if let Err(at) = self.woken.binary_search(&j) {
                         if ob_core::env_value_os!("NFSU2_PROP_LOG").is_some() {
@@ -458,6 +500,7 @@ impl Props {
                     }
                     let mut nb = wake(other);
                     lift(world, other, &mut nb);
+                    nb.woke_at = self.now();
                     self.bodies[j] = Some(nb);
                 }
                 let key = (k.min(j), k.max(j));
@@ -694,6 +737,19 @@ impl Props {
         let mut moved = std::mem::take(&mut self.moved);
         moved.sort_unstable();
         moved.dedup();
+        // The first knock's tick (+0x15C, 0x5ADFA0 sets it once).
+        let now = self.now();
+        for &k in &self.woken {
+            if let Some(b) = self.bodies[k].as_mut()
+                && b.knocked
+                && b.knocked_at.is_none()
+            {
+                b.knocked_at = Some(now);
+            }
+        }
+        let mut changed = std::mem::take(&mut self.changed);
+        changed.sort_unstable();
+        changed.dedup();
         // NFSU2_PROP_LOG=1 (a check aid, docs/notes/parity/prop-hits.md): each prop
         // that moved this frame, its centre of mass, velocity, spin and
         // whether it still moves.
@@ -708,12 +764,23 @@ impl Props {
                 }
             }
         }
-        moved
+        let mut out: Vec<(usize, Mat4)> = moved
             .into_iter()
+            .filter(|k| changed.binary_search(k).is_err())
             .filter_map(|k| {
                 self.bodies[k].as_ref().map(|b| (world.smackables[k].placement, transform(&world.smackables[k], b)))
             })
-            .collect()
+            .collect();
+        // Put back to rest, deleted for good, or woken again since.
+        for k in changed {
+            let prop = &world.smackables[k];
+            out.push(match &self.bodies[k] {
+                Some(b) => (prop.placement, transform(prop, b)),
+                None if self.is_gone(k) => (prop.placement, hidden(prop)),
+                None => (prop.placement, prop.rest),
+            });
+        }
+        out
     }
 }
 
@@ -774,12 +841,13 @@ mod tests {
         );
     }
 
-    fn pylon() -> Prop {
+    pub(super) fn pylon() -> Prop {
         let info = ObjectInfo {
             name: "ZCS_PylonA".into(),
             key: 0x5087_DB01,
             mass: 0.1,
             inertia: Mat3::from_diagonal(Vec3::new(0.0076, 0.0076, 0.0045)),
+            life: 0.0,
             break_impulse: 0.0,
             restitution: 0.005,
             friction: 0.3,
@@ -829,6 +897,7 @@ mod tests {
             key: 0,
             mass: 0.2,
             inertia: Mat3::from_diagonal(Vec3::new(0.31186244, 1.3186874, 1.0087781)),
+            life: 0.0,
             break_impulse: 0.0,
             restitution: 0.005,
             friction: 0.3,

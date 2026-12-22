@@ -137,6 +137,7 @@ world.drive.props.bodies[].ground.order[]
 world.drive.props.bodies[].ground.pack
 world.drive.props.bodies[].ground.section
 world.drive.props.bodies[].knocked
+world.drive.props.bodies[].knocked_at
 world.drive.props.bodies[].made[][]
 world.drive.props.bodies[].made[][].Car
 world.drive.props.bodies[].momentum[]
@@ -161,11 +162,14 @@ world.drive.props.bodies[].spin[]
 world.drive.props.bodies[].splashed
 world.drive.props.bodies[].start[][]
 world.drive.props.bodies[].velocity[]
+world.drive.props.bodies[].woke_at
 world.drive.props.car_done[][]
 world.drive.props.car_done[][][]
 world.drive.props.car_names[]
+world.drive.props.clock
 world.drive.props.grid
 world.drive.props.scratch[]
+world.drive.props.updates
 world.drive.props.woken[]
 world.drive.roam.along
 world.drive.roam.best_lap
@@ -1379,6 +1383,7 @@ world.race.props.bodies[].ground.order[]
 world.race.props.bodies[].ground.pack
 world.race.props.bodies[].ground.section
 world.race.props.bodies[].knocked
+world.race.props.bodies[].knocked_at
 world.race.props.bodies[].made[][]
 world.race.props.bodies[].made[][].Car
 world.race.props.bodies[].momentum[]
@@ -1403,11 +1408,14 @@ world.race.props.bodies[].spin[]
 world.race.props.bodies[].splashed
 world.race.props.bodies[].start[][]
 world.race.props.bodies[].velocity[]
+world.race.props.bodies[].woke_at
 world.race.props.car_done[][]
 world.race.props.car_done[][][]
 world.race.props.car_names[]
+world.race.props.clock
 world.race.props.grid
 world.race.props.scratch[]
+world.race.props.updates
 world.race.props.woken[]
 world.race.rivals[].actions.goal
 world.race.rivals[].actions.kind
@@ -3588,6 +3596,7 @@ world.race_extra.recording.instants[].state.props.bodies[].ground.nearby_box
 world.race_extra.recording.instants[].state.props.bodies[].ground.pack
 world.race_extra.recording.instants[].state.props.bodies[].ground.section
 world.race_extra.recording.instants[].state.props.bodies[].knocked
+world.race_extra.recording.instants[].state.props.bodies[].knocked_at
 world.race_extra.recording.instants[].state.props.bodies[].momentum[]
 world.race_extra.recording.instants[].state.props.bodies[].moving
 world.race_extra.recording.instants[].state.props.bodies[].pairs[][].Car
@@ -3605,9 +3614,12 @@ world.race_extra.recording.instants[].state.props.bodies[].spin[]
 world.race_extra.recording.instants[].state.props.bodies[].splashed
 world.race_extra.recording.instants[].state.props.bodies[].start[][]
 world.race_extra.recording.instants[].state.props.bodies[].velocity[]
+world.race_extra.recording.instants[].state.props.bodies[].woke_at
 world.race_extra.recording.instants[].state.props.car_names[]
+world.race_extra.recording.instants[].state.props.clock
 world.race_extra.recording.instants[].state.props.grid
 world.race_extra.recording.instants[].state.props.scratch[]
+world.race_extra.recording.instants[].state.props.updates
 world.race_extra.recording.instants[].state.props.woken[]
 world.race_extra.recording.instants[].state.rivals[].actions.goal
 world.race_extra.recording.instants[].state.rivals[].actions.kind
@@ -5464,6 +5476,7 @@ world.race_extra.recording.laps[].state.props.bodies[].ground.nearby_box
 world.race_extra.recording.laps[].state.props.bodies[].ground.pack
 world.race_extra.recording.laps[].state.props.bodies[].ground.section
 world.race_extra.recording.laps[].state.props.bodies[].knocked
+world.race_extra.recording.laps[].state.props.bodies[].knocked_at
 world.race_extra.recording.laps[].state.props.bodies[].momentum[]
 world.race_extra.recording.laps[].state.props.bodies[].moving
 world.race_extra.recording.laps[].state.props.bodies[].pairs[][].Car
@@ -5481,9 +5494,12 @@ world.race_extra.recording.laps[].state.props.bodies[].spin[]
 world.race_extra.recording.laps[].state.props.bodies[].splashed
 world.race_extra.recording.laps[].state.props.bodies[].start[][]
 world.race_extra.recording.laps[].state.props.bodies[].velocity[]
+world.race_extra.recording.laps[].state.props.bodies[].woke_at
 world.race_extra.recording.laps[].state.props.car_names[]
+world.race_extra.recording.laps[].state.props.clock
 world.race_extra.recording.laps[].state.props.grid
 world.race_extra.recording.laps[].state.props.scratch[]
+world.race_extra.recording.laps[].state.props.updates
 world.race_extra.recording.laps[].state.props.woken[]
 world.race_extra.recording.laps[].state.rivals[].actions.goal
 world.race_extra.recording.laps[].state.rivals[].actions.kind
@@ -7267,7 +7283,9 @@ world.race_extra.recording.start.player.world_acceleration[]
 world.race_extra.recording.start.player.yaw_limit
 world.race_extra.recording.start.props.bodies[]
 world.race_extra.recording.start.props.car_names[]
+world.race_extra.recording.start.props.clock
 world.race_extra.recording.start.props.grid
+world.race_extra.recording.start.props.updates
 world.race_extra.recording.start.rivals[].actions.goal
 world.race_extra.recording.start.rivals[].actions.kind
 world.race_extra.recording.start.rivals[].actions.last_velocity

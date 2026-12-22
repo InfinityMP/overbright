@@ -97,4 +97,6 @@ mod crossbuild_tests;
 #[cfg(test)]
 mod shared_rng_tests;
 #[cfg(test)]
+mod props_pool_tests;
+#[cfg(test)]
 mod roam_tests;
