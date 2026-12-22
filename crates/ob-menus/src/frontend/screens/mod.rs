@@ -67,7 +67,7 @@ mod splash;
 pub use menus::{CUSTOMIZE_MENU, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, ONLINE_CAREER_OPTION, online_career_menu, CHALLENGE_LABEL, challenge_players_menu, report_option, report_players_menu, TIME_TRIALS_OPTION, RANKING_ICON, RANKINGS_LABEL, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, shared_world_options, server_boards_options, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
 pub(crate) use menus::{ui_main};
 pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_zoom_count, world_map_region, world_map_region_track};
-pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
+pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, MarkerSkin, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
 pub use trial_board::{BoardKey, BoardLook, BoardText, TrialBoard};
 pub use game_room::{

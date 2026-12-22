@@ -130,7 +130,7 @@ impl Game {
             }
             Menu::Dialog(d, outcomes) => self.dialog_quads(d, outcomes, now),
             Menu::McMain(_) | Menu::McList(_) | Menu::McMessage(..) => self.mc_quads(menu, now),
-            Menu::Engage(e) => e.quads(&self.game_data.assets, &self.game_data.career, self.settings.metric, now),
+            Menu::Engage(e) => e.quads(&self.game_data.assets, &self.game_data.career, self.settings.metric, self.settings.enh.url_race_count, now),
             Menu::ShopEngage(e) => e.quads(
                 &self.game_data.assets,
                 &self.game_data.career,

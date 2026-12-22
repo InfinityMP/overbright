@@ -260,6 +260,9 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::LoadingFill => s.enh.loading_fill = !s.enh.loading_fill,
         RowId::KeepViewAfterDrift => s.enh.keep_view_after_drift = !s.enh.keep_view_after_drift,
         RowId::DriftStabilityOff => s.enh.drift_stability_off = !s.enh.drift_stability_off,
+        RowId::OutrunAutosave => s.enh.outrun_autosave = !s.enh.outrun_autosave,
+        RowId::OutrunPrizeSymbol => s.enh.outrun_prize_symbol = !s.enh.outrun_prize_symbol,
+        RowId::UrlRaceCount => s.enh.url_race_count = !s.enh.url_race_count,
         // The Graphics group rows: one tier left or right among the
         // offered ones, wrapping (`graphics_table::step`).
         RowId::RenderScale

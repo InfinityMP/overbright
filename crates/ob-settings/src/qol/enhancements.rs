@@ -992,6 +992,39 @@ options! {
         dev [72 flag "drift stability off"],
         apply none,
         parse bool;
+
+    /// Outrun Autosave (docs/playing/native-deviations.md, opt-in, issue #541): the career's profile is written to its
+    /// file when an outrun ends, win or loss, as a save point's Autosave writes it (`Profile::save`, no prompt, no
+    /// message). Natively the outrun's end (0x5F84A0 -> 0x541330) only updates the career in memory and no save runs
+    /// (observed under Wine with Autosave on, a won and a lost outrun left the profile file as it was). Off = native.
+    /// Presets leave it alone.
+    outrun_autosave: bool = false,
+        key "enh.outrun_autosave", presets keep, write 81,
+        dev [74 flag "outrun autosave"],
+        apply none,
+        parse bool;
+
+    /// Outrun Prize Symbol (docs/playing/native-deviations.md, opt-in, issue #542): the markers of the
+    /// world challenges offered for outrun wins (marker type 0xF, record condition 2: the 8 unique-part prizes) take
+    /// the game's own check mark texture (Minimap_Icon_Tick, 0x62BC0DFC) on the minimap and the World Map in place of
+    /// the yellow star (Minimap_Icon_Cop_star, SHOWCASEINDICATOR_n), which natively marks them, the magazine shows'
+    /// challenges and the photo shoots alike (0x4965F0 maps types 6, 8 and 0xF to the legend group 0xD). Legend
+    /// groups, hide flags and the GPS are unchanged. Off = native. Presets leave it alone.
+    outrun_prize_symbol: bool = false,
+        key "enh.outrun_prize_symbol", presets keep, write 82,
+        dev [75 flag "outrun prize symbol"],
+        apply none,
+        parse bool;
+
+    /// URL Race Count (docs/playing/native-deviations.md, opt-in, issue #545): the engage dialog of a U.R.L. event
+    /// with more than one race (a tournament, 19 events have 2 or 3) adds the number of its races to the race type
+    /// text, "U.R.L. - 3 Races". Natively UI_EngageRaceDialog (0x4B5390) sets only the subject, type, distance, purse,
+    /// message and sender, none of the event's race count. Off = native. Presets leave it alone.
+    url_race_count: bool = false,
+        key "enh.url_race_count", presets keep, write 83,
+        dev [76 flag "url race count"],
+        apply none,
+        parse bool;
 }
 
 impl Enhancements {

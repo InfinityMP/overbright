@@ -623,92 +623,69 @@ pub(crate) fn selftest_world_clock(game: &mut Game) -> Result<()> {
     Ok(())
 }
 
-/// Career free roam's encounters and outruns (docs/formats.md, "Outrun"):
-/// in stage 1 the career asks for opponents (0x513DB0) and the manager
-/// places a racer on the road 250 m or more from the player (0x42A5E0); one
-/// matched 20 m ahead can be challenged (0x40C030) and the key starts the
-/// outrun the next frame (0x607190); more than 300 m behind the leader
-/// loses (0x6076E0), and the stage's bank moves (0x541330).
-pub(crate) fn selftest_outrun(game: &mut Game) -> Result<()> {
-    // Wait for the manager to place a racer (one tick at a time).
-    let placed = |g: &mut Game| -> Result<usize> {
-        for _ in 0..60 * 45 {
-            g.advance_ticks(1)?;
-            if let Some(i) =
-                g.sim.encounters.as_ref().filter(|e| e.state == 3).and_then(|e| e.cars.iter().position(|c| c.active))
-            {
-                return Ok(i);
-            }
+/// Wait for the manager to place a racer (one tick at a time); its index.
+pub(crate) fn outrun_placed(g: &mut Game) -> Result<usize> {
+    for _ in 0..60 * 45 {
+        g.advance_ticks(1)?;
+        if let Some(i) =
+            g.sim.encounters.as_ref().filter(|e| e.state == 3).and_then(|e| e.cars.iter().position(|c| c.active))
+        {
+            return Ok(i);
         }
-        anyhow::bail!("no encounter racer placed (state {:?})", g.sim.encounters.as_ref().map(|e| (e.state, e.career)))
-    };
-    let i = placed(game)?;
-    {
-        let e = game.sim.encounters.as_ref().context("encounters")?;
-        let d = game.sim.drive.as_ref().context("drive")?;
-        let away = e.cars[i].state.position.truncate().distance(d.state.position.truncate());
-        println!("encounter racer {} placed {away:.0} m away", e.cars[i].car.car_type.name);
-        anyhow::ensure!(away >= 240.0, "placed 250 m or more from the player");
     }
-    // The racer `ahead` metres in front of the player, both at `speed` on
-    // the player's heading.
-    let line_up = |g: &mut Game, i: usize, ahead: f32, speed: f32| {
-        let d = g.sim.drive.as_mut().unwrap();
-        let heading = d.state.heading();
-        let fwd = Vec3::new(heading.cos(), heading.sin(), 0.0);
-        d.state.velocity = fwd * speed;
-        // Explicit synthetic/replay motion initialization; no native placement offset.
-        d.state.publish_forward_speed();
-        let at = d.state.position + fwd * ahead;
-        let e = g.sim.encounters.as_mut().unwrap();
-        e.cars[i].state = CarState::new(at, heading);
-        e.cars[i].state.velocity = fwd * speed;
-        // Explicit synthetic/replay motion initialization; no native placement offset.
-        e.cars[i].state.publish_forward_speed();
-    };
-    let challenge = |g: &mut Game, i: usize| -> Result<()> {
-        line_up(g, i, 20.0, 20.0);
-        g.advance_ticks(1)?;
-        let e = g.sim.encounters.as_mut().unwrap();
-        anyhow::ensure!(
-            e.target == Some(i) && e.career == 2 && e.icon,
-            "the matched racer can be challenged (target {:?}, career {})",
-            e.target,
-            e.career
-        );
-        e.engage();
-        g.advance_ticks(1)?;
-        let e = g.sim.encounters.as_ref().unwrap();
-        anyhow::ensure!(
-            e.state == 4 && e.outrun.as_ref().is_some_and(|o| o.opponent == i && !o.player_leads),
-            "the outrun under way, the challenged car leading"
-        );
-        anyhow::ensure!(
-            g.profile.as_ref().is_some_and(|p| p.inbox.contains(0xF833_E789)),
-            "SMS_OUTRUN_INTRO on the first outrun (0x529B60)"
-        );
-        let _ = g.hud(0.0);
-        Ok(())
-    };
-    challenge(game, i)?;
-    let cash = game.profile.as_ref().map_or(0, |p| p.cash);
-    let bank = game.game_data.career.stages.get(1).map_or(0, |s| s.outrun_bank);
-    // The challenged car 400 m ahead: the player is over 300 m behind.
-    line_up(game, i, 400.0, 20.0);
-    game.advance_ticks(1)?;
-    {
-        let e = game.sim.encounters.as_ref().unwrap();
-        let p = game.profile.as_ref().unwrap();
-        println!("outrun lost: result {:?}, bank ${} → ${}", e.result.map(|r| (r.0, r.1)), cash, p.cash);
-        anyhow::ensure!(e.outrun.is_none() && e.state == 5 && e.result.is_some_and(|r| !r.0), "the outrun lost");
-        anyhow::ensure!(p.cash == cash.saturating_sub(bank.max(0) as u32), "a loss takes the stage's bank");
-    }
-    let _ = game.hud(0.0);
-    // The manager parks the cars, goes back to NONE and tries again.
-    let i = placed(game)?;
-    challenge(game, i)?;
-    // The player passes the challenged car on its road: within 30 m of its
-    // road node, moving along it and ahead (0x5FC520 < 0) the player leads.
+    anyhow::bail!(
+        "no encounter racer placed (state/career/timer/cars {:?}, stage {:?}, offered {:?})",
+        g.sim.encounters.as_ref().map(|e| (e.state, e.career, e.timer, e.cars.len(), e.cars.iter().filter(|c| c.active).count())),
+        g.profile.as_ref().map(|p| p.stage),
+        g.profile.as_ref().map(|p| p.outruns_offered(&g.game_data.career, false, -1.0))
+    )
+}
+
+/// The racer `ahead` metres in front of the player, both at `speed` on the player's heading.
+pub(crate) fn outrun_line_up(g: &mut Game, i: usize, ahead: f32, speed: f32) {
+    let d = g.sim.drive.as_mut().unwrap();
+    let heading = d.state.heading();
+    let fwd = Vec3::new(heading.cos(), heading.sin(), 0.0);
+    d.state.velocity = fwd * speed;
+    // Explicit synthetic/replay motion initialization; no native placement offset.
+    d.state.publish_forward_speed();
+    let at = d.state.position + fwd * ahead;
+    let e = g.sim.encounters.as_mut().unwrap();
+    e.cars[i].state = CarState::new(at, heading);
+    e.cars[i].state.velocity = fwd * speed;
+    // Explicit synthetic/replay motion initialization; no native placement offset.
+    e.cars[i].state.publish_forward_speed();
+}
+
+/// The racer `i` matched 20 m ahead is challenged: the outrun is under way the next tick.
+pub(crate) fn outrun_challenge(g: &mut Game, i: usize) -> Result<()> {
+    outrun_line_up(g, i, 20.0, 20.0);
+    g.advance_ticks(1)?;
+    let e = g.sim.encounters.as_mut().unwrap();
+    anyhow::ensure!(
+        e.target == Some(i) && e.career == 2 && e.icon,
+        "the matched racer can be challenged (target {:?}, career {})",
+        e.target,
+        e.career
+    );
+    e.engage();
+    g.advance_ticks(1)?;
+    let e = g.sim.encounters.as_ref().unwrap();
+    anyhow::ensure!(
+        e.state == 4 && e.outrun.as_ref().is_some_and(|o| o.opponent == i && !o.player_leads),
+        "the outrun under way, the challenged car leading"
+    );
+    anyhow::ensure!(
+        g.profile.as_ref().is_some_and(|p| p.inbox.contains(0xF833_E789)),
+        "SMS_OUTRUN_INTRO on the first outrun (0x529B60)"
+    );
+    let _ = g.hud(0.0);
+    Ok(())
+}
+
+/// The player passes the challenged car `i` on its road (within 30 m of its road node, moving along it and ahead:
+/// 0x5FC520 < 0), which takes the lead.
+pub(crate) fn outrun_take_lead(game: &mut Game, i: usize) -> Result<()> {
     let (at, dir) = {
         let e = game.sim.encounters.as_ref().unwrap();
         let (r, c, b) = e.cars[i].route.as_ref().and_then(|r| r.node()).context("the racer's road node")?;
@@ -733,6 +710,45 @@ pub(crate) fn selftest_outrun(game: &mut Game) -> Result<()> {
         game.sim.encounters.as_ref().unwrap().outrun.as_ref().is_some_and(|o| o.player_leads),
         "the player took the lead"
     );
+    Ok(())
+}
+
+/// Career free roam's encounters and outruns (docs/formats.md, "Outrun"):
+/// in stage 1 the career asks for opponents (0x513DB0) and the manager
+/// places a racer on the road 250 m or more from the player (0x42A5E0); one
+/// matched 20 m ahead can be challenged (0x40C030) and the key starts the
+/// outrun the next frame (0x607190); more than 300 m behind the leader
+/// loses (0x6076E0), and the stage's bank moves (0x541330).
+pub(crate) fn selftest_outrun(game: &mut Game) -> Result<()> {
+    let placed = outrun_placed;
+    let i = placed(game)?;
+    {
+        let e = game.sim.encounters.as_ref().context("encounters")?;
+        let d = game.sim.drive.as_ref().context("drive")?;
+        let away = e.cars[i].state.position.truncate().distance(d.state.position.truncate());
+        println!("encounter racer {} placed {away:.0} m away", e.cars[i].car.car_type.name);
+        anyhow::ensure!(away >= 240.0, "placed 250 m or more from the player");
+    }
+    let line_up = outrun_line_up;
+    let challenge = outrun_challenge;
+    challenge(game, i)?;
+    let cash = game.profile.as_ref().map_or(0, |p| p.cash);
+    let bank = game.game_data.career.stages.get(1).map_or(0, |s| s.outrun_bank);
+    // The challenged car 400 m ahead: the player is over 300 m behind.
+    line_up(game, i, 400.0, 20.0);
+    game.advance_ticks(1)?;
+    {
+        let e = game.sim.encounters.as_ref().unwrap();
+        let p = game.profile.as_ref().unwrap();
+        println!("outrun lost: result {:?}, bank ${} → ${}", e.result.map(|r| (r.0, r.1)), cash, p.cash);
+        anyhow::ensure!(e.outrun.is_none() && e.state == 5 && e.result.is_some_and(|r| !r.0), "the outrun lost");
+        anyhow::ensure!(p.cash == cash.saturating_sub(bank.max(0) as u32), "a loss takes the stage's bank");
+    }
+    let _ = game.hud(0.0);
+    // The manager parks the cars, goes back to NONE and tries again.
+    let i = placed(game)?;
+    challenge(game, i)?;
+    outrun_take_lead(game, i)?;
     let cash = game.profile.as_ref().map_or(0, |p| p.cash);
     // The challenged car left 400 m behind: the player wins.
     line_up(game, i, -400.0, 20.0);

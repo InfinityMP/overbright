@@ -1852,7 +1852,12 @@ objdump on SPEED2.EXE), and the data checked on all eight regions; not observed 
   of the route trigger's box, ((+0x20 + +0x28) × 0.5, (+0x24 + +0x2C) × 0.5) (0x784260 = 0.5); the World Map item
   takes `<NAME>%d` from 0x7F4348 with a per-index counter (0x835F38) and swaps the texture to 0xB90F50BB
   (`MINIMAP_ICON_CROSS`) when the entry's event has +0x34 = 1 (a sponsor event; this is the **event's** +0x34,
-  not the route trigger's, which is the GPS point). 0x4EC8C0 adds an event entry only when 0x532C30 holds
+  not the route trigger's, which is the GPS point). A world challenge (type 15) and a photo shoot (6) both end on
+  SHOWCASEINDICATOR_n with MINIMAP_ICON_COP_STAR, the yellow star (Outrun Prize Symbol, opt-in
+  `enh.outrun_prize_symbol`, #542, swaps MINIMAP_ICON_TICK 0x62BC0DFC onto a type-15 item whose record has condition 2,
+  the outrun wins, the way the cross goes onto a sponsor event's; in the data these are the 8 unique-part challenges
+  (kinds 1 and 2), the 20 others are the magazine shows (condition 0, kind 4) and keep the star, as do the shoots; the
+  legend groups, hide flags and the GPS stay; the challenge's own message still says "star"). 0x4EC8C0 adds an event entry only when 0x532C30 holds
   (event +0x7F clear, open by 0x5007E0, and for an SUV event 0x5278A0).
 * **Which show** (**verified**, 0x4CA6D0 cases 5–18, 0x533120): in a career offline (0x500B60); while the D-Day
   script runs (0x502420) only a type-11 (CARLOT) item, and only when 0x5024D0; else with the GPS on (0x4AE930

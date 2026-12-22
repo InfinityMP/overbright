@@ -3664,6 +3664,12 @@ meters" (0xA227EAD5). Quick Race's Outrun (race type 8) is the split-screen
   record's +0xDC; a loss takes it off, at least 0; then 0x529BE0, 0x533AA0
   (the magazine triggers, condition 2 reads +0xDC), 0x5110C0, 0x533320,
   0x4F92A0.
+  0x541330 itself (0x541330..0x54142D: the bank, the stage record's count and those five calls) starts
+  no save (the memory-card flow 0x4A3100 is not among its calls; the five callees were not traced for writes,
+  **inferred**): an outrun, won or lost, only changes the career in memory, and
+  with Autosave on a won and a lost outrun left the profile file as it was (observed under Wine). Opt-in
+  `enh.outrun_autosave` (Outrun Autosave, #541) writes the file at the end as a save point's Autosave does
+  (`Profile::save`, no prompt, no message); test `tests::outrun_autosave`.
 * **HUD**: 0x5F33C0 in race state 7 sets high 0x40 (the getaway meter) and
   no leader board (0x800000 only outside state 7). The meter (0x4F87E0:
   +0x28 Getaway_Distance_Bar, +0x2C Distance_Number, +0x30

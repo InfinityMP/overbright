@@ -133,7 +133,25 @@ impl Engage {
         }
     }
 
-    pub fn quads(&self, assets: &Assets, data: &CareerData, metric: bool, now: f32) -> Vec<Quad> {
+    /// The race type text: the label, and with URL Race Count on a U.R.L. event of more than one race its count
+    /// ("U.R.L. - 3 Races"); `races_word` is the language's "Races".
+    pub fn type_text(
+        category: crate::frontend::career::Category,
+        races: usize,
+        kind: String,
+        races_word: &str,
+        on: bool,
+    ) -> String {
+        match (on, category, races) {
+            (true, crate::frontend::career::Category::Url, n) if n > 1 => format!("{kind} - {n} {races_word}"),
+            _ => kind,
+        }
+    }
+
+    /// `races`: URL Race Count (`enh.url_race_count`, opt-in): a U.R.L. event with more than one race adds the
+    /// count to the race type text, "U.R.L. - 3 Races" (the language's "Races", 0x51DF7921). Natively 0x4B5390 sets
+    /// no count.
+    pub fn quads(&self, assets: &Assets, data: &CareerData, metric: bool, races: bool, now: f32) -> Vec<Quad> {
         let Some(package) = assets.package("UI_EngageRaceDialog") else { return Vec::new() };
         let e = &data.events[self.event];
         let mut state = ScreenState::default();
@@ -142,7 +160,10 @@ impl Engage {
         let label = |h: u32| assets.strings.get(h).unwrap_or("").to_string();
         let subject_fmt = assets.strings.get(0x17EA_64F8).unwrap_or("Subject: %s");
         state.text.insert(engage::SUBJECT, subject_fmt.replace("%s", &label(subject)));
-        state.text.insert(engage::TYPE, label(kind));
+        state.text.insert(
+            engage::TYPE,
+            Engage::type_text(e.category, e.races.len(), label(kind), &label(fe_ids::TXT_RACES), races),
+        );
         // 0x4B5410–0x4B5467: "%$f %s" of the track's +0x98 × 0.000625
         // (miles whatever the units) and "mi" (0xAC3A4F4C) or, with metric
         // units (0x83AA1A), "km" (0xB5D640B1); the formatter's %f without a
@@ -525,4 +546,47 @@ pub fn reward_quads(assets: &Assets, name: &str, reputation: u32, bank: u32, ope
     state.text.insert(0x18D9_7A24, bank.to_string());
     state.text.insert(fe_ids::PLAYER_NAME, name.to_string());
     layout(assets, package, &state, now - opened)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frontend::career::Category;
+
+    /// URL Race Count: only a U.R.L. event with more than one race, only with the option, adds its count to the
+    /// race type text; the label stays the language's own.
+    #[test]
+    fn the_race_type_text_adds_the_count_of_a_url_tournament_only_with_the_option() {
+        let text = |category, races, on| Engage::type_text(category, races, "U.R.L.".into(), "Races", on);
+        assert_eq!(text(Category::Url, 3, true), "U.R.L. - 3 Races");
+        assert_eq!(text(Category::Url, 3, false), "U.R.L.");
+        assert_eq!(text(Category::Url, 1, true), "U.R.L.");
+        for category in [Category::Normal, Category::Sponsor] {
+            assert_eq!(text(category, 3, true), "U.R.L.");
+        }
+    }
+
+    /// With the real game: the dialog of every URL tournament draws more with the option on (the count's glyphs),
+    /// and every other event's dialog is the same either way.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn the_dialog_draws_the_count_only_for_url_tournaments_with_the_option() {
+        let root = crate::testkit::game_root();
+        let assets = crate::frontend::Assets::load(&root).expect("loading the game's front end assets");
+        let data = CareerData::load(&root).expect("the career data");
+        let (mut tournaments, mut others) = (0, 0);
+        for (i, e) in data.events.iter().enumerate() {
+            let engage = Engage { event: i, message: 1, opened: 0.0, focus: Default::default(), purse: 0 };
+            let off = engage.quads(&assets, &data, false, false, 1000.0).len();
+            let on = engage.quads(&assets, &data, false, true, 1000.0).len();
+            if e.category == Category::Url && e.races.len() > 1 {
+                assert!(on > off, "{}: the count is drawn ({on} vs {off})", e.name);
+                tournaments += 1;
+            } else {
+                assert_eq!(on, off, "{}: nothing changes", e.name);
+                others += 1;
+            }
+        }
+        assert!(tournaments >= 19 && others > 100, "{tournaments} tournaments, {others} other events");
+    }
 }

@@ -65,10 +65,39 @@ pub struct MapIcon {
     pub at: Vec2,
     /// A car's heading (radians; car +0x40C).
     pub heading: Option<f32>,
-    /// A sponsor event (+0x34 = 1): the icon takes texture 0xB90F50BB.
-    pub sponsor: bool,
+    /// The texture the icon takes in place of its object's own: a sponsor event (+0x34 = 1) the cross 0xB90F50BB;
+    /// with Outrun Prize Symbol (`enh.outrun_prize_symbol`, opt-in) an outrun prize's challenge the check mark 0x62BC0DFC.
+    pub skin: MarkerSkin,
     /// The marker's hash (0x514160) and route trigger: the GPS target.
     pub target: Option<(u32, crate::frontend::career::Trigger)>,
+}
+
+/// The texture a map marker takes in place of its indicator object's own image.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarkerSkin {
+    /// The object's own (the native look of every marker but a sponsor event's).
+    #[default]
+    Own,
+    /// A sponsor event's cross (0x4AC460, texture 0xB90F50BB).
+    Cross,
+    /// Outrun Prize Symbol: the check mark (Minimap_Icon_Tick, 0x62BC0DFC) of a challenge offered for outrun wins.
+    Tick,
+}
+
+impl MarkerSkin {
+    /// The sponsor races' cross when `sponsor`, else the object's own.
+    pub fn sponsor(sponsor: bool) -> MarkerSkin {
+        if sponsor { MarkerSkin::Cross } else { MarkerSkin::Own }
+    }
+
+    /// The replacing texture, if any.
+    pub fn texture(self) -> Option<u32> {
+        match self {
+            MarkerSkin::Own => None,
+            MarkerSkin::Cross => Some(fe_ids::BOX_OFF),
+            MarkerSkin::Tick => Some(fe_ids::BOX_ON),
+        }
+    }
 }
 
 /// The marker type of an event (0x5002E0): +0x0D (SUV) 7, a URL race
@@ -464,8 +493,8 @@ impl InGameWorldMap {
             if let Some(heading) = icon.heading {
                 state.angle.insert(*h, (90.0 - heading.to_degrees()).to_radians());
             }
-            if icon.sponsor && has(BOX_OFF) {
-                state.image.insert(*h, BOX_OFF);
+            if let Some(t) = icon.skin.texture().filter(|&t| has(t)) {
+                state.image.insert(*h, t);
             }
             if self.is_hidden(icon.group) {
                 state.hidden.insert(*h);
@@ -515,9 +544,9 @@ impl InGameWorldMap {
             // event's marker (the group's first icon), as the markers get
             // it. Seen under Wine (a community save: the
             // Sprint row shows two crosses).
-            let first_sponsor = self.icons.iter().find(|i| i.group == group).is_some_and(|i| i.sponsor);
-            let tex1 = if first_sponsor && has(BOX_OFF) {
-                Some(BOX_OFF)
+            let first_skin = self.icons.iter().find(|i| i.group == group).and_then(|i| i.skin.texture()).filter(|&t| has(t));
+            let tex1 = if first_skin.is_some() {
+                first_skin
             } else {
                 package
                     .object(icon1)
@@ -530,7 +559,7 @@ impl InGameWorldMap {
             if let Some(mut col) = colour(icon1) {
                 col[3] = alpha;
                 state.color.insert(b, col);
-                if last.is_some_and(|f| f.sponsor) {
+                if last.is_some_and(|f| f.skin == MarkerSkin::Cross) {
                     state.shown.insert(d);
                     if has(BOX_OFF) {
                         state.image.insert(d, BOX_OFF);
@@ -606,7 +635,7 @@ mod tests {
             kind: 9,
             at: Vec2::new(uc * 1000.0, -vc * 1000.0),
             heading: None,
-            sponsor: false,
+            skin: MarkerSkin::Own,
             target: Some((0x1234, trigger)),
         };
         let selector = assets.texture_for("Minimap_GPS_Selector.tga").expect("Minimap_GPS_Selector");

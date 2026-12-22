@@ -173,6 +173,8 @@ mod part_group_owned_bits;
 // Photo mode's picture in every window format.
 mod photo_formats;
 mod outrun_road_gap;
+mod outrun_autosave;
+mod outrun_prize_symbol;
 mod free_purge;
 mod hood_shift_volume;
 mod drift_stability_off;

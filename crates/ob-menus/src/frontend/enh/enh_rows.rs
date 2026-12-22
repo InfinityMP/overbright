@@ -80,6 +80,9 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
             Some(Value::Label(if e.loading_fill { LOADING_WIDE_FILL } else { LOADING_ORIGINAL })),
         ),
         row(RowId::DriftStabilityOff, DRIFT_STABILITY_OFF, Kind::Cycle, on_off(e.drift_stability_off)),
+        row(RowId::OutrunAutosave, OUTRUN_AUTOSAVE, Kind::Cycle, on_off(e.outrun_autosave)),
+        row(RowId::OutrunPrizeSymbol, OUTRUN_PRIZE_SYMBOL, Kind::Cycle, on_off(e.outrun_prize_symbol)),
+        row(RowId::UrlRaceCount, URL_RACE_COUNT, Kind::Cycle, on_off(e.url_race_count)),
         row(RowId::PhotoMode, PHOTO_MODE_ROW, Kind::Cycle, on_off(e.photo_mode)),
         row(RowId::SkipMovies, SKIP_MOVIES, Kind::Cycle, on_off(e.skips_movies())),
         row(RowId::SkipTitle, SKIP_TITLE, Kind::Cycle, on_off(e.skips_title())),
@@ -345,6 +348,15 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         }
         RowId::DriftStabilityOff => {
             "Stability Control is switched off for the length of a drift event, and your own setting is back afterwards. Your saved setting never changes. Off: the original, which keeps your setting in drift events too."
+        }
+        RowId::OutrunAutosave => {
+            "The profile is saved as soon as an outrun ends, won or lost, the way Autosave saves at a save point. Off: the original, which does not save after an outrun."
+        }
+        RowId::OutrunPrizeSymbol => {
+            "The markers of the unique parts you earn with outrun wins show a check mark on the minimap and the World Map instead of the yellow star, so they differ from the magazine covers. Off: the original, which uses the star for both."
+        }
+        RowId::UrlRaceCount => {
+            "The invitation of a U.R.L. event with more than one race says how many races it has (for example U.R.L. - 3 Races) before you accept it. Off: the original, which does not say."
         }
         RowId::PhotoMode => {
             "Adds Photo Mode to the pause menu: a free camera, focus, filters and high-resolution pictures."

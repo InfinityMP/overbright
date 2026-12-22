@@ -436,6 +436,8 @@ pub(crate) const SUBJECT: u32 = 0x2C16_7533;
 pub(crate) const TXT_KM: u32 = 0xB5D6_40B1;
 /// text at screens/engage.rs:139
 pub(crate) const TXT_MI: u32 = 0xAC3A_4F4C;
+/// "Races" (the language's own word; the URL Race Count text).
+pub(crate) const TXT_RACES: u32 = 0x51DF_7921;
 
 // ---- screens/ingame_map.rs
 /// `BOX_OFF` in screens/ingame_map.rs

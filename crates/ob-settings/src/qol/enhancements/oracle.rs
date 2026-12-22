@@ -291,6 +291,15 @@ impl Old for Enhancements {
         if self.loading_fill {
             v.push("loading screen fill".into());
         }
+        if self.outrun_autosave {
+            v.push("outrun autosave".into());
+        }
+        if self.outrun_prize_symbol {
+            v.push("outrun prize symbol".into());
+        }
+        if self.url_race_count {
+            v.push("url race count".into());
+        }
         v
     }
 
@@ -531,6 +540,15 @@ impl Old for Enhancements {
         if self.loading_fill != d.loading_fill {
             out.push_str(&format!("enh.loading_fill {}\n", u8::from(self.loading_fill)));
         }
+        if self.outrun_autosave != d.outrun_autosave {
+            out.push_str(&format!("enh.outrun_autosave {}\n", u8::from(self.outrun_autosave)));
+        }
+        if self.outrun_prize_symbol != d.outrun_prize_symbol {
+            out.push_str(&format!("enh.outrun_prize_symbol {}\n", u8::from(self.outrun_prize_symbol)));
+        }
+        if self.url_race_count != d.url_race_count {
+            out.push_str(&format!("enh.url_race_count {}\n", u8::from(self.url_race_count)));
+        }
     }
 
     /// An options.txt line's key and value; false when the key is not one
@@ -559,6 +577,9 @@ impl Old for Enhancements {
             "enh.keep_view_after_drift" => self.keep_view_after_drift = value != "0",
             "enh.loading_fill" => self.loading_fill = value != "0",
             "enh.drift_stability_off" => self.drift_stability_off = value != "0",
+            "enh.outrun_autosave" => self.outrun_autosave = value != "0",
+            "enh.outrun_prize_symbol" => self.outrun_prize_symbol = value != "0",
+            "enh.url_race_count" => self.url_race_count = value != "0",
             "enh.boot_loading_min_ms" => {
                 self.boot_loading_min_ms = value
                     .parse::<u32>()
@@ -840,6 +861,9 @@ pub(super) fn old_preset_base(e: &mut Enhancements) {
         keep_view_after_drift: qol.keep_view_after_drift,
         loading_fill: qol.loading_fill,
         drift_stability_off: qol.drift_stability_off,
+        outrun_autosave: qol.outrun_autosave,
+        outrun_prize_symbol: qol.outrun_prize_symbol,
+        url_race_count: qol.url_race_count,
         lists_open_installed: qol.lists_open_installed,
         fix_models: qol.fix_models,
         pad: qol.pad,
