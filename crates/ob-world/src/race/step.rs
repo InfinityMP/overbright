@@ -714,7 +714,14 @@ fn race_world_step(
     if let Some(routes) = race.racers.ai_routes.as_ref() {
         let com = belt_car_position(&d.car, &d.state);
         let half = d.car.car_type.handling.dimensions[1] * 0.5;
-        let step = d.human_road.update(routes, com, d.state.velocity, d.state.forward(), d.state.speed(), half);
+        // 0x418620 reads the player's race coordinate (+0x8FC) on the race
+        // road and the forward speed +0x42C.
+        let branch = (
+            ob_sim::ai::route::RaceCoord { road: &race.route.road, me: race.racers.me.along },
+            d.state.exported_forward_speed(),
+        );
+        let step =
+            d.human_road.update(routes, com, d.state.velocity, d.state.forward(), d.state.speed(), half, Some(branch));
         d.node_counts.0 += step.node_updates;
         d.node_counts.1 += step.node_searches;
     }

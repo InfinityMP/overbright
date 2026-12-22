@@ -975,6 +975,27 @@ fn traffic_harness() {
                         _ => driver.clone(),
                     };
                     tab.player(t, d, note);
+                    if std::env::var("TRAFH_HNODE").is_ok() {
+                        // `TRAFH_HNODE=1` (#1082): the human controller's road node (record id, point),
+                        // the race coordinate (+0x8FC), the forward speed (+0x42C), place and velocity;
+                        // the original's side writes them with TRAFH_NAT_HNODE=1.
+                        let (rid, cp) = d.human_road.node.map_or((-1, -1), |(r, c)| {
+                            rc.racers.ai_routes.as_ref().map_or((-1, -1), |a| (i32::from(a.file.records[r].id), c as i32))
+                        });
+                        let (p, v) = (d.state.position, d.state.velocity);
+                        writeln!(
+                            tab.w,
+                            "# hn\t{t:.3}\t{n}\t{rid}\t{cp}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.3}\t{:.3}",
+                            rc.racers.me.along,
+                            d.state.exported_forward_speed(),
+                            p.x,
+                            p.y,
+                            p.z,
+                            v.x,
+                            v.y
+                        )
+                        .unwrap();
+                    }
                 }
             }
             tab.w.flush().unwrap();
