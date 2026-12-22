@@ -47,6 +47,9 @@ pub enum Problem {
     OwnFolder,
     /// No game here at all (or most of it missing).
     NoGame,
+    /// There is no such folder (an unplugged drive, a moved game, a typing
+    /// mistake).
+    NotThere,
     /// Some of the files Overbright needs are missing (how many).
     Missing(usize),
     /// The folder cannot be read (no access).
@@ -67,6 +70,8 @@ pub enum Issue {
     OwnFolder,
     /// No game files in the folder.
     NoGame,
+    /// There is no folder at the path chosen or typed.
+    NotThere,
     /// Another game's folder (by its name).
     OtherGame { name: String },
     /// Files the game needs are not there.
@@ -134,6 +139,13 @@ impl Issue {
                  and TRACKS in it."
                     .into(),
                 vec![CHOOSE_GAME],
+            ),
+            Issue::NotThere => w(
+                "There is no folder at this path",
+                "Check the path for typing mistakes, or choose the folder. If it is on a drive that is unplugged, plug \
+                 it in and check again."
+                    .into(),
+                vec![CHOOSE_GAME, CHECK_AGAIN],
             ),
             Issue::OtherGame { name } => Words {
                 title: format!("This is {name}"),
@@ -214,7 +226,7 @@ impl Issue {
             Issue::StartUnfinished => w(
                 "The last start didn't finish",
                 "The game closed before its menu appeared. Start with safe settings: the original graphics, in a \
-                 window, without mods. You can change them back in Settings."
+                 window, without mods. You can change them back in Settings and turn mods on again under Mods."
                     .into(),
                 vec![("safe", "Start with safe settings"), ("play", "Start as usual"), ("settings", "Settings")],
             ),
@@ -279,6 +291,7 @@ impl Issue {
         match p {
             Problem::OwnFolder => Issue::OwnFolder,
             Problem::NoGame => Issue::NoGame,
+            Problem::NotThere => Issue::NotThere,
             Problem::Missing(n) => Issue::Missing { files: vec![String::new(); n] },
             Problem::Unreadable => Issue::Unreadable,
             Problem::NoText => Issue::NoText { others: Vec::new() },
@@ -307,6 +320,11 @@ pub enum Verdict {
 }
 
 impl CheckResult {
+    /// The folder is not there at all.
+    pub fn gone(&self) -> bool {
+        self.problem == Some(Problem::NotThere)
+    }
+
     pub fn verdict(&self) -> Verdict {
         match self.state() {
             super::check::CheckState::Refused(p) => Verdict::Refused(p),
@@ -1116,6 +1134,8 @@ pub struct Paused {
     pub maps: Vec<String>,
     /// Mod packs that were on.
     pub packs: Vec<String>,
+    /// The sound switches that were on (`car_sounds`, `own_music`).
+    pub sounds: Vec<String>,
     pub hud: bool,
 }
 
@@ -1134,6 +1154,9 @@ impl Paused {
         for f in &self.packs {
             s += &format!("pack on {f}\n");
         }
+        for f in &self.sounds {
+            s += &format!("sound on {f}\n");
+        }
         s += &format!("hud {}\n", if self.hud { "on" } else { "off" });
         s
     }
@@ -1147,6 +1170,7 @@ impl Paused {
                 (Some("package"), Some(s), Some(id)) => p.packages.push((id.into(), s == "on")),
                 (Some("map"), Some("on"), Some(f)) => p.maps.push(f.into()),
                 (Some("pack"), Some("on"), Some(f)) => p.packs.push(f.into()),
+                (Some("sound"), Some("on"), Some(f)) => p.sounds.push(f.into()),
                 (Some("hud"), Some(s), None) => p.hud = s == "on",
                 _ => {}
             }
@@ -1846,8 +1870,8 @@ pub fn read_archives(dir: &Path) -> Vec<DirEntry> {
                 "rar" => "RAR archive (extract it first)",
                 _ => return None,
             };
-            let mb = e.metadata().map_or(0, |m| m.len()) as f64 / 1e6;
-            Some(DirEntry { note: format!("{kind}, {mb:.0} MB"), path: e.path(), name })
+            let size = size_words(e.metadata().map_or(0, |m| m.len()));
+            Some(DirEntry { note: format!("{kind}, {size}"), path: e.path(), name })
         })
         .collect();
     v.sort_by_key(|e| e.name.to_lowercase());
@@ -1865,7 +1889,6 @@ pub fn read_packages(dir: &Path) -> Vec<DirEntry> {
             let path = e.path();
             let name = e.file_name().into_string().ok()?;
             let ext = |x: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(x));
-            let mb = |bytes: u64| bytes as f64 / 1e6;
             let note = if path.is_dir() && ob_formats::formats::texwizard::is_pack_dir(&path) {
                 let bin = std::fs::read_dir(&path)
                     .into_iter()
@@ -1874,11 +1897,11 @@ pub fn read_packages(dir: &Path) -> Vec<DirEntry> {
                     .filter(|f| f.file_name().to_string_lossy().eq_ignore_ascii_case("textures.bin"))
                     .map(|f| f.metadata().map_or(0, |m| m.len()))
                     .sum::<u64>();
-                format!("TexWizard pack, {:.0} MB", mb(bin))
+                format!("TexWizard pack, {}", size_words(bin))
             } else if path.is_file() && ext("tpf") {
-                format!("TexMod package, {:.0} MB", mb(e.metadata().map_or(0, |m| m.len())))
+                format!("TexMod package, {}", size_words(e.metadata().map_or(0, |m| m.len())))
             } else if path.is_file() && ext("zip") && ob_assets::texture_mods::zip_has_texwizard_pack(&path) {
-                format!("TexWizard pack (ZIP), {:.0} MB", mb(e.metadata().map_or(0, |m| m.len())))
+                format!("TexWizard pack (ZIP), {}", size_words(e.metadata().map_or(0, |m| m.len())))
             } else {
                 return None;
             };
@@ -2039,9 +2062,29 @@ pub fn dir_note(p: &Path) -> String {
 /// The folder browser's note on a row that holds the game.
 pub const GAME_FOLDER_NOTE: &str = "game folder";
 
+/// Why a folder could not be read, in plain words (the system's own only for what has none here).
+pub fn folder_error(dir: &Path, e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        _ if dir.is_file() => "this is a file, not a folder".into(),
+        K::NotFound => "there is no folder at this path".into(),
+        K::PermissionDenied => "your account isn't allowed to open it".into(),
+        _ => e.to_string(),
+    }
+}
+
+/// A file's size for a list: never "0 MB".
+pub fn size_words(bytes: u64) -> String {
+    match bytes {
+        0..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
+        1_000_000..10_000_000 => format!("{:.1} MB", bytes as f64 / 1e6),
+        _ => format!("{:.0} MB", bytes as f64 / 1e6),
+    }
+}
+
 /// The folders in `dir`, sorted by name (hidden ones left out).
 pub fn read_dirs(dir: &Path) -> Result<Vec<DirEntry>, String> {
-    let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {}", dir.display(), folder_error(dir, &e)))?;
     let mut v: Vec<DirEntry> = rd
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_dir())
@@ -2385,10 +2428,13 @@ impl Env for RealEnv {
                 problem: Some(problem),
                 summary: None,
             };
-        if let Err(e) = std::fs::read_dir(&root)
-            && e.kind() == std::io::ErrorKind::PermissionDenied
-        {
-            return refused(Problem::Unreadable);
+        if let Err(e) = std::fs::read_dir(&root) {
+            match e.kind() {
+                std::io::ErrorKind::PermissionDenied => return refused(Problem::Unreadable),
+                // Not there, a file, a drive that does not answer.
+                _ if !root.is_dir() => return refused(Problem::NotThere),
+                _ => {}
+            }
         }
         let exe = std::env::current_exe().ok();
         if !setup::looks_like_game(&root) && is_overbright_dir(&root, exe.as_deref().and_then(Path::parent)) {
@@ -2938,6 +2984,45 @@ impl Env for RealEnv {
     }
 }
 
+/// A folder's path as a player types or pastes it: quotes around it
+/// (Windows' "Copy as path"), blanks at the ends, `~` for the home folder.
+pub fn typed_path(s: &str, home: Option<&Path>) -> PathBuf {
+    let mut t = s.trim();
+    for q in ['"', '\''] {
+        if let Some(x) = t.strip_prefix(q).and_then(|x| x.strip_suffix(q)) {
+            t = x.trim();
+        }
+    }
+    let rest = t.strip_prefix('~').filter(|r| r.is_empty() || r.starts_with(['/', '\\']));
+    match (rest, home) {
+        (Some(r), Some(h)) => {
+            let r = r.trim_start_matches(['/', '\\']);
+            if r.is_empty() { h.to_path_buf() } else { h.join(r) }
+        }
+        _ => PathBuf::from(t),
+    }
+}
+
+/// The full check of the game folder at a start: the one found
+/// (`setup::find`), else the one kept from before although it is gone or
+/// no longer whole, so the launcher says what happened to it instead of
+/// starting over as on a new computer. None: no folder was ever chosen.
+pub fn check_at_start(env: &dyn Env) -> Option<CheckResult> {
+    setup::find().or_else(setup::saved_root).map(|r| env.check(&r))
+}
+
+/// The screen a plain start opens on for the folder's check: the main
+/// screen when it is usable, or gone (it says so and offers Check again);
+/// the check's own screen for a folder that cannot be used.
+pub fn first_screen(check: Option<&CheckResult>) -> super::screens::Screen {
+    use super::screens::Screen;
+    match check {
+        None => Screen::FirstRun,
+        Some(c) if c.usable || c.gone() => Screen::Main,
+        Some(_) => Screen::Check,
+    }
+}
+
 /// A check's result from the file check (and the fingerprint): the
 /// lines, usable, and the problem when not. Two notes are left out, as
 /// nothing to act on: the mod files found (Overbright ignores them) and
@@ -2953,12 +3038,15 @@ pub fn check_result(root: &Path, c: &setup::Check, fp: Option<&ob_core::fingerpr
     let usable = c.ok() && !lines.iter().any(|(m, _)| *m == Mark::Error);
     let only_text =
         c.missing.len() == 1 && c.missing[0].eq_ignore_ascii_case(&c.text_file()) && setup::looks_like_game(root);
+    let genuine = c.missing.len() + c.different.len() + c.unverified.len() < setup::KEY_FILES.len();
     let problem = match c.missing.len() {
         _ if usable => None,
         _ if only_text => Some(Problem::NoText),
         0 => Some(Problem::NoGame),
-        n if n > 3 || !setup::looks_like_game(root) => Some(Problem::NoGame),
-        n => Some(Problem::Missing(n)),
+        // An install or a copy that stopped early: files of the game itself are there. (Another game with the same
+        // folders has files of the same names, but none the known release's.)
+        n if genuine || (n <= 3 && setup::looks_like_game(root)) => Some(Problem::Missing(n)),
+        _ => Some(Problem::NoGame),
     };
     let summary = Some(super::check::summarize(c, fp));
     CheckResult { root: root.to_path_buf(), lines, usable, problem, summary }

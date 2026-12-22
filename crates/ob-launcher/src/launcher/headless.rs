@@ -490,7 +490,7 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
             let c = m.check.as_mut().expect("the fake data has a check");
             c.root = gone;
             c.usable = false;
-            c.problem = Some(Problem::NoGame);
+            c.problem = Some(Problem::NotThere);
         }
         "main-starting" => m.starting = true,
         "main-first" => m.just_found = true,
@@ -754,7 +754,7 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
             m.mods.sel = 2;
         }
         "unreadable-folder" => {
-            m.browse.error = Some("That folder cannot be read: /root: Permission denied (os error 13)".into());
+            m.browse.error = Some("That folder cannot be read: /root: your account isn't allowed to open it".into());
         }
         "saves-empty" => {
             m.saves.rows.clear();

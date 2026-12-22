@@ -118,7 +118,7 @@ pub fn read(raw: &[u8]) -> Result<Package> {
     if !bytes.starts_with(b"PK\x03\x04") {
         unmask(&mut bytes);
     }
-    ensure!(bytes.starts_with(b"PK\x03\x04"), "not a TexMod package (no ZIP header after unmasking)");
+    ensure!(bytes.starts_with(b"PK\x03\x04"), "not a TexMod package, or a damaged one: download it again");
     // The end-of-central-directory record, searched from the end (the
     // comment may follow it, and TexMod's tail bytes may be garbled).
     let eocd = (0..bytes.len().saturating_sub(21)).rev().find(|&i| bytes[i..].starts_with(b"PK\x05\x06")).context("no ZIP directory")?;

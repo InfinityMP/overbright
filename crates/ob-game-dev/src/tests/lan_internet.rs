@@ -205,7 +205,7 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
     assert!(lobby(&guest).rows[0].locked, "its lock, not its code");
     // A typo is caught before anything goes to the server.
     let typo = { let mut t: Vec<char> = shown.chars().collect(); t.swap(0, 1); if t[0] == t[1] { t.swap(1, 2); } t.into_iter().collect::<String>() };
-    let tries_before = ob_net::network_attempts();
+    let tries_before = ob_net::network_attempts_here();
     key(&mut guest, Key::Up);
     key(&mut guest, Key::Up);
     for _ in 0..3 { key(&mut guest, Key::Right); }
@@ -219,7 +219,7 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
         Mode::Menu(Menu::LanOnline(o)) => assert!(o.notice.as_deref().is_some_and(|n| n.contains("typo")), "{:?}", o.notice),
         _ => unreachable!(),
     }
-    assert_eq!(ob_net::network_attempts(), tries_before, "nothing was sent for a typo");
+    assert_eq!(ob_net::network_attempts_here(), tries_before, "nothing was sent for a typo");
     // A code nobody has: the server's words over the lobby, no room.
     let nobody = GameCode::new(0x1234_5678).unwrap().text();
     key(&mut guest, Key::Up); // back into the box

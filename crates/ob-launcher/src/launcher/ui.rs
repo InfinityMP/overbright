@@ -194,12 +194,21 @@ pub const MIN_UNIT: f32 = 0.75;
 /// scrolls instead.
 pub const MIN_UNIT_LIST: f32 = 1.05;
 
+/// How far the smallest unit gives way for a window a little short of the
+/// 480 logical px the pages need: a 1080p screen at 200 % leaves 456 to 480
+/// beside the task bar and the title bar, and the page must not lose its
+/// footer there.
+pub fn floor_factor(h: f32, dpi: f32) -> f32 {
+    let k = h / (480.0 * dpi);
+    if (0.95..1.0).contains(&k) { k } else { 1.0 }
+}
+
 impl Metrics {
     /// `min(w / 960, h / 720)` (1 at 960 × 720; the layout is designed
     /// there), at least [`MIN_UNIT`] × `dpi`.
     pub fn for_size(w: u32, h: u32, dpi: f32) -> Metrics {
         let (wf, hf) = (w as f32, h as f32);
-        let u = (wf / 960.0).min(hf / 720.0).max(MIN_UNIT * dpi);
+        let u = (wf / 960.0).min(hf / 720.0).max(MIN_UNIT * dpi * floor_factor(hf, dpi));
         Metrics { w: wf, h: hf, u, dpi }
     }
     pub fn with_unit(self, u: f32) -> Metrics {

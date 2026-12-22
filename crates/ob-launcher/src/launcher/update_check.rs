@@ -47,6 +47,23 @@ pub mod words {
     pub const NO_ROOTS: &str = "Couldn't check for new versions: no trusted certificates on this system";
     pub const PACKAGE_NOTE: &str = "Your package manager updates Overbright.";
     pub const ROW_NOTE: &str = "Asks GitHub for the release list at each start. Nothing else is sent.";
+    pub const CHECKING: &str = "Checking…";
+    pub const UP_TO_DATE: &str = "Checked just now: this is the newest version.";
+    pub const CHECK_FAILED: &str = "Couldn't ask GitHub for new versions. Check the internet connection; Overbright \
+        asks again at its next start.";
+    /// What the last check found, beside the setting (None: nothing asked).
+    pub fn row_state(s: &super::UpdateState) -> Option<String> {
+        use super::UpdateState as S;
+        match s {
+            S::Idle => None,
+            S::Checking => Some(CHECKING.into()),
+            S::UpToDate => Some(UP_TO_DATE.into()),
+            S::CheckFailed => Some(CHECK_FAILED.into()),
+            S::NoRoots => Some(format!("{NO_ROOTS}.")),
+            S::Available(r) | S::Installing(r) | S::Failed(r, _) => Some(format!("{}: see the Game page.", available(&r.version.to_string()))),
+            S::Installed(s) => Some(format!("Overbright {} is ready to start: see the Game page.", s.version)),
+        }
+    }
     pub fn available(v: &str) -> String {
         format!("Overbright {v} is available")
     }
@@ -310,9 +327,13 @@ pub fn verify_file(path: &Path, sums: &str, name: &str) -> Result<(), String> {
 /// Where the update check and install are, for the screens.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum UpdateState {
-    /// Nothing to show (not asked, off, up to date, or the check failed: a failed check is only logged).
+    /// Nothing to show (not asked, or off).
     #[default]
     Idle,
+    /// Asked: this version is the newest. Said beside the setting only.
+    UpToDate,
+    /// The check got no answer. Said beside the setting only (the reason is in the log).
+    CheckFailed,
     Checking,
     Available(Release),
     /// Downloading and unpacking this release.

@@ -202,7 +202,7 @@ fn texture_pack(
         collect(root, f, &mut images, &mut skipped)?;
     }
     if images.is_empty() {
-        return Err(at(&"neither a map mod (no map.obmap) nor a texture pack (no images in world/, car/ or any/)"));
+        return Err(at(&"neither a map mod (it has no map.obmap file) nor a texture pack (it has no images in the folders world, car or any)"));
     }
     if images.len() > crate::obpack::index::MAX_FILES {
         return Err(at(&"too many images for a pack"));
