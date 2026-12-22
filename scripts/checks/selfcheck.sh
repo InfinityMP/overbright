@@ -270,6 +270,42 @@ PY
   done
 }
 expect pass rate-image-evidence rate_evidence
+# A pixdiff that reports a difference it did not see (a decode fault of that run): byte-identical frames never reach it
+# (identical, exit 0); frames whose bytes differ but whose pixels are the same still count (exit 1), the line says
+# "decoders disagree" and the evidence line says whether the files changed during the check.
+rate_decoders() {
+  local d="$O/rate-decoders-case" want=$1; rm -rf "$d"; mkdir -p "$d/ref" "$d/120" "$d/evid"
+  printf '#!/bin/sh\nfor f in "$2"/*.png; do echo "$(basename "$f"): 1 of 64 pixels differ (1.5625 %%), max channel diff 1, mean abs diff 0.00130"; done\n' > "$d/lying-pixdiff"
+  chmod +x "$d/lying-pixdiff"
+  python3 -I - "$HERE/../perf" "$d" "$want" << 'PY' || return 1
+import struct, sys, zlib
+sys.path.insert(0, sys.argv[1])
+import rateimg
+d, want = sys.argv[2], sys.argv[3]
+rows = [bytes([10, 20, 30] * 8) for _ in range(8)]
+rateimg.write_png(d + '/ref/tick-000006.png', 8, 8, rows)
+if want == 'same':
+    rateimg.write_png(d + '/120/tick-000006.png', 8, 8, rows)
+else:  # the same pixels at another compression level: the bytes differ
+    def chunk(t, b):
+        return struct.pack('>I', len(b)) + t + b + struct.pack('>I', zlib.crc32(t + b) & 0xffffffff)
+    with open(d + '/120/tick-000006.png', 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 8, 8, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(b''.join(b'\0' + r for r in rows), 1)) + chunk(b'IEND', b''))
+PY
+  RATE_EVIDENCE_DIR="$d/evid" python3 -I "$HERE/../perf/rateimg.py" "$d/lying-pixdiff" trail0 "$d/ref" "120=$d/120" > "$d/out" 2> "$d/err"
+  local rc=$?
+  if [ "$want" = same ]; then
+    [ $rc = 0 ] || { echo "byte-identical frames: rc $rc"; cat "$d/out" "$d/err"; return 1; }
+    grep -q '120 Hz: 1 frames, 1 identical, 0 over' "$d/out" || { echo "not identical"; cat "$d/out"; return 1; }
+  else
+    [ $rc = 1 ] || { echo "differing bytes: rc $rc (a decoder disagreement must still count)"; return 1; }
+    grep -q 'decoders disagree at 120 Hz tick-000006' "$d/out" || { echo "the line does not say the decoders disagree"; cat "$d/out"; return 1; }
+    grep -q 'tick-000006: decoders disagree: pixdiff saw 1 of 64 pixels differ.*files unchanged since pixdiff' "$d/err" || { echo "evidence line missing"; cat "$d/err"; return 1; }
+  fi
+}
+expect pass rate-image-bytes-identical rate_decoders same
+expect pass rate-image-decoders-disagree rate_decoders recomp
 # A jittered run that ends short of the others counts (the runs end on a tick count at every schedule).
 expect pass rate-jitter-short-counted rate_rc rate-jitter-short-counted 1 jittershort
 expect fail rate-run-fails rate rate-run-fails rc:firstrace
