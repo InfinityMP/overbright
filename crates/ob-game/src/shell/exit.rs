@@ -25,9 +25,10 @@ use crate::*;
 impl Game {
     /// Tear the game down after its event loop ended (the window hidden
     /// first, so it is gone at once), logging how long each part took.
-    /// The parts drop in their declaration order as before (the renderer's
-    /// frames in flight before the window's surface: dropping the surface
-    /// first panics in wgpu-hal with a swap-chain image still held).
+    /// The parts drop in their declaration order as before. The last frame
+    /// may still be on its way to the display on a render thread, holding a
+    /// swap-chain image: `WindowState`'s drop waits for it before the
+    /// surface goes (wgpu-hal panics otherwise).
     pub(crate) fn exit(mut self) {
         let t = std::time::Instant::now();
         let lap = |what: &str| log::info!("exit: {what} at {} ms", t.elapsed().as_millis());

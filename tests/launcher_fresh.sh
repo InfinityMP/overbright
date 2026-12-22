@@ -135,9 +135,13 @@ wait_for() {
     sleep 0.1
   done
 }
+# seen <name>: how often the log has shown that screen so far. Count before the click that opens it: counted after it,
+# a page that is a moment late gives 0 and the check fails at once.
+seen() { grep -c "screen $1$" "$L" || true; }
 # screen <name> <n>: the n-th time the log shows that screen; its block in $W/screen.txt.
+# (Only the drawn screens' own lines count: "start: the window, screen main" comes before the first one is drawn.)
 screen() {
-  wait_for "screen $1\$" "$2" 30 || return 1
+  wait_for "launcher::screen\] screen $1\$" "$2" 30 || return 1
   sleep 0.5
   awk -v want="screen $1" -v n="$2" '
     /launcher::screen\]/ { inb = 0 }
@@ -166,15 +170,15 @@ typepath() { # the first-run screen's path field (clicked: the default focus is 
 
 goto_advanced() { # the main screen's page bar: Settings, then Advanced settings
   local n
-  click page:settings || fail "no Settings page: $(cat "$W/screen.txt")"
-  n=$(grep -c "screen settings$" "$L"); screen settings "$n" || fail "Settings did not open"
-  click advanced || fail "no Advanced settings row"
-  n=$(grep -c "screen settings-adv$" "$L"); screen settings-adv "$n" || fail "Advanced did not open"
+  n=$(seen settings); click page:settings || fail "no Settings page: $(cat "$W/screen.txt")"
+  screen settings $((n + 1)) || fail "Settings did not open"
+  n=$(seen settings-adv); click advanced || fail "no Advanced settings row"
+  screen settings-adv $((n + 1)) || fail "Advanced did not open"
 }
 goto_settings() {
   local n
-  click page:settings || fail "no Settings page: $(cat "$W/screen.txt")"
-  n=$(grep -c "screen settings$" "$L"); screen settings "$n" || fail "Settings did not open"
+  n=$(seen settings); click page:settings || fail "no Settings page: $(cat "$W/screen.txt")"
+  screen settings $((n + 1)) || fail "Settings did not open"
 }
 
 # ---- b. the first-run screen ------------------------------------------------------------------
@@ -264,16 +268,16 @@ wait_for "prepare: Done" 2 300 || fail "the prepare run did not finish: $(grep '
 # newest prepare screen until it shows the end, for up to about 10 s.
 done_ok=""
 for _ in $(seq 15); do
-  n=$(grep -c "screen prepare$" "$L"); screen prepare "$n" || fail "no prepare screen after the run"
+  n=$(seen prepare); screen prepare $((n > 0 ? n : 1)) || fail "no prepare screen after the run"
   has "Shaders ready" && grep -qE '^  \[button continue @' "$W/screen.txt" && { done_ok=1; break; }
   sleep 0.2
 done
 [ -n "$done_ok" ] || fail "no Done line and Continue: $(cat "$W/screen.txt")"
 shot p-prepare-done
 [ -s "$H/.cache/overbright/prepared.txt" ] || fail "no prepared.txt in the cache folder"
-m0=$(grep -c "screen advanced$" "$L")
+m0=$(seen settings-adv)
 X xdotool key Return   # Continue
-screen advanced $((m0 + 1)) || fail "Continue did not return to the Advanced page"
+screen settings-adv $((m0 + 1)) || fail "Continue did not return to the Advanced page"
 PROBE2=$(cd "$H" && env -i HOME="$H" PATH=/usr/bin:/bin NFSU2_ROOT="$B" "$BIN/game" --probe 2> /dev/null | grep '^prepared=')
 [ "$PROBE2" = "prepared=1" ] || fail "game --probe after the prepare run says ${PROBE2:-nothing}"
 ok "ran by itself behind the main screen (${seen:+its line shown, }not started again), Prepare again ran to its end ($(grep -c 'prepare: Running' "$L") steps logged), stamp written, probe: $PROBE2"
@@ -281,8 +285,8 @@ ok "ran by itself behind the main screen (${seen:+its line shown, }not started a
 # ---- d. every name in another case ------------------------------------------------------------
 STEP=d
 goto_advanced
-click storage || fail "no Storage row"
-n=$(grep -c "screen storage$" "$L"); screen storage "$n" || fail "Storage did not open"
+n=$(seen storage); click storage || fail "no Storage row"
+screen storage $((n + 1)) || fail "Storage did not open"
 click change || fail "no Game folder Change… button"
 screen first-run 4 || fail "Change did not open the first-run screen"
 typepath "$A"
@@ -336,8 +340,8 @@ ok "nothing written before a change; Screen changed and kept at once (fullscreen
 
 # ---- h. Play: the game starts, is closed, the launcher reports a normal end --------------------
 STEP=h
-click page:game || fail "no Game page"
-n=$(grep -c "screen main$" "$L"); screen main "$n" || fail "the Game page did not open"
+n=$(seen main); click page:game || fail "no Game page"
+screen main $((n + 1)) || fail "the Game page did not open"
 click play || fail "no Play button"
 wait_for "game started \(pid [0-9]+\)" 1 30 || fail "Play did not start the game: $(tail -5 "$L")"
 GPID=$(grep -oE 'game started \(pid [0-9]+' "$L" | grep -oE '[0-9]+$' | tail -1)

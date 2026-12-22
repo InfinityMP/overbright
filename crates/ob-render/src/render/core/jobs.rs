@@ -204,4 +204,31 @@ impl FrameEnd {
     pub fn wait(self) -> Option<wgpu::SubmissionIndex> {
         self.0.recv().ok()
     }
+
+    /// Whether the frame was submitted and presented within `limit`, so
+    /// nothing holds the swap chain's image any more (false also when the
+    /// job panicked).
+    pub fn done_within(self, limit: std::time::Duration) -> bool {
+        self.0.recv_timeout(limit).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FrameEnd;
+    use std::time::{Duration, Instant};
+
+    /// The window's close waits for the last frame, but never for good: not
+    /// for a job that panicked, nor for one that is stuck.
+    #[test]
+    fn a_lost_or_stuck_frame_end_ends_the_wait() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(tx);
+        let began = Instant::now();
+        assert!(!FrameEnd(rx).done_within(Duration::from_secs(60)));
+        assert!(began.elapsed() < Duration::from_secs(30), "a lost sender ends the wait at once");
+
+        let (_stuck, rx) = std::sync::mpsc::channel();
+        assert!(!FrameEnd(rx).done_within(Duration::from_millis(50)));
+    }
 }
