@@ -432,7 +432,7 @@ impl Game {
         let listener = self.sim.drive.as_ref().map_or((Vec3::ZERO, Vec3::ZERO), |d| (d.state.position, d.state.velocity));
         // The AI racers' skids: one CARSFX_Skids per racer whose sound
         // context runs (the racers `world_sfx_input` hands over).
-        let ai_skids = match &self.mode {
+        let mut ai_skids: Vec<_> = match &self.mode {
             Mode::Race(r) if !others.0.is_empty() => r
                 .racers
                 .rivals
@@ -449,6 +449,8 @@ impl Game {
                 .collect(),
             _ => Vec::new(),
         };
+        // The other players' (online play), after the racers as in `world_sfx_input`.
+        ai_skids.extend(self.remote_voices().into_iter().map(|v| v.skid));
         CarSoundsIn {
             input,
             env,
@@ -794,7 +796,7 @@ impl Game {
                 });
             }
         }
-        // The other players' engines (online play; none otherwise) take the AI racers' chain in free roam.
+        // The other players' engines (online play; none otherwise) take the AI racers' chain, after the race's own.
         ai.extend(self.remote_voices().into_iter().map(|v| v.input));
         let cars = match &self.mode {
             Mode::Race(r) => r.racers.traffic.as_ref().filter(|t| !t.paused),

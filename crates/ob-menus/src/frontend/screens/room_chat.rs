@@ -30,8 +30,8 @@ pub const CHAT_HERE: u32 = 0x7598_98CB;
 /// The chat area on the 640 × 480 canvas: left, top, right, bottom.
 pub const AREA: [f32; 4] = [38.0, 322.0, 580.0, 417.0];
 /// The history rows shown above the typing line, and their step.
-const ROWS: usize = 4;
-const STEP: f32 = 17.0;
+pub const ROWS: usize = 4;
+pub const STEP: f32 = 17.0;
 /// The text's scale (the package string's).
 const SCALE: f32 = 0.6;
 

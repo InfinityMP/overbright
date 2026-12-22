@@ -189,6 +189,8 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             }
             Ok(())
         })?;
+        // The drawn frame's share of the other players' cars (the flow draws nothing): without it they are not heard.
+        game.online_frame();
         let Some(net) = game.online_play.net.as_ref() else { anyhow::bail!("online: the connection was dropped") };
         if let Link::Closed(why) = &net.link {
             anyhow::ensure!(career, "online: connection closed: {why}");

@@ -178,6 +178,9 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     );
     let port = net.server().and_then(|h| h.discovery_port()).expect("the host answers the local network");
     let room_code = net.room_code().expect("a room code");
+    assert_eq!(host.lan_room_view().join_code.as_ref(), Some(&room_code), "the host's room shows the code guests need");
+    let below = screens::CHAT_AREA[1] + screens::CHAT_STEP;
+    assert_eq!((host.chat_area().0[1], host.chat_area().1), (below, 3), "the chat stands under the code's line");
     TEST_DISCOVERY.with(|c| c.set(Some(port)));
     // The server answers from its tick's copy of the lobby game (every 50 ms): a moment for it. (Not polled with
     // questions: answers to one address are rate-limited, and every game here asks from 127.0.0.1.)
@@ -209,7 +212,6 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     assert_eq!(dialog(&guest).page, LanPage::Code);
     assert_eq!(dialog(&guest).target.as_ref().map(|t| t.1.as_str()), Some("Ann"));
     guest.key_down(KeyCode::KeyA, Some(&room_code), false);
-    key(&mut guest, Key::Accept); // leaves the box
     key(&mut guest, Key::Accept); // Join
     // This game's first join: the notice first, then Continue joins.
     assert_eq!(dialog(&guest).page, LanPage::Notice);
@@ -243,7 +245,6 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     assert_eq!(dialog(&guest).page, LanPage::Code);
     assert!(dialog(&guest).target.is_none());
     guest.key_down(KeyCode::KeyA, Some(&room_code), false);
-    key(&mut guest, Key::Accept);
     key(&mut guest, Key::Accept); // Join
     assert!(in_room(&guest), "{:?}", guest.online_play.notice_text());
     until(&mut host, "the guest back", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2));

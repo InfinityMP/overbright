@@ -16,7 +16,7 @@ use ob_server::{TrackRules, TrackTable};
 use crate::*;
 use ob_world::progress::Progress;
 use ob_net_proto::{Activity, FinishStatus};
-use ob_render::render::display::UiFrame;
+use ob_render::render::display::Place;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -136,6 +136,11 @@ pub struct OnlinePlay {
     /// The go time of the race being run (server microseconds).
     pub go_at_us: Option<u64>,
     notice: Option<(String, Instant)>,
+    /// What the status line said last and since when: it leaves the screen once it has been read ([`NOTICE_SHOWN`]).
+    pub(crate) status_seen: Option<(String, Instant)>,
+    /// This free roam was in a server's shared world and the server was lost: the HUD says that the player drives
+    /// offline until free roam is left.
+    pub offline: bool,
     /// The record Quick Race keeps for the picked mode (its race type), put back after the online race.
     saved_qr: Option<(usize, ob_menus::frontend::quick_race::QrRecord)>,
     /// The race being run: its setup and the racers' ids in the server's order (a racer's index is its grid slot).
@@ -256,6 +261,10 @@ pub struct Takeover {
     /// The takeover is done and another player of the room is in it with this game (a game that joined the successor
     /// has it: the successor's server is the room).
     pub others_back: bool,
+    /// The player that was the host.
+    pub(crate) host: Option<u32>,
+    /// When the takeover was done.
+    pub(crate) carried_on: Option<Instant>,
 }
 
 impl Takeover {
@@ -265,12 +274,29 @@ impl Takeover {
     pub(crate) fn alone(&self) -> bool {
         !self.goodbye && !self.others_back
     }
+
+    /// Whether `player`, not in the carried-on room (yet), may still come back to it: anybody while the takeover runs,
+    /// then everybody but the old host for as long as another game's own takeover may take.
+    pub fn may_return(&self, player: u32) -> bool {
+        self.carried_on.is_none_or(|t| self.host != Some(player) && t.elapsed() < ob_server::failover::DEADLINE)
+    }
+
+    /// A takeover done `ago` whose old host was `host` (`None`: still running).
+    #[cfg(feature = "test-hooks")]
+    pub fn for_test(host: u32, ago: Option<Duration>) -> Self {
+        Self { host: Some(host), carried_on: ago.map(|a| Instant::now() - a), ..Self::default() }
+    }
 }
 
 impl OnlinePlay {
     /// The notice now on screen, if any.
     pub fn notice_text(&self) -> Option<String> {
         self.notice.as_ref().map(|(t, _)| t.clone())
+    }
+
+    /// Whether the status line is up: while it is not a working link, and for a moment after each change.
+    fn status_up(&self, n: &Net) -> bool {
+        n.status_lasts() || self.status_seen.as_ref().is_none_or(|(k, at)| at.elapsed() < NOTICE_SHOWN || *k != n.status_key())
     }
 
     pub(crate) fn note(&mut self, text: impl Into<String>) {
@@ -400,6 +426,9 @@ impl Game {
         #[cfg(feature = "test-hooks")]
         self.online_test_events();
         self.online_career_save_point();
+        if self.online_play.offline && (self.online_play.net.is_some() || matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main)))) {
+            self.online_play.offline = false;
+        }
         if self.online_play.net.is_none() {
             return;
         }
@@ -422,6 +451,10 @@ impl Game {
             }
             let events = net.poll();
             net.tick(car.as_ref());
+            let key = net.status_key();
+            if self.online_play.status_seen.as_ref().is_none_or(|(k, _)| *k != key) {
+                self.online_play.status_seen = Some((key, Instant::now()));
+            }
             events
         };
         // The go time near: the held race starts. Stepped before this tick's events, so the tick a go time arrives
@@ -720,12 +753,14 @@ impl Game {
             // before when its results come from the room (`Game::online_career_apply`).
             NetEvent::HostLeft { goodbye } => {
                 if self.online_play.setup.is_some() || self.online_play.stage != Stage::None {
-                    self.online_play.takeover = Some(Takeover { goodbye, ..Takeover::default() });
+                    let host = self.online_play.net.as_ref().and_then(|n| n.room.as_ref()).map(|r| r.host);
+                    self.online_play.takeover = Some(Takeover { goodbye, host, ..Takeover::default() });
                 }
             }
             NetEvent::CarriedOn { hosting } => {
                 if let Some(t) = self.online_play.takeover.as_mut() {
                     t.hosting = hosting;
+                    t.carried_on = Some(Instant::now());
                     // At the successor's server the successor is there too; a new host waits for somebody to come back.
                     t.others_back = !hosting || self.online_play.net.as_ref().is_some_and(|n| n.player_count() >= 2);
                 }
@@ -1050,14 +1085,25 @@ impl Game {
         let Some(go_at_us) = self.online_play.go_at_us else { return };
         let seen = self.online_play.net.as_mut().map(Net::take_seen).unwrap_or_default();
         let me = self.online_play.net.as_ref().and_then(|n| n.me);
-        let present: Vec<u32> = self.online_play.racers.iter().copied().filter(|p| Some(*p) != me).collect();
+        // Who is in the room now, and who may still come back to one that is carried on after its host left (#790).
+        let takeover = self.online_play.takeover;
+        let all = self.online_play.racers.clone();
+        let here: Option<Vec<u32>> = (self.online_play.net.as_ref())
+            .and_then(|n| n.room.as_ref())
+            .map(|r| {
+                let back = all.iter().copied().filter(|&p| takeover.is_some_and(|t| t.may_return(p)));
+                r.players.iter().map(|p| p.id).chain(back).collect()
+            });
+        let racers: Vec<u32> = self.online_play.racers.iter().copied().filter(|p| Some(*p) != me).collect();
+        let present = self.online_play.order.still_counted(&racers, here.as_deref());
         let Mode::Race(race) = &self.mode else { return };
         let order = &mut self.online_play.order;
         for s in seen.into_iter().filter(|s| present.contains(&s.player)) {
             order.pose(&race.route, race.laps, go_at_us, &s);
         }
         let names: Vec<(u32, String)> = match self.online_play.net.as_ref() {
-            Some(n) => present.iter().map(|&p| (p, n.name_of(p))).collect(),
+            // A racer that finished and left keeps the name it had: the room no longer knows it.
+            Some(n) => present.iter().map(|&p| (p, self.online_play.order.name_kept(p, here.as_deref()).unwrap_or_else(|| n.name_of(p)))).collect(),
             None => Vec::new(),
         };
         self.online_play.order.names = names;
@@ -1121,7 +1167,7 @@ impl Game {
     }
 
     /// The status, notice, waiting text and results as HUD text (top left), only while online or with something to
-    /// say. Placed by pixels like the name labels, so it holds at every size and aspect.
+    /// say. In the HUD's top-left corner ([`HUD_PLACE`]) at every size and aspect.
     pub fn online_hud(&self, size: (u32, u32), out: &mut Vec<Quad>) {
         let p = &self.online_play;
         if size.0 == 0 || size.1 == 0 || !matches!(self.mode, Mode::Explore | Mode::Race(_)) {
@@ -1132,8 +1178,11 @@ impl Game {
         let mut lines: Vec<(String, [f32; 4])> = Vec::new();
         const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
         const LIME: [f32; 4] = [0.75, 0.95, 0.3, 0.95];
-        if let Some(n) = p.net.as_ref() {
+        if let Some(n) = p.net.as_ref().filter(|n| p.status_up(n)) {
             lines.push((n.status_text(), WHITE));
+        }
+        if p.offline {
+            lines.push((ob_menus::frontend::online_text::get("world.offline").to_string(), WHITE));
         }
         if let Some((t, at)) = &p.notice
             && at.elapsed() < NOTICE_SHOWN
@@ -1191,21 +1240,21 @@ impl Game {
         if lines.is_empty() {
             return;
         }
-        let frame = UiFrame::new(size);
-        let unit = frame.scale.1;
-        let step = 15.0 * unit;
         for (i, (text, color)) in lines.iter().enumerate() {
-            let px = Vec2::new(14.0 * frame.scale.0, 14.0 * unit + step * i as f32);
-            let place = crate::online_presence::label_place(&frame, px);
-            let at = frame.from_pixels(px, place);
+            let at = Vec2::new(14.0, 14.0 + 15.0 * i as f32);
             let first = out.len();
             text_quads(&self.game_data.assets, font, text, 0, Vec2::splat(0.45), at, *color, 0.0, out);
             for q in &mut out[first..] {
-                q.place = place;
+                q.place = HUD_PLACE;
             }
         }
     }
 }
+
+/// Where the online lines stand: the HUD's top-left corner, as the game's own HUD parts at that side. On a screen wider
+/// than 16:9 that is the 16:9 safe area's corner, or the screen's with HUD Layout Full Width; the HUD draws nothing
+/// farther out (its canvas is what a quad is cut to).
+pub const HUD_PLACE: Place = Place::hud(-1, -1);
 
 /// The Quick Race mode an online race mode is run as (`None` for the modes that do not race online yet).
 pub(crate) fn qr_mode(mode: RaceMode) -> Option<screens::QrMode> {
@@ -1287,6 +1336,21 @@ impl RaceOrder {
         });
         let diff = i64::from(s.sent_us.wrapping_sub(go_at_us as u32) as i32);
         run.update(route, laps, diff as f32 / 1.0e6, at);
+    }
+
+    /// The other racers the order still counts: the ones in the room (`here`; `None`: not known, nobody is dropped) and
+    /// the ones that left after they crossed the line. One that left on the road is out, as the results have it.
+    pub fn still_counted(&self, racers: &[u32], here: Option<&[u32]>) -> Vec<u32> {
+        let finished = |p: &u32| self.runs.get(p).is_some_and(|r| r.finished.is_some());
+        racers.iter().copied().filter(|p| here.is_none_or(|h| h.contains(p)) || finished(p)).collect()
+    }
+
+    /// The name a racer had, once it is no longer in the room.
+    fn name_kept(&self, id: u32, here: Option<&[u32]>) -> Option<String> {
+        if here.is_none_or(|h| h.contains(&id)) {
+            return None;
+        }
+        self.names.iter().find(|n| n.0 == id).map(|n| n.1.clone())
     }
 
     /// The order with this game's own progress (laps and the race time at its line, once across).

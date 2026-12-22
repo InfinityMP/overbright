@@ -63,10 +63,20 @@ impl Game {
         self.trials_open();
     }
 
-    /// The first screen of the trials: the privacy notice before the first connection, then the list.
+    /// The first screen of the trials: the privacy notice before anything of the player's is sent, then the list.
     fn trials_open(&mut self) {
         // The first time, the privacy notice stands before everything that talks to a server or touches a key.
         if !self.trials.as_mut().unwrap().notice_agreed() {
+            // On the server the player is already connected to (the Online Main Menu) the question is only worth asking
+            // when it has challenges: that is found out first, with nothing of the player's sent.
+            if self.trials.as_ref().is_some_and(|t| t.entry != Entry::QuickRace) {
+                let back = self.icon_menu(self.trials_home());
+                self.mode = self.trial_wait(WAIT_LIST, back);
+                let tr = self.trials.as_mut().unwrap();
+                tr.wait = Some(Wait::Offer);
+                tr.send(Job::Offer);
+                return;
+            }
             self.trials_notice();
             return;
         }
@@ -350,6 +360,14 @@ impl Game {
         let waiting = self.trials.as_ref().and_then(|t| t.wait);
         let dialog = self.in_wait_dialog();
         match done {
+            Done::Offered => {
+                if waiting == Some(Wait::Offer) {
+                    self.trials.as_mut().unwrap().wait = None;
+                    if dialog {
+                        self.trials_notice();
+                    }
+                }
+            }
             Done::Listed { trials, classes, .. } => {
                 let t = self.trials.as_mut().unwrap();
                 t.listing = Some(Listing { trials, classes });
@@ -459,7 +477,7 @@ impl Game {
                     t.submitting = false;
                     t.verdict = Some(format!("Your run could not be sent: {why}"));
                 } else if dialog {
-                    let back = self.icon_menu(if job == "list" { self.trials_home() } else { self.trial_board_back() });
+                    let back = self.icon_menu(if matches!(job, "list" | "offer") { self.trials_home() } else { self.trial_board_back() });
                     self.mode = self.trial_dialog(&why, back);
                 }
             }

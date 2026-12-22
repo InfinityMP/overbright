@@ -212,7 +212,6 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
     key(&mut guest, Key::Accept); // Join code
     assert_eq!(page(&guest), Some(LanPage::Code));
     guest.key_down(KeyCode::KeyA, Some(&typo), false);
-    key(&mut guest, Key::Accept);
     key(&mut guest, Key::Accept); // Join
     assert_eq!(page(&guest), Some(LanPage::Code), "still on the box");
     match &guest.mode {
@@ -225,7 +224,6 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
     key(&mut guest, Key::Up); // back into the box
     for _ in 0..40 { guest.key_down(KeyCode::Backspace, None, false); }
     guest.key_down(KeyCode::KeyA, Some(&nobody), false);
-    key(&mut guest, Key::Accept);
     key(&mut guest, Key::Accept); // Join
     until(&mut guest, "the refusal", |g| matches!(g.mode, Mode::Menu(Menu::Dialog(..))));
     match &guest.mode {
@@ -239,8 +237,7 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
     for _ in 0..3 { key(&mut guest, Key::Right); }
     key(&mut guest, Key::Accept);
     guest.key_down(KeyCode::KeyA, Some(&shown.to_lowercase().replace('-', "")), false);
-    key(&mut guest, Key::Accept);
-    key(&mut guest, Key::Accept);
+    key(&mut guest, Key::Accept); // Join
     until(&mut guest, "the room", in_room);
     until(&mut host, "the guest", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2));
 

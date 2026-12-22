@@ -22,6 +22,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
+/// How long the version question waits for its answer (a server that does not take it is let through).
+const VERSION_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 /// How long the key question waits for the server.
 const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
 
@@ -37,6 +39,8 @@ pub struct ServerEntry {
 #[derive(Clone, Debug)]
 pub(crate) struct Entered {
     pub(crate) server: ServerEntry,
+    /// What the server calls itself, when it said.
+    pub(crate) name: Option<String>,
     /// The server key accepted for this connect (the pin now in force).
     pub(crate) cert: [u8; 32],
     pub(crate) profile: String,
@@ -61,6 +65,8 @@ pub enum ServerPage {
 
 pub struct OnlineServer {
     pub server: ServerEntry,
+    /// The name the server gives itself, when it told one.
+    pub name: Option<String>,
     pub page: ServerPage,
     pub(crate) opened: f32,
     /// The dialog's focused button.
@@ -72,7 +78,19 @@ pub struct OnlineServer {
     pub(crate) pin: Option<[u8; 32]>,
     /// The key accepted for this connect.
     pub(crate) cert: Option<[u8; 32]>,
-    job: Option<mpsc::Receiver<Result<ob_net::verified::Probe, String>>>,
+    job: Option<mpsc::Receiver<(Result<ob_net::verified::Probe, String>, Option<String>)>>,
+}
+
+/// What a server that answered says of itself: its name, cleaned for the menus (`None`: it gave none, or it does not take
+/// the question). Err: why it cannot be played on: it speaks another online version than this game, and the words say
+/// which side needs the update (the same ones Refresh and the shared world give). A server that does not
+/// answer refuses with the first connection, if it has to. Blocking.
+pub fn ask_server(addr: SocketAddr, wait: std::time::Duration) -> Result<Option<String>, String> {
+    let Ok((answer, _)) = ob_net::query::ask(addr, wait) else { return Ok(None) };
+    if let Some(why) = answer.info.version_words() {
+        return Err(tx::fill("servers.other_version", &[("addr", &ob_net::display_server_addr(&addr.to_string())), ("why", &why)]));
+    }
+    Ok(answer.info.name.as_deref().map(super::servers::clean_name).filter(|n| !n.is_empty()))
 }
 
 impl OnlineServer {
@@ -80,7 +98,7 @@ impl OnlineServer {
     pub fn new(server: ServerEntry, dir: PathBuf, now: f32) -> OnlineServer {
         let remembered = Remembered::load(&dir);
         let pin = remembered.pin_for(&server.addr.to_string(), server.cert);
-        OnlineServer { server, page: ServerPage::Connecting, opened: now, selected: 0, dir, remembered, pin, cert: None, job: None }
+        OnlineServer { server, name: None, page: ServerPage::Connecting, opened: now, selected: 0, dir, remembered, pin, cert: None, job: None }
     }
 
     /// A page shown with nothing read or remembered (the hand-over's message, the shots).
@@ -88,6 +106,7 @@ impl OnlineServer {
         let pin = server.cert;
         OnlineServer {
             server,
+            name: None,
             page,
             opened: now,
             selected: 0,
@@ -112,7 +131,17 @@ impl Game {
         let (addr, pin) = (s.server.addr, s.pin);
         let spawned = std::thread::Builder::new().name("online-server-key".into()).spawn(move || {
             let r = ob_net::verified::probe_game(addr, pin, ASK_WAIT).map_err(|e| ob_net::verified::failure_words(&e, addr));
-            let _ = tx.send(r);
+            // The handshake says nothing about the version: asked here, so Connect stops with the reason and not later.
+            // Not of a server with another key: that question comes first.
+            let answer = match r {
+                Ok(p @ ob_net::verified::Probe::CertChanged { .. }) => (Ok(p), None),
+                Ok(p) => match ask_server(addr, VERSION_WAIT) {
+                    Ok(name) => (Ok(p), name),
+                    Err(why) => (Err(why), None),
+                },
+                Err(why) => (Err(why), None),
+            };
+            let _ = tx.send(answer);
         });
         match spawned {
             Ok(_) => s.job = Some(rx),
@@ -126,15 +155,15 @@ impl Game {
         self.servers_open(now)
     }
 
-    /// The connect went through: the Online Main Menu (#769), the frame of the Server Lobby, named by the server's
-    /// address. A key that could not be read or made stops at its message (OK goes back to the Servers screen).
+    /// The connect went through: the Online Main Menu (#769), the frame of the Server Lobby, named by what the
+    /// server calls itself, else its address. A key that could not be read or made stops at its message (OK goes back to the Servers screen).
     pub(crate) fn online_server_entered(&mut self, e: Entered, now: f32) -> Mode {
         if e.key.is_none() {
             let text = tx::get("server.key_unusable").to_string();
             return Mode::Menu(Menu::OnlineServer(Box::new(OnlineServer::showing(e.server, ServerPage::Said(text), now))));
         }
         self.online_main_enter(crate::menus::online_main::OnlineMainState {
-            server: e.server.addr.to_string(),
+            server: e.name.unwrap_or_else(|| ob_net::display_server_addr(&e.server.addr.to_string())),
             players: None,
             profile: e.profile,
             connected: true,
@@ -154,8 +183,9 @@ impl Game {
         let Some(s) = self.online_server_mut() else { return };
         let Some(rx) = &s.job else { return };
         match rx.try_recv() {
-            Ok(r) => {
+            Ok((r, name)) => {
                 s.job = None;
+                s.name = name;
                 self.online_server_answer(r);
             }
             Err(mpsc::TryRecvError::Empty) => {}
@@ -296,7 +326,7 @@ impl Game {
             }
         };
         let key = player_key.as_ref().map(|k| k.fingerprint());
-        let entered = Entered { server: s.server.clone(), cert, profile: name, key, player_key };
+        let entered = Entered { server: s.server.clone(), name: s.name.clone(), cert, profile: name, key, player_key };
         self.mode = self.online_server_entered(entered, now);
     }
 

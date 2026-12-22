@@ -229,6 +229,8 @@ impl HubSession {
                 ClientEvent::Msg(ServerMsg::Kicked(_)) => {
                     state = Some(HubState::Failed(tx::fill("hub.dropped", &[("why", tx::get("internet.dropped"))])));
                 }
+                // The end of a connection the server refused or ended with a reason: that reason stays.
+                ClientEvent::Closed(_) if matches!(state, Some(HubState::Failed(_))) => {}
                 ClientEvent::Closed(why) => {
                     let words = if entered { tx::fill("hub.dropped", &[("why", &ob_net::status::plain_reason(&why))]) } else { server_unreachable(&why) };
                     state = Some(HubState::Failed(words));

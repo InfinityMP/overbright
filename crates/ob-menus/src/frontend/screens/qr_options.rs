@@ -1,7 +1,7 @@
 use crate::frontend::fe_ids;
 use crate::frontend::career::CareerData;
 use crate::frontend::options::{
-    Kind, LOBBY_ACCESS, LOBBY_BY_CODE, LOBBY_ON_SERVER, LOBBY_OPEN, LOBBY_THIS_NETWORK, LOBBY_WHERE, Row, RowId, Value,
+    Kind, LOBBY_ACCESS, LOBBY_BY_CODE, LOBBY_ON_SERVER, LOBBY_OPEN, LOBBY_OPEN_WITH_CODE, LOBBY_THIS_NETWORK, LOBBY_WHERE, Row, RowId, Value,
     draw_rows,
 };
 use crate::frontend::quick_race::race_setup::*;
@@ -52,6 +52,8 @@ pub struct LobbyRows {
     pub server_offered: bool,
     /// "Play On" is the server (only counts with `server_offered`).
     pub on_server: bool,
+    /// Hosted by this game: "Open" says that a guest needs the room code all the same.
+    pub code_asked: bool,
 }
 
 /// The most players a lobby game takes (the room's limit, ob-net-proto's `MAX_ROOM_PLAYERS`).
@@ -64,7 +66,7 @@ pub const RACE_MODE_OPTIONS: u32 = 0x2454_48DB;
 impl Default for LobbyRows {
     /// Open, four players (the original's Maximum Players default, frame 10).
     fn default() -> LobbyRows {
-        LobbyRows { by_code: false, max_players: 4, server_offered: false, on_server: false }
+        LobbyRows { by_code: false, max_players: 4, server_offered: false, on_server: false, code_asked: false }
     }
 }
 
@@ -76,7 +78,11 @@ impl LobbyRows {
         let mut v = vec![cycle(
             RowId::LobbyAccess,
             LOBBY_ACCESS,
-            Value::Label(if self.by_code { LOBBY_BY_CODE } else { LOBBY_OPEN }),
+            Value::Label(match self.by_code {
+                true => LOBBY_BY_CODE,
+                false if self.code_asked && !(self.server_offered && self.on_server) => LOBBY_OPEN_WITH_CODE,
+                false => LOBBY_OPEN,
+            }),
         )];
         if self.server_offered {
             v.push(cycle(

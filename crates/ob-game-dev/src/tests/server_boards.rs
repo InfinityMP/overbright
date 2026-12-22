@@ -488,3 +488,44 @@ fn a_lobby_server_without_challenges_says_so_in_the_dialog() {
     assert!(in_strip(&game, MenuKind::OnlineMain));
     h.stop();
 }
+
+/// From the Online Main Menu the privacy notice comes only when there is something to agree to: a server without
+/// challenges says so at once, one with challenges asks once, and nothing is signed in before the yes.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_notice_comes_only_where_there_are_challenges() {
+    use crate::trials::notice::{Notice, SENT, seen_path};
+    for with_trials in [false, true] {
+        let (h, v) = one_server(with_trials);
+        let keys = tmp(if with_trials { "ask-some" } else { "ask-none" });
+        let link = lobby_link(&h, &keys);
+        let mut game = Game::new().unwrap();
+        game.profile = None;
+        online_main(&mut game, Some(link.clone()));
+        let mut cfg = Config::for_link(link.addr, link.cert, "ANN", link.key.clone());
+        cfg.keys = keys.join("trial-keys");
+        let kept = seen_path(&cfg.keys);
+        let mut t = Trials::new(cfg);
+        // The entry makes its own client for the server; this one is taken for the launcher's, so it stays.
+        t.from_online = false;
+        t.notice = Notice::Unchecked;
+        game.trials = Some(t);
+        game.act(Action::OnlineChallenges, MenuKind::OnlineMain).unwrap();
+        let text = |g: &Game| match &g.mode {
+            Mode::Menu(Menu::Dialog(d, _)) => d.text.clone(),
+            _ => String::new(),
+        };
+        let want = if with_trials { SENT.to_string() } else { tx::get("boards.none").to_string() };
+        pump_until(&mut game, "the answer", |g| {
+            let t = text(g);
+            assert!(with_trials || t != SENT, "asked for nothing");
+            t == want
+        });
+        assert!(!kept.exists(), "nothing is agreed to yet");
+        assert_eq!(game.trials.as_ref().unwrap().notice, if with_trials { Notice::Asking } else { Notice::Unchecked });
+        h.stop();
+        if let Some(v) = v {
+            v.stop();
+        }
+    }
+}

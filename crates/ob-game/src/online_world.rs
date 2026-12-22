@@ -20,6 +20,8 @@
 //! - **The save**: nothing here writes the profile. Free roam is the career's own (its save points as offline); what
 //!   the connection brings (other players, traffic, the instance) is never in the career's state.
 //!
+//! - **The place** (`online_spawn`): the start of free roam; with other players in the world, a free place beside it.
+//!
 //! With online off none of this is reachable (the Online Main Menu is not), nothing here runs and no socket opens.
 //! **Inferred** (no original to observe: the original has no shared free roam): the entering dialog, the Quit's way
 //! back to the Online Main Menu and the loss note's wording; the note uses the online notice line of #786.
@@ -54,6 +56,8 @@ pub struct WorldVisit {
     pub(crate) asked: Instant,
     /// The simulation tick free roam started on (tests and logs).
     pub entered_tick: Option<u64>,
+    /// Where the car stood when free roam started, and since when: until the others' cars are known it may stand in one.
+    pub(crate) placed: Option<(Vec3, Instant)>,
 }
 
 impl Game {
@@ -116,7 +120,7 @@ impl Game {
         }
         log::info!("online: entering the shared world on {} ({kind:?})", home.server);
         self.online_play.world =
-            Some(WorldVisit { kind, home: home.clone(), entered: false, asked: Instant::now(), entered_tick: None });
+            Some(WorldVisit { kind, home: home.clone(), entered: false, asked: Instant::now(), entered_tick: None, placed: None });
         let text = tx::fill("world.entering", &[("server", &home.server)]);
         let package = screens::dialog_package(&self.game_data.assets, &text);
         let mut d = Dialog::new(package, &text, &[tx::get("world.cancel")], self.now());
@@ -158,13 +162,17 @@ impl Game {
             self.online_world_end();
             self.race_flow.game_mode = 8;
             self.mode = self.online_main_enter(home);
+            return;
         }
+        self.online_world_unstack();
     }
 
     /// The server let the player in: free roam, the career's or Free Run's, on this tick.
     fn online_world_begin(&mut self) {
         let Some(v) = self.online_play.world.as_mut() else { return };
         v.entered = true;
+        // The status is news again on the road, not only under the loading screen.
+        self.online_play.status_seen = None;
         v.entered_tick = Some(self.pacing.clocks.tick);
         let kind = v.kind;
         // The Online Main Menu is left: its state goes with the visit and comes back on leaving.
@@ -196,6 +204,11 @@ impl Game {
             self.online_world_failed(format!("{e}"));
             return;
         }
+        self.online_world_spread();
+        let at = self.sim.drive.as_ref().map(|d| (d.state.position, Instant::now()));
+        if let Some(v) = self.online_play.world.as_mut() {
+            v.placed = at;
+        }
         log::info!("online: in the shared world ({kind:?})");
     }
 
@@ -223,6 +236,7 @@ impl Game {
         log::warn!("online: the shared world's server was lost ({why}); driving on offline");
         self.online_world_end();
         self.online_play.note(tx::fill("world.lost", &[("server", &server)]));
+        self.online_play.offline = true;
         true
     }
 

@@ -68,7 +68,7 @@ fn ask(addr: &str) -> Answered {
 }
 
 /// A name from a server's answer (untrusted): native glyphs only, one line, capped.
-fn clean_name(n: &str) -> String {
+pub(crate) fn clean_name(n: &str) -> String {
     n.chars().filter(|&c| ob_net_proto::native_glyph(c)).take(24).collect::<String>().trim().to_string()
 }
 
@@ -226,15 +226,21 @@ impl Game {
             }
             return;
         }
+        if let Some(s) = self.servers_mut() {
+            s.asking();
+        }
         let (tx_, rx) = mpsc::channel();
         let mut left = 0;
         for a in addrs {
-            let tx_ = tx_.clone();
+            let (tx_, failed) = (tx_.clone(), (tx_.clone(), a.clone()));
             let spawned = std::thread::Builder::new().name("servers-refresh".into()).spawn(move || {
                 let _ = tx_.send(ask(&a));
             });
-            if spawned.is_ok() {
-                left += 1;
+            left += 1;
+            if let Err(e) = spawned {
+                let (tx_, addr) = failed;
+                let mark = Mark::NoAnswer(format!("Could not ask {addr}: {e}."));
+                let _ = tx_.send(Answered { addr, name: None, players: None, ping_ms: None, mark });
             }
         }
         self.online_play.servers_refresh = Some(RefreshRun { rx, left });
@@ -245,6 +251,10 @@ impl Game {
 
     /// Once per front-end tick: the answers that came in fill their rows.
     pub(crate) fn servers_poll(&mut self) {
+        // Under a dialog the list waits as the dialog's way back: the answers wait with it.
+        if self.servers_mut().is_none() {
+            return;
+        }
         let Some(run) = &mut self.online_play.servers_refresh else { return };
         let mut got = Vec::new();
         while let Ok(a) = run.rx.try_recv() {

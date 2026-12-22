@@ -40,12 +40,14 @@ pub struct GameChat {
     filter: Option<ob_net::chat_filter::WordFilter>,
     /// A room drawn with no session (the shots) shows chat as if the server offered it.
     pub shot: bool,
-    /// When the last player's line came in (the shared world's strip fades out after a while, #761).
+    /// When the last line of a player, or of one coming or going, came in (the shared world's strip fades out after a while, #761).
     pub(crate) last_line: Option<std::time::Instant>,
     /// The server refused chat as off (an older server's shared world): the strip stays away for the session.
     pub(crate) refused_off: bool,
     /// The shared world's "press G" hint was shown this session.
     pub(crate) hinted: bool,
+    /// The player opened the shared world's typing line: the strip needs no hint any more.
+    pub(crate) opened: bool,
 }
 
 fn unix_now() -> u64 {
@@ -94,7 +96,7 @@ impl Game {
     pub fn lan_room_chat_line(&mut self, kind: ChatKind, who: &str, text: &str) {
         let text = if matches!(kind, ChatKind::Say | ChatKind::Mine) { self.chat_filtered(text) } else { text.to_string() };
         let Some(line) = self.online_play.chat.chat.push(kind, who, &text).cloned() else { return };
-        if matches!(kind, ChatKind::Say | ChatKind::Mine) {
+        if !matches!(kind, ChatKind::Note) {
             self.online_play.chat.last_line = Some(std::time::Instant::now());
         }
         let Some(settings) = self.online_play.settings.as_ref().filter(|s| s.chat_log) else { return };
@@ -118,8 +120,12 @@ impl Game {
 
     /// Chat events (the room's, or the Server Lobby's) into the box.
     pub fn lan_room_chat_apply(&mut self, events: Vec<ChatIn>, me: Option<u32>) {
+        // A shared world without chat has no strip: its players' coming and going is a note there.
+        let note = self.online_play.world.as_ref().is_some_and(|v| v.entered) && !self.lan_room_chat_on();
         for e in events {
             match e {
+                ChatIn::Join(name) if note => self.online_play.note(format!("{name} joined")),
+                ChatIn::Leave(name) if note => self.online_play.note(format!("{name} left")),
                 ChatIn::Line { player, name, text } => {
                     if self.online_play.chat.hidden.contains(&player) && Some(player) != me {
                         continue;
@@ -346,11 +352,16 @@ impl Game {
 
     /// The box's place on the screen that is up and how many history rows it shows: the Game Room's own, or the Server
     /// Lobby's strip (#774).
-    pub(crate) fn chat_area(&self) -> ([f32; 4], usize) {
+    pub fn chat_area(&self) -> ([f32; 4], usize) {
         if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
             (ob_menus::frontend::screens::HUB_CHAT_AREA, ob_menus::frontend::screens::HUB_CHAT_ROWS)
         } else {
-            (ob_menus::frontend::screens::CHAT_AREA, 4)
+            use ob_menus::frontend::screens::{CHAT_AREA as A, CHAT_ROWS, CHAT_STEP};
+            // The join code's line stands where the chat's first row is.
+            match self.lan_room_view().join_code {
+                Some(_) => ([A[0], A[1] + CHAT_STEP, A[2], A[3]], CHAT_ROWS - 1),
+                None => (A, CHAT_ROWS),
+            }
         }
     }
 }

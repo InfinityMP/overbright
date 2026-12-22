@@ -185,11 +185,15 @@ fn the_lan_tab_joins_by_a_typed_code() {
     assert_eq!(lan(&game).page, LanPage::Code);
     // A wrong code starts nothing and says so.
     game.key_down(KeyCode::KeyA, Some("nonsense"), false);
-    menu_key(&mut game, Key::Accept); // leaves the box
-    menu_key(&mut game, Key::Accept); // Join
+    menu_key(&mut game, Key::Accept); // Enter in the box joins
     assert!(game.online_play.net.is_none() && session_file(&id).current().is_none());
     assert_eq!(lan(&game).page, LanPage::Code);
     assert!(lan(&game).notice.is_some());
+    // The reason is a sentence and the code typed stays in view under it.
+    let said = game.lan_online_dialog(lan(&game), 0.0).text;
+    let (why, code_line) = said.split_once('^').expect("two lines");
+    assert!(why.starts_with(char::is_uppercase) && why.ends_with('.'), "{said}");
+    assert!(code_line.to_lowercase().contains("nonsense"), "{said}");
     // Back to the box, erase, type the right one.
     menu_key(&mut game, Key::Up);
     for _ in 0..20 {
@@ -198,7 +202,6 @@ fn the_lan_tab_joins_by_a_typed_code() {
     assert!(lan(&game).field.text.is_empty());
     game.key_down(KeyCode::KeyA, Some(&code), false);
     assert_eq!(lan(&game).field.text, code, "the box takes the code as typed");
-    menu_key(&mut game, Key::Accept);
     menu_key(&mut game, Key::Accept); // Join
     assert_eq!(lan(&game).page, LanPage::InGame, "{:?}", lan(&game).notice);
     let held = session_file(&id).current().expect("shown to the launcher");
@@ -296,7 +299,6 @@ fn the_privacy_notice_shows_once_per_profile_before_the_first_host_or_join() {
     menu_key(&mut game, Key::Down);
     menu_key(&mut game, Key::Accept);
     game.lan_online_paste("K7Q2-9XMB-RT47-AB");
-    menu_key(&mut game, Key::Accept); // out of the box, onto Join
     menu_key(&mut game, Key::Accept); // Join
     assert_eq!(lan(&game).page, LanPage::Notice);
     menu_key(&mut game, Key::Back);

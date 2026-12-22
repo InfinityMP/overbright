@@ -62,8 +62,7 @@ pub(super) fn join_by_code(game: &mut Game, code: &str) {
     key(game, Key::Accept);
     assert_eq!(page(game), Some(LanPage::Code), "the Join code box");
     game.key_down(KeyCode::KeyA, Some(code), false);
-    key(game, Key::Accept);
-    key(game, Key::Accept);
+    key(game, Key::Accept); // Join
     if page(game) == Some(LanPage::Notice) {
         key(game, Key::Accept);
     }

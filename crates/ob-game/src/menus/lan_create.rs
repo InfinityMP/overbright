@@ -159,7 +159,15 @@ impl Game {
         if self.online_play.create.as_ref().is_some_and(|c| c.lobby.hub.is_some()) {
             rows.server_offered = false;
         }
+        rows.code_asked = self.lan_create_hosted_here();
         Mode::Menu(Menu::QrOptions(ob_menus::frontend::quick_race::QrOptions::new_lobby(mode, rows, now)))
+    }
+
+    /// Whether the game Create Game makes or edits is hosted by this game (not made on a server): its guests always need
+    /// the room code, which is what proves the host to them.
+    fn lan_create_hosted_here(&self) -> bool {
+        let Some(c) = self.online_play.create.as_ref() else { return false };
+        c.lobby.hub.is_none() && !(c.room.is_some() && self.online_play.net.as_ref().is_some_and(|n| n.on_server))
     }
 
     /// The lobby game the screens set up, or why this game cannot create it (the server's own checks: the track is in

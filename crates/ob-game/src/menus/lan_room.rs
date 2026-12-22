@@ -93,7 +93,8 @@ impl Game {
                     None => RoomView { host: n.is_host(), ..RoomView::default() },
                 };
                 // The code the server made for a game this player created on it (#764): shown to be read out.
-                view.join_code = n.code.clone().filter(|_| n.on_server);
+                // A game hosted here: the room code its guests need, open or not.
+                view.join_code = n.code.clone().filter(|_| n.on_server).or_else(|| n.room_code());
                 view.report = n.reports_on();
                 view
             }
