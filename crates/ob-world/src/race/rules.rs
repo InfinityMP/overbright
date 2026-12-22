@@ -55,6 +55,12 @@ impl Race {
             return;
         }
         let tick = (world as f64 * ob_sim::standings::TICKS as f64).round() as i32;
+        if self.timing.green_tick.is_none()
+            && let Some(t) = self.racers.traffic.as_mut()
+        {
+            // The green resumes the scene-paused traffic (`traffic_green`).
+            crate::traffic_green(t);
+        }
         let green = *self.timing.green_tick.get_or_insert_with(|| ob_sim::standings::round_centi(tick));
         if self.racers.me.finished.is_some() && self.racers.rivals.iter().all(|r| r.progress.finished.is_some()) {
             return;
