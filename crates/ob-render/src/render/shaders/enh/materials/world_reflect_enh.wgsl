@@ -80,6 +80,34 @@ fn road_profile(world: vec3<f32>) -> vec4<f32> {
     let weight = 1.0 - smoothstep(1.0, 2.0, abs(world.z - height));
     return vec4<f32>(normalize(vec3<f32>(-g * dir, 1.0)), weight);
 }
+// The capture's clip height at a point (`RoadPlane::clip_height`, reflection.rs): the plane (the road
+// under the player), or where the profiled road ahead has dropped by more than ROAD_CLIP_DROP, 0.5 m
+// below that road at the point's distance along the view (smoothly from 0.25 to 0.625 m of drop). At
+// the plane alone, the walls, gates and posts standing on a road going down ahead were cut away up
+// to the plane's height and its receivers' rays went through them. The mirror stays at the plane,
+// so the road around the car keeps the capture's own pixel.
+const ROAD_CLIP_DROP: f32 = 0.25;
+const ROAD_CLIP_BELOW: f32 = 0.5;
+fn planar_clip_height(world: vec3<f32>) -> f32 {
+    let h = frame.clip.x;
+    let count = i32(frame.road[0].w);
+    if count < 2 {
+        return h;
+    }
+    let dir = vec2<f32>(cos(frame.road[0].z), sin(frame.road[0].z));
+    let s = max(dot(world.xy - frame.road[0].xy, dir), 0.0);
+    let last = count - 1;
+    var i = 0;
+    for (var k = 1; k < last; k = k + 1) {
+        if s >= ROAD_AT[k] {
+            i = k;
+        }
+    }
+    let t = min((s - ROAD_AT[i]) / (ROAD_AT[i + 1] - ROAD_AT[i]), 1.0);
+    let road = mix(road_at_height(i), road_at_height(i + 1), t);
+    let drop = h - road;
+    return h - max(min(drop + ROAD_CLIP_BELOW, 3.0 * max(drop - ROAD_CLIP_DROP, 0.0)), 0.0);
+}
 fn planar_screen(world: vec3<f32>, n_in: vec3<f32>, screen: vec2<f32>) -> vec2<f32> {
     if frame.clip.x < 1.5 {
         return screen;

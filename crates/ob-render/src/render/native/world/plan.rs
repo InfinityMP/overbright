@@ -297,6 +297,10 @@ impl WorldRenderer {
                 let mut frame = uniform(capture_proj, height, 2.0);
                 frame.camera = eye.extend(1.0).to_array();
                 frame.forward = forward.extend(0.0).to_array();
+                // The road's heights ahead: the clip follows a road going down (`planar_clip_height`).
+                if let Some(profile) = params.road_reflection_plane.and_then(|p| p.profile) {
+                    frame.road = profile.uniform();
+                }
                 frame
             } else {
                 native_frame

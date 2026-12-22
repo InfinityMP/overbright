@@ -532,8 +532,8 @@ impl WorldScene<'_, '_> {
             // Road Reflection Detail (custom value 7, 0x870CD4: 0x5CAB25 skips
             // view 4 at 0).
             road_reflections: game.settings.custom[7] != 0,
-            // Enhanced Reflections' plane: the road under the player, lowered to the lowest road
-            // ahead along the view, with the road's heights there (the receivers' slope).
+            // Enhanced Reflections' plane: the road under the player, with the road's heights
+            // ahead along the view (the receivers' slope, the capture's clip).
             road_reflection_plane: (game.settings.custom[7] != 0 && opts.enhanced_reflections)
                 .then(|| d.world.road_height_below(ps.position + Vec3::Z * 0.5))
                 .flatten()

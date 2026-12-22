@@ -226,7 +226,9 @@ pub(in crate::render) fn make_pipelines(
     // Only reflection pipelines need the planar clipping entry points;
     // ordinary/native fragments retain their original early-depth behavior.
     let mut reflection_keys = all.clone();
-    reflection_keys.extend(all.iter().filter(|k| k.effect == Effect::NoFog).map(|k| PipelineKey { effect: Effect::PlanarNoFog, ..*k }));
+    for effect in [Effect::PlanarNoFog, Effect::PlanarUpright] {
+        reflection_keys.extend(all.iter().filter(|k| k.effect == Effect::NoFog).map(|k| PipelineKey { effect, ..*k }));
+    }
     let glow_keys: Vec<PipelineKey> = glow_textures.values().map(|&(_, k)| k).collect();
     let pipelines_for = |format, mask, keys: &[PipelineKey]| shared.pipelines(device, arrays, format, mask, keys);
     let ((pipelines, reflection_pipelines), (glow_pipelines, glow_streak_pipelines)) = rayon::join(

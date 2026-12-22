@@ -74,16 +74,16 @@ impl WorldCore {
             crate::prof::gpu::mark(encoder, "world: rear view");
         }
         if let Some((cull, target_color, target_depth)) = &plan.reflection {
+            let view = if cull.mirrored { WorldView::RoadReflection } else { WorldView::PlanarRoadReflection };
             let order = self.group_order(&self.kept_groups(
                 &plan.visible,
                 cull,
-                WorldView::RoadReflection,
+                view,
                 plan.reversed,
                 false,
                 None,
                 plan.reflection_lod,
             ));
-            let view = if cull.mirrored { WorldView::RoadReflection } else { WorldView::PlanarRoadReflection };
             self.draw_pass(
                 encoder,
                 target_color,
@@ -916,7 +916,7 @@ impl WorldCore {
             };
             let mut key = if is_reflection { d.key.in_reflection() } else { d.key };
             if view == WorldView::PlanarRoadReflection {
-                key.effect = Effect::PlanarNoFog;
+                key.effect = if d.flags & NOT_REFLECTED_FLAG != 0 { Effect::PlanarUpright } else { Effect::PlanarNoFog };
             }
             let texture = match d.texture {
                 TextureRef::Fixed(t) => t,
