@@ -1862,6 +1862,18 @@ objdump on SPEED2.EXE), and the data checked on all eight regions; not observed 
   set, then shop +0x9D ≤ stage, an announced shop found (0x5003B0 +4 = 1) and 0x512870 (0x838441 opens all); an
   event 0x532C30; a milestone 0x501150; a challenge 0x5135A0. The World Map list (0x4E0440) takes the entries
   that pass 0x533120 or while a challenge runs.
+* **Outside a career** (**verified** by trace, **observed** under Wine 2026-12-21): Quick Race's Free Run shows no
+  marker item and engages none. The free-roam walk of the marker table (0x4EC950 at 0x4ECB34..0x4ECB67, 0x85AD40)
+  goes through 0x500EE0, which returns nothing unless game mode 0x850078 is 1 (0x500EE0..0x500EEB); 0x4CA6D0's
+  marker test (0x4CA73C) also needs 0x500B60 (a career, not racing); the World Map key (0x602EF5) and the Engage
+  key's marker (0x5EB050) sit behind 0x500B60 as well. Seen under Wine: the career's prologue free roam (Rachel's
+  350Z, right after the opening movie) has 0x850078 = 1 and the car lot's item on the minimap's edge; Quick Race's
+  Free Run from the same start has 0x850078 = 2, the 64 entries of 0x85AD40 all zero and no marker item (the AI
+  cars' type-3 items stay). So an icon is on the minimap exactly when its trigger can be engaged. The clone: the
+  marker items, the Engage key's markers and the World Map need a career's free roam (a profile, not Free Run),
+  offline and in the shared world's Free Run alike (`Game::world_entries`, `in_game_map`, `update::explore`).
+  **Inferred**: that the edge item seen at the prologue is the car lot's (the only marker open there, 0x4CA6D0's
+  D-Day case; its texture was not matched).
 * **Prompt kind** (**verified**): shops 0x4ABFE0 (jump table 0x4AC01C): kind 0 → 0xC, 1 → 0xF, 2 → 0xD, 3 → 0xE,
   4 → 0xB, 5 → 0x10, other 1; events 0x4ABF70 (table 0x4ABFBC) by +0x0F: 0 → 1, 1 → 4, 2 → 5, 3 → 1, 4 → 2,
   5 → 3, other 5, then URL (+0x34 = 2) 7, else SUV (+0x0D = 1) 8. 0x4ABE50's texture hashes name `MODE_ICON_*`

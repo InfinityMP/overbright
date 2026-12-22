@@ -404,8 +404,9 @@ keeps running, with the other players' cars and, when the server shares it, the 
 
 - **Free Run** (Quick Race's own item) drives the free roam without a career, in the car you last picked for Quick
   Race (else your profile's car).
-- **Career** (the main menu's own item) is there when your profile's career is under way (past the opening
-  garage): your career's free roam, your car, your place and your events, as Resume Career has it. Your save stays
+- **Career** (the main menu's own item) is there when your profile's career is under way (from its first free roam
+  on, right after the opening movie: the car lot to find in Rachel's car): your career's free roam, your car, your
+  place, your events, the shops, the car lot, the garage and the World Map, as Resume Career has it. Your save stays
   yours: the save points work as offline, and nothing the server sends (other players, the traffic, the world) is
   ever written into it.
 

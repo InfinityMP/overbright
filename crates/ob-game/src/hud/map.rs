@@ -207,8 +207,14 @@ impl Game {
     pub fn world_entries(
         &self,
     ) -> Vec<(&'static str, glam::Vec2, Option<f32>, Option<(u32, career::Trigger)>, bool)> {
+        // The marker items (events, shops, photo shoots, world challenges) come from the career's marker table, whose
+        // walk 0x500EE0 (0x4EC950 at 0x4ECB34..0x4ECB67, free roam only) yields nothing unless game mode 0x850078 is 1:
+        // a career's free roam. Quick Race's Free Run (offline, or the shared world's Free Run, game mode 8) shows
+        // none, as it engages none (`update::explore`'s marker gate) and opens no World Map (`in_game_map`): an icon
+        // is there exactly when its trigger works. The AI cars' items (type 3) are not from that table and stay.
+        let career = self.profile.is_some() && !self.race_flow.quick_free_run;
         let icons =
-            self.career_world.event_starts.as_ref().filter(|_| self.career_world.challenge.is_none()).map_or_else(Vec::new, |(_, starts)| {
+            self.career_world.event_starts.as_ref().filter(|_| career && self.career_world.challenge.is_none()).map_or_else(Vec::new, |(_, starts)| {
                 starts
                     .iter()
                     .filter(|&&(i, _)| self.event_on_map(&self.game_data.career.events[i]))
@@ -228,7 +234,7 @@ impl Game {
                     .collect()
             });
         let mut icons: Vec<_> = icons;
-        match self.challenge_goal_marker() {
+        match self.challenge_goal_marker().filter(|_| career) {
             Some((MarkerTarget::Shop(s), t)) => {
                 icons.push((self.game_data.career.shops[s].icon(), t.position.truncate(), None, Some((self.game_data.career.shops[s].hash, t)), false))
             }
@@ -236,7 +242,7 @@ impl Game {
                 icons.push(("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((h, t)), false))
             }
             Some(_) => {}
-            None if self.career_world.challenge.is_some() => {}
+            None if self.career_world.challenge.is_some() || !career => {}
             None => {
                 icons.extend(self.open_shops().into_iter().map(|(s, t)| {
                     (self.game_data.career.shops[s].icon(), t.position.truncate(), None, Some((self.game_data.career.shops[s].hash, t)), false)
@@ -250,7 +256,7 @@ impl Game {
         }
         // The world challenges on offer (type 15, legend group 0xD: the
         // showcase icon, 0x4965F0).
-        icons.extend(self.challenge_markers().into_iter().map(|(i, t)| {
+        icons.extend(self.challenge_markers().into_iter().filter(|_| career).map(|(i, t)| {
             ("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((self.game_data.career.mag_triggers[i].name, t)), false)
         }));
         // An outrun (race state 7): 0x607190 makes every AI car of
