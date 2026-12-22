@@ -33,7 +33,7 @@ mod target_speed;
 mod turns;
 mod walk;
 
-pub use human::{HumanRoad, HumanStep, ROAD_PATH_SPEED, human_append};
+pub use human::{HumanRoad, HumanStep, ROAD_PATH_SPEED, RaceCoord, human_append};
 pub use lane_speeds::{RaceLap, field_class, speed_mode};
 use path::LinePoint;
 pub use path::lane_room;
@@ -791,7 +791,7 @@ mod tests {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
         file.junctions =
-            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 8 }; 2];
+            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 8, ..Default::default() }; 2];
         route.clock = 0.0;
         route.branch_hold = 12.0;
         assert!(!route.accept(&file, 0), "a racer in its hold: no type 8");
@@ -809,7 +809,7 @@ mod tests {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
         file.junctions =
-            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 4 }; 2];
+            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 4, ..Default::default() }; 2];
         file.junctions[1].flags = 7;
         route.decisions = JunctionCache::default();
         route.junction_odds = [0.0, 1.0, 1.0];
@@ -830,7 +830,7 @@ mod tests {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
         file.junctions =
-            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 0 }; 18];
+            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 0, ..Default::default() }; 18];
         route.outrun_leader_positions = Some((Vec2::ZERO, Vec2::new(149.0, 0.0)));
         for j in 0..17 {
             route.accept(&file, j);
@@ -871,6 +871,7 @@ mod tests {
             target_point: [0, 0],
             target_record: [-1, -1],
             flags: 0,
+            ..Default::default()
         });
         route.outrun_leader_positions = Some((Vec2::ZERO, Vec2::new(149.0, 0.0)));
         route.rng = GameRng(0x4000_0000); // .5 < .75, despite ordinary row odds 0.
@@ -901,6 +902,7 @@ mod tests {
             target_point: [0, 0],
             target_record: [file.records[1].id as i16, file.records[0].id as i16],
             flags: 0,
+            ..Default::default()
         };
         let position = file.records[0].points[0].position;
         let routes =

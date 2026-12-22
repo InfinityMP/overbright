@@ -102,7 +102,9 @@ pub fn step_explore_traced(
     if let Some(e) = e.as_deref() {
         let com = belt_car_position(&d.car, &d.state);
         let half = d.car.car_type.handling.dimensions[1] * 0.5;
-        let step = d.human_road.update(&e.routes, com, d.state.velocity, d.state.forward(), d.state.speed(), half);
+        // No 0x418620 branch switch: in free roam every junction key and the
+        // car's +0x8FC are 0, so no junction lies ahead of it.
+        let step = d.human_road.update(&e.routes, com, d.state.velocity, d.state.forward(), d.state.speed(), half, None);
         d.node_counts.0 += step.node_updates;
         d.node_counts.1 += step.node_searches;
     }

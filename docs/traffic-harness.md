@@ -244,6 +244,8 @@ few ms from the menu keys to 16 s after the green, `R` lines: world clock, statu
 list's first four cars (the player and the rivals) as `pointer:speed:gear:shown rpm`. The original's table ends with `# torn action reads N`:
 samples whose action pointer changed between the pointer and the type read (an action switch; the
 freed object's type is not logged, the action column says −1).
+`TRAFH_HNODE=1` (this game, in a race) and `TRAFH_NAT_HNODE=1` (the original) add a line per sample `# hn t clock record point coordinate forward-speed x y z vx vy`: the human controller's road node (record id, control point; the original's controller +0x0C), the player's race coordinate (+0x8FC), +0x42C, place and velocity (docs/formats/ai.md "Human controller's branch switch"). In a Quick Race other than drag, `--route FILE` on the original's side has the scripted player drive that route (e.g. this game's autopilot line from the `P` rows) instead of holding the throttle.
+
 `TRAFH_PLAN=1` (this game) writes each traffic row's note as `st=<steering, degrees> la=<the look-ahead
 point x,y> v*=<the plan's target speed> p=<the plan's first six points> w=<the walk: record:point/lane …>`,
 the driver's view after the car's frame. `TRAFH_NAT_PLAN=1` (the original) writes the same view from each

@@ -36,7 +36,7 @@ fn human_road_path_matches_the_recording() {
         let vel = Vec3::new(v[4], v[5], v[6]);
         let fwd = Vec3::new(v[7], v[8], v[9]);
         let speed = v[10];
-        road.update(&e.routes, at, vel, fwd, speed, half);
+        road.update(&e.routes, at, vel, fwd, speed, half, None);
         if !(v[11] >= ob_sim::ai::route::ROAD_PATH_SPEED) {
             continue;
         }

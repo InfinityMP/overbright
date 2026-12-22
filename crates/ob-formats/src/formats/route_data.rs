@@ -75,6 +75,10 @@ impl RouteRecord {
 /// A junction (32 bytes): where a control point links to another record.
 #[derive(Clone, Copy, Debug)]
 pub struct Junction {
+    /// +0x00: the sort key, the own point's race-road distance (a race's
+    /// file holds it as the game keeps it; the free-roam post-load sets it,
+    /// 0 for the live ones).
+    pub key: f32,
     /// +0x04 / +0x06: the target control point (+0x06 for type 3).
     pub target_point: [i16; 2],
     /// +0x08 / +0x0A: the target record id (+0x0A for type 3).
@@ -84,6 +88,16 @@ pub struct Junction {
     /// belongs to, bit 20 never for racers, bit 23 flips the direction, bit
     /// 26 a turn, bit 27 a branch taken a third of the time.
     pub flags: u32,
+    /// +0x18 / +0x1C and +0x1A / +0x1E: the two branches past the junction
+    /// as (record id, control point), −1 none (0x5D3FC0 / 0x5D4000); read by
+    /// the human controller's branch switch 0x418620.
+    pub branches: [(i16, i16); 2],
+}
+
+impl Default for Junction {
+    fn default() -> Self {
+        Junction { key: 0.0, target_point: [0; 2], target_record: [0; 2], flags: 0, branches: [(-1, -1); 2] }
+    }
 }
 
 impl Junction {
@@ -256,7 +270,11 @@ impl RouteFile {
     /// indices with it, and sets the records' +0x70 bits and the points'
     /// +0x0C bits 11/18/25–28. See `docs/formats.md` (AI routes).
     pub fn finalize_free_roam(&mut self, barriers: &[RouteBarrier]) {
-        let live = PostLoad::run(self, barriers).live;
+        let s = PostLoad::run(self, barriers);
+        let (live, keys) = (s.live, s.keys);
+        for (jn, key) in self.junctions.iter_mut().zip(keys) {
+            jn.key = key;
+        }
         self.junctions.truncate(live);
     }
 }
@@ -1101,7 +1119,7 @@ mod tests {
             lane_position: [0; 10],
             lane_speed: [0; 10],
         };
-        let junction = |to: i16| Junction { target_point: [to, to], target_record: [1, 1], flags: 0x4_0002 };
+        let junction = |to: i16| Junction { target_point: [to, to], target_record: [1, 1], flags: 0x4_0002, ..Default::default() };
         let record = RouteRecord {
             id: 1,
             name: String::new(),
