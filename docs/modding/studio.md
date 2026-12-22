@@ -903,38 +903,51 @@ Nothing connects until you choose a server.
 
 - **No connection**: what Live is and the three ways in. *This machine*: the server's own admin socket, no port and no
   password (Connect uses the socket of `ob-server` under your user, `$XDG_RUNTIME_DIR/ob-server-27020/admin.sock`, else
-  the service's `/run/ob-server/admin.sock`; a server in a container or with another socket path is added with **Add a
+  that of the one server there on another port, else the service's `/run/ob-server/admin.sock`, as `ob-server admin` does;
+  with none, or with several, it says which places it looked at; a server in a container or with another socket path is added with **Add a
   server…**, whose *Socket* field takes that path, for example `~/ob-server-data/admin/admin.sock` written out in full). *Through SSH*: Studio starts `ssh -N -L` itself; your ssh agent and keys
   sign you in and Studio keeps no password (the dialog's *Where to ssh* is `user@host` or a Host of your ssh config; *Server's
   socket* is the socket's path on that machine, empty for `/run/ob-server/admin.sock`; a host key ssh does not know yet fails
   with ssh's own words, so connect once with `ssh user@host` first). Adding a server does not connect: press its Connect. *With an operator key*: over the game's own port, for a moderator without an
   account on the server (the address, the server's pin, which is the `admin pin:` line of `ob-server --check-config` and of the server's start log (dashes allowed), and the key
   file; the server must have `admin-remote` on and the key's line in its keys file). Add a server… opens the dialog
-  (a name and the way). **Make an operator key** writes a new key file in `~/.config/overbright/operator-keys/` (never
-  over an old one), puts the line for the server's keys file on the clipboard and shows it; the Add dialog's key way
+  (a name and the way, with the keys on the name). **Make an operator key** writes a new key file in `~/.config/overbright/operator-keys/` (never
+  over an old one), puts the line for the server's keys file on the clipboard and shows it on a line of its own; the Add dialog's key way
   then offers that file.
 - **Your servers**: the list kept in `live-servers.toml` beside Studio's settings (names and ways, never a password or
-  a key's bytes). Each has Connect (or Disconnect) and Remove (Enter twice); removing one does not touch the server.
+  a key's bytes). Each shows its address or socket and has Connect (or Disconnect) and Remove (Enter twice); removing one
+  does not touch the server. *This machine* has Disconnect too while it is the one in use.
 - **The header**: the server's name with a lamp (lime connected, amber connecting or trying again, red stopped), how it
   is reached and the role you have there (watch, moderate or owner), and the Servers chip, which shows the list over
-  the server (Esc comes back). A lost link is tried again after 1, 2, 4 … 15 seconds and the page says so; a server
-  with another admin version is not tried again.
+  the server (Esc comes back). A lost link is tried again after 1, 2, 4 … 15 seconds and the page says so. A
+  server with another admin version, a refused operator key and a certificate other than the pinned one are not tried
+  again (three failed sign-ins lock your whole address out for 10 minutes, for good keys too): the page says what to do,
+  and Connect in the list tries again. When the server has locked your address out, nothing is sent until the lockout
+  ends; the page counts it down and then connects by itself.
+- **Old data**: until the first answer the tabs are empty. While the link is down, or when a connected server has not
+  answered for 6 seconds, what it said last is drawn faint, the line under the header says what time it is from, and
+  every chip that would send something is off. Times are UTC and say so. An action is answered when it is in the server's
+  audit log on disk: on a busy disk the page says that it waits for this, and for how long.
 - **Overview**: health tiles (players, rooms and games, the world, traffic, the hub's tick, warnings, each warning in
   words), the sessions with their players, state, mode and age, and the last five actions of the audit log with who
   did them and why. An action inside its undo window has an **Undo m:ss** chip that counts down; Enter takes it back.
-- **Players**: a filterable list (name, key fingerprint or "no key", where, doing, ping, flags, a chat lamp that
+- **Players**: a filterable list (name, key fingerprint or "no key", where, doing, the ping of the last seconds, flags, a chat lamp that
   turns amber while the player is muted). At a narrow window the columns Flags, Ping and Doing leave, in that order. The
   **Find** field sits beside the tabs (a row of its own in a narrow window) and narrows by name or fingerprint. The
   focused row shows its chips: **Kick**, **Mute** (**Unmute** while muted), **Ban** and **Case**; a player without a
   key has no Ban and no Case (a ban needs a key); a role that may only watch has only Case.
 - **The action panel** opens under the row (not a dialog), built like Saves' Draft row: **Why** (Cheating, Abuse,
-  Griefing, Spam, Name, Other), the **Reason**, which starts as the category's sentence (Enter types your own; the
-  category chips then leave it alone), **For** (mute 10 min, 1 h, 1 day; ban 1 day, 7 days, 30 days, and Permanent
+  Griefing, Spam, Name, Other), the **Reason**, which takes the sentence of the category you pick (Enter types your own; the
+  category chips then leave it alone; nothing is picked for you, and Apply waits until you did), **For** (mute 10 min, 1 h, 1 day; ban 1 day, 7 days, 30 days, and Permanent
   for the owner role only), **Where** (Server, Chat, and Rankings when the server keeps a store) and **Apply** /
-  **Cancel**. Apply waits (and says "A reason is needed") while the reason is under 3 letters. The panel stays open until
+  **Cancel**. Apply waits (and says "A reason is needed") while the reason is under 3 letters. A
+  kick also keeps a player's key out for 10 minutes; the panel says so, and that a player without a key can join again at once. The rows, the focus and
+  an open panel belong to a player, not to a place in the list: they stay with that player while others join and leave.
+  When the focused player leaves, the page says so and the focus goes to the tabs; a panel stays where it was, says that
+  its player has left, and Apply stays on only for a ban or mute of a key. The panel stays open until
   the server has answered, so a refusal (the server's own words: a role's longest ban, a rate limit, a player who has
   left) is shown with the panel still there to change. After Apply the action is in **Just done** at the top of the
-  list with its Undo chip (the player's row may be gone: a kick and a server ban remove the connection), and the status
+  list with its Undo chip while the server's undo window is open and nobody else has undone it (the player's row may be gone: a kick and a server ban remove the connection), and the status
   bar says "Undo: Banned for 7 days, Racer (…) (9:58)". Undo needs no reason of its own: it sends a fixed one. A
   recorded fixture takes no action.
 - **Cases**: the cases, open first (name, fingerprint, reports, actions, last change). Enter opens one: its chat

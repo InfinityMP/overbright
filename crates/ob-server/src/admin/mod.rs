@@ -21,6 +21,7 @@ pub mod live;
 pub mod moderation;
 pub mod remote;
 pub mod repair;
+pub(crate) mod rtt;
 #[cfg(unix)]
 pub mod session;
 pub mod socket;

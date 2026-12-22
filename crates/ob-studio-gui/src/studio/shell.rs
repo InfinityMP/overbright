@@ -3092,10 +3092,7 @@ impl Studio {
                         self.live_form = None;
                         self.live.note = Some((
                             ob_look::lamp::Mark::Ok,
-                            match self.live.live.store.file() {
-                                Some(f) => words::live_saved_at(&f.display().to_string()),
-                                None => name,
-                            },
+                            words::live_saved_server(&name),
                         ));
                     }
                     Err(e) => {

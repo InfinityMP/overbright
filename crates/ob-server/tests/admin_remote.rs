@@ -59,6 +59,26 @@ fn start(dir: &Path, keys: Option<&Path>, from: Vec<Cidr>) -> ServerHandle {
     s.start().expect("server starts")
 }
 
+/// A test's turn: three run at once. The server closes a sign-in that takes longer than AUTH_TIMEOUT_SECS (5 s), and all
+/// of them together on a loaded machine need that long for one.
+struct Turn;
+
+static RUNNING: (std::sync::Mutex<u32>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+fn turn() -> Turn {
+    let free = |n: &mut u32| *n >= 3;
+    let mut n = RUNNING.1.wait_while(RUNNING.0.lock().unwrap(), free).unwrap();
+    *n += 1;
+    Turn
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *RUNNING.0.lock().unwrap() -= 1;
+        RUNNING.1.notify_one();
+    }
+}
+
 /// Every audit line the server wrote in `dir`.
 fn audit_text(dir: &Path) -> String {
     let mut out = String::new();
@@ -137,6 +157,7 @@ fn refused(r: Result<Client, Error>) -> AdminRefusal {
 
 #[test]
 fn no_admin_alpn_unless_turned_on_and_allowed() {
+    let _turn = turn();
     let dir = scratch("off");
     let (_, _, line) = key(&dir, "lead", "moderate");
     let keys = dir.join("admin-keys");
@@ -168,6 +189,7 @@ fn no_admin_alpn_unless_turned_on_and_allowed() {
 
 #[test]
 fn a_key_signs_in_with_its_role() {
+    let _turn = turn();
     let dir = scratch("roles");
     let (_, lead, l1) = key(&dir, "lead", "moderate");
     let (_, helper, l2) = key(&dir, "helper", "watch");
@@ -193,6 +215,7 @@ fn a_key_signs_in_with_its_role() {
 
 #[test]
 fn a_wrong_key_or_a_forged_signature_is_refused() {
+    let _turn = turn();
     let dir = scratch("wrong");
     let (lead_key, _, l1) = key(&dir, "lead", "moderate");
     let (_, stranger, _) = key(&dir, "stranger", "moderate");
@@ -223,6 +246,7 @@ fn a_wrong_key_or_a_forged_signature_is_refused() {
 
 #[test]
 fn an_expired_key_is_refused() {
+    let _turn = turn();
     let dir = scratch("expired");
     let (k, kp, _) = key(&dir, "old", "moderate");
     let keys = dir.join("admin-keys");
@@ -235,6 +259,7 @@ fn an_expired_key_is_refused() {
 
 #[test]
 fn a_proof_replayed_on_a_second_connection_is_refused() {
+    let _turn = turn();
     let dir = scratch("replay");
     let (lead, _, l1) = key(&dir, "lead", "moderate");
     let keys = dir.join("admin-keys");
@@ -271,6 +296,7 @@ fn a_proof_replayed_on_a_second_connection_is_refused() {
 
 #[test]
 fn a_revoked_keys_live_session_closes_within_two_seconds() {
+    let _turn = turn();
     let dir = scratch("revoke");
     let (_, lost, l1) = key(&dir, "lost laptop", "moderate");
     let (_, kept, l2) = key(&dir, "desk", "watch");
@@ -314,6 +340,7 @@ fn a_revoked_keys_live_session_closes_within_two_seconds() {
 
 #[test]
 fn three_failed_sign_ins_lock_the_address_out() {
+    let _turn = turn();
     let dir = scratch("lockout");
     let (_, lead, l1) = key(&dir, "lead", "moderate");
     let (_, stranger, _) = key(&dir, "stranger", "moderate");
@@ -332,8 +359,84 @@ fn three_failed_sign_ins_lock_the_address_out() {
     h.stop();
 }
 
+/// Waits until the session thread's link is what `f` looks for.
+fn link(l: &ob_admin::live::Live, what: &str, f: impl Fn(&ob_admin::live::Link) -> bool) -> ob_admin::live::Link {
+    let t = Instant::now();
+    loop {
+        let now = l.snapshot().link;
+        if f(&now) {
+            return now;
+        }
+        assert!(t.elapsed() < Duration::from_secs(30), "never {what}: {now:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_window_with_a_refused_key_tries_once_and_locks_nobody_out() {
+    let _turn = turn();
+    use ob_admin::live::{Link, Live};
+    let dir = scratch("window");
+    let (_, lead, l1) = key(&dir, "lead", "watch");
+    let (_, stranger, _) = key(&dir, "stranger", "moderate");
+    let keys = dir.join("admin-keys");
+    write_keys(&keys, &[&l1]);
+    let h = start(&dir, Some(&keys), Vec::new());
+    let bad = Live::start(way(&h, &stranger), "test");
+    let Link::Stopped { why } = link(&bad, "stopped", |l| matches!(l, Link::Stopped { .. })) else { unreachable!() };
+    assert!(why.contains("does not accept this operator key") && why.contains("admin keys file"), "{why}");
+    // A wrong pin stops too, and says what to do.
+    let Way::Remote(mut r) = way(&h, &lead) else { unreachable!() };
+    r.pin = vec![0x55; 16];
+    let pin = Live::start(Way::Remote(r), "test");
+    let Link::Stopped { why } = link(&pin, "stopped", |l| matches!(l, Link::Stopped { .. })) else { unreachable!() };
+    assert!(why.contains("pinned 5555-") && why.contains("owner has confirmed"), "{why}");
+    // Past the first three pauses (1, 2, 4 s) the server has seen one failed sign-in, and a good key still gets in.
+    std::thread::sleep(Duration::from_secs(8));
+    let good = Live::start(way(&h, &lead), "test");
+    link(&good, "connected", |l| *l == Link::Connected);
+    // Its role changed in the file: the server ends the session, and the window signs in again.
+    write_keys(&keys, &[&l1.replace(" watch ", " moderate ")]);
+    let t = Instant::now();
+    while good.snapshot().welcome.is_none_or(|w| w.role != Role::Moderate) {
+        assert!(t.elapsed() < Duration::from_secs(30), "{:?}", good.snapshot().link);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop((bad, pin, good));
+    h.stop();
+    let log = audit_text(&dir);
+    assert_eq!(log.matches(r#""act":"auth-failed""#).count(), 1, "{log}");
+}
+
+#[test]
+fn a_window_waits_a_lockout_out() {
+    let _turn = turn();
+    use ob_admin::live::{Link, Live};
+    let dir = scratch("waits");
+    let (_, lead, l1) = key(&dir, "lead", "moderate");
+    let (_, stranger, _) = key(&dir, "stranger", "moderate");
+    let keys = dir.join("admin-keys");
+    write_keys(&keys, &[&l1]);
+    let h = start(&dir, Some(&keys), Vec::new());
+    for _ in 0..limits::PROOF_FAILURES {
+        assert_eq!(refused(Client::connect(&way(&h, &stranger), "test")), AdminRefusal::BadProof);
+    }
+    let l = Live::start(way(&h, &lead), "test");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let Link::Waiting { until_ms, .. } = link(&l, "waiting", |l| matches!(l, Link::Waiting { .. })) else {
+        unreachable!()
+    };
+    let secs = until_ms.saturating_sub(now) / 1000;
+    assert!(secs > 500 && secs <= u64::from(limits::PROOF_LOCKOUT_SECS) + 30, "{secs}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(matches!(l.snapshot().link, Link::Waiting { until_ms: u, .. } if u == until_ms), "nothing was tried");
+    drop(l);
+    h.stop();
+}
+
 #[test]
 fn before_the_proof_only_a_small_hello_and_prove() {
+    let _turn = turn();
     let dir = scratch("preauth");
     let (_, _, l1) = key(&dir, "lead", "moderate");
     let keys = dir.join("admin-keys");
@@ -371,6 +474,7 @@ fn before_the_proof_only_a_small_hello_and_prove() {
 
 #[test]
 fn remote_sessions_are_capped() {
+    let _turn = turn();
     let dir = scratch("cap");
     let (_, lead, l1) = key(&dir, "lead", "watch");
     let keys = dir.join("admin-keys");
@@ -394,6 +498,7 @@ fn remote_sessions_are_capped() {
 
 #[test]
 fn a_player_on_the_same_port_is_unaffected() {
+    let _turn = turn();
     let dir = scratch("player");
     let (_, lead, l1) = key(&dir, "lead", "moderate");
     let keys = dir.join("admin-keys");
@@ -424,6 +529,38 @@ fn a_player_on_the_same_port_is_unaffected() {
     }
     let players = op.players(&PlayerFilter { session: None, text: None, keyed_only: false }).unwrap();
     assert!(players.iter().any(|r| r.name == "Racer"), "{players:?}");
+    drop((op, p));
+    h.stop();
+}
+
+/// The players list shows the ping as it is now. It used to show the one measured when the player connected, for ever.
+#[test]
+fn the_ping_in_the_players_list_is_the_current_one() {
+    let _turn = turn();
+    let dir = scratch("ping");
+    let (_, lead, l1) = key(&dir, "lead", "watch");
+    let keys = dir.join("admin-keys");
+    write_keys(&keys, &[&l1]);
+    let h = start(&dir, Some(&keys), Vec::new());
+    let mut op = Client::connect(&way(&h, &lead), "test").expect("signs in");
+    // A link whose delay moves between 10 and 70 ms each way: the measured time follows it.
+    let link = ob_net::LinkProfile { latency_ms: 40.0, jitter_ms: 30.0, ..ob_net::LinkProfile::perfect(7) };
+    let opts = ClientOptions { build: "test".into(), link: Some(link), ..ClientOptions::default() };
+    let req = JoinRequest {
+        room: "Lobby".into(),
+        profile: Profile { name: "Racer".into(), car: 2, color: 0x336699 },
+        resume: None,
+    };
+    let p = ob_net::Client::connect(&h.long_join_code(LO), req, opts).expect("client starts");
+    let mut seen = std::collections::BTreeSet::new();
+    let end = Instant::now() + Duration::from_secs(60);
+    while seen.len() < 3 {
+        assert!(Instant::now() < end, "the ping never moved: {seen:?}");
+        let _ = p.poll_events();
+        let rows = op.players(&PlayerFilter { session: None, text: None, keyed_only: false }).unwrap();
+        seen.extend(rows.iter().filter(|r| r.name == "Racer").map(|r| r.rtt_ms));
+        std::thread::sleep(Duration::from_millis(200));
+    }
     drop((op, p));
     h.stop();
 }

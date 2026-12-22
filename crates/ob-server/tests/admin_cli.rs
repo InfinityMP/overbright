@@ -239,6 +239,16 @@ fn every_command_runs_through_the_socket_and_leaves_its_audit_lines() {
     let d = cli.ok(&["player", &fp_a]);
     assert!(d.contains(&key_a), "{d}");
     assert!(cli.ok(&["player", &conn_c]).contains("cid"));
+    // The room is called what Studio calls it, and the name works as a filter; a player may be given by name.
+    assert!(cli.ok(&["sessions"]).contains("Room 1"));
+    let p = cli.ok(&["players", "--in", "room 1"]);
+    assert!(p.contains("Room 1") && p.contains("3 players"), "{p}");
+    let (code_, _, err) = cli.run(&["players", "--in", "Room 9"]);
+    assert_eq!(code_, 1, "{err}");
+    assert!(cli.ok(&["player", "ANN"]).contains(&key_a));
+    let (code_, _, err) = cli.run(&["kick", "Nobody", "--why", "spam", "--reason", "not here"]);
+    assert_eq!(code_, 1, "{err}");
+    assert!(err.contains("no player named 'Nobody'") && !err.contains("--help"), "{err}");
 
     // A chat report on bob opens his case and shows in `reports`.
     assert!(wait(&mut [&mut ann, &mut bob], 10, |x| x[0].c.reports_on() && x[1].c.chat_on()));

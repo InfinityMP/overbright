@@ -128,9 +128,11 @@ impl Stream for std::os::unix::net::UnixStream {
 
 /// How long the hello may take before the server counts as not answering. Generous: the server writes each session's
 /// audit line to disk (`fdatasync`) in its own step before it answers, which a busy disk can hold up for seconds.
-pub const HELLO_WAIT: Duration = Duration::from_secs(30);
-/// How long one answer may take (an action waits for its audit line on disk, as the hello does).
-pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
+pub const HELLO_WAIT: Duration = Duration::from_secs(120);
+/// How long one answer may take. An action waits for its audit line on disk, and for the lines and state files before it:
+/// each can take a busy disk tens of seconds. Giving up earlier would leave an action that the server still carries out
+/// without its answer. A session that ends is noticed at once, whatever this says.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(120);
 /// The most pages one list read takes (a server's lists are capped well below this; a broken one cannot loop us).
 const MAX_PAGES: usize = 1000;
 
@@ -239,7 +241,10 @@ impl Client {
                 let key = crate::keys::OperatorKey::load(&r.key).map_err(Error::Connect)?;
                 let addr = r.resolve()?;
                 let link = ob_net::admin_remote::AdminLink::connect(addr, &r.pin, REMOTE_CONNECT_WAIT)
-                    .map_err(|e| Error::Connect(format!("{}: {e}", r.addr)))?;
+                    .map_err(|e| match e {
+                        ob_net::NetError::WrongPin(w) => Error::WrongPin(w),
+                        e => Error::Connect(format!("{}: {e}", r.addr)),
+                    })?;
                 let signer = Signer { key: &key, export: link.export(), cert_hash: link.server_cert_hash() };
                 Client::hello_signed(Box::new(link), client, None, Some(signer))
             }

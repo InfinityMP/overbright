@@ -195,6 +195,7 @@ impl Server {
             guard: AttemptGuard::with_limits(code, self.limits),
             cert_hash: identity.cert_hash(),
             accept_long_codes: self.accept_long_codes,
+            rtts: Default::default(),
         });
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
@@ -296,6 +297,8 @@ struct Auth {
     /// The SHA-256 of this server's certificate, which the joiner's proof covers.
     cert_hash: [u8; 32],
     accept_long_codes: bool,
+    /// The open connections' round-trip times, which the admin's players list shows.
+    rtts: crate::admin::rtt::Rtts,
 }
 
 /// Answers "who hosts room R here" questions for the current room part on a UDP port of its own. Returns the port and
@@ -653,6 +656,7 @@ async fn serve(
     if let Some(a) = admin {
         hub.set_admin(a, now(&origin));
     }
+    hub.admin.rtts = auth.rtts.clone();
     // From here the admin's audit lines and state file are written on a thread of their own (#1079): a slow disk holds
     // up only the admin waiting for an answer, never the players. `admin_waiting`: the action whose line is out.
     let mut written_rx = hub.admin_start_writer();
@@ -1343,6 +1347,7 @@ async fn connection(
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
     // The chat key's binding: only the two ends of this connection can compute it.
     let binding = ob_net::player_key::room_binding(&conn);
+    let _rtt = auth.rtts.hold(cid, &conn);
     if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding, ip)).await.is_err() {
         return;
     }

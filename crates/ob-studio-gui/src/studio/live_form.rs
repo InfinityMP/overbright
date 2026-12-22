@@ -46,8 +46,9 @@ pub struct Dialog {
 const WAYS: [WayKind; 3] = [WayKind::Local, WayKind::Ssh, WayKind::Key];
 
 impl Dialog {
+    /// The way is the one the person chose on the page, so the keys start on the name.
     pub fn new(way: WayKind, existing: Vec<Server>) -> Dialog {
-        let mut d = Dialog { way, texts: Default::default(), focus: 0, tried: false, failed: None, existing };
+        let mut d = Dialog { way, texts: Default::default(), focus: 1, tried: false, failed: None, existing };
         if way == WayKind::Local {
             d.texts[0] = words::t(words::LIVE_WAY_LOCAL).into();
         }

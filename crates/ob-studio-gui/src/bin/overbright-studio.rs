@@ -529,9 +529,10 @@ fn run_shot(cli: &Cli) -> Result<()> {
                 s.live.live.tab = Tab::ALL.iter().position(|x| *x == tab).unwrap_or(0);
             }
             if let Some(i) = cli.live_case {
-                use ob_studio_gui::studio::live::Id;
                 s.live.live.poll();
-                let _ = s.live.live.activate(Id::Case(i), 0);
+                if let Some(id) = s.live.live.nth_case(i) {
+                    let _ = s.live.live.activate(id, 0);
+                }
             }
             if let Some(p) = &cli.live_panel {
                 use ob_studio_gui::studio::live::{Id, Tab};
@@ -545,8 +546,8 @@ fn run_shot(cli: &Cli) -> Result<()> {
                 s.live.live.poll();
                 if s.live.live.tab == Tab::ALL.iter().position(|x| *x == Tab::Cases).unwrap_or(2) {
                     s.live.live.open_panel_on(Id::CaseAct, k);
-                } else {
-                    s.live.live.open_panel_on(Id::Player(n), k);
+                } else if let Some(id) = s.live.live.nth_player(n) {
+                    s.live.live.open_panel_on(id, k);
                 }
             }
         }

@@ -5,7 +5,9 @@
 //! them after subscribing), then keeps the [`Snapshot`] up to date from the live updates. What updates do not carry is
 //! read again every [`POLL`]: a player's ping and traffic, a session's age. On `Missed` (the server dropped updates
 //! for a slow reader) the lists are read again. A lost session is opened again with a growing pause (1, 2, 4 … 15 s);
-//! another admin version stops it for good (the words say which side to update).
+//! another admin version stops it for good (the words say which side to update), and so do a refused operator key and a
+//! certificate other than the pinned one: each further try would count as a failed sign-in, and three of them lock the
+//! whole address out, for the valid keys there too. While the server has locked the address out nothing is tried.
 //!
 //! Requests (actions, a player's detail, a case) go through [`Live::request`] and are answered on a channel; the
 //! window polls it.
@@ -36,7 +38,12 @@ pub enum Link {
         why: String,
         attempt: u32,
     },
-    /// Given up (another admin version) or stopped.
+    /// The server has locked this address out after failed sign-ins: the next try is at `until_ms` (Unix ms).
+    Waiting {
+        why: String,
+        until_ms: u64,
+    },
+    /// Given up (another admin version, a refused key, a wrong pin) or stopped.
     Stopped {
         why: String,
     },
@@ -65,7 +72,27 @@ pub struct Snapshot {
     pub changes: u64,
     /// Updates the server dropped for this session in all (each made the lists be read again).
     pub missed: u64,
+    /// When the server was last heard (an answer or an update): what a window shows is as old as this.
+    #[serde(skip)]
+    pub heard: Option<Heard>,
 }
+
+/// A moment by both clocks: how long ago (never moved by a clock that is set) and at what time (Unix ms).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heard {
+    pub at: Instant,
+    pub unix_ms: u64,
+}
+
+impl Heard {
+    pub fn now() -> Heard {
+        Heard { at: Instant::now(), unix_ms: unix_ms() }
+    }
+}
+
+/// A connected server that is silent for longer than this is shown as not answering. The lists are asked for every
+/// [`POLL`], so three asks went without an answer.
+pub const SILENT: Duration = Duration::from_secs(6);
 
 impl Snapshot {
     pub fn new(way: String) -> Snapshot {
@@ -82,6 +109,7 @@ impl Snapshot {
             cases: Vec::new(),
             changes: 0,
             missed: 0,
+            heard: None,
         }
     }
 
@@ -219,12 +247,43 @@ fn pause(d: Duration, rx: &mpsc::Receiver<Cmd>, stop: &AtomicBool, e: &Error) {
     }
 }
 
+/// What the session thread does after `e`.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// Trying again cannot help, or does harm: stop, and say what to do.
+    Stop(String),
+    /// Locked out: nothing is sent for this long.
+    Wait(Duration),
+    /// Try again after the growing pause.
+    Again,
+}
+
+/// `open`: the session was signed in. The server ends one with the words of a refused key when the key's line changed;
+/// it may be good with its new role, so that is tried once.
+fn next(e: &Error, open: bool) -> Next {
+    if let Some(what) = e.advice().filter(|_| !open) {
+        return Next::Stop(format!("{} {what}", e.words()));
+    }
+    match e {
+        Error::Version { .. } => Next::Stop(e.words()),
+        // A second more than the server says, so the try does not come in its last moment.
+        Error::Refused(AdminRefusal::LockedOut { secs }) => Next::Wait(Duration::from_secs(u64::from(*secs) + 1)),
+        _ => Next::Again,
+    }
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 fn run(way: Way, client: &str, shared: &Mutex<Snapshot>, rx: &mpsc::Receiver<Cmd>, stop: &AtomicBool) {
     let mut attempt = 0u32;
     while !stop.load(Ordering::Relaxed) {
+        let mut open = false;
         let e = match Client::connect(&way, client) {
             Ok(c) => {
                 attempt = 0;
+                open = true;
                 match session(c, shared, rx, stop) {
                     Ok(()) => return,
                     Err(e) => e,
@@ -232,12 +291,22 @@ fn run(way: Way, client: &str, shared: &Mutex<Snapshot>, rx: &mpsc::Receiver<Cmd
             }
             Err(e) => e,
         };
-        if let Error::Version { .. } = e {
-            set(shared, |s| s.link = Link::Stopped { why: e.words() });
-            while !stop.load(Ordering::Relaxed) {
-                pause(Duration::from_millis(200), rx, stop, &e);
+        match next(&e, open) {
+            Next::Stop(why) => {
+                set(shared, |s| s.link = Link::Stopped { why });
+                while !stop.load(Ordering::Relaxed) {
+                    pause(Duration::from_millis(200), rx, stop, &e);
+                }
+                return;
             }
-            return;
+            Next::Wait(d) => {
+                attempt = 0;
+                let until_ms = unix_ms() + d.as_millis() as u64;
+                set(shared, |s| s.link = Link::Waiting { why: e.words(), until_ms });
+                pause(d, rx, stop, &e);
+                continue;
+            }
+            Next::Again => {}
         }
         attempt += 1;
         set(shared, |s| s.link = Link::Reconnecting { why: e.words(), attempt });
@@ -259,6 +328,7 @@ fn reread(c: &mut Client, shared: &Mutex<Snapshot>, audit: bool) -> Result<(), E
         s.sessions = sessions;
         s.players = players;
         s.cases = cases;
+        s.heard = Some(Heard::now());
         if let Some(AuditPage { rows, checked, .. }) = page {
             s.recent = rows;
             s.audit_checked = checked;
@@ -294,7 +364,10 @@ fn session(mut c: Client, shared: &Mutex<Snapshot>, rx: &mpsc::Receiver<Cmd>, st
         }
         if let Some(e) = c.next_event(Duration::from_millis(100))? {
             let mut again = false;
-            set(shared, |s| again = s.apply(e));
+            set(shared, |s| {
+                again = s.apply(e);
+                s.heard = Some(Heard::now());
+            });
             if again {
                 reread(&mut c, shared, true)?;
             }
@@ -303,5 +376,27 @@ fn session(mut c: Client, shared: &Mutex<Snapshot>, rx: &mpsc::Receiver<Cmd>, st
             polled = Instant::now();
             reread(&mut c, shared, false)?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_key_and_a_wrong_pin_stop_and_a_lockout_is_waited_out() {
+        for e in [
+            Error::Refused(AdminRefusal::BadProof),
+            Error::WrongPin("pinned 1, showed 2".into()),
+            Error::Version { server: 9 },
+        ] {
+            let Next::Stop(why) = next(&e, false) else { panic!("{e:?} is tried again") };
+            assert!(why.starts_with(&e.words()), "{why}");
+        }
+        assert_eq!(next(&Error::Refused(AdminRefusal::LockedOut { secs: 600 }), false), Next::Wait(Duration::from_secs(601)));
+        for e in [Error::Closed, Error::Timeout, Error::Connect("x".into()), Error::Refused(AdminRefusal::Busy)] {
+            assert_eq!(next(&e, false), Next::Again, "{e:?}");
+        }
+        assert_eq!(next(&Error::Refused(AdminRefusal::BadProof), true), Next::Again, "the key's role changed");
     }
 }
