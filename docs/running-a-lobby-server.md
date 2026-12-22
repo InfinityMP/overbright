@@ -648,7 +648,8 @@ with words that say which side is older and to update it, never a crash. Overbri
 version 5 (game rooms, the shared world and the Server Lobby), which a 0.13 game cannot join: with `game-rooms`, `world` or `hub` on, update the
 server when the release your players use comes out, and tell them which version they need. 0.15 speaks version 6
 (player challenges, tuned cars, and career events in a race's pick), which a 0.14 game cannot join: a server on 0.15 and
-players on 0.14, or the other way round, are refused with words that say which side to update. To move:
+players on 0.14, or the other way round, are refused with words that say which side to update. 0.16 and 0.17 speak version 6
+too, so games and servers of 0.15, 0.16 and 0.17 work together in any mix. To move:
 
 1. Read the release notes for new settings; put the new program beside the old (`ob-server.new`).
 2. `ob-server.new --config /etc/ob-server/ob-server.conf --check-config` (a setting that is gone or changed is an error here, not

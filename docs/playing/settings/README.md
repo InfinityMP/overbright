@@ -67,6 +67,7 @@ size in the detail line under the rows.
 ## Gameplay & Accessibility, Controller, Packs
 
 These groups are not graphics: see [Modern extras](../modern-extras.md) (replay cameras, HUD colours and sizes, reduced
-flashing), [Photo mode](../photo-mode.md), [Replay cameras](../replay-cameras.md),
+flashing), the [list of every row](../native-deviations.md#36-gameplay--accessibility-28) (among them Loading Screen, Drift
+Stability Off, Outrun Autosave, Outrun Prize Symbol and URL Race Count), [Photo mode](../photo-mode.md), [Replay cameras](../replay-cameras.md),
 [Mark This Spot](../mark-spot.md), [Controller support](../controller-support.md) and, for Packs, the
 [texture pack pages](../../modding/README.md).

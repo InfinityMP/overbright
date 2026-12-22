@@ -40,11 +40,11 @@ sits on one smoked slab; the footer has the version and the button legends of th
 - `settings`: Screen (hidden under gamescope), Resolution (read-only there), Graphics (the probe's choice tagged
   "suggested"), Intro movies, Title screen, When Overbright starts, Advanced settings ›, Back to defaults (Y / R; asks first,
   `settings-reset`); a description of the focused row at the right. Settings are saved when they change.
-- `settings-adv`: Text size (100 / 125 / 150 %: above 100 % the page keeps the larger text and
+- `settings-adv`: Game language (the installed languages), Text size (100 / 125 / 150 %: above 100 % the page keeps the larger text and
   scrolls), Motion (Full / Reduced), Launcher sounds (off by default: a soft tick on a focus move and a press,
-  synthesised, through cpal; never in tests or with `NFSU2_AUDIO_HOST=none`), VR headset (OpenXR) (off by default; only in a build with the `vr` feature, the released ones; kept in `launcher.txt` as `vr on`; Play and the direct start then pass `--vr` to the game; docs/playing/vr.md), Get shaders ready,
+  synthesised, through cpal; never in tests or with `NFSU2_AUDIO_HOST=none`), New versions (the update check, with a note of what it found; "Updates" below), VR headset (OpenXR) (off by default; only in a build with the `vr` feature, the released ones; kept in `launcher.txt` as `vr on`; Play and the direct start then pass `--vr` to the game; docs/playing/vr.md), Get shaders ready,
   Game data › (your own copy: ready, not made yet, needs repair; "Game data" below), Storage › (below), Import saves (opens the Saves page), About Overbright (licence, notices, Make portable); This computer at the right.
-- `dev` (the fifth page; LB / RB, Q / E go round all five): Studio (the "Open Studio (preview)" button,
+- `dev` (the sixth page; LB / RB, Q / E go round all six): Studio (the "Open Studio (preview)" button,
   `screens::studio_button`: starts `overbright-studio` on its Home with the shown game folder as `NFSU2_ROOT`; the
   map editor is its World and Races workspaces; greyed when it is not beside the launcher, `dirs::studio_exe`,
   `OB_STUDIO_EXE` names another; while it is open the button is greyed, a failed start or a bad exit is an error
@@ -1112,7 +1112,7 @@ programs keep settings, saves, caches, logs, crash reports, screenshots and mods
 
 The top-bar page **Online** (between Saves and Dev; screen name `online`, no row in Settings): its switch **Online play** is the first stop and the page's top; off, the page shows only the switch, the Experimental card and "While it is off" (no key file is read, no socket opened); on, the sections are Status (switch, Session and Connection lines), You, Play (Mode, host or join, and the lobby and meeting servers), Servers & keys: Time Trials (verified play), Privacy: what is sent and a Services note (none installed). Esc goes back to Game. Switch Online play on, type your name, then host a game (the page
 shows the join code and the room code with **Copy**) or join one (paste the host's code). Optional rows: **Open the
-port on my router automatically**, the **Meeting server** your group runs (empty by default, `IP:PORT`) and **Relay as a
+port on my router automatically**, the **Meeting server** your group runs (empty by default; `IP`, or `IP:PORT` for a port other than 27020) and **Relay as a
 last resort**; a **Connection** line says how the game is connected (local network, direct, punched through the routers or
 relayed). The choices are kept in `online.txt` in
 Overbright's own folder, written only when the page changes something; a hosted game's key is kept in

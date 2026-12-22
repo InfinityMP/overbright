@@ -70,8 +70,8 @@ says how many reads it made, not which.
 
 **Retention, in one place.** You set it; say it in your notice.
 
-- Audit log: the server does not remove old monthly files yet. Decide how many months you keep (a year is common), delete
-  older files by hand, and say so in your notice. The chain check still works on what is left.
+- Audit log: the server keeps `admin-audit-retain-months` months of files (12 by default, `0` keeps every file) and removes older
+  ones when it starts and once a day. Say the number in your notice. The chain check still works on what is left.
 - State file: a ban or mute leaves it when it ends or is lifted. A case (the key, the last name, counts of reports and actions)
   stays: the program does not remove cases. The reasons are in the audit log, not in the case.
 - Journal: as long as you set (see [Logs and privacy](running-a-lobby-server.md#logs-and-privacy)).
