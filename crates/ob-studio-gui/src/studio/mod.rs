@@ -104,6 +104,10 @@ mod live_tests;
 #[cfg(test)]
 mod live_tabs_tests;
 #[cfg(test)]
+mod live_focus_tests;
+#[cfg(test)]
+mod live_link_tests;
+#[cfg(test)]
 mod live_e2e_tests;
 #[cfg(test)]
 mod saves_tests;

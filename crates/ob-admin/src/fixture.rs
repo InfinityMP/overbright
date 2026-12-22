@@ -142,6 +142,7 @@ impl Fixture {
             cases: self.cases.clone(),
             changes: 1,
             missed: 0,
+            heard: None,
         }
     }
 }

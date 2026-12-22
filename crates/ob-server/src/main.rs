@@ -81,6 +81,10 @@ fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<st
 const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
+    if let Some(why) = ob_server::option_words::problem() {
+        eprintln!("ob-server: {why}");
+        std::process::exit(2)
+    }
     eprintln!(
         "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server admin [--socket PATH | --ssh USER@HOST] [--json] COMMAND   (a running server's admin socket: ob-server admin --help)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--world-chat-rate N] [--report-log FILE] [--report-url URL] [--report-lines N] [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--pose-batch-ms N] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges] [--store FILE [verified-play options]]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
@@ -285,7 +289,8 @@ fn main() {
     let mut retain_days: Option<u32> = None;
     let mut trial_opts = TrialOpts::default();
     while let Some(a) = args.next() {
-        let mut val = || args.next().unwrap_or_else(|| usage());
+        ob_server::option_words::reading(&a);
+        let mut val = || ob_server::option_words::value(args.next()).unwrap_or_else(|| usage());
         match a.as_str() {
             "--port" => port = val().parse().unwrap_or_else(|_| usage()),
             "--bind" => bind = val().parse().unwrap_or_else(|_| usage()),
@@ -505,6 +510,7 @@ fn main() {
             _ => usage(),
         }
     }
+    ob_server::option_words::read_all();
     if check_config && (verified || rendezvous || relay) {
         usage()
     }

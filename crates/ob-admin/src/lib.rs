@@ -11,6 +11,7 @@
 //!   snapshot, reconnects, and requests answered through a channel.
 //! - [`fixture`]: a recorded set of answers ([`fixture::Fixture`], `ob-server admin record FILE`) that Studio draws
 //!   from without a server (`--live-fixture FILE`).
+//! - [`find`]: where the server's socket is on this machine when nobody named it.
 //! - [`target`]: the command line's words for targets and durations; [`json`]: the `--json` form of an answer.
 //! - [`keys`]: operator keys (`ob-server admin key new`), which sign in on the key way ([`Way::Remote`]: a QUIC
 //!   connection to the server's own port, its certificate pinned, `ob_net::admin_remote`).
@@ -19,6 +20,7 @@
 //! not available there; Windows reaches a server with an operator key ([`Way::Remote`]).
 
 pub mod client;
+pub mod find;
 pub mod fixture;
 pub mod folder;
 pub mod json;
@@ -34,6 +36,8 @@ pub use client::{Client, RemoteWay, Way, Welcome};
 pub enum Error {
     /// The server could not be reached (no socket, ssh failed, permission): the words say why.
     Connect(String),
+    /// The server at that address shows another certificate than the pinned one (the words name both).
+    WrongPin(String),
     /// The server speaks another admin version.
     Version { server: u16 },
     /// The server refused the request (or the session).
@@ -60,12 +64,31 @@ impl Error {
     pub fn words(&self) -> String {
         match self {
             Error::Connect(w) => w.clone(),
+            Error::WrongPin(w) => format!("This is not the server the pin names ({w})."),
             Error::Version { server } => ob_net_proto::admin::version_words(*server),
             Error::Refused(r) => r.words(),
             Error::Closed => "The server closed the admin session.".into(),
-            Error::Timeout => "The server did not answer in time.".into(),
+            Error::Timeout => "The server did not answer in time. An action may still take effect: look at the audit log before \
+                               you try again."
+                .into(),
             Error::Protocol(w) => format!("The server sent something this program cannot read: {w}"),
             Error::Io(w) => format!("The admin session broke: {w}"),
+        }
+    }
+
+    /// What to do about an error that trying again does not mend (None: trying again may help).
+    pub fn advice(&self) -> Option<&'static str> {
+        use ob_net_proto::admin::AdminRefusal;
+        match self {
+            Error::Refused(AdminRefusal::BadProof) => Some(
+                "Ask the server's owner to check your key's line in its admin keys file (the whole line, and its until= \
+                 day), then connect again. Three refused sign-ins lock your address out for 10 minutes.",
+            ),
+            Error::WrongPin(_) => Some(
+                "Do not go on before the server's owner has confirmed its pin over a channel you trust (the 'admin pin:' \
+                 line of ob-server --check-config): it may be another server, or this one has a new certificate.",
+            ),
+            _ => None,
         }
     }
 

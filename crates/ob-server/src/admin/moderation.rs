@@ -276,6 +276,8 @@ pub struct Admin {
     pub(crate) audit_failing: bool,
     pub(crate) state_failing: bool,
     pub(crate) events: Vec<AdminEvent>,
+    /// The open connections' round-trip times now (the server's transport fills it; empty for a hub driven in-process).
+    pub(crate) rtts: super::rtt::Rtts,
 }
 
 impl Default for Admin {
@@ -294,6 +296,7 @@ impl Admin {
             pending: VecDeque::new(),
             last_check: None,
             rankings: None,
+            rtts: Default::default(),
             conn_mutes: HashMap::new(),
             reports: VecDeque::new(),
             report_seq: 0,

@@ -124,6 +124,8 @@ pub enum NetError {
     Io(std::io::Error),
     Tls(String),
     Connect(String),
+    /// The server showed another certificate than the pinned one (the operator key way); the words name both.
+    WrongPin(String),
     Code(code::CodeError),
 }
 
@@ -133,6 +135,7 @@ impl std::fmt::Display for NetError {
             NetError::Io(e) => write!(f, "network error: {e}"),
             NetError::Tls(e) => write!(f, "certificate error: {e}"),
             NetError::Connect(e) => write!(f, "could not connect: {e}"),
+            NetError::WrongPin(e) => write!(f, "{e}"),
             NetError::Code(e) => write!(f, "{e}"),
         }
     }

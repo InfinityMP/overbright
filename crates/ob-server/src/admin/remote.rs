@@ -132,7 +132,9 @@ impl Lockouts {
         self.closed_until.is_some_and(|t| now < t)
     }
 
-    fn fail(&mut self, ip: IpAddr, now: Instant) {
+    /// `key`: the key the last failure claimed. The log names it, so the owner knows whose line to look at; an address
+    /// is never written down.
+    fn fail(&mut self, ip: IpAddr, key: Option<&[u8; 32]>, now: Instant) {
         let span = Duration::from_secs(u64::from(limits::PROOF_LOCKOUT_SECS));
         if self.per.len() >= LOCKOUT_ENTRIES {
             self.per.retain(|_, (f, u)| {
@@ -148,8 +150,10 @@ impl Lockouts {
             fails.clear();
             *until = Some(now + span);
             log::warn!(
-                "admin: an address is locked out of the key way for {} minutes after failed sign-ins",
-                span.as_secs() / 60
+                "admin: an address is locked out of the key way for {} minutes after {} failed sign-ins (the last {})",
+                span.as_secs() / 60,
+                limits::PROOF_FAILURES,
+                key.map_or("without a key's proof".into(), |k| format!("with key {}", ob_admin::target::key_words(k)))
             );
         }
         while self.all.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
@@ -321,8 +325,8 @@ impl AdminDoor {
     }
 
     /// Records a failed sign-in from `ip`.
-    fn fail(&self, ip: IpAddr) {
-        lock(&self.inner.locks).fail(ip, Instant::now());
+    fn fail(&self, ip: IpAddr, key: Option<&[u8; 32]>) {
+        lock(&self.inner.locks).fail(ip, key, Instant::now());
     }
 
     /// One connection whose handshake chose the admin ALPN, from its handshake to its end. `hub`: the server loop's
@@ -337,7 +341,7 @@ impl AdminDoor {
         let (mut send, mut recv) = match tokio::time::timeout_at(deadline, conn.accept_bi()).await {
             Ok(Ok(s)) => s,
             _ => {
-                self.fail(ip);
+                self.fail(ip, None);
                 conn.close(1u32.into(), b"no admin stream");
                 return;
             }
@@ -355,7 +359,7 @@ impl AdminDoor {
             Ok(Some(AdminUp::Hello { .. })) => {}
             _ => {
                 // A late hello, another message first, an oversized or broken frame: closed, and counted.
-                self.fail(ip);
+                self.fail(ip, None);
                 conn.close(2u32.into(), b"protocol");
                 return;
             }
@@ -389,7 +393,7 @@ impl AdminDoor {
         let prove =
             tokio::time::timeout_at(deadline, next_up(&mut recv, &mut frames, &mut buf, limits::PRE_AUTH_FRAME)).await;
         let Ok(Some(AdminUp::Prove { key, sig })) = prove else {
-            self.fail(ip);
+            self.fail(ip, None);
             conn.close(2u32.into(), b"protocol");
             return;
         };
@@ -397,7 +401,7 @@ impl AdminDoor {
         let line = lock(&self.inner.keys).find(&key, now).cloned();
         let proven = ob_net::admin_remote::check_proof(&export, &self.inner.cert_hash, &challenge, &key, &sig);
         let Some(line) = line.filter(|_| proven) else {
-            self.fail(ip);
+            self.fail(ip, Some(&key));
             let note =
                 lock(&self.inner.keys).keys.iter().find(|k| k.key == key).map(|k| k.note.clone()).unwrap_or_default();
             let _ = hub.send(AdminEv::AuthFailed { key, note }).await;
@@ -466,31 +470,31 @@ mod tests {
         let mut l = Lockouts::default();
         let t = Instant::now();
         let a: IpAddr = "198.51.100.7".parse().unwrap();
-        l.fail(a, t);
-        l.fail(a, t);
+        l.fail(a, None, t);
+        l.fail(a, None, t);
         assert_eq!(l.locked(a, t), None);
-        l.fail(a, t);
+        l.fail(a, None, t);
         assert_eq!(l.locked(a, t), Some(limits::PROOF_LOCKOUT_SECS));
         assert_eq!(l.locked(a, t + Duration::from_secs(u64::from(limits::PROOF_LOCKOUT_SECS))), None);
         // One host's IPv6 /64 is one address here.
         let (v1, v2): (IpAddr, IpAddr) = ("2001:db8:1:2::1".parse().unwrap(), "2001:db8:1:2:ffff::9".parse().unwrap());
-        l.fail(v1, t);
-        l.fail(v2, t);
-        l.fail(v1, t);
+        l.fail(v1, None, t);
+        l.fail(v2, None, t);
+        l.fail(v1, None, t);
         assert!(l.locked(v2, t).is_some());
         assert!(l.locked("2001:db8:1:3::1".parse().unwrap(), t).is_none());
         assert!(!l.closed(t));
         for i in 0..14u8 {
-            l.fail(IpAddr::from([203, 0, 113, i]), t);
+            l.fail(IpAddr::from([203, 0, 113, i]), None, t);
         }
         assert!(l.closed(t), "20 failures a minute close the key way");
         assert!(!l.closed(t + Duration::from_secs(u64::from(limits::SERVER_LOCKOUT_SECS))));
         // A success clears the address's count.
         let b: IpAddr = "198.51.100.8".parse().unwrap();
-        l.fail(b, t);
-        l.fail(b, t);
+        l.fail(b, None, t);
+        l.fail(b, None, t);
         l.succeed(b);
-        l.fail(b, t);
+        l.fail(b, None, t);
         assert_eq!(l.locked(b, t), None);
     }
 }

@@ -273,7 +273,7 @@ fn the_overview_reads_the_fixture() {
     }
     assert!(t.contains("Game 12 \"Docks sprint\" | 6/8 · Racing · Sprint · track 3 · 4 min"), "{t}");
     assert!(t.contains("Server Lobby | 2/64 · Lobby"), "{t}");
-    assert!(t.contains("14:02 ban 7 days | Racer (") && t.contains("cheating: impossible lap on Docks sprint, 3 reports · by laptop"), "{t}");
+    assert!(t.contains("14:02 UTC ban 7 days | Racer (") && t.contains("cheating: impossible lap on Docks sprint, 3 reports · by laptop"), "{t}");
     assert!(t.contains("by mod-anna") && t.contains("by the server"), "{t}");
     assert!(t.contains("no server is connected"), "a fixture says what it is: {t}");
     // The newest five operator actions; the admin tool's own session rows stay in the Audit tab, and the older "start"
@@ -303,10 +303,10 @@ fn every_row_has_a_way_to_be_taken() {
     assert_eq!(s.chips(Id::Header), vec!["Servers"]);
     // Four tabs; the other three say they come next. The newest action is inside its undo window.
     assert_eq!(s.chips(Id::Tab), vec!["Overview", "Players", "Cases", "Audit"]);
-    assert_eq!(s.chip_labels(Id::Action(2)), vec!["Undo 2:50"]);
-    assert!(s.chip_labels(Id::Action(3)).is_empty());
+    assert_eq!(s.chip_labels(Id::Action(41)), vec!["Undo 2:50"]);
+    assert!(s.chip_labels(Id::Action(40)).is_empty());
     assert!(s.walk_tab(1) && s.tab == 1 && s.lines().starts_with(&[Id::Header, Id::Tab]));
-    assert!(s.lines().contains(&Id::Player(5)), "the players are rows now");
+    assert!(s.lines().contains(&s.nth_player(5).unwrap()), "the players are rows now");
     assert!(s.walk_tab(-1) && s.tab == 0);
     // The header takes the page to the servers list, Esc comes back.
     let _ = s.activate(Id::Header, 0);
@@ -360,7 +360,7 @@ fn connecting_never_waits_for_the_server() {
             break;
         }
     }
-    assert!(said.contains("The link is down") && said.contains("Trying again"), "{said}");
+    assert!(said.contains("The server was not reached") && said.contains("Trying again"), "{said}");
     // Disconnecting does not wait either.
     let t = std::time::Instant::now();
     s.disconnect();
@@ -406,8 +406,11 @@ fn the_dialog_checks_each_way() {
     assert_eq!(s.how, How::Ssh { target: "op@lakeside".into(), socket: String::new() });
     d.way = WayKind::Key;
     assert!(d.check().unwrap_err().contains("fingerprint"), "the ssh target was taken as the address");
-    // Keys: the way is the first stop, ← → pick, Enter on a field adds.
+    // Keys: the way was chosen on the page, so the name is the first stop; ↑ goes to the way, ← → pick, Enter on a field
+    // adds.
     let mut d = Dialog::new(WayKind::Ssh, vec![]);
+    assert_eq!(d.part(), live_form::Part::Field(0));
+    d.step(-1);
     assert_eq!(d.part(), live_form::Part::Way);
     assert!(d.pick(1) && d.way == WayKind::Key);
     assert!(d.pick(1) && d.way == WayKind::Local);
@@ -465,7 +468,8 @@ fn the_keys_open_the_page_walk_its_rows_and_reach_the_add_dialog() {
     assert_eq!(s.live.live.ask, None, "the shell took the ask");
     let d = s.live_form.as_ref().expect("the dialog is open");
     assert_eq!(d.way, WayKind::Ssh);
-    // The dialog has the keys: ← → pick the way, Esc closes it.
+    // The dialog has the keys: ↑ from the name to the way, ← → pick it, Esc closes the dialog.
+    s.frame(raw_input(size, 1.0, 0, vec![ev(egui::Key::ArrowUp, false)]));
     s.frame(raw_input(size, 1.0, 0, vec![ev(egui::Key::ArrowRight, false)]));
     assert_eq!(s.live_form.as_ref().unwrap().way, WayKind::Key);
     s.frame(raw_input(size, 1.0, 0, vec![ev(egui::Key::Escape, false)]));

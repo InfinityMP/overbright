@@ -550,7 +550,8 @@ Studio's Live page use it. No window, no server code, no async runtime.
 - **Live, on a thread** (`ob_admin::live::Live`): for a window that must never wait. It subscribes to every topic,
   reads the lists once, keeps a `Snapshot` (link state, welcome, health, sessions, players, the newest 50 audit lines
   and reports) from the updates, reads the lists again on `Missed` and every 2 s (ping, traffic and age come by
-  polling), and opens a lost session again after 1, 2, 4 … 15 s (another version stops it). Requests go through
+  polling), and opens a lost session again after 1, 2, 4 … 15 s (another version, a refused key and a wrong pin
+  stop it, `Link::Stopped`; a lockout is waited out without a try, `Link::Waiting`). Requests go through
   `Live::request` and are answered on a channel.
 - **Windows**: the crate builds; the socket and the SSH way say they are not available there (the standard library
   has no Unix sockets on Windows). Windows reaches a server with an operator key (`Way::Remote`); an ssh forward to a

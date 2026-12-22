@@ -157,7 +157,7 @@ podman build -t ob-server -f deploy/server/Containerfile .
 
 builds the programs inside the build from the source (it needs the network for the base image and the crates).
 `--build-arg PROGRAMS=prebuilt` with a folder holding `ob-server` and `ob-verify-worker` as the build context packs programs
-you already have (built for glibc 2.36 or older, as a release's Linux programs are). Then, as the user that runs it
+you already have (built for glibc 2.36 or older). Then, as the user that runs it
 (no root needed):
 
 ```
