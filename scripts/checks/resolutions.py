@@ -50,6 +50,10 @@ FAMILY_SET = ["640x480", "1280x1024", "1680x1050", "1366x768", "2256x1504", "344
 # colour at the bottom). SPEED2.EXE has no mode narrower than 5:4; Wide is the layout for portrait.
 KNOWN = {
     ("1080x1920", "stretched", "freeroam_hud"): "flat",
+    ("1080x1920", "stretched", "shop_entry"): "flat",
+    ("1080x1920", "stretched", "sms"): "flat",
+    ("1080x1920", "stretched", "sms_read"): "flat",
+    ("1080x1920", "stretched", "drag_hud"): "flat",
     ("1080x1920", "stretched", "race_hud"): "flat",
     ("1080x1920", "stretched", "pause"): "flat",
     ("1080x1920", "stretched", "online_tags"): "flat",
@@ -199,6 +203,28 @@ SCREENS = {
     "photo": ("photo", "game"),
     "post_race": ("results", "fe"),
     "race_start": ("qrstart", "nis"),
+    # #1084: the screens that were shot only at 1280x960: the garage and customize pages, car lot, a shop, SMS, magazines
+    # and DVDs, the dyno, sponsors, the drag and outrun HUDs and the replay.
+    "customize": ("customize", "fe"),
+    "garage_paint": ("paint", "fe"),
+    "garage_rims": ("rims", "fe"),
+    "garage_vinyls": ("vinyls", "fe"),
+    "garage_specialties": ("specialties", "fe"),
+    "garage_bodyshop": ("bodyshop", "fe"),
+    "garage_perf": ("perf", "fe"),
+    "car_lot": ("carlot", "fe"),
+    "shop_entry": ("shop", "game"),
+    "sms": ("sms", "game"),
+    "sms_read": ("smsread", "game"),
+    "magazines": ("magazines", "fe"),
+    "dvds": ("dvds", "fe"),
+    "dyno": ("dyno", "fe"),
+    "dyno_chart": ("dynochart", "fe"),
+    "sponsors": ("sponsor", "fe"),
+    "sponsors_signed": ("signedsponsors", "fe"),
+    "drag_hud": ("draghud", "game"),
+    "outrun_hud": ("outrun", "game"),
+    "replay": ("replay", "game"),
     "hdr_calibration": ("settings_display", "fe"),
     "hdr_calibration_pause": ("pause_settings_display", "game"),
 }
@@ -211,7 +237,7 @@ SCREEN_ENV = {
 }
 HDR_SCREENS = set(SCREEN_ENV)
 HDR_RE = re.compile(r"^hdr pattern: (none|px ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+))$", re.M)
-HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_world_chat", "online_results_career"}
+HUD_SCREENS = {"drag_hud", "outrun_hud", "replay", "race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_world_chat", "online_results_career"}
 # Options the settings offer for the display: Aspect Ratio (Wide = the clone's default, Stretched = the
 # original's behaviour) and, for the HUD, HUD Layout Full Width (Enhancements).
 OPTIONS = {

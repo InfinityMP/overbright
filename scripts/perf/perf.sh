@@ -617,6 +617,28 @@ sim_career() {
     [ -z "$why" ] || { ok=1; v="$v; RUN FAILED: $why"; }
     verdict "sim-career-$hz" $ok "sim career $hz fps: $v"
   done
+  sim_career_rates
+}
+
+# sim_career_rates (#1084): the career segment's state table is the same at every rate of CAREER_RATES, byte for byte
+# (the segment runs a circuit, sprint, drag, drift, Street X, URL and an outrun; the base-against-new compare above
+# never compares one rate with another). NEW's tables only: the first rate is the reference.
+sim_career_rates() {
+  local ref="" hz ok=0 v="" n=0 t
+  for hz in ${CAREER_RATES:-30 60 120 200}; do
+    t="$OUT/new/hash-career-$hz.tsv"
+    [ -s "$t" ] || continue
+    if [ -z "$ref" ]; then ref=$hz; continue; fi
+    n=$((n + 1))
+    if cmp -s "$OUT/new/hash-career-$ref.tsv" "$t"; then v="$v $hz=$ref"
+    else
+      ok=1
+      local hd; hd=$(python3 "$HERE/hashdiff.py" "$OUT/new/hash-career-$ref.tsv" "$t" "$HERE/../checks/rate-columns.txt" 2>&1 | head -c 200)
+      v="$v $hz!=$ref ($hd)"
+    fi
+  done
+  [ $n -gt 0 ] || { gate "sim career across rates: SKIP (fewer than two rates ran)"; return; }
+  verdict "sim-career-rates" $ok "sim career across rates ($(wc -l < "$OUT/new/hash-career-$ref.tsv") rows at $ref fps):$v$([ $ok = 0 ] && echo ' (state tables byte-identical)')"
 }
 
 # rate_keep_evidence OUT FLOW REF SCHEDS: copy FLOW's state tables and WAVs of every schedule (REF's included) from OUT to
@@ -640,7 +662,7 @@ rate_keep_evidence() {
 # none) plus a second run at RATE_REF (the control "ctl": columns that differ run to run are marked "nd"; RATE_CONTROL=0
 # skips it), with NFSU2_RATE=<schedule> (exact integer-unit frames; inputs keyed on world-update ticks; the simulated
 # wall clock; the draw-side state updates of each frame), NFSU2_STATE_HASH (v2 columns) and NFSU2_AUDIO_WAV.
-# Flows: firstrace firstdrag postrace menus garage scenes outrun (--flow X) and racing explore replay (--bench X for
+# Flows: firstrace firstdrag postrace menus garage scenes outrun (--flow X), racing-sprint/-drift/-streetx/-url/-lapko (+ -drag, drive in the full set: the racing bench on that mode) and racing explore replay (--bench X for
 # RATE_SECS (default 10) s of ticks, NFSU2_RATE_TICKS, at every schedule; replay after NFSU2_REPLAY_AFTER=600 race frames). ratediff.py compares each
 # schedule's table with RATE_REF's column by column (first differing tick per column), ratetable.py prints the
 # flows × rates × columns table (the "number to move"). Images (RATE_IMG, default "orig step hist trail0 taa"; the racing
@@ -679,6 +701,17 @@ rate_gates() {
       firstdrag) e+=(NFSU2_FIRSTDRAG_HZ=$h); a=(--flow firstdrag) ;;
       postrace) mkdir -p "$out/flowdata-$f-$label"; e+=(NFSU2_POSTRACE_HZ=$h NFSU2_FLOW_DATA="$out/flowdata-$f-$label"); a=(--flow postrace) ;;
       menus|garage|scenes|outrun) a=(--flow "$f") ;;
+      # racing-MODE (#1084): the racing bench on that Quick Race mode's first track (NFSU2_QR_MODE; lapko = the circuit
+      # with Lap Knockout, NFSU2_QR_KO), the race's rivals, traffic and the autopilot on it; images only for plain racing.
+      racing-sprint|racing-drag|racing-drift|racing-streetx|racing-url|racing-lapko|racing-url2|racing-lapko2)
+        local m=${f#racing-}
+        case $m in *2) e+=(NFSU2_QR_TRACK_INDEX=1); m=${m%2} ;; esac   # the mode's second listed track
+        [ $m = lapko ] && { e+=(NFSU2_QR_KO=1); m=circuit; }
+        e+=(NFSU2_QR_MODE=$m NFSU2_BENCH_SIZE=${RATE_SIZE:-1280x720} NFSU2_BENCH_GPU=0 NFSU2_BENCH_AUDIO=1 NFSU2_RATE_TICKS=$((secs * 60))); a=(--bench racing $n) ;;
+      # explore-rain (#1084): the explore bench with the world clock set so a shower is falling (NFSU2_RAIN_CLOCK 162: the
+      # full amount; 150: the shower arriving), the rain's drops, splats and wind in the fx column at every schedule.
+      explore-rain|explore-drizzle)
+        e+=(NFSU2_RAIN_CLOCK=$([ $f = explore-rain ] && echo 162 || echo 150) NFSU2_BENCH_SIZE=${RATE_SIZE:-1280x720} NFSU2_BENCH_GPU=0 NFSU2_BENCH_AUDIO=1 NFSU2_RATE_TICKS=$((secs * 60))); a=(--bench explore $n) ;;
       racing|explore|race|drive|replay) e+=(NFSU2_BENCH_SIZE=${RATE_SIZE:-1280x720} NFSU2_BENCH_GPU=0 NFSU2_BENCH_AUDIO=1 NFSU2_REPLAY_AFTER=${RATE_REPLAY_AFTER:-600} NFSU2_RATE_TICKS=$((secs * 60))); a=(--bench "$f" $n) ;;
       *) die "rate: unknown flow $f" ;;
     esac
@@ -693,7 +726,11 @@ rate_gates() {
     { [ $rc = 0 ] && [ "$b" = 0 ]; } || RRUN_WHY="$RRUN_WHY $label:rc=$rc,panic/validation=$b [$({ grep -m1 -iE 'panic|validation|error|timed out' "$out/$label/$f.log" 2>/dev/null | cut -c1-160; echo "last: $(tail -n1 "$out/$label/$f.log" 2>/dev/null | cut -c1-120)"; } | tr '\n' ' ')]"
   }
   local jsons=() skipped="" RRUN_ALLOW_SKIP=1
-  for f in ${RATE_FLOWS:-firstrace firstdrag postrace menus garage scenes outrun racing explore replay}; do
+  # #1084: the racing bench on each Quick Race mode (about 17 s each at the five schedules plus the control); the gate
+  # (RATE_SET unset) takes the five that no other flow runs, the full set (the nightly) also drag, a second track of URL and of Lap KO, the career-event sprint and the explore bench in two showers.
+  local dflows="firstrace firstdrag postrace menus garage scenes outrun racing explore replay racing-sprint racing-drift racing-streetx racing-url racing-lapko"
+  [ "${RATE_SET:-}" = full ] && dflows="$dflows racing-drag racing-url2 racing-lapko2 drive explore-rain explore-drizzle"
+  for f in ${RATE_FLOWS:-$dflows}; do
     nflows=$((nflows + 1))
     local tabs=() wavs=() RRUN_WHY="" RRUN_SKIP="" lab
     for s in $scheds; do
