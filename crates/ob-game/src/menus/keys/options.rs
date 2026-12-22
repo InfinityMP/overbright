@@ -7,8 +7,9 @@ impl Game {
     /// (+0x21) and car (+0x464): a change in the pause's Player options
     /// reaches the car being driven, not only the next one placed. A race
     /// being recorded logs it for its replay.
-    fn apply_stability(&mut self) {
-        let off = self.settings.players[0].stability_off;
+    pub fn apply_stability(&mut self) {
+        let Some(drift_event) = self.sim.drive.as_ref().map(|d| d.state.drift_event) else { return };
+        let off = self.stability_off_in_force(drift_event);
         let Some(d) = self.sim.drive.as_mut() else { return };
         if d.state.stability_off == off {
             return;
@@ -17,6 +18,15 @@ impl Game {
         if let Some(rec) = self.sim.paused_race.as_mut().and_then(|r| r.replay.recording.as_mut()) {
             rec.stability = Some(off);
         }
+    }
+
+    /// The Stability Control value the player's car takes (car +0x464): the player's option byte, as the
+    /// original; with the opt-in `enh.drift_stability_off` Off in a drift event whatever the option says. Only
+    /// the car's flag changes, never the saved option, and every drive-in takes it anew, so the player's setting
+    /// is back in free roam and in the next race (retry, restart and quit all leave through a drive-in or the
+    /// menus).
+    pub(crate) fn stability_off_in_force(&self, drift_event: bool) -> bool {
+        self.settings.players[0].stability_off || (self.settings.enh.drift_stability_off && drift_event)
     }
 
     pub fn options_key(&mut self, key: Key, now: f32) -> Result<()> {

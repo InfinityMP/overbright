@@ -696,6 +696,7 @@ mod tests {
                 RowId::FreePurge,
                 RowId::HoodShiftVolume,
                 RowId::KeepViewAfterDrift,
+                RowId::DriftStabilityOff,
                 RowId::PhotoMode,
                 RowId::SkipMovies,
                 RowId::SkipTitle,
@@ -1080,6 +1081,24 @@ mod tests {
         s.restore_native();
         assert!(s.enh.is_native() && s.deviations().is_empty());
         assert_eq!(clone_label(KEEP_VIEW_AFTER_DRIFT), Some("Keep View After Drift"));
+    }
+
+    /// Drift Stability Off: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by Restore Native.
+    #[test]
+    fn drift_stability_off_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::DriftStabilityOff).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::DriftStabilityOff, &mut s, 0, true, false);
+        assert!(s.enh.drift_stability_off);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("drift stability off"));
+        change(RowId::DriftStabilityOff, &mut s, 0, false, false);
+        assert!(!s.enh.drift_stability_off);
+        s.enh.drift_stability_off = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(DRIFT_STABILITY_OFF), Some("Drift Stability Off"));
     }
 
     #[test]

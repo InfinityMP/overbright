@@ -218,6 +218,10 @@ pub struct CarState {
     /// traffic car under Wine). Off gates [`launch_grip`]; on, the frame
     /// set-up's grip, handbrake, rear-bonus and yaw-limit terms.
     pub stability_off: bool,
+    /// The drive is a drift event ([`RaceMode::Drift`], set by [`CarState::start_race`]). Only the game's
+    /// opt-in Drift Stability Off reads it, to put `stability_off` for the event's duration; native physics never
+    /// does (the drift test in the handling is its own, `Handling::race`).
+    pub drift_event: bool,
     /// The wheels down when the frame began, as the mover hands them to
     /// the aero (0x5ABC00 → aero +0x14 = car +0x424 / 4). The drivetrain
     /// consumes that same exported count at 0x594A40 and 0x5AA840.
@@ -592,6 +596,7 @@ impl CarState {
             free_purge: false,
             manual: false,
             stability_off: false,
+            drift_event: false,
             aero_down: 0,
             frame_gear: ob_assets::handling::NEUTRAL,
             tyre_speed: 0.0,
@@ -634,6 +639,7 @@ impl CarState {
     pub fn start_race(&mut self, race: ob_core::race_mode::RaceMode) {
         self.launch_timer = 0.0;
         self.manual = race.drag();
+        self.drift_event = race.drift();
         self.gear_request = None;
     }
 

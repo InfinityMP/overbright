@@ -461,3 +461,19 @@ kept across `fresh_first_drag`; **open**, not traced). The bot now also
 shifts down under 40 % of the redline (flow aid, `first_drag.rs`; no game
 change): seed 0 at 60 / 144 Hz finishes 50.6 / 52.0 s, Restart 41.2 /
 59.6 s.
+
+## Stability Control per event (traced; the opt-in Drift Stability Off, #554)
+
+* The original has one such helper in its options: Stability Control (options byte 0x83AA7A + 0x28 × player, 1 =
+  Off; row handler 0x4C3200). There is no Traction Control or ABS option. The byte is copied into the player's car
+  +0x464 when the car is made (0x5F1802 → 0x5F3E20), into every AI racer's at the race start (0x403C20, player 1's
+  value), and a change in the pause menu reaches the car at once (RaceCommand_Apply 0x4A7B30). It is one value for
+  every event type: nothing stores it per event.
+* The physics reads it each tick from the car (`CarState::stability_off`): the ×0.85 grip base (0x5A4DA8, not in drift
+  events), the +0.5 handbrake term, the rear bonus and yaw limit when it is on; `launch_grip` and Tyre_StabilityGrip
+  (0x59D4A0) when it is off.
+* Opt-in `enh.drift_stability_off` changes only the car's flag, by `Game::stability_off_in_force`: Off in a drift event
+  (`CarState::drift_event`, set by `start_race`), the player's byte otherwise. Every drive-in takes it anew (retry,
+  restart, the next race, free roam), so the player's value is back; the saved option is never written. The AI racers
+  keep the player's own byte. **Inferred:** nothing besides the car flag carries the value (replay frames record the
+  pause menu's change as the value in force).
