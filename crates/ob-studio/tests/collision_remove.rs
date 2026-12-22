@@ -23,7 +23,7 @@ fn run(args: &[&str]) -> (i32, String) {
 fn an_original_collision_face_can_be_taken_out_from_the_command_line() {
     let root = testkit::game_root();
     // The tool's asset cache is a folder of our own, not the player's.
-    let tmp = std::env::temp_dir().join(format!("ob-studio-colrm-{}", std::process::id()));
+    let tmp = ob_testkit::temp_dir(format!("ob-studio-colrm-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
     let _cache = ob_core::cache::override_dir(tmp.join("cache"));
     let world = World::load(&root, "L4RA").unwrap();

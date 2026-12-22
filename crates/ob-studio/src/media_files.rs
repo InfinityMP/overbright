@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_sound_is_added_listed_checked_and_exported_and_bad_input_is_refused() {
-        let d = std::env::temp_dir().join(format!("ob-media-files-{}", std::process::id()));
+        let d = ob_testkit::temp_dir(format!("ob-media-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let (m, out) = (d.join("mod"), d.join("out"));
         std::fs::create_dir_all(&m).unwrap();

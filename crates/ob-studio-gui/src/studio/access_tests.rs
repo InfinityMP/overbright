@@ -18,7 +18,7 @@ use crate::editor::theme::TEST_LOCK;
 use ob_map::tools::map::store;
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-access-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-access-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("harbour-edits")).unwrap();
     std::fs::write(d.join("harbour-edits").join(store::FILE), "overbright-map 1\nname = Harbour edits\n").unwrap();

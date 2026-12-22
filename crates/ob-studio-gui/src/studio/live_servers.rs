@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_file_is_written_whole_and_read_again() {
-        let dir = std::env::temp_dir().join(format!("ob-live-servers-{}", std::process::id()));
+        let dir = ob_testkit::temp_dir(format!("ob-live-servers-{}", std::process::id()));
         let file = dir.join("sub").join(FILE);
         let mut s = Store::open(file.clone());
         assert!(s.servers.is_empty());

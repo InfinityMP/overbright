@@ -117,13 +117,13 @@ fn a_broken_route_previews_its_legs() {
 
 /// An editor state on an empty world with one race on the test road.
 fn state(race: CustomRace) -> EditorState {
-    let s = crate::testkit::Scratch::new("editor-races");
+    let s = ob_testkit::temp_dir("editor-races");
     let map = MapMod { races: vec![race], ..MapMod::default() };
     let cam = ob_core::draw::camera::Camera::looking_at(Vec3::new(100.0, -80.0, 60.0), Vec3::new(100.0, 0.0, 0.0));
     let mut st = EditorState::new(
-        s.path().join("game"),
+        s.join("game"),
         "L4RA",
-        s.path().join("maps"),
+        s.join("maps"),
         "test",
         map,
         ob_assets::world::World::default(),

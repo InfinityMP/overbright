@@ -12,7 +12,7 @@ fn worker_exe() -> PathBuf {
 #[test]
 fn the_worker_program_reads_and_refuses() {
     use ob_formats::formats::solid::{Material, Solid, Vertex};
-    let d = std::env::temp_dir().join(format!("ob-workerbin-{}", ob_core::unique_tag()));
+    let d = ob_testkit::temp_dir(format!("ob-workerbin-{}", ob_core::unique_tag()));
     std::fs::create_dir_all(&d).unwrap();
     let v = |p: [f32; 3]| Vertex { position: p, color: [255; 4], uv: [0.0, 0.0] };
     let s = Solid {

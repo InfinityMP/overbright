@@ -58,7 +58,7 @@ fn textures() -> HashMap<u32, Texture> {
 }
 
 fn dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-import-{tag}-{}", ob_core::unique_tag()));
+    let d = ob_testkit::temp_dir(format!("ob-import-{tag}-{}", ob_core::unique_tag()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

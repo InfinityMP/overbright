@@ -51,7 +51,7 @@ fn board() -> Board {
 }
 
 fn page() -> Studio {
-    let d = std::env::temp_dir().join(format!("ob-studio-career-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-career-{}", std::process::id()));
     let mut s = Studio::new(d, None);
     s.career.feed(Ok(board()));
     s.career_tried = true;
@@ -184,7 +184,7 @@ fn the_board_is_drawn_inside_the_view_at_the_review_sizes() {
 
 #[test]
 fn without_a_game_folder_the_page_says_so() {
-    let d = std::env::temp_dir().join(format!("ob-studio-career-none-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-career-none-{}", std::process::id()));
     let mut s = Studio::new(d, None);
     s.game = Some(None);
     s.nav.workspace = Workspace::Career;

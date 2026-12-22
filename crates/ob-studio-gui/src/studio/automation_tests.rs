@@ -31,7 +31,7 @@ fn put(dir: &Path, rel: &str, text: &str) {
 
 /// A mod with a sprint race and a tall wall, a tool, a template of its own and two rules; Studio's own folder is empty.
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-automation-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-automation-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let dir = d.join(FOLDER);
     std::fs::create_dir_all(&dir).unwrap();

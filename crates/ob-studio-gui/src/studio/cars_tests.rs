@@ -20,7 +20,7 @@ const FOLDER: &str = "harbour-edits";
 const MAP: &str = "overbright-map 1\nname = Harbour\n";
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-cars-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-cars-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let dir = d.join(FOLDER);
     std::fs::create_dir_all(&dir).unwrap();

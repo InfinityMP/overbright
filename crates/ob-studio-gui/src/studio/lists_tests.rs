@@ -29,7 +29,7 @@ const FOLDER: &str = "harbour-edits";
 const MAP: &str = "overbright-map 1\nname = Harbour\n\n[prop.add]\nid = a1\nregion = L4RA\nsolid = XO_CONE_01\nposition = 9 2 3\nrotation = 1 0 0 0 1 0 0 0 1\n";
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-lists-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-lists-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let dir = d.join(FOLDER);
     std::fs::create_dir_all(&dir).unwrap();

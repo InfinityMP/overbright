@@ -268,7 +268,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ob-studio-create-{name}-{}", std::process::id()));
+        let d = ob_testkit::temp_dir(format!("ob-studio-create-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

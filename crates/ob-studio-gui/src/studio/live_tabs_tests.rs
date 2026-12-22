@@ -11,7 +11,7 @@ use super::live::{Id, State, Tab};
 use super::live_tests::{fixture_path, lakeside};
 
 fn temp(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("ob-live-tabs-{name}-{}", std::process::id()))
+    ob_testkit::temp_dir(format!("ob-live-tabs-{name}-{}", std::process::id()))
 }
 
 /// The page on the fixture, as a moderator (or another role), on a tab.

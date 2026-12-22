@@ -49,7 +49,7 @@ fn movie_file() -> Vec<u8> {
 
 #[test]
 fn movies_read_only_their_header_and_say_what_the_original_would_open() {
-    let dir = std::env::temp_dir().join(format!("ob-views-movies-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-views-movies-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("MOVIES")).unwrap();
     std::fs::write(dir.join("MOVIES").join("Scene01_en.vp6"), movie_file()).unwrap();
