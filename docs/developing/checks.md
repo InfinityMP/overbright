@@ -1185,7 +1185,7 @@ among them, step both ticks in one frame), each AE 0, and `taa` (Extreme with TA
 default 2.5; p99.9 is not measured, pixdiff gives no histogram, the max
 channel diff is reported). `images@CLASS fail` in `rate-columns.txt` makes a
 difference (for `taa`: one over its bound) a hard failure of the rate gate;
-all five count. **Audio**: each run's offline mix (`NFSU2_AUDIO_WAV`,
+all five count. Byte-identical frames are identical without decoding; only pairs whose files differ go to pixdiff, and a tick pixdiff calls different is decoded once more by `rateimg.py` itself: when that decode finds the pixels the same, the tick still counts, but the line says "decoders disagree" (a tool or machine fault, not a rate difference) and the evidence line gives the files' hashes from before pixdiff and after. **Audio**: each run's offline mix (`NFSU2_AUDIO_WAV`,
 rendered per tick after the tick's sounds: each tick its real-time
 length, 800 frames a RACE tick and 1600 a SCENE tick at 48 kHz, flows and
 benches alike, docs/original/uncapped-fps.md "Audio on ticks"; before: pumped per world update; the bench pumps 800 / 1600 samples per tick in a rate

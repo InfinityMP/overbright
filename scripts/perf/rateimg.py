@@ -19,8 +19,16 @@ Evidence (does not change the verdict): for the first EVID_TICKS (3) over-limit 
 stderr (class, rate, tick, differing pixels, max channel diff, bounding box, up to 8 pixel coordinates with both
 values), and the reference frame, the rate's frame and a diff PNG (differing pixels magenta, a yellow frame around
 the box) are copied to $RATE_EVIDENCE_DIR/<date-time>-<short rev>/ (default `overbright-rate-evidence` in the system's temp folder; the 20
-newest folders are kept). The folder is named in the printed line ("evidence <folder>")."""
+newest folders are kept). The folder is named in the printed line ("evidence <folder>").
+
+Byte-identical frames are identical without decoding: only pairs whose files differ go to pixdiff (on a loaded gate
+machine a single decode once saw a 1-pixel difference in two byte-identical files, a fault of that run, not of the
+frames). A tick pixdiff calls different is decoded a second time here (read_png); when that decode finds the pixels
+the same, the tick still counts (never passed on one decode), but the line says "decoders disagree" and names a tool
+or machine fault, with both files' SHA-256 from before pixdiff and after (a change between them: "changed during the
+check", something still writing the folder)."""
 import datetime
+import hashlib
 import os
 import re
 import shutil
@@ -35,6 +43,15 @@ EVID_KEEP = 20
 
 LINE = re.compile(r'^(tick-\d+)\.png: (\d+) of (\d+) pixels differ .*max channel diff (\d+), mean abs diff ([0-9.]+)')
 SAME = re.compile(r'^(tick-\d+)\.png: (identical|0 of)')
+
+
+def sha256(path):
+    """The file's SHA-256 (hex, first 16 digits), or 'unreadable'."""
+    try:
+        with open(path, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()[:16]
+    except OSError:
+        return 'unreadable'
 
 
 def ticks(d):
@@ -170,7 +187,7 @@ def evidence_dir(state):
     return d
 
 
-def save_evidence(state, cls, hz, tick, ref_png, png):
+def save_evidence(state, cls, hz, tick, ref_png, png, before=None, seen='a difference'):
     """Print the detail of one differing tick (stderr) and keep its images; never raises."""
     try:
         d = evidence_dir(state)
@@ -187,8 +204,13 @@ def save_evidence(state, cls, hz, tick, ref_png, png):
             for x, y, p, q in diffs[:8]:
                 print(f'  ({x},{y}) ref {p} got {q}', file=sys.stderr)
         elif res is not None:
-            print(f'rateimg evidence: class {cls}, {hz} Hz, {tick}: the PNGs decode identical (pixdiff saw a difference)',
-                  file=sys.stderr)
+            # pixdiff and this decode disagree: say whether the files changed since the check hashed them.
+            now = (sha256(ref_png), sha256(png))
+            how = 'unchanged since pixdiff' if before == now else f'CHANGED during the check (before {before}, now {now})'
+            print(f'rateimg evidence: class {cls}, {hz} Hz, {tick}: decoders disagree: pixdiff saw {seen}, the PNGs '
+                  f'decode identical here; files {how}; a tool or machine fault, not a rate difference', file=sys.stderr)
+            if state is not None:
+                state.setdefault('disagree', []).append(f'{hz} Hz {tick}')
         if d:
             pre = f'{cls}-{hz}hz-{tick}'
             shutil.copy(ref_png, os.path.join(d, pre + '-ref.png'))
@@ -216,16 +238,28 @@ def main(argv):
             parts.append(f'{hz} Hz: no α=0 frame in common ({len(ht)} dumped, {len(rt)} at the reference)')
             bad += 1
             continue
+        # Byte-identical pairs are identical; only the others are decoded (pixdiff on links to them).
+        hashes = {t: (sha256(os.path.join(ref, t + '.png')), sha256(os.path.join(d, t + '.png'))) for t in both}
+        todo = [t for t in both if hashes[t][0] != hashes[t][1]]
         tmp = os.path.join(d, '.common')
         os.makedirs(tmp, exist_ok=True)
         tmpr = os.path.join(d, '.ref')
         os.makedirs(tmpr, exist_ok=True)
-        for t in both:
+        for t in todo:
             for src, dst in ((os.path.join(d, t + '.png'), os.path.join(tmp, t + '.png')),
                              (os.path.join(ref, t + '.png'), os.path.join(tmpr, t + '.png'))):
-                if not os.path.exists(dst):
+                if os.path.islink(dst) and os.readlink(dst) != os.path.abspath(src):
+                    os.unlink(dst)
+                if not os.path.lexists(dst):
                     os.symlink(os.path.abspath(src), dst)
-        out = subprocess.run([pixdiff, tmpr, tmp], capture_output=True, text=True).stdout.splitlines()
+        # Only this run's pairs: links an earlier run left for other ticks are not compared.
+        keep = {t + '.png' for t in todo}
+        for x in (tmp, tmpr):
+            for n in os.listdir(x):
+                if n.endswith('.png') and n not in keep and os.path.islink(os.path.join(x, n)):
+                    os.unlink(os.path.join(x, n))
+        out = subprocess.run([pixdiff, tmpr, tmp], capture_output=True, text=True).stdout.splitlines() if todo else []
+        seen = {m.group(1): m.group(0) for m in map(LINE.match, out) if m}
         rows = [m.groups() for m in map(LINE.match, out) if m]
         differ = [(t, int(p), int(mx), float(mean)) for t, p, _, mx, mean in rows if int(p) > 0]
         if cls == 'taa':
@@ -234,7 +268,8 @@ def main(argv):
         else:
             over = differ
         for r in over[:EVID_TICKS]:
-            save_evidence(state, cls, hz, r[0], os.path.join(ref, r[0] + '.png'), os.path.join(d, r[0] + '.png'))
+            save_evidence(state, cls, hz, r[0], os.path.join(ref, r[0] + '.png'), os.path.join(d, r[0] + '.png'),
+                          hashes[r[0]], seen.get(r[0], 'a difference').split(': ', 1)[-1])
         worst = max((r[1] for r in differ), default=0)
         maxd = max((r[2] for r in differ), default=0)
         mean = max((r[3] for r in differ), default=0.0)
@@ -246,6 +281,9 @@ def main(argv):
                      + (f', first at tick {first}' if first is not None else '') + ')'
                      + (f', {missing} ticks on one side only' if missing else ''))
     ev = f' [evidence {state["dir"]}]' if state.get('dir') else ''
+    dis = state.get('disagree')
+    if dis:
+        ev += f' [decoders disagree at {", ".join(dis)}: a tool or machine fault, see the evidence lines]'
     print(f'{cls} vs {os.path.basename(os.path.normpath(ref))}: ' + '; '.join(parts) + ev)
     return 1 if bad else 0
 
