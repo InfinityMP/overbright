@@ -2149,3 +2149,52 @@ fn far_traffic_draws_its_body_in_original_graphics() {
         assert!(body > 0, "{}: nothing but its lights drawn at LOD D", c.car.name);
     }
 }
+
+/// #1076, the second report: Enhanced Reflections on a city street before a ramp down (L4RA, the car at
+/// (-1012, 472) looking 315 degrees, the road 11 m lower 90 m ahead). The capture's mirror stays at the
+/// road under the car, so the road around the car keeps the capture's own pixel (0.16.0 lowered it to
+/// the road ahead, and the near road showed distant scenery smeared over it); its clip follows the
+/// road down, so the walls standing on the lower road stay in the capture.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn reflection_plane_stays_at_the_car_before_a_ramp_down() {
+    let root = testkit::game_root();
+    let world = World::load(&root, "L4RA").unwrap();
+    let (x, y) = (-1012.0f32, 472.0f32);
+    let ground = world.road_height_below(glam::Vec3::new(x, y, 400.0)).expect("the street");
+    let h = 315f32.to_radians();
+    let forward = glam::Vec3::new(h.cos(), h.sin(), -0.2);
+    let plane = ob_render::render::RoadPlane::along(glam::Vec3::new(x, y, ground + 1.0), ground, forward, |p| world.road_height_below(p));
+    assert_eq!(plane.height, ground, "the mirror at the road under the car");
+    let profile = plane.profile.expect("a profile along the street");
+    let lowest = profile.heights[..profile.count].iter().copied().fold(ground, f32::min);
+    assert!(ground - lowest > 5.0, "the road drops ahead: {profile:?}");
+    // Near the car the clip is the plane; on the lower road ahead half a metre below that road.
+    let at = |s: f32| glam::Vec2::new(x, y) + glam::Vec2::new(h.cos(), h.sin()) * s;
+    assert_eq!(plane.clip_height(at(2.0)), ground);
+    let far = at(85.0);
+    let road = profile.height_at(far);
+    assert!(road < ground - 5.0 && (plane.clip_height(far) - (road - 0.5)).abs() < 1e-3, "{road} {}", plane.clip_height(far));
+}
+
+/// #1076, the second report: the retaining wall beside the same ramp is part of a terrain piece the native road
+/// reflection leaves out (flag 0x0400). Enhanced Reflections' planar capture takes it, so the building behind the
+/// wall no longer shows on the wet road through it; the native reflection still leaves it out.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_ramp_wall_is_in_the_planar_capture_only() {
+    use ob_render::render::WorldView;
+    let world = World::load(&testkit::game_root(), "L4RA").unwrap();
+    let wall = world
+        .placements
+        .iter()
+        .find(|p| world.solids[p.solid].name == "TRN_UC_TERRAIN_NR_CHOP_C10_QS")
+        .expect("the terrain piece with the ramp's wall");
+    assert_eq!(wall.flags, 0x0560);
+    // Its top stands well over the ramp (8.5 to 20 m).
+    let solid = &world.solids[wall.solid];
+    let top = solid.vertices.iter().map(|v| wall.transform.transform_point3(v.position.into()).z).fold(f32::MIN, f32::max);
+    assert!(top > 28.0, "{top}");
+    assert!(WorldView::RoadReflection.culls(wall.flags, false));
+    assert!(!WorldView::PlanarRoadReflection.culls(wall.flags, false));
+}

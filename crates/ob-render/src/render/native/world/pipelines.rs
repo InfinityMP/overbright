@@ -1111,6 +1111,8 @@ fn make_pipeline_with(
         (Effect::NoFog, true) => "fs_nofog_alpha_test",
         (Effect::PlanarNoFog, false) => "fs_planar_nofog",
         (Effect::PlanarNoFog, true) => "fs_planar_nofog_alpha_test",
+        (Effect::PlanarUpright, false) => "fs_planar_upright",
+        (Effect::PlanarUpright, true) => "fs_planar_upright_alpha_test",
         (Effect::Reflect, false) => "fs_reflect",
         (Effect::Reflect, true) => "fs_reflect_alpha_test",
         (Effect::CarShadow, false) => "fs_car_shadow",

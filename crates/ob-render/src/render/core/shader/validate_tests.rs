@@ -455,7 +455,12 @@ fn world_text_is_the_old_file() {
     // Re-pinned for the road's profile on hills (#1076: `Frame.road`, `road_profile` and the march reaching
     // the capture in `world_reflect_enh.wgsl`; the native modules' code unchanged, gate-proven
     // byte-identical): was 150_238, 0x953d_6ab0_99c1_1ae3.
-    assert_old_text(ShaderId::World, 153_533, 0x2f81_ab79_9756_57be);
+    // Re-pinned for the capture's clip following the road down (#1076, the second report: `planar_clip_height`
+    // in `world_reflect_enh.wgsl`, called from the planar capture's `planar_colour`; the mirror back at the road
+    // under the player; the native entry points unchanged): was 153_533, 0x2f81_ab79_9756_57be.
+    // Re-pinned for the walls in the planar capture (#1076: `planar_upright` and its two entry points in
+    // `fragment.wgsl`; the existing entry points unchanged): was 155_004, 0x4116_5b15_298e_c1db.
+    assert_old_text(ShaderId::World, 156_106, 0xce17_8741_0027_d4d9);
 }
 
 #[test]

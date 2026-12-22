@@ -360,6 +360,68 @@ fn road_planar_capture_geometry_effects_and_native_fallback() {
     ob_settings::qol::Enhancements::default().apply();
 }
 
+/// Scenery flag 0x0400 (the road and terrain pieces, the walls beside the road among them) keeps an
+/// instance out of the native road reflection only; Enhanced Reflections' planar capture takes it
+/// (its upright faces, `Effect::PlanarUpright`): without the walls the buildings behind them showed
+/// on the road (#1076).
+#[test]
+fn planar_capture_keeps_the_walls_the_native_reflection_leaves_out() {
+    for reversed in [false, true] {
+        assert!(WorldView::RoadReflection.culls(0x0560, reversed));
+        assert!(!WorldView::PlanarRoadReflection.culls(0x0560, reversed));
+        assert!(!WorldView::RoadReflection.culls(0x0160, reversed));
+        assert!(!WorldView::PlanarRoadReflection.culls(0x0160, reversed));
+    }
+}
+
+/// The same drawn (#1076): of a piece with flag 0x0400 the planar capture holds an upright wall and
+/// not a level slab above the plane (the ground, which the mirrored eye would see from below); the
+/// native capture holds neither; without the flag the planar capture holds both.
+#[test]
+#[ignore = "requires a GPU; run serially"]
+fn planar_capture_draws_upright_faces_of_unreflected_pieces() {
+    let _globals = crate::qol::test_globals();
+    let gpu = pollster::block_on(Gpu::new(None, Gpu::new_instance())).unwrap();
+    let camera = Camera::looking_at(Vec3::new(0.0, -5.0, 8.0), Vec3::new(0.0, 8.0, 5.0));
+    let wall = [Vec3::new(-2.0, 8.0, 5.5), Vec3::new(2.0, 8.0, 5.5), Vec3::new(0.0, 8.0, 8.0)];
+    let slab = [Vec3::new(-2.0, 6.0, 6.0), Vec3::new(2.0, 6.0, 6.0), Vec3::new(0.0, 12.0, 6.0)];
+    let lit = |corners: [Vec3; 3], flags: u16, enhanced: bool| {
+        let vertices: Vec<Vertex> = corners.iter().map(|p| Vertex { position: p.to_array(), color: [255; 4], uv: [0.0; 2] }).collect();
+        let min = corners.iter().fold(Vec3::splat(f32::INFINITY), |v, &p| v.min(p));
+        let max = corners.iter().fold(Vec3::splat(f32::NEG_INFINITY), |v, &p| v.max(p));
+        let mut world = World::default();
+        world.solids.push(ob_formats::formats::solid_data::Solid {
+            name: "upright fixture".into(), hash: 1, bbox_min: min.to_array(), bbox_max: max.to_array(),
+            textures: vec![], normals: vec![], light_materials: vec![], vertices, indices: vec![0, 1, 2, 2, 1, 0],
+            materials: vec![ob_formats::formats::solid_data::Material { texture_slot: 0, light_material: 255, first_index: 0, index_count: 6, flags: MESH_FLAG_REFLECTIVE }],
+            mesh_flags: MESH_FLAG_REFLECTIVE, markers: vec![], light_markers: vec![],
+        });
+        world.placements.push(ob_assets::world::Placement {
+            solid: 0, mid_solid: Some(0), low_solid: Some(0), transform: Mat4::IDENTITY, section: 1, flags, cull_radius: 0.0,
+        });
+        ob_settings::qol::Enhancements { enhanced_reflections: enhanced, ..Default::default() }.apply();
+        let mut renderer = WorldRenderer::new(&gpu, &world, wgpu::TextureFormat::Rgba8Unorm, &crate::render::RenderOptions::in_force());
+        let params = FrameParams { camera: &camera, aspect: 4.0/3.0, visible_sections: None, far_sections: None, fog: None, time: 0.0,
+            road_reflections: true, road_reflection_plane: Some(RoadPlane::level(5.0)), sky: SkyFrame::default(), reversed: false,
+            headlight_pools: &[], reflection_glows: &[], display: display::Display::ALL, opts: &crate::render::RenderOptions::in_force(), rear_view: None, occluders: &[] };
+        let plan = renderer.plan_views(&gpu, &params);
+        let (cull, color, depth) = plan.reflection.as_ref().expect("reflective fixture requests capture");
+        let view = if cull.mirrored { WorldView::RoadReflection } else { WorldView::PlanarRoadReflection };
+        let order = renderer.group_order(&renderer.kept_groups(&plan.visible, cull, view, false, false, None, plan.reflection_lod));
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        renderer.draw_pass(&mut encoder, color, depth, wgpu::Color::BLACK, &renderer.reflection_frame.1, &renderer.no_reflection, &order, 0.0, None, view, (0, 0));
+        gpu.queue.submit([encoder.finish()]);
+        let (target, (w, h)) = renderer.reflection_image().unwrap();
+        read_back(&gpu, target, w, h).chunks_exact(4).filter(|p| p[..3] != [0; 3]).count()
+    };
+    let (kept, left_out) = (0x60 | NO_MATRIX_FLAG, 0x60 | NO_MATRIX_FLAG | NOT_REFLECTED_FLAG);
+    assert!(lit(wall, kept, true) > 100 && lit(slab, kept, true) > 100, "both are in view of the mirrored eye");
+    assert_eq!(lit(wall, left_out, true), lit(wall, kept, true), "the wall is in the planar capture whole");
+    assert_eq!(lit(slab, left_out, true), 0, "the ground is not");
+    assert_eq!((lit(wall, left_out, false), lit(slab, left_out, false)), (0, 0), "native: neither");
+    ob_settings::qol::Enhancements::default().apply();
+}
+
 /// The GPS arrow must not be visible in the
 /// reflections (docs/notes/graphics/reflections.md "The GPS arrow kept out of reflections"): MARKER_GPS_AID goes in with flags 0 to the views
 /// (`World::add_gps_aid`: HIDDEN_FLAG only, which the views test per
@@ -448,14 +510,35 @@ fn road_plane_follows_the_road_ahead_down_and_ignores_bridges() {
     assert_eq!(profile.count, ROAD_PROFILE_AT.len());
     assert!(profile.heights.iter().all(|&h| h == 20.0));
     assert!((profile.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-    // Down a 10 % hill (the road under the player at 20 m): the road under the player is not the
-    // lowest receiver; the plane is the lowest road reached, 9 m lower at 90 m.
+    // Down a 10 % hill (the road under the player at 20 m): the mirror stays at the road under the
+    // player, so the road around the car keeps the capture's own pixel (#1076: a plane lowered to
+    // the road far ahead mirrored the near road's rays off the capture, onto distant scenery). The
+    // clip follows the road down instead, half a metre below it, so the walls standing on the road
+    // ahead stay in the capture.
     let hill = |p: Vec3| Some(20.0 - 0.1 * (p.y - 10.0).max(0.0));
     let down = RoadPlane::along(origin, 20.0, forward, hill);
-    assert!((down.height - 11.0).abs() < 1e-4, "{}", down.height);
-    // A small drop ahead keeps the plane under the player (its level receivers keep their own pixel).
+    assert_eq!(down.height, 20.0);
+    assert_eq!(down.clip_height(glam::Vec2::new(5.0, 10.0)), 20.0);
+    assert_eq!(down.clip_height(glam::Vec2::new(5.0, 5.0)), 20.0, "behind the player");
+    assert_eq!(down.clip_height(glam::Vec2::new(5.0, 11.0)), 20.0, "a drop under 0.25 m");
+    let at = |y: f32| down.clip_height(glam::Vec2::new(-3.0, y));
+    assert!((at(50.0) - (16.0 - 0.5)).abs() < 1e-4, "{}", at(50.0));
+    assert!((at(100.0) - (11.0 - 0.5)).abs() < 1e-4, "{}", at(100.0));
+    assert!((at(500.0) - (11.0 - 0.5)).abs() < 1e-4, "past the profile: its last road");
+    // Continuous from the plane: between 0.25 and 0.625 m of drop it eases down to 0.5 m below.
+    let mut last = 20.0;
+    for k in 0..200 {
+        let c = at(10.0 + 0.05 * k as f32);
+        assert!(c <= last + 1e-5 && last - c < 0.02, "{k}: {last} -> {c}");
+        last = c;
+    }
+    // Up a hill the clip stays at the plane.
+    let up = RoadPlane::along(origin, 20.0, forward, |p| Some(20.0 + 0.1 * (p.y - 10.0).max(0.0)));
+    assert_eq!(up.clip_height(glam::Vec2::new(5.0, 60.0)), 20.0);
+    // A small drop ahead keeps the clip at the plane (its level receivers keep their own pixel).
     let dip = RoadPlane::along(origin, 20.0, forward, |p| Some(if p.y > 40.0 { 19.9 } else { 20.0 }));
     assert_eq!(dip.height, 20.0);
+    assert_eq!(dip.clip_height(glam::Vec2::new(5.0, 60.0)), 20.0);
     // A bridge 8 m over the road ahead is above where each sample asks from: not taken.
     let bridge = |p: Vec3| Some(if (30.0..50.0).contains(&p.y) && p.z > 28.0 { 28.0 } else { 20.0 });
     let under = RoadPlane::along(origin, 20.0, forward, bridge);

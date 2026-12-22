@@ -186,10 +186,13 @@ impl WorldView {
 
     /// Whether the view drops a scenery instance with these flags: the cull
     /// 0x5D6580 skips it when `(flags ^ 0x60) & cull flags' low byte`, and
-    /// the road reflection's pass (flag 8 to 0x5D6AE0) also skips 0x0400.
+    /// the road reflection's pass (flag 8 to 0x5D6AE0) also skips 0x0400. Enhanced Reflections' planar
+    /// capture (clone deviation) takes those too, their upright faces only ([`Effect::PlanarUpright`]):
+    /// retaining walls are part of the road and terrain pieces, and without them the scenery behind
+    /// showed through (docs/notes/graphics/reflections.md "Walls").
     pub fn culls(self, instance_flags: u16, reversed: bool) -> bool {
         (u32::from(instance_flags) ^ 0x60) & self.cull_flags(reversed) & 0xFF != 0
-            || (self.is_road_reflection() && instance_flags & NOT_REFLECTED_FLAG != 0)
+            || (self == Self::RoadReflection && instance_flags & NOT_REFLECTED_FLAG != 0)
     }
 }
 
