@@ -20,3 +20,9 @@ streams are unaffected (their output is hashed in `valid_opus_streams_decode_to_
 **When opus-decoder is updated:** if the new version opens no files, delete this folder, the two `[patch.crates-io]`
 entries (`Cargo.toml`, `fuzz/Cargo.toml`) and the `exclude` entry. The release scan of the packages reports the path if it
 comes back.
+
+**Third change** (`src/celt/bands.rs`, `transform_fill_for_quant` time-divide loop): `fill |= fill << blocks_orig` is `checked_shl(..).unwrap_or(0)`, so a
+shift of 32 or more bits (not reachable by the fuzz tests, but not excluded by the code either) drops the bits instead of
+panicking in a debug build or wrapping in a release build. Valid streams never shift that far. The tests
+`damaged_opus_packets_are_errors_never_panics` and `damaged_real_opus_packets_are_errors_never_panics` (ob-assets) feed
+random and damaged packets to the decoder.

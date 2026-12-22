@@ -1358,7 +1358,12 @@ async fn write_loop(conn: quinn::Connection, mut send: quinn::SendStream, mut rx
                 let _ = send.finish();
                 let _ = tokio::time::timeout(close_wait, send.stopped()).await;
                 if !close_linger.is_zero() {
-                    tokio::time::sleep(close_linger).await;
+                    // Cut short when the connection ends otherwise (the client closed it, the server's stop closed the
+                    // endpoint): the linger never holds a stop.
+                    tokio::select! {
+                        _ = tokio::time::sleep(close_linger) => {}
+                        _ = conn.closed() => {}
+                    }
                 }
                 conn.close(2u32.into(), b"closed by the server");
                 break;

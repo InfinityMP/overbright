@@ -152,3 +152,44 @@ fn a_refusal_over_a_lossy_link_still_arrives() {
     eprintln!("lossy link: reason read {connected}, lost {lost} of 20");
     assert_eq!(lost, 0, "the reason of a refusal was lost {lost} of 20 times");
 }
+
+/// The default linger is a short one: a refusal read late arrives (the tests above), it holds a refusal's connection
+/// only that long, and the server's stop takes at most that much longer.
+#[test]
+fn the_default_linger_is_short_and_does_not_slow_refusals_or_the_stop() {
+    let linger = ServerConfig::default().close_linger_us;
+    assert!((50_000..=200_000).contains(&linger), "the default linger is about 100 ms, not {linger} us");
+    let h = start(ServerConfig::default());
+    let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    // A reader that takes the reason at once: the refusal needs no more than the linger beyond the plain round trips.
+    let mut slowest = Duration::ZERO;
+    for _ in 0..10 {
+        let t = Instant::now();
+        let m = rt.block_on(refused_client(&code, Duration::ZERO));
+        assert!(matches!(m, Ok(ServerMsg::Refused(RefuseReason::VersionMismatch { .. }))), "{m:?}");
+        slowest = slowest.max(t.elapsed());
+    }
+    eprintln!("slowest refusal read at once: {slowest:?} (linger {linger} us)");
+    assert!(slowest < Duration::from_millis(100) + Duration::from_micros(linger), "a refusal read at once took {slowest:?}");
+    // The stop with a refusal in flight, with and without the linger: the linger adds nothing to it.
+    let stop_with = |linger_us: u64| {
+        let h = start(ServerConfig { close_linger_us: linger_us, ..ServerConfig::default() });
+        let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let late = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _ = rt.block_on(refused_client(&code, Duration::from_millis(50)));
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        let t = Instant::now();
+        h.stop();
+        let stop = t.elapsed();
+        let _ = late.join();
+        stop
+    };
+    let (without, with) = (0..3).map(|_| (stop_with(0), stop_with(linger))).min_by_key(|(a, b)| *b + *a).unwrap();
+    eprintln!("stop with a refusal in flight: {without:?} with no linger, {with:?} with {linger} us");
+    // A connection that closes only just before the endpoint does is still draining when the stop waits for it (the
+    // transport's own draining period, ~3 round-trip timeouts), so the stop may take up to the linger more, never more.
+    assert!(with < without + Duration::from_micros(linger), "the linger held the stop: {with:?} against {without:?}");
+}

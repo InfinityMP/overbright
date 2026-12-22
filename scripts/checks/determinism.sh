@@ -13,12 +13,12 @@ maps() {
   cd "$REPO" || return 2
   [ -f clippy.toml ] || { echo "DETERMINISM maps: no clippy.toml (the list of banned hash-order methods)"; return 1; }
   # The deny attribute must stand at the root of every part under the audit, or the lint does nothing there.
-  # The simulation, and the dev harness code whose output is compared between runs (shots, flows and their
+  # The simulation, and the whole dev harness (dev/mod.rs; shots and their targets, flows and their
   # parity lines, state hashes, traffic traces, the generated test set, the career bot's log).
   # MAPS_ROOTS (space-separated paths; selfcheck.sh's stub trees, which hold only a small package) replaces the list; the
   # default list is the real repository's, and there a missing root is a failure.
   local miss=0 f roots=${MAPS_ROOTS:-"crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs crates/ob-game/src/sim/mod.rs crates/ob-game/src/update/mod.rs \
-      crates/ob-game-dev/src/dev/shot/mod.rs crates/ob-game-dev/src/dev/flow/mod.rs crates/ob-game-dev/src/dev/parity.rs crates/ob-game-dev/src/dev/state_hash.rs \
+      crates/ob-game-dev/src/dev/mod.rs crates/ob-game-dev/src/dev/shot/mod.rs crates/ob-game-dev/src/dev/flow/mod.rs crates/ob-game-dev/src/dev/parity.rs crates/ob-game-dev/src/dev/state_hash.rs \
       crates/ob-game-dev/src/dev/traffic_tap.rs crates/ob-game-dev/src/dev/testset.rs crates/ob-game-dev/src/dev/playthrough.rs"}
   for f in $roots; do
     [ -f "$f" ] || { echo "DETERMINISM maps: $f is missing (an audited root; update scripts/checks/determinism.sh)"; miss=1; continue; }

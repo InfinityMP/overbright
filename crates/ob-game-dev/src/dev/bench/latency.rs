@@ -224,8 +224,10 @@ fn bench_vsync_off(game: &mut Game, frames: usize) -> Result<()> {
                 last = end;
             }
         }
-        let lat: Vec<f64> =
+        #[allow(clippy::disallowed_methods, reason = "sorted right after")]
+        let mut lat: Vec<f64> =
             done.iter().filter_map(|(k, &t)| inputs.get(k).map(|&inp| t - inp)).filter(|&d| d > 0.0).collect();
+        lat.sort_by(f64::total_cmp);
         let span = first.map_or(0.0, |f| (last - f).as_secs_f64());
         let fps = if span > 0.0 { (n.saturating_sub(1)) as f64 / span } else { 0.0 };
         let g = ob_render::prof::gpu::take_frames();
