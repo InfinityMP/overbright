@@ -31,6 +31,8 @@ pub enum Mark {
 pub struct ServerRow {
     /// `IP:PORT`, the stored form.
     pub addr: String,
+    /// The address as the row shows it: `addr` without the default port (the game sets it; `addr` stays the key).
+    pub shown: String,
     /// The operator's name for it, from its answer.
     pub name: Option<String>,
     /// Players now and most at once, from its answer.
@@ -44,7 +46,8 @@ pub struct ServerRow {
 
 impl ServerRow {
     pub fn new(addr: impl Into<String>) -> ServerRow {
-        ServerRow { addr: addr.into(), name: None, players: None, ping_ms: None, mark: Mark::Unknown, cert: None }
+        let addr = addr.into();
+        ServerRow { shown: addr.clone(), addr, name: None, players: None, ping_ms: None, mark: Mark::Unknown, cert: None }
     }
 }
 
@@ -162,11 +165,11 @@ impl Servers {
             .iter()
             .map(|r| PanelRow {
                 cells: [
-                    r.name.clone().unwrap_or_else(|| r.addr.clone()),
+                    r.name.clone().unwrap_or_else(|| r.shown.clone()),
                     Self::mark_word(&r.mark).to_string(),
                     r.players.map_or_else(unknown, |(p, m)| format!("{p}/{m}")),
                     r.ping_ms.map_or_else(unknown, |ms| format!("{ms}ms")),
-                    if r.name.is_some() { r.addr.clone() } else { String::new() },
+                    if r.name.is_some() { r.shown.clone() } else { String::new() },
                 ],
                 lock: None,
             })

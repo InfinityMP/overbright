@@ -717,6 +717,7 @@ fn main() {
     }
     let ip = advertise.unwrap_or(if bind.is_unspecified() { IpAddr::V4(Ipv4Addr::LOCALHOST) } else { bind });
     println!("ob-server listening on {}", handle.local_addr());
+    println!("{}", players_type_line(advertise, handle.local_addr()));
     println!("join code: {}", handle.join_code(ip).to_text());
     println!("room code (same network): {}", handle.room_code().to_text());
     println!("{}", ob_server::config::admin_pin_line(Some(&handle.fingerprint())));
@@ -818,6 +819,7 @@ fn run_rendezvous(bind: SocketAddr, identity: Option<std::path::PathBuf>, max_ro
     };
     println!("ob-server meeting server (rendezvous) listening on {}", handle.local_addr());
     println!("players enter this address in the game's rendezvous field; it never sees a room's secret");
+    println!("{}", players_type_line(None, handle.local_addr()).replace("players type this (the game's Servers screen)", "players type this (meeting server field)"));
     if relay.is_some() {
         println!("relay on: it forwards encrypted traffic on the same port for players who cannot reach their host directly");
     }
@@ -968,6 +970,19 @@ fn open_store(
     db
 }
 
+/// The line that says what players type: the address without the game's default port (`203.0.113.5`, or
+/// `203.0.113.5:27040` on another port). `ip` is the address players reach the server at when it is known; else the
+/// listening address's own, and a placeholder when that is a wildcard.
+fn players_type_line(ip: Option<IpAddr>, listening: std::net::SocketAddr) -> String {
+    let ip = ip.filter(|i| !i.is_unspecified()).or(Some(listening.ip()).filter(|i| !i.is_unspecified()));
+    let typed = match ip {
+        Some(ip) => ob_net::display_server_addr(&std::net::SocketAddr::new(ip, listening.port()).to_string()),
+        None if listening.port() == ob_net::DEFAULT_PORT => "YOUR_PUBLIC_IP".to_string(),
+        None => format!("YOUR_PUBLIC_IP:{}", listening.port()),
+    };
+    format!("players type this (the game's Servers screen): {typed}")
+}
+
 fn print_store(store: &std::path::Path, retain_days: u32) {
     println!("store: {} (players, runs and results; no addresses)", store.display());
     match retain_days {
@@ -1016,6 +1031,7 @@ fn run_verified(
         }
     };
     println!("ob-server verified-play server listening on {}", handle.local_addr());
+    println!("{}", players_type_line(None, handle.local_addr()));
     // In groups of four, as the launcher shows it, so a player can compare it by eye.
     println!("certificate fingerprint: {}", ob_net::grouped_hex(&handle.fingerprint()));
     print_store(store, vs_retain);

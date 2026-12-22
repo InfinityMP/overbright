@@ -129,7 +129,7 @@ Copy this to the people who test with you, with the build and the address filled
 > 1. Install **build BUILD** (a game of another build is refused, and the message names the build wanted).
 > 2. In the Overbright launcher, turn **Online play** on. Start the game and open **Online** in the main menu: that is
 >    **Servers**, your own list, empty at first.
-> 3. Choose **Add server** and type the address you were sent (`IP:PORT`; a name is not taken). The entry is yours: it is in
+> 3. Choose **Add server** and type the address you were sent (`IP`, or `IP:PORT` for a port other than 27020; a name is not taken). The entry is yours: it is in
 >    your own list because you added it, and the game ships no list of its own. **Refresh** shows whether the server is there
 >    and speaks your build's online version.
 > 4. **Connect**, choose your profile, and play: lobbies, a race, chat. Tell the person who runs the test what broke.

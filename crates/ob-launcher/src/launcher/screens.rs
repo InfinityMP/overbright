@@ -504,7 +504,7 @@ pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
 
 /// A listed server's address and the short fingerprint of the player's key for it (for a dialog).
 fn vp_dialog_names(m: &Model, i: usize) -> (String, String) {
-    let addr = m.online.servers.get(i).map_or_else(String::new, |s| s.addr.clone());
+    let addr = m.online.servers.get(i).map_or_else(String::new, |s| ob_net::display_server_addr(&s.addr));
     let fp = match m.vp.keys.get(i) {
         Some(super::model::VpKey::Have(fp)) => fp.clone(),
         _ => String::new(),
@@ -5504,7 +5504,7 @@ fn build_online(b: &mut Builder, m: &Model) {
     b.section_a("Where games are found: meeting server (optional)");
     b.buttons(
         Align::Left,
-        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5:27030".into() }],
+        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5 or 203.0.113.5:27030".into() }],
     );
     if o.uses_rendezvous() {
         b.toggle("online_relay", "Relay as a last resort", o.relay);
@@ -5558,11 +5558,11 @@ fn build_verified(b: &mut Builder, m: &Model) {
          them the fingerprint of your key. The game shows the same notice before its first connection.",
     );
     b.section_a("Add a server");
-    b.row_note("The game asks no listed server anything until you press Refresh; then it asks each one once, only whether it is there and which online version it speaks.");
+    b.row_note("The game asks no listed server anything until you press Refresh; then it asks each one once, only whether it is there and which online version it speaks. Type the IP address; add :PORT only when the server does not use port 27020.");
     b.buttons(
         Align::Left,
         vec![
-            Ctrl::Field { id: "vp_add", text: m.vp.add.clone(), placeholder: "For example 203.0.113.5:27040".into() },
+            Ctrl::Field { id: "vp_add", text: m.vp.add.clone(), placeholder: "For example 203.0.113.5".into() },
             Ctrl::Button { id: "vp_add_btn", text: "Add".into(), primary: false, enabled: o.servers.len() < MAX_SERVERS },
         ],
     );
@@ -5577,7 +5577,7 @@ fn build_verified(b: &mut Builder, m: &Model) {
         b.buttons(Align::Left, vec![Ctrl::Button { id: "vp_refresh", text: "Refresh".into(), primary: false, enabled: !m.vp.refreshing && !busy }]);
     }
     for (i, s) in o.servers.iter().enumerate().take(MAX_SERVERS) {
-        b.section_a(&format!("Server {}: {}", i + 1, s.addr));
+        b.section_a(&format!("Server {}: {}", i + 1, ob_net::display_server_addr(&s.addr)));
         use super::servers::Refreshed;
         match m.vp.refreshed(&s.addr) {
             Some(Refreshed::Fits) => b.status(Mark::Ok, "Refresh: it answered and speaks your game's online version."),

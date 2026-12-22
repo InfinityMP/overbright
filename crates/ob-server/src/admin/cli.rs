@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const USAGE: &str = "\
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]]
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST[:PORT] --pin CODE [--key FILE]]
                 [--json] COMMAND
   status                                   the health numbers and warnings
   sessions | players [--in SESSION] [--find TEXT]      SESSION: room:N, game:N, world:N or hub
@@ -37,7 +37,7 @@ ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remo
   A key is 64 hex digits; a fingerprint (0123-4567-89ab-cdef) must name exactly one key the server knows.
   The socket by default: $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock (--port N, default 27020), else the service's
   /run/ob-server/admin.sock. --ssh starts `ssh -N -L` itself; ssh does the authentication.
-  --remote signs in with an operator key over the server's own port (its admin-remote must be on and the key in its
+  --remote signs in with an operator key over the server's own port (HOST alone means the game port, 27020; its admin-remote must be on and the key in its
   admin-keys): --pin is the server's fingerprint (the 'admin pin:' line of its start and --check-config); --key the key file, by default the
   only one in ~/.config/overbright/operator-keys.
   Exit codes: 0 done, 2 refused, 1 could not connect.

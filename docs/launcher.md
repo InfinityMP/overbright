@@ -1107,7 +1107,7 @@ relayed). The choices are kept in `online.txt` in
 Overbright's own folder, written only when the page changes something; a hosted game's key is kept in
 `online-host.id`, made the first time Host is chosen. With Online play off (the default) the launcher passes the game
 nothing and the game opens no network connection. **Verified play** (off by default, below the connection line): a list of
-servers (add by `IP:PORT`, normalised and checked by `launcher/servers.rs`; Refresh asks each row once for its online version and nothing else asks; Test, Remove) with each server's pinned certificate fingerprint and the player's key for it (short
+servers (add by `IP` (the default port 27020) or `IP:PORT`, normalised to `IP:PORT` and checked by `launcher/servers.rs` through the one shared parser `ob_net::parse_server_addr`, shown without `:27020`; the Meeting server field takes the same forms; Refresh asks each row once for its online version and nothing else asks; Test, Remove) with each server's pinned certificate fingerprint and the player's key for it (short
 fingerprint, Export and Delete with a confirm); the game gets `OVERBRIGHT_ONLINE_VERIFIED` and `OVERBRIGHT_ONLINE_KEYS` only
 with it on and a server listed; the list is kept as `server` lines in `online.txt`, the keys in `online-keys/`; with it on the page says what a server gets and keeps (the game shows the same notice before its first connection, [playing/online.md](playing/online.md)). Player guide: [playing/online.md](playing/online.md). Headless
 states: `online-off`, `online-host`, `online-join`, `online-vp-empty`, `online-vp-servers`, `online-vp-export`, `online-vp-delete`.

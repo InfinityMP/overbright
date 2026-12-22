@@ -41,12 +41,14 @@ pub mod session;
 pub mod portmap;
 pub mod status;
 pub mod verified;
+pub mod address;
 pub mod admin_remote;
 mod plain_socket;
 pub mod stats;
 mod tls;
 
 pub use client::{Client, ClientEvent, ClientOptions, GameAsk, HandoverState, JoinRequest, Meet, WorldJoin};
+pub use address::{AddrError, meeting_server_full, meeting_server_problem, display_server_addr, parse_server_addr};
 pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
 pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;

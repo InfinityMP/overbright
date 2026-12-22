@@ -175,9 +175,8 @@ impl OnlineConfig {
             };
             let rendezvous = match get(env::RENDEZVOUS).filter(|s| !s.trim().is_empty()) {
                 Some(a) => Some(
-                    a.trim()
-                        .parse::<SocketAddr>()
-                        .map_err(|_| format!("online: the meeting server `{a}` is not an address with a port"))?,
+                    ob_net::parse_server_addr(&a)
+                        .map_err(|_| format!("online: the meeting server `{a}` is not an IP address (with an optional port)"))?,
                 ),
                 None => None,
             };
@@ -2351,7 +2350,12 @@ mod tests {
             host(&[(env::RENDEZVOUS, "203.0.113.5:27030")]).unwrap().rendezvous,
             Some("203.0.113.5:27030".parse().unwrap())
         );
-        assert!(host(&[(env::RENDEZVOUS, "203.0.113.5")]).is_err(), "no port");
+        assert_eq!(
+            host(&[(env::RENDEZVOUS, "203.0.113.5")]).unwrap().rendezvous,
+            Some("203.0.113.5:27020".parse().unwrap()),
+            "no port: the default one"
+        );
+        assert!(host(&[(env::RENDEZVOUS, "203.0.113.5:0")]).is_err(), "port 0");
         assert!(host(&[(env::RENDEZVOUS, "meet.example")]).is_err(), "not an address");
     }
 

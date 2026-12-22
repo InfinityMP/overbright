@@ -151,7 +151,8 @@ and the other players know your name, your car and its look, and what you are do
    only a host asks; with Online play off nothing is sent. Some routers switch UPnP off; then forward the port by
    hand as below.
 6. Optional, for the internet without a forwarded port: type the **Meeting server** your group runs
-   (`IP:PORT`, for example `203.0.113.5:27030`). The field is empty by default and Overbright knows no server of its
+   (`IP`, for example `203.0.113.5`, or `IP:PORT` when it uses another port than 27020, for example
+   `203.0.113.5:27030`). The field is empty by default and Overbright knows no server of its
    own. With it set you do not need an address: skip the next step. **Relay as a last resort** (on by default) lets
    the meeting server's relay carry the game when neither a direct nor a punched connection works; switch it off if
    you do not want your game to go through a server, and players behind routers that cannot be punched then fail to
@@ -338,7 +339,7 @@ or the game's LAN tab; with it off none of this exists and the game's Online tab
 step has its own section below.
 
 1. **Online** in the main menu shows "Initializing network ..." (the original's screen), then **Servers**, your own list.
-   The game ships no server: **Add server**, type the address (`IP:PORT`) and press Accept; **Refresh** asks each listed
+   The game ships no server: **Add server**, type the address (`IP`, or `IP:PORT` for a port other than 27020) and press Accept; **Refresh** asks each listed
    server once (name, players, whether it speaks this version); **Connect** goes on ([The Servers screen](#the-servers-screen)).
 2. The game asks the server for its key. The first time it is pinned; another key than the pinned one stops at a question
    with **Back** focused ([Connecting to a server](#connecting-to-a-server-from-the-online-tab-its-key-and-your-profile)).
@@ -723,9 +724,13 @@ Each game drives its own car on its own lane, with no rival and no traffic; the 
 With Online play on, **Online** in the main menu opens **Servers**, your own list of servers, in the list look of the
 game's lobby. The game ships no server and no list. The list is the one the launcher keeps ([Verified play](#verified-play-servers-and-your-key)).
 
-- **Add server** opens a box for the address (`IP:PORT`; typing, paste with Ctrl+V and the on-screen keys). A usable address is
-  kept in one form; a name, a missing or zero port, an address already listed and a seventh server are refused with the
-  reason. Adding never connects, and a list from a server or a file is never taken in silently.
+- **Add server** opens a box for the address (`IP` or `IP:PORT`; typing, paste with Ctrl+V and the on-screen keys). Leave
+  the port out and the game's default, 27020, is meant: `203.0.113.5` is `203.0.113.5:27020`. An IPv6 address may be
+  written `[2001:db8::1]`, `[2001:db8::1]:27040` or, without brackets, `2001:db8::1` (a bare IPv6 address is always read
+  as an address with the default port, never as address and port). A usable address is kept in one form (`IP:PORT`
+  in the file, so a server saved as `203.0.113.5:27020` and one typed as `203.0.113.5` are the same entry) and shown
+  without `:27020` in the list and in messages; another port is shown. A name, a zero port, an address already
+  listed and a seventh server are refused with the reason. Adding never connects, and a list from a server or a file is never taken in silently.
 - **Remove** asks first, then forgets the address and its pin.
 - **Refresh** asks every listed server once: whether it is there, its name, how many players it has, how long it took and
   whether it speaks this game's online version (**OK**, **Other version**, or **-** when it did not answer). Nothing else asks a listed server anything.
@@ -740,9 +745,10 @@ The launcher's Online tab › **Servers & keys: Time Trials** (the **Verified pl
 checks them. It is off by default. With it off (or Online play off) the launcher makes no key, reads no key file and
 opens no connection, and the game is told no server.
 
-- **Add a server** by its address (`IP:PORT`, for example `203.0.113.5:27040`). The game holds no server address of its
-  own: only the ones you list are used (up to six). Adding opens no connection. An address is an IP address and a
-  port; names are not taken (a name would need a lookup). The same server written two ways (for example an IPv4
+- **Add a server** by its address (`IP` for the default port 27020, or `IP:PORT`, for example `203.0.113.5:27040`; the
+  same forms as the game's Add server). The game holds no server address of its
+  own: only the ones you list are used (up to six). Adding opens no connection. An address is an IP address with an
+  optional port; names are not taken (a name would need a lookup). The same server written two ways (for example an IPv4
   address carried in IPv6) is kept once, port 0, "all addresses", broadcast and multicast addresses are refused, and
   the list is kept as plain `server` lines in `online.txt`. A list entry that cannot be used is skipped when the file is
   read; the rest stays.
@@ -978,13 +984,13 @@ A **Drag** career event is one run ranked by time, like the other timed events.
   open in the host's firewall, and, over the internet, that the router forwards it and the code was made with
   the public address.
 - **Failed: the meeting server did not answer**: the address in **Meeting server** is wrong, the server is down or a
-  firewall blocks UDP to it. Ask whoever runs it, and check that the address has a port.
+  firewall blocks UDP to it. Ask whoever runs it, and check the address (a missing port means 27020; use `IP:PORT` when the server listens elsewhere).
 - **Failed: the meeting server knows no such room**: the host has not started its game yet, has left, or used another
   meeting server. The host gives a new room code every game.
 - **Failed: the host could not be reached directly or by punching, and no relay is set**: your routers could not be
   punched and the relay switch is off, or the meeting server has no relay. Switch **Relay as a last resort** on, or
   ask the host to forward a port.
-- **The meeting server is an IP address and a port**: the field takes `IP:PORT`; host names are not accepted.
+- **The meeting server is an IP address**: the field takes `IP` (port 27020) or `IP:PORT`; host names are not accepted.
 - **"the join code has a typo"**: copy the code again; it is checked for typing errors.
 - **"the code is wrong"**: the secret was wrong (a typo the check did not catch), the host started a new game since,
   or somebody tried too many wrong codes and the host's game made a new one. Ask the host for the current code.
@@ -1041,7 +1047,7 @@ A **Drag** career event is one run ranked by time, like the other timed events.
   `an_unknown_or_add_on_part_falls_back_to_the_stock_part` and `the_car_built_from_a_look_is_the_car_built_locally`.
   Shot and image check: `online_look` and `scripts/checks/online_look_shot.sh` (the same tuned car drawn from the wire,
   from a local build and as a stock car; the first two must be the same picture).
-- Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
+- Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled; the launcher writes the full form, the game also takes `IP`),
   `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
   `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,
   port mapped, registered, reason, ping, players, room code) in that file; the launcher, the game's status line and the

@@ -130,7 +130,7 @@ fn seed_board(store: &str, trial: &str, rows: &[&str]) {
 }
 
 fn host(rv: &str, port: &str, secs: &str, wish: Option<&str>, relay: bool) {
-    let rv: SocketAddr = rv.parse().unwrap_or_else(|_| die("bad meeting server address"));
+    let rv: SocketAddr = ob_net::parse_server_addr(&rv).unwrap_or_else(|_| die("bad meeting server address (an IP address, the port optional)"));
     let port: u16 = port.parse().unwrap_or_else(|_| die("bad port"));
     let secs: u64 = secs.parse().unwrap_or_else(|_| die("bad seconds"));
     let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port));
@@ -217,7 +217,7 @@ fn hold(jc: &str, build: &str, secs: &str) {
 }
 
 fn lookup(rv: &str, room: ob_net::RoomId) -> Option<ob_net::rendezvous::Found> {
-    let rv: SocketAddr = rv.parse().unwrap_or_else(|_| die("bad meeting server address"));
+    let rv: SocketAddr = ob_net::parse_server_addr(&rv).unwrap_or_else(|_| die("bad meeting server address (an IP address, the port optional)"));
     match ob_net::rendezvous::lookup_blocking(rv, room, Duration::from_secs(8)) {
         Ok(f) => f,
         Err(e) => {
@@ -258,7 +258,7 @@ fn join(rv: &str, code: &str) {
 
 fn flood(rv: &str, code: &str, n: &str) {
     let JoinTarget::Room(c) = parse_room(code) else { die("not a room code") };
-    let rv: SocketAddr = rv.parse().unwrap_or_else(|_| die("bad meeting server address"));
+    let rv: SocketAddr = ob_net::parse_server_addr(&rv).unwrap_or_else(|_| die("bad meeting server address (an IP address, the port optional)"));
     let n: u32 = n.parse().unwrap_or_else(|_| die("bad count"));
     let (mut answered, mut limited, mut other) = (0, 0, 0);
     for _ in 0..n {
