@@ -30,7 +30,7 @@ fn put(maps: &Path, folder: &str, m: &MapMod) {
 }
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-data-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-data-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let race = |id: &str, name: &str, track: u16, kind: RaceKind, laps: u32| {
         let mut r = CustomRace::new(id, track, kind);

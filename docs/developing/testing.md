@@ -139,6 +139,11 @@ Rules:
     (`tests/world_cache.rs`).
   * `testkit::Scratch::new(tag)` makes a temporary folder for one test and
     removes it when dropped.
+  * `ob_testkit::temp_dir(name)` gives a path in a folder of the test's own, which is removed with everything in it
+    when the test's thread ends, also after a failure: for a helper that hands out a plain path. Not for a folder
+    several tests share.
+    A test never makes a cache folder of its own with `cache::override_dir` and leaks the guard: every later test of
+    the program fills it. The shared test cache (`platform::dirs::use_test_cache`) is there for that.
 
 Where the kit lives: the crate `crates/ob-testkit` (a dev-dependency, no
 dependencies of its own). What it needs from the game crate (the

@@ -13,7 +13,7 @@ mod testkit {
 fn the_native_hud_exports_as_a_layout_that_changes_nothing() {
     let mut env = cli::Env::system();
     env.game = Some(testkit::game_root().into());
-    let dir = std::env::temp_dir().join(format!("ob-hud-export-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-hud-export-{}", std::process::id()));
     let file = dir.join("frontend/ui/hud-layout.toml");
     let argv = |to: &str| -> Vec<String> { ["hud", "export", "--to", to].map(String::from).to_vec() };
     let (mut out, mut err) = (Vec::new(), Vec::new());

@@ -255,7 +255,7 @@ fn shown(items: &[Item]) -> String {
 }
 
 fn temp(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("ob-live-{name}-{}.toml", std::process::id()))
+    ob_testkit::temp_dir(format!("ob-live-{name}-{}.toml", std::process::id()))
 }
 
 #[test]
@@ -447,7 +447,7 @@ fn ev(k: egui::Key, ctrl: bool) -> egui::Event {
 fn the_keys_open_the_page_walk_its_rows_and_reach_the_add_dialog() {
     use super::Studio;
     use super::shot::{frames, raw_input};
-    let dir = std::env::temp_dir().join(format!("ob-live-keys-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-live-keys-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let size = (1280, 800);
     let mut s = Studio::new(dir.clone(), None);

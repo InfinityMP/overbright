@@ -22,7 +22,7 @@ const MAP: &str = "overbright-map 1\nname = Harbour\n";
 const SIZE: (u32, u32) = (1600, 900);
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-undo-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-undo-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let dir = d.join(FOLDER);
     std::fs::create_dir_all(&dir).unwrap();

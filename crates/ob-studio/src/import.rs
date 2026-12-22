@@ -165,7 +165,7 @@ mod tests {
     fn dirs() -> ((), PathBuf, PathBuf) {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let t = std::env::temp_dir().join(format!("ob-studio-import-{}-{n}", std::process::id()));
+        let t = ob_testkit::temp_dir(format!("ob-studio-import-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let m = t.join("mod");
         std::fs::create_dir_all(&m).unwrap();
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn the_registry_names_the_sound_and_script_importers() {
-        let t = std::env::temp_dir().join(format!("ob-studio-import-reg-{}", std::process::id()));
+        let t = ob_testkit::temp_dir(format!("ob-studio-import-reg-{}", std::process::id()));
         std::fs::create_dir_all(t.join("scripts/CarSoundData")).unwrap();
         std::fs::write(t.join("a.end"), "[VERSN2]\n").unwrap();
         assert_eq!(detect(&t.join("a.end")).map(|i| i.name()), Some("Script file"));

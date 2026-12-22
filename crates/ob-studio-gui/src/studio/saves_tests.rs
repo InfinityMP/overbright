@@ -47,7 +47,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Fixture {
-        let base = std::env::temp_dir().join(format!("ob-studio-saves-gui-{name}-{}", std::process::id()));
+        let base = ob_testkit::temp_dir(format!("ob-studio-saves-gui-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (profiles, work) = (base.join("profiles"), base.join("work"));
         for (n, c) in [("RACER", 12_000), ("DRIFTER", 450_000)] {

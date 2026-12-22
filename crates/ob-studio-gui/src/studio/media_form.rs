@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn the_dialog_reads_the_file_and_names_the_place_before_it_writes() {
-        let d = std::env::temp_dir().join(format!("ob-media-form-{}", std::process::id()));
+        let d = ob_testkit::temp_dir(format!("ob-media-form-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         wav(&d.join("rain.wav"));
         std::fs::write(d.join("bad.wav"), b"RIFF....WAVEjunk").unwrap();

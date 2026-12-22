@@ -35,7 +35,7 @@ fn png(c: u8) -> Vec<u8> {
 
 /// A mod folder with an empty map (`<tmp>/<tag>/docks`).
 fn mod_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ob-looks-{tag}-{}", std::process::id())).join("docks");
+    let dir = ob_testkit::temp_dir(format!("ob-looks-{tag}-{}", std::process::id())).join("docks");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(ob_map::tools::map::store::FILE), "").unwrap();
@@ -441,7 +441,7 @@ fn blank_from_the_window_is_marked_blank() {
 
 /// A game folder with two car texture files: one car's own and the shared one.
 fn car_game(tag: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("ob-looks-cars-{tag}-{}", std::process::id()));
+    let root = ob_testkit::temp_dir(format!("ob-looks-cars-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("CARS/TESTCAR")).unwrap();
     std::fs::write(

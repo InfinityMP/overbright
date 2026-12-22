@@ -24,7 +24,7 @@ use ob_map::tools::map::store;
 const BROKEN: &str = "overbright-map 1\nname = Broken\n\n[race]\nid = s1\ntrack = 4001\nmode = sprint\nlaps = 3\n";
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-gaps-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-gaps-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -38,17 +38,13 @@ fn damaged(name: &str) -> PathBuf {
     d
 }
 
-/// `modpack report` and `convert` unpack packs into the asset cache, which would be the player's: this test binary's
-/// own, once (as the command line's tests do).
-fn private_cache() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let d = std::env::temp_dir().join(format!("ob-studio-gaps-cache-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        std::mem::forget(ob_core::cache::override_dir(d));
-    });
+/// `modpack report` and `convert` unpack packs into the asset cache, which must not be the player's: the tests' shared
+/// one (a folder of this process's own would be filled by every other test of this program and stay behind).
+fn test_cache() {
+    ob_core::platform::dirs::use_test_cache(ob_core::platform::dirs::test_cache_folder());
     let dir = ob_core::cache::dir().expect("the cache is on");
-    assert!(dir.starts_with(std::env::temp_dir()), "not the player's cache: {}", dir.display());
+    let own = std::env::var_os("NFSU2_CACHE_DIR").map_or_else(ob_core::platform::dirs::test_cache_folder, PathBuf::from);
+    assert_eq!(dir, own, "not the tests' cache");
 }
 
 #[test]
@@ -139,9 +135,9 @@ fn a_mod_with_no_safe_repair_offers_none() {
 
 #[test]
 fn convert_and_the_edit_report_work_in_the_window() {
-    private_cache();
+    test_cache();
     let d = temp("convert");
-    let sc = std::env::temp_dir().join(format!("ob-studio-gaps-convert-out-{}", std::process::id()));
+    let sc = ob_testkit::temp_dir(format!("ob-studio-gaps-convert-out-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&sc);
     std::fs::create_dir_all(d.join("old-mod")).unwrap();
     std::fs::write(d.join("old-mod").join(store::FILE), "overbright-map 1\nname = Old mod\nauthor = Sam\n").unwrap();

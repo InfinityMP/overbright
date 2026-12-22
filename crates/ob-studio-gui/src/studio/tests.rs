@@ -14,7 +14,7 @@ use super::workspace::Workspace;
 use ob_map::tools::map::store;
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-shell-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-shell-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     for (folder, title) in [("harbour-edits", "Harbour edits"), ("drift-park", "Drift park")] {
         std::fs::create_dir_all(d.join(folder)).unwrap();
@@ -432,7 +432,7 @@ fn a_new_mod_from_the_file_menu_and_by_mouse() {
 #[test]
 fn home_says_how_many_mods_do_not_fit_and_the_row_opens_the_list() {
     use super::shell::HomeAct;
-    let d = std::env::temp_dir().join(format!("ob-studio-shell-more-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-shell-more-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     for n in 0..5 {
         let folder = format!("mod-{n}");
@@ -482,7 +482,7 @@ fn a_window_asked_for_a_workspace_opens_on_it_and_keeps_it() {
 }
 
 fn stub_file(name: &str, body: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-import-files-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-import-files-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     let f = d.join(name);
     std::fs::write(&f, body).unwrap();
@@ -595,7 +595,7 @@ fn the_import_dialog_draws_at_every_size() {
 
 /// A community car folder made from our own placeholder geometry (no art of anyone).
 fn car_folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-import-cars-{}", std::process::id())).join(name);
+    let d = ob_testkit::temp_dir(format!("ob-studio-import-cars-{}", std::process::id())).join(name);
     ob_assets::car::sample_unit::write(&d, name).unwrap();
     d
 }

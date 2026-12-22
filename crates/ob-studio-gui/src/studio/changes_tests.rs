@@ -47,7 +47,7 @@ fn put(maps: &Path, folder: &str, m: &MapMod) {
 
 /// Harbour edits (moves two props, hides one, adds a race) below Drift park (moves one of the same props).
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-changes-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-changes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let mut race = CustomRace::new("casino-sprint", 1, RaceKind::Sprint);
     race.name = "Casino sprint".into();

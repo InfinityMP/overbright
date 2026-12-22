@@ -712,7 +712,7 @@ fn switching_the_look_leaves_the_saved_mod_byte_identical() {
     use ob_map::tools::map::format::MapMod;
     use ob_map::tools::map::store;
     let cam = Camera::looking_at(Vec3::new(0.0, -30.0, 20.0), Vec3::ZERO);
-    let dir = std::env::temp_dir().join(format!("ob-look-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-look-{}", std::process::id()));
     let mut s = EditorState::new(dir.clone(), "L4RA", dir.clone(), "fixture", MapMod::default(), ob_assets::world::World::default(), cam);
     s.collision = Show::All;
     let read = |s: &EditorState, tag: &str| {

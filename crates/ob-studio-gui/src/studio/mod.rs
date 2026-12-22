@@ -89,6 +89,7 @@ pub use shell::Studio;
 mod access_tests;
 #[cfg(test)]
 mod keys_page_tests;
+#[cfg(test)]
 mod windows_tests;
 #[cfg(test)]
 mod agents_tests;

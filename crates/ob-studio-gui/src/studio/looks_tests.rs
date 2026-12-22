@@ -63,7 +63,7 @@ impl Opener for Rec {
 }
 
 fn dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-looks-{tag}-{}", std::process::id())).join("m");
+    let d = ob_testkit::temp_dir(format!("ob-studio-looks-{tag}-{}", std::process::id())).join("m");
     let _ = std::fs::remove_dir_all(d.parent().unwrap());
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join(ob_map::tools::map::store::FILE), "overbright-map 1\nname = M\n").unwrap();

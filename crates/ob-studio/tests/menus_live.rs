@@ -35,7 +35,7 @@ fn a_package_and_one_of_its_objects_are_printed_as_the_file_a_mod_starts_from() 
     assert!(one.len() < whole.len() / 4);
 
     // Written once, never over a file.
-    let to = std::env::temp_dir().join(format!("ob-menus-live-{}.toml", std::process::id()));
+    let to = ob_testkit::temp_dir(format!("ob-menus-live-{}.toml", std::process::id()));
     let words = ["hud", "packages", "--package", "HUD_SingleRace", "--object", &id, "--to", to.to_str().unwrap()];
     assert_eq!(run(&root, &words).0, cli::OK);
     assert_eq!(std::fs::read_to_string(&to).unwrap().trim_end(), one.trim_end());

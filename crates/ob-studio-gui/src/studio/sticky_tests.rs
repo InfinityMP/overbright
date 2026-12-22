@@ -243,7 +243,7 @@ fn put(maps: &Path, folder: &str, name: &str, props: Vec<PropEdit>) {
 
 /// Harbour edits moves two domes; Drift park moves one of them (two mods on it); with `third`, Night run moves it too.
 fn packs(name: &str, third: bool) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-stack-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-stack-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     put(&d, "harbour-edits", "Harbour edits", vec![mv(-860.2, -842.4), mv(-805.1, -799.2)]);
     put(&d, "drift-park", "Drift park", vec![mv(-805.1, -801.0)]);

@@ -105,23 +105,19 @@ fn argv(words: &[&str], dir: &Path) -> Vec<String> {
     words.iter().map(|w| w.replace("<mod>", &dir.to_string_lossy())).collect()
 }
 
-/// Every in-process call of the tool works on a cache folder of its own under the temp folder: `modpack report` and
-/// friends unpack packs into the asset cache, which without the harness feature would be the player's. Asserted on
-/// each call, so a change that brings the real folder back fails here instead of writing there.
-fn private_cache() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let d = std::env::temp_dir().join(format!("ob-studio-cli-cache-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        std::mem::forget(ob_core::cache::override_dir(d));
-    });
+/// Every in-process call of the tool works on the tests' shared cache folder: `modpack report` and friends unpack packs
+/// into the asset cache, which without the harness feature would be the player's. Asserted on each call, so a change
+/// that brings the real folder back fails here instead of writing there.
+fn test_cache() {
+    ob_core::platform::dirs::use_test_cache(ob_core::platform::dirs::test_cache_folder());
     let dir = ob_core::cache::dir().expect("the cache is on");
-    assert!(dir.starts_with(std::env::temp_dir()), "the tool's cache is not the player's: {}", dir.display());
+    let own = std::env::var_os("NFSU2_CACHE_DIR").map_or_else(ob_core::platform::dirs::test_cache_folder, PathBuf::from);
+    assert_eq!(dir, own, "the tool's cache is not the tests'");
 }
 
 /// The tool's run: (exit code, stdout, stderr).
 fn run(words: &[&str], dir: &Path, env: &Env) -> (i32, String, String) {
-    private_cache();
+    test_cache();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = cli::run(&argv(words, dir), env, &mut out, &mut err);
     (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
