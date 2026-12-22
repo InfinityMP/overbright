@@ -52,7 +52,9 @@ struct Client {
 impl Client {
     fn connect(p: &Path) -> Client {
         let s = UnixStream::connect(p).expect("connects");
-        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        // Only ends a run that hangs: the welcome waits for the session's line in the audit log on disk, which a busy
+        // disk holds up for tens of seconds.
+        s.set_read_timeout(Some(Duration::from_secs(300))).unwrap();
         Client { s, frames: frame_reader(limits::MAX_FRAME) }
     }
 
