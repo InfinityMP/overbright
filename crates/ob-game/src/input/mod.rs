@@ -3,6 +3,7 @@ use crate::*;
 mod dispatch;
 mod fe_repeat;
 mod hydraulics;
+mod menu_wasd;
 pub mod keys;
 pub mod mouse;
 mod pads;
@@ -54,6 +55,7 @@ impl Game {
     /// A key let go: C (BUTTON1, its release 0xD871B0A4) ends the purge
     /// test in the Nitrous Purge list (0x568D40: +0x116 = 0, 0x458C40).
     pub fn key_released(&mut self, code: KeyCode) {
+        self.platform.menu_wasd.remove(&code);
         if code == KeyCode::KeyC && self.purge_list_open() {
             self.purge_test_set(false);
         }

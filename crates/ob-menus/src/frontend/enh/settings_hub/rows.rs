@@ -141,6 +141,8 @@ fn reset_row_to(id: RowId, s: &mut Settings, native_of_s: Option<&Settings>) {
         RowId::PadPauseControls => e.pad.pause_controls = d.pad.pause_controls,
         RowId::PadStickShift => e.pad.stick_shift = d.pad.stick_shift,
         RowId::PadTextEntry => e.pad.text_entry = d.pad.text_entry,
+        RowId::PadMenuRightStick => e.pad.menu_right_stick = d.pad.menu_right_stick,
+        RowId::PadMenuWasd => e.pad.menu_wasd = d.pad.menu_wasd,
         RowId::HdUi => e.hd_ui = d.hd_ui,
         RowId::ReloadPacks => e.reload_packs = d.reload_packs,
         RowId::OwnMusic => e.own_music = d.own_music,

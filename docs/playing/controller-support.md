@@ -91,6 +91,8 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
 | Controls in Pause Menu | Off / On | Off |
 | Right Stick Shifting | Off / On | Off |
 | On-Screen Keys and Paste | Off / On | Off |
+| Right Stick in Menus | Off / On | Off |
+| W A S D in Menus | Off / On | Off |
 
 - **Rumble** shakes the pad on crashes, bumps and hard speed changes, on textured ground (kerbs, pavement,
   gravel), in puddles, on a nitrous shot and on a gear change. Every hit — a wall, another car, a sign or other
@@ -139,6 +141,12 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
   race mode's pause and in Explore Mode's; not in the dyno's test run (a shop). In free roam nothing
   (traffic, police, the clock) moves while the page is open. Keyboard, pad and mouse work on it as on the main menu's page.
 - **On-Screen Keys and Paste**: types the profile name with a pad or the mouse and pastes into it; see [Typing text](text-entry.md). Off: the original's name box.
+- **Right Stick in Menus**: the right stick moves the menu selection as the left stick does. While the left stick
+  is pushed the right one waits, so a step is never made twice. Wheels are not affected. Off: as the original,
+  the right stick does nothing in the menus.
+- **W A S D in Menus**: W, A, S and D step the menus as the arrow keys do; the arrow keys keep working. The letters
+  still type in the name, address, chat and join code boxes and at the title screen, can still be bound on the
+  Controls page, and still drive in a race. Off: as the original, arrow keys only.
 - **Right Stick Shifting**: with a manual transmission, push the right stick up to shift up and pull it
   down to shift down, as in drag races on consoles. Your Shift Up / Shift Down keys and buttons keep
   working. One push is one shift: the stick shifts once it passes half its travel and must come back
@@ -359,9 +367,21 @@ pad's presses are never filtered, and a button one pad holds keeps no press from
 Options.txt keys `enh.pad_*`, written only when not at the original's value. Label ids: Controller Layout
 0xC104E033, Stick Dead Zone …34, Trigger Dead Zone …35, Stick Saturation …36, Steering Linearity …37 (1.00 is
 the original's 0x57C250 identity graph), Rumble …39, Pause on Disconnect …3A, Safe Axis Binding …3B, Quit with Both Sticks …3C (`enh.pad_sticks_quit 1`), Keyboard Steering …3D (`enh.kb_steer_smooth 1|2`, 0 = Original is not written), Controls in Pause Menu …3E
-(`enh.pad_pause_controls 1`), Right Stick Shifting …3F (`enh.pad_stick_shift 1`), On-Screen Keys and Paste …FC (`enh.pad_text_entry 1`); the group
+(`enh.pad_pause_controls 1`), Right Stick Shifting …3F (`enh.pad_stick_shift 1`), On-Screen Keys and Paste …FC (`enh.pad_text_entry 1`), Right Stick in Menus …F6 (`enh.pad_menu_right_stick 1`), W A S D in Menus …F7 (`enh.menu_wasd 1`); the group
 label 0xC104E032 "Controller". The ids were checked unused in the tree.
 
+- Right Stick in Menus and W A S D in Menus (both off = the original). **Native**: the front end's keyboard
+  directions are the arrows only (FENG_PAD_UP..RIGHT, rows 14–17 of the descriptor table 0x7FDD10; W A S D are
+  not in the FE map) and the FE stick rows 18–21 (0x571D60) read the mapped combined and steering bytes only
+  (`formats/front-end.md`), so the right stick does nothing there unless a map binds it to those roles.
+  Right stick (`Host::stick_pressed`): past half its travel it gives the four directions into the same
+  `FeRepeat` as the left stick (same press, same repeat, same ticks at any rate); with the left stick off
+  centre it is ignored, so a step is never doubled. Not read for wheels. W A S D (`input::menu_wasd`): the arrows'
+  twins on the menus and the replay controls, with the arrows' held-direction repeat; letters stay letters in the
+  profile name box, the LAN name / address / join code boxes, a focused chat line, the title screen's cheat input
+  and a Controls capture, and are never taken while driving; a letter held from outside a menu does not repeat
+  into it. Tests: `pad::host::tests::right_stick_in_menus_is_opt_in_and_rate_independent`,
+  `tests/menu_input_extras.rs` (30 / 60 / 120 / 200 fps).
 - The presets leave the group alone (quality-of-life settings).
 - Quit with Both Sticks (`Host::both_sticks`, called from `pad_frame`) reads the pads' raw stick buttons, not
   the mapped actions, so it is the same under Original and Modern and after rebinding (the default menu

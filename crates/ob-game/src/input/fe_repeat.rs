@@ -18,6 +18,7 @@ impl Game {
         let pad = self.platform.pads.held();
         let held: [bool; 4] = std::array::from_fn(|i| {
             self.platform.keys.contains(&ARROWS[i])
+                || self.menu_wasd_held(ARROWS[i])
                 || pad & (1u64 << [MENU_UP, MENU_DOWN, MENU_LEFT, MENU_RIGHT][i]) != 0
         });
         let ms = ob_core::game_clock::package_ms(self.pacing.clocks.dt);

@@ -55,13 +55,13 @@ filter (all / changed / costly), **Reset Group to Native** for each group and
 **Restore Native** for everything. Values are stored in the options file as
 `enh.*` lines, written only when they differ from the original's.
 
-Count, for developers: the page has **89 rows** in 8 groups: 88 stored options and 1 action
-button (Generate Texture Pack). Of those options, 80 appear as an entry in the
+Count, for developers: the page has **105 rows** in 8 groups: 104 stored options and 1 action
+button (Generate Texture Pack). Of those options, 96 appear as an entry in the
 F3 overlay's Deviations rows and the crash reports' "deviations on" line; the other 8 are the four
 overlay diagnostics, Lighting Strength and the three HDR calibration values,
 which have no entry of their own. The code's tests set every option away from
-the original's value and assert **82** entries: the rows' own plus two extra entries from the
-Detail Distance row (it covers three stored values). The Display page's Aspect
+the original's value and assert **99** entries: the rows' own, two extra entries from the
+Detail Distance row (it covers three stored values) and the Car Sound Tuner sounds (no row). The Display page's Aspect
 Ratio and Vsync Off Mode add two more entries outside the hub. The
 legacy Reversed-Z row is hidden unless something switched it on.
 
@@ -176,7 +176,7 @@ Where and when it rains stays the original's.
 | Save Backups | 0 | Keeps the last N copies of a profile before each save |
 | Crash Reports | Off | A crash writes a local report; nothing leaves the machine |
 
-### 3.7 Controller (12)
+### 3.7 Controller (15)
 | Option | Default | What it changes |
 |---|---|---|
 | Controller Layout | Auto (see section 2) | Original, Modern or Auto |
@@ -192,6 +192,8 @@ Where and when it rains stays the original's.
 | Controls in Pause Menu | Off | A race's and Explore Mode's pause options list Controls after Player and open the Controls page over the paused game (the original offers Controls from the main menu only) |
 | Right Stick Shifting | Off | Pushing the right stick up shifts up, pulling it down shifts down, besides the bound inputs; the stick's vertical axis then no longer drives the pedals (the original binds axes only to steering and the pedals) |
 | On-Screen Keys and Paste | Off | The profile name box takes Ctrl+V and Shift+Insert, and shows on-screen keys (Tab, a click or a pad's Select) that the d-pad, the keyboard and the mouse work; the name keeps the original's rules (letters and digits, seven at most). See [Typing text](text-entry.md) (the original's box takes typed letters and digits only; no paste, inferred from its character filter) |
+| Right Stick in Menus | Off | The right stick moves the menu selection as the left stick does, with the same repeat; with the left stick off centre the right one waits (the original's menus read the mapped steering and combined axes only; `enh.pad_menu_right_stick`). See [Controllers](controller-support.md) |
+| W A S D in Menus | Off | W, A, S and D step the menus as the arrow keys do; they still type in text boxes and still drive in a race (the original's menus take the arrow keys only; `enh.menu_wasd`) |
 
 ### 3.8 Packs (5)
 | Option | Default | What it changes |

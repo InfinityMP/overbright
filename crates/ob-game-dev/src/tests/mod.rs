@@ -154,6 +154,7 @@ mod paint_shop_layers;
 #[cfg(test)]
 mod intro_skip_grid;
 #[cfg(test)]
+mod menu_input_extras;
 mod menu_repeat;
 mod pad_navigation;
 #[cfg(test)]

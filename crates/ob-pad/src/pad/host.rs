@@ -1288,10 +1288,17 @@ impl Host {
     /// clock. A step two devices report is one step ([`Echo`]).
     pub fn stick_pressed(&mut self) -> [bool; 4] {
         let mut out = [false; 4];
+        let o = self.options;
         for d in &mut self.devices {
             let tick = if d.layout == Layout::Modern { self.tick } else { 0 };
             let wheel = d.caps.dev_type == DevType::Driving;
-            let p = d.repeat.step(ob_sim::pad::fe_stick(&d.report, wheel), tick);
+            let mut now = ob_sim::pad::fe_stick(&d.report, wheel);
+            // Controller extra (Right Stick in Menus, off = native: never read): the right stick's directions
+            // join the same repeat state, and only while the left stick holds none, so a step is never doubled.
+            if o.menu_right_stick && !now.iter().any(|&b| b) && d.caps.dev_type != DevType::Driving {
+                now = ob_settings::pad::extras::right_stick_dirs(&o.shape(&d.inputs).sticks);
+            }
+            let p = d.repeat.step(now, tick);
             let new = (0..4).fold(0, |m, i| m | u64::from(p[i]) << i);
             let (new, _) = self.stick_echo.step(self.tick, d.source, new);
             for i in 0..4 {
@@ -1674,6 +1681,47 @@ mod tests {
             n += h.stick_pressed()[3] as u32;
         }
         assert_eq!(n, 1);
+    }
+
+    /// Right Stick in Menus: off, the right stick makes no menu step; on, it steps the four directions like the
+    /// left stick (the same repeat, the same at every poll rate); the left stick off centre wins, so a step is
+    /// never made twice.
+    #[test]
+    fn right_stick_in_menus_is_opt_in_and_rate_independent() {
+        // (up, down, left, right) presses over 2.5 s of `script`.
+        let run = |script: &str, hz: f64, layout: u8, on: bool| -> [u32; 4] {
+            let mut h = Host::scripted(script);
+            h.set_options(PadOptions { layout, menu_right_stick: on, ..Default::default() });
+            let (mut n, mut t) = ([0; 4], 0.0f64);
+            while t < 2.5 {
+                h.poll(t as f32);
+                let p = h.stick_pressed();
+                (0..4).for_each(|i| n[i] += u32::from(p[i]));
+                t += 1.0 / hz;
+            }
+            n
+        };
+        let right = "0 connect 1\n0.5 axis 1 ry 1\n1.5 axis 1 ry 0\n1.6 axis 1 ry -1\n1.7 axis 1 ry 0\n1.8 axis 1 rx -1\n1.9 axis 1 rx 0\n2.0 axis 1 rx 1\n2.1 axis 1 rx 0\n";
+        for layout in [0u8, 1] {
+            assert_eq!(run(right, 60.0, layout, false), [0; 4], "off: native");
+            let at60 = run(right, 60.0, layout, true);
+            // Native layout: the press only; Modern: the press and the repeats.
+            assert!(at60[1] == 1 && at60[2] == 1 && at60[3] == 1 && at60[0] >= 1, "{at60:?} layout {layout}");
+            assert_eq!(at60[0] == 1, layout == 0, "{at60:?}: repeats only in Modern");
+            for hz in [30.0, 120.0, 200.0, 1000.0] {
+                assert_eq!(run(right, hz, layout, true), at60, "{hz} polls a second, layout {layout}");
+            }
+        }
+        // The left stick pushed the same way and the right one: one stream, the press once.
+        let both = "0 connect 1\n0.5 axis 1 lx 1\n0.6 axis 1 rx 1\n0.75 axis 1 rx 0\n0.8 axis 1 lx 0\n";
+        let alone = "0 connect 1\n0.5 axis 1 lx 1\n0.8 axis 1 lx 0\n";
+        for hz in [30.0, 60.0, 200.0] {
+            let n = run(both, hz, 1, true);
+            assert_eq!(n, [0, 0, 0, 1], "{hz}: the right stick joins the left one's step, not doubles it");
+            assert_eq!(run(alone, hz, 1, true), n);
+        }
+        // The left stick off centre silences the right one even in another direction.
+        assert_eq!(run("0 connect 1\n0.5 axis 1 lx 1\n0.6 axis 1 ry 1\n1.4 axis 1 ry 0\n1.5 axis 1 lx 0\n", 60.0, 0, true), [0, 0, 0, 1]);
     }
 
     #[test]

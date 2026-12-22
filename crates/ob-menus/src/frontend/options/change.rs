@@ -243,6 +243,8 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::PadPauseControls => s.enh.pad.pause_controls = !s.enh.pad.pause_controls,
         RowId::PadStickShift => s.enh.pad.stick_shift = !s.enh.pad.stick_shift,
         RowId::PadTextEntry => s.enh.pad.text_entry = !s.enh.pad.text_entry,
+        RowId::PadMenuRightStick => s.enh.pad.menu_right_stick = !s.enh.pad.menu_right_stick,
+        RowId::PadMenuWasd => s.enh.pad.menu_wasd = !s.enh.pad.menu_wasd,
         RowId::PerfOverlay => {
             s.overlay.layout = if right { (s.overlay.layout + 1) % 4 } else { (s.overlay.layout + 3) % 4 }
         }

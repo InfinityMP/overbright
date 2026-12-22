@@ -821,6 +821,8 @@ pub struct Platform {
     /// The front end's held-direction repeat (FEngine_ProcessPad 0x54D4C0:
     /// 320 ms, then every 120 ms of the package clock; `input::fe_repeat`).
     pub(crate) dir_repeat: ob_menus::frontend::dir_repeat::DirRepeat,
+    /// The W A S D letters a menu took as arrows and that are still down (`input::menu_wasd`).
+    pub menu_wasd: HashSet<KeyCode>,
     /// The mirror's image as bound in the UI renderer.
     pub(crate) rear_view_bound: Option<wgpu::TextureView>,
     /// The controllers (`ob_sim::pad`): gilrs in the window, the synthetic
@@ -855,6 +857,7 @@ impl Platform {
             mouse_state: Default::default(),
             input: Default::default(),
             dir_repeat: Default::default(),
+            menu_wasd: HashSet::new(),
             rear_view_bound: None,
             pads: ob_pad::pad::host::Host::new(false),
             exit_requested: false,
