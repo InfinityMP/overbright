@@ -771,7 +771,7 @@ fi
 # every one); RATE=0 leaves the step out.
 RATE=${RATE:-strict}
 if [ "$SET" = full ] && [ "$RATE" != 0 ]; then
-  run rate 14400 env PIXDIFF="$PIXDIFF" "$REPO/scripts/perf/perf.sh" rate "$O/rate" "$BIN"
+  run rate 14400 env RATE_SET=full PIXDIFF="$PIXDIFF" "$REPO/scripts/perf/perf.sh" rate "$O/rate" "$BIN"
   say "rate rc=$RC ${STEP_S[rate]} s ($([ "$RATE" = strict ] && echo strict || echo policy)): $(grep '^RATE:' "$O/rate/rate.txt" 2>/dev/null | tail -1 | cut -c1-200)"
   grep -E '^(FAIL|rate self-test)' "$O/rate/rate.txt" 2>/dev/null | cut -c1-200 | tee -a "$OUT"
   case $RC in 0) ;; 3) [ "$RATE" != strict ] || fail "rate (RATE=strict)" ;; *) fail rate ;; esac
