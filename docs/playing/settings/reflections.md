@@ -9,7 +9,7 @@ road's reflection.
 
 | Row (group on the Advanced page) | Values | What you see |
 |---|---|---|
-| **Enhanced Reflections** (Image Quality) | Off / On | The car's reflections and highlight worked out per pixel, a capture with the main view's detail, and a sharper planar reflection on wet roads that stays in place on ramps, dips, hills and tunnel slopes. |
+| **Enhanced Reflections** (Image Quality) | Off / On | The car's reflections and highlight worked out per pixel, a capture with the main view's detail, and a sharper planar reflection on wet roads that stays in place on ramps, dips, hills and tunnel slopes. Walls beside a ramp or a cutting hide the buildings behind them, as they do in the view. |
 | **Car Reflection**, **Road Reflection**, **Reflection Rate** (Image Quality) | resolution and update rate | Larger and more often updated reflection captures. They add GPU work, more so with SSAA. |
 | **Wet Roads** (Weather & Water) | Off / On | The road looks wet where the rain wetted it, and dries again. It stays dry where the game keeps the rain out, such as in tunnels and under the casino canopy. |
 | **Screen-Space Reflections** (Image Quality) | Off / Half / Full / Ray Traced | Reflections of what is on screen, the cars included, on the road and the cars. **Ray Traced** is experimental and only offered on a GPU that can trace rays. |

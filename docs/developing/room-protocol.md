@@ -830,7 +830,7 @@ A batch never makes a car in sight late. The pose of a car of the same room, or 
 the server step that made it; only while more messages are already queued at the server may it share a datagram with
 theirs, for at most 2 ms. The one-a-second poses of the world's cars past 1 km wait for company for at most
 `--pose-batch-ms` (default 20, 0 to 200) and leave with the next near one. What a player sees with full and with compact poses is measured
-in [server-efficiency.md](../benchmarks/server-efficiency.md).
+by `cargo run --release -p ob-server --example efficiency -- 16 64 256 --seen`.
 
 ## The join code's lockout
 

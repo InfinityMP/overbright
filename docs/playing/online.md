@@ -23,8 +23,9 @@ writes no online files and the game plays exactly as without this feature. It is
   ([Your career online](#your-career-online)).
 - Your tuned car as you built it, seen by the others ([What others can see](#what-others-can-see)).
 - A **challenge** to one other player, from the pause menu in free roam ([Challenge a player](#challenge-a-player-from-the-pause-menu)).
-- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
-  picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
+- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race, a Drag race or a
+  Drift race ([by score](#drift-online)). The host
+  picks the mode, the track and, where the race has them, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
   rivals, no traffic); the others show as cars on the track, and the cars line up on the track's own grid slots,
   one each, in the order the server lists the players (the host first).
@@ -38,7 +39,8 @@ writes no online files and the game plays exactly as without this feature. It is
 
 ## Before you start
 
-- Every player needs Overbright of the same release and their own copy of the game.
+- Every player needs their own copy of the game and an Overbright with the same online version. 0.15, 0.16 and 0.17 share
+  one and play together; the newest release for everybody is still the best choice.
 - Pick one player as the **host**. The host's computer runs the game's server inside the game. If the host leaves,
   the session can go on with another player ([When the host leaves](#when-the-host-leaves)), but only when the
   others could reach that player.
@@ -377,7 +379,7 @@ screens are in the resolution matrix at every size, and with Online play off a t
 
 With **Online play** off (the default) the game's Online tab is the original's: "Initializing network ...", the EA login screens and the message that the connection to the EA server was lost. Nothing else happens and no connection is made.
 
-With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: the **Server Lobby**, the shared world's **Free Run** (and **Career**), and **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server.
+With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: the **Server Lobby**, the shared world's **Free Run** (and **Career**), and **Options**, which opens the game's Options and comes back here. The status line under the title names the server and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server.
 
 ### The Server Lobby
 
@@ -414,7 +416,7 @@ career and Quick Race's Free Run do (**observed** under Wine).
 
 - **Free Run** (Quick Race's own item) drives the free roam without a career, in the car you last picked for Quick
   Race (else your profile's car).
-  Its traffic is as dense as the career's free roam, not Quick Race's Traffic setting: everybody in the world shares it.
+  Its traffic has the level of the career's free roam, not Quick Race's Traffic setting: everybody in the world shares it.
 - **Career** (the main menu's own item) is there when your profile's career is under way (from its first free roam
   on, right after the opening movie: the car lot to find in Rachel's car): your career's free roam, your car, your
   place, your events, the shops, the car lot, the garage and the World Map, as Resume Career has it. Your save stays
@@ -937,7 +939,7 @@ game; how it works is in [Running ob-server, Trust model](../developing/ob-serve
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol (0.15 speaks version 6, 0.14 spoke 5, 0.13 spoke 4); a game
+- All players need a release with the same online protocol (0.15, 0.16 and 0.17 speak version 6, 0.14 spoke 5, 0.13 spoke 4); a game
   with another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
@@ -1013,7 +1015,7 @@ A **Drag** career event is one run ranked by time, like the other timed events.
 - **"the host is not taking tries from here right now"**: three wrong codes came from your address; the message says
   how long to wait (ten minutes after the last wrong try). Then use the host's current code.
 - **"This game is older than the host"** or **"The host is older than this game"** (from 0.13 on; older releases
-  say "the host runs another Overbright version"): both players need the same release; the older side updates.
+  say "the host runs another Overbright version"): the two releases speak different online versions; the older side updates.
 - **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
   not running yet. Use the code with the address.
 - **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
