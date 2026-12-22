@@ -208,7 +208,7 @@ impl Game {
     /// career +0x873C, saved with it), 0x53D720 queues "scene01" in mode 6
     /// and pushes IG_PlayMovie.fng; else D-Day starts at once (0x5410F0,
     /// 0x5404B0), its script ended by the city start (0x5404FE).
-    pub(crate) fn career_intro(&mut self) -> Result<()> {
+    pub fn career_intro(&mut self) -> Result<()> {
         // 0x495A30: game mode 1.
         self.race_flow.game_mode = 1;
         if self.profile.as_ref().is_some_and(|p| p.intro_played) {

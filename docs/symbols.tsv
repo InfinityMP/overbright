@@ -1800,7 +1800,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x500F30	function	Career_ClearMarkerLists	clear marker table, tip and bank lists	verified	formats.md:15232
 0x4EC8C0	function	Minimap_AddMarker	minimap item for a marker-table entry (drops events failing 0x532C30)	verified	formats.md:15232
 0x501150	function	Career_MilestoneOnOffer	milestone in state 2 and not done	verified	formats.md:15232
-0x500EE0	function	Career_NextMarker	next used marker-table entry (career only)	verified	formats.md:15232
+0x500EE0	function	Career_NextMarker	next used marker-table entry; none unless game mode 0x850078 is 1 (a career), so Free Run's minimap has no marker items	verified	formats.md:15232
 0x838430	global	g_Banks	cash-pickup records (chunk 0x34A1E, 12 bytes)	verified	formats.md:15232
 0x838434	global	g_BankCount	cash-pickup record count	verified	formats.md:15232
 0x8634A8	global	g_BankCollected	cash-pickup collected flags (career +0x8768, 256 bytes, saved)	verified	formats.md:15232
