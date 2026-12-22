@@ -764,6 +764,52 @@ fn quick_drag_standing_rival_statuses() {
     eprintln!("QRDRAG runs={runs} rivals finished={finished} totaled={totaled}");
 }
 
+/// The drag traffic at the green (the original under Wine, Quick Race
+/// drag: cars on the MeloMvr through the countdown, every car on its
+/// TrafficMover at the first sample of race state 4): a Quick Race drag's
+/// traffic cars that took the MeloMvr before the green all leave it at
+/// the green when the world under them is loaded (`traffic_green`, the
+/// resume 0x409A30). Before the port they stayed on it, standing, and
+/// the placer's first pass found them a jam (0x4112A0) and placed nothing.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn quick_drag_traffic_leaves_the_melomvr_at_the_green() {
+    testkit::game();
+    let mut seen_melo = false;
+    for seed in 0..4u32 {
+        let mut game = Game::new().unwrap();
+        game.rng = ob_core::game_rng::GameRng(seed);
+        game.quick.tracks = game.quick_track_select(screens::QrMode::Drag, 0.0);
+        let event = game.quick_event(screens::QrMode::Drag);
+        game.quick.car = Some("PEUGOT".into());
+        game.start_race(event, true, false).unwrap();
+        game.key(KeyCode::Enter, &mut || {}).unwrap();
+        let mut green = false;
+        for _ in 0..60 * 60 {
+            game.step_for(1.0 / 60.0).unwrap();
+            let Mode::Race(r) = &game.mode else { panic!("seed {seed}: the race ended") };
+            let Some(t) = r.racers.traffic.as_ref() else { break };
+            let placed = || t.cars.iter().filter(|c| c.lane.is_some() && c.state.streamed);
+            if r.timing.clock < 0.0 {
+                seen_melo |= placed().any(|c| c.state.melo.is_some());
+                continue;
+            }
+            let on_melo: Vec<usize> = t
+                .cars
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.lane.is_some() && c.state.streamed && c.mover.is_none() && c.belt.belt.is_none())
+                .map(|(i, _)| i)
+                .collect();
+            assert!(on_melo.is_empty(), "seed {seed}: cars still on the MeloMvr at the green: {on_melo:?}");
+            green = true;
+            break;
+        }
+        assert!(green, "seed {seed}: no green");
+    }
+    assert!(seen_melo, "no traffic car took the MeloMvr before the green in seeds 0..4: the test proves nothing");
+}
+
 /// The nitro tests' order for the drive's effects (the step and the
 /// window's draw), set again around each update: a drive the update
 /// rebuilds starts on `EffectsOrder::NATIVE`.

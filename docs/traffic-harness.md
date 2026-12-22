@@ -43,6 +43,7 @@ Scenarios (`--scen`):
 | `bot` | free roam, the scripted player on the route from that spot (`OUT/route.tsv`) | the same route, the same player rules |
 | `outrun` | (not yet, #419) | an encounter car's challenge taken from free roam, the throttle held (see below) |
 | `qr:circuit`, `qr:sprint`, `qr:drag` | Quick Race of that mode, its first track, traffic level 3, from the green; the player holds the throttle (`TRAFH_DRIVER=auto` the autopilot), in a drag the drag bot | the same through the menus (the mode list position is assumed for sprint and drag; check `OUT/*.nav/menu-*.png`, `--menu` overrides) |
+| `career:drag1` | (native only; this game's side is the dev flow `firstdrag`) | the career's first drag (STAGE_1_DRAG_1, Bayview drag 4201) from the harness save (right after the first win): the player put on the event's trigger, the race dialog taken (the drag tutorial skipped), the drag bot from the green; the run ends at `--seconds` or when race status leaves 4 (keep `--seconds` under the player's finish, about 50 s: the results screen's 30 Hz limiter fails the frame-rate guard) |
 | `qr:streetx` | Quick Race Street X, no traffic; `TRAFH_TRACK_ID=4602` takes the track the original's harness save opens on (Industrial Park Track 2; this game's fresh profile has it locked) | the same through the menus (Street X is the fifth mode; the run is refused unless race type 0x89E7B0 reads 1, as observed for Street X) |
 
 `--track N` picks a Quick Race's track: N Right presses on the track list (0 the first; with the
@@ -241,7 +242,8 @@ menu keys on (the scene and the countdown pass during them), to `<table>.pregree
 clock, the race status and per car `pointer:mode:speed:brake:+0x210` (the driver's brake input car +0x30
 → +0x214; +0x210 is not known to be the gas). With `TRAFH_NAT_PREGREEN_RACERS=1` it writes instead, every
 few ms from the menu keys to 16 s after the green, `R` lines: world clock, status, race clock (s), and the world
-list's first four cars (the player and the rivals) as `pointer:speed:gear:shown rpm`. The original's table ends with `# torn action reads N`:
+list's first four cars (the player and the rivals) as `pointer:speed:gear:shown rpm`. `TRAFH_NAT_PREGREEN_AFTER=s` keeps
+the plain `.pregreen` lines s seconds past the green (every 0.02 s there; race status 4 included). The original's table ends with `# torn action reads N`:
 samples whose action pointer changed between the pointer and the type read (an action switch; the
 freed object's type is not logged, the action column says −1).
 `TRAFH_HNODE=1` (this game, in a race) and `TRAFH_NAT_HNODE=1` (the original) add a line per sample `# hn t clock record point coordinate forward-speed x y z vx vy`: the human controller's road node (record id, control point; the original's controller +0x0C), the player's race coordinate (+0x8FC), +0x42C, place and velocity (docs/formats/ai.md "Human controller's branch switch"). In a Quick Race other than drag, `--route FILE` on the original's side has the scripted player drive that route (e.g. this game's autopilot line from the `P` rows) instead of holding the throttle.
@@ -269,7 +271,13 @@ sample (placer world +0x118: countdown +0, cursor +4; `slot:car:<+0x77C><+0x77D>
 traffic car; the start cursor +0x0C; 0x827ACC) and once a `# jn` line (the junctions with +0x0C bit
 21, which make 0x40ABB0 park a car near its walk's end: none on 4001 and 4014). `TRAFH_NAT_PLACE=1`
 counts the placer's outcomes in place (tools/parity/placecnt.py: 0x42F800 and 0x42E9F0 entries and
-each way 0x42E9F0 gives up, stubs after the parity cave) and writes them as `# pc` lines. `TRAFH_NAT_REPLAN=1`
+each way 0x42E9F0 gives up, stubs after the parity cave) and writes them as `# pc` lines. `TRAFH_NAT_PLACE=drag` counts the drag path
+instead (0x42E620 entries, no point 0x42E6CA, the gate 0x418110, its car check 0x411060, placed
+0x42E77C). `TRAFH_NAT_TRIED=1` logs each placer try in place (tools/parity/triedlog.py, 0x42F800: the
+car, the tick 0x865188 and the spacing table's first three floats) as `# tr` lines `t tick
+car:tick:s0:s1:s2 …`. With `TRAFH_NAT_WORLD=1` a `# k` line per sample reads in one batch world +0xE0, the
+player's +0x60 place and +0x8FC and each traffic car's `pointer:x:y:+0x8FC`, so coordinate and place
+compare without the rows' read skew (~0.17 s). `TRAFH_NAT_REPLAN=1`
 logs the racers' re-plan test in place (tools/parity/replanlog.py, hooked at the green): every
 0x41BFE0 call of a car that is not traffic with its inputs (OUT-replan.tsv), every lane-record
 reset after a road search (0x413860, OUT-reset.tsv), and counts five helper calls (0x40FC40,

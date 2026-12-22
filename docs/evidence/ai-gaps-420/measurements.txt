@@ -242,3 +242,18 @@ against 0.026, 25-30 s 0.255 against 0.206; placements at 15-20 s 4.50 against 3
 re-placements (~300 m, then about 5 m nearer each pass until one stays under 250 m) looks alike in both. Ruled out
 here as well: the set-up's two kept cars (2 per run in both, the third parked by the first pass in both) and their
 speed curves (1 s 3.39 against 3.31 m/s, 5 s 14.75 against 14.29, 10 s 18.2 against 18.8, sd 2-3). Open.
+
+# The career's first drag (STAGE_1_DRAG_1, 4201): rival drop-outs, the original against this game (2026-12-21)
+# The original: trafh_native career:drag1 (the drag bot, 48 s), fixed 1/60, 61 boots every one valid by the
+# frame-rate guard (26 on the 7800 XT, 35 on the second PC's Vega 56; DXVK). This game: the first-drag flow
+# (its own driver), 36 seeds, master merge-base (base) and this branch (fix: the traffic at the green).
+                      rivals   totaled (car +0x964 / drop status 9)   not finished
+  original (61)       183      0  (95 % upper bound 1.6 %)              3 (ended at frac 0.84-0.89, never totaled)
+  base (36)           108      9                                       -
+  fix (36)            108      10                                      -
+Fisher: original against base p = 0.0001, against fix p = 0.00004; base against fix p = 1.
+The rivals' totals are this game's own gap, there before the traffic change and not raised by it (the 12-seed
+3 -> 7 was noise). The player's totals (9 -> 20 of 36 here) come from the flow's own driver, which the
+original's runs do not share (the drag bot's player crashed in 5 of 61 native runs), so they are not compared.
+One boot failure in the series was DXVK's "Command submission failed: -13" under a load of ~100 (black screen to
+the title timeout); the navigation now fails at once on it.
