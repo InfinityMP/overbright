@@ -641,7 +641,7 @@ impl Page {
         p.add(Shape::dashed_line(&[canvas.left_top(), canvas.right_top(), canvas.right_bottom(), canvas.left_bottom(), canvas.left_top()], dim, 4.0, 3.0));
         let mut out = Vec::new();
         for part in &self.parts {
-            let place = Place { x: part.place.0, y: part.place.1, fill: false, stretch: false, hud: part.hud };
+            let place = Place { x: part.place.0, y: part.place.1, fill: false, stretch: false, hud: part.hud, bleed: false };
             let (lo, hi) = to_screen(&frame, part.rect[0], part.rect[1], place);
             let b = Rect::from_min_max(at(lo), at(hi));
             let entry = self.layout.of(&part.package).and_then(|m| m.get(&part.guid));

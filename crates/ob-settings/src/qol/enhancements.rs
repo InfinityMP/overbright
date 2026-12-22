@@ -972,6 +972,16 @@ options! {
         apply none,
         parse bool;
 
+    /// Loading Screen (docs/playing/ultrawide.md, opt-in): on screens that are not 4:3 the loading screens' picture
+    /// (PC_load.tga) keeps its shape and place, and beside it (or above and below it on a tall screen) its edge
+    /// rows / columns carry on, fading to black, in place of the plain black of the native look. Off = the original's
+    /// loading screen (the picture alone, black around it). No effect at 4:3. Presets leave it alone.
+    loading_fill: bool = false,
+        key "enh.loading_fill", presets keep, write 80,
+        dev [73 flag "loading screen fill"],
+        apply [70 call ob_core::draw::ui_frame::set_loading_fill],
+        parse bool;
+
     /// Drift Stability Off (docs/playing/native-deviations.md, opt-in): Stability Control (car +0x464, the
     /// player's option 0x83AA7A) is Off for the length of a drift event whatever the player's own setting, and the
     /// player's setting is in force again outside it. Natively the option stays as set in every event (a drift

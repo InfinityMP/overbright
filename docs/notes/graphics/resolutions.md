@@ -46,6 +46,7 @@ Screens (the existing `--shot` targets; 37 screens):
 | HUD in free roam | `explore` | 3D + HUD |
 | pause menu | `pause` | menu over the world |
 | loading screen | `loading` | 4:3 picture, pillarboxed |
+| the game start's loading screen | `boot_loading` | 4:3 picture, pillarboxed |
 | a dialog | `dialog` | front end |
 | a movie frame | `movie` | 4:3 picture, pillarboxed |
 | photo mode | `photo` (`NFSU2_PHOTO_SIZE`) | 3D (free camera) + help bar |
@@ -90,6 +91,7 @@ vertices with its scissor, the mouse's rectangles of that layout with the game's
 | `fov` | no projection at the target's aspect, or m00 / m11 off the rule (Hor+ / Vert−); a free camera (photo) must keep its vertical angle |
 | `flat` | a 3D screen has a uniform non-black band (≥ 98 % of an edge strip within ±3 of its median, brighter than 20): the clear colour, nothing of the scene drawn there |
 | `bars` | movie / loading: the pillar / letterbox not black or the picture black; a 32:9 front-end scene: its cap bars not black; a 3D screen: a black bar at a side edge; the race start: the cinematic bar not across the top |
+| `bars` (Wide Fill) | the `wide_loadfill` option (Enhancements "Loading Screen: Wide Fill", loading screens only): a seam at the box edge (the first line outside more than 25 luma from the last inside), a band outside brighter than the one inside it, not black beyond the 80-canvas-pixel fade, or the picture inside the box differing from the Wide cell's (mean > 1). The strips (`place.bleed` in the dump) are left out of the `cut`, `outside` and `scale` checks. Self-tested by a bright edge band and a hard seam |
 | `flat` known | `KNOWN` in resolutions.py: Stretched at 1080×1920 (free roam, race, pause, the pause's HDR calibration) keeps the original's Vert− and its band (Results); reported `XFAIL`, not counted, as long as `flat` is the cell's only failure. `resind` known: the pause's HDR calibration at 1600×1200, whose help line quotes the HDR pass's cost at the shot's own size (text, not layout) |
 | `hdr` | the HDR calibration screens: no pattern logged (`hdr pattern: px …` in the shot's log) or no `<shot>.hdr-preview.png`; the pattern box outside the menu's canvas or under 8 px; a drawn quad (row text, arrow, scroll bar, help text…) partly under it (only quads that hold it whole, the panel and full-screen fills, may); the preview shows no black frame or no peak box at the logged box |
 | `resind` | the image differs from the same aspect's smallest matrix size by more than resolution: downscaled (box) to it, mean abs diff > 10 or > 3 % of pixels off by > 48 (calibrated: finer 3D detail at a higher size gives a mean up to ~6 with 1–2 % of edge pixels) |

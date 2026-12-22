@@ -257,6 +257,7 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::FreePurge => s.enh.free_purge = !s.enh.free_purge,
         RowId::HoodShiftVolume => s.enh.hood_shift_volume = !s.enh.hood_shift_volume,
         RowId::OutrunRoadGap => s.enh.outrun_road_gap = !s.enh.outrun_road_gap,
+        RowId::LoadingFill => s.enh.loading_fill = !s.enh.loading_fill,
         RowId::KeepViewAfterDrift => s.enh.keep_view_after_drift = !s.enh.keep_view_after_drift,
         RowId::DriftStabilityOff => s.enh.drift_stability_off = !s.enh.drift_stability_off,
         // The Graphics group rows: one tier left or right among the

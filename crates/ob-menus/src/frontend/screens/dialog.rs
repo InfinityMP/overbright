@@ -1,5 +1,5 @@
-use crate::frontend::fe_ids;
 use super::*;
+use crate::frontend::fe_ids;
 
 /// The game's dialog (GenericDialog_SMALL in the front end,
 /// IG_GenericDialog_SMALL in game; opened by 0x5587A0 with its text and
@@ -81,9 +81,62 @@ impl Loading {
             place: Place::CENTRE,
         }];
         quads.extend(layout(assets, package, &state, now - self.opened));
+        if ob_core::draw::ui_frame::loading_fill() {
+            quads.extend(Self::fill_strips(&quads));
+        }
         quads
     }
+
+    /// Enhancements "Loading Screen: Wide Fill" (clone, opt-in; docs/playing/ultrawide.md): the backdrop
+    /// picture's edge rows and columns carried on past the canvas (strips with the edge's own texture
+    /// coordinate, so nothing is stretched or cropped), each fading to black over [`FILL_REACH`] canvas
+    /// pixels, darkest outermost. They lie outside the canvas, so at 4:3 (and with Aspect Ratio Stretched,
+    /// where the canvas is the screen) they are off the screen and nothing changes.
+    fn fill_strips(quads: &[Quad]) -> Vec<Quad> {
+        let Some(base) = quads.iter().find(|q| q.texture == Some(PC_LOAD) && q.angle == 0.0) else {
+            return Vec::new();
+        };
+        let [a, b] = base.rect;
+        // The strips' coordinates are the first / last texel's centre (1024 texels across; the batch applies no
+        // half-texel inset to a `bleed` quad), so each strip samples one texel line, not a ramp.
+        let e = 0.5 / 1024.0;
+        let [ua, ub] = [
+            base.uv[0] + Vec2::splat(e) * (base.uv[1] - base.uv[0]).signum(),
+            base.uv[1] - Vec2::splat(e) * (base.uv[1] - base.uv[0]).signum(),
+        ];
+        let (lo, hi) = (a.min(b), a.max(b));
+        let mut out = Vec::with_capacity(4 * FILL_STEPS);
+        for k in 0..FILL_STEPS {
+            let (near, far) =
+                (FILL_REACH * k as f32 / FILL_STEPS as f32, FILL_REACH * (k + 1) as f32 / FILL_STEPS as f32);
+            let t = 1.0 - (k as f32 + 0.5) / FILL_STEPS as f32;
+            let tint = t * t * t;
+            let color = [base.color[0] * tint, base.color[1] * tint, base.color[2] * tint, base.color[3]];
+            let mut strip = |x0: f32, x1: f32, y0: f32, y1: f32, u0: f32, u1: f32, v0: f32, v1: f32| {
+                out.push(Quad {
+                    rect: [Vec2::new(x0, y0), Vec2::new(x1, y1)],
+                    uv: [Vec2::new(u0, v0), Vec2::new(u1, v1)],
+                    color,
+                    place: Place { bleed: true, ..base.place },
+                    ..*base
+                });
+            };
+            // Left / right: the edge column's texture coordinate (u fixed) over the picture's height.
+            strip(lo.x - far, lo.x - near, lo.y, hi.y, ua.x, ua.x, ua.y, ub.y);
+            strip(hi.x + near, hi.x + far, lo.y, hi.y, ub.x, ub.x, ua.y, ub.y);
+            // Top / bottom: the edge row (v fixed) over the picture's width.
+            strip(lo.x, hi.x, lo.y - far, lo.y - near, ua.x, ub.x, ua.y, ua.y);
+            strip(lo.x, hi.x, hi.y + near, hi.y + far, ua.x, ub.x, ub.y, ub.y);
+        }
+        out
+    }
 }
+
+/// PC_load.tga's texture hash (PC_LOAD, the loading backdrop).
+const PC_LOAD: u32 = 0xC51C_E6F1;
+/// Wide Fill's fade length (canvas pixels) and its number of steps.
+const FILL_REACH: f32 = 80.0;
+const FILL_STEPS: usize = 30;
 
 pub struct Dialog {
     pub package: &'static str,
@@ -215,5 +268,52 @@ impl Dialog {
             state.run(label, script, 0.0);
         }
         layout(assets, package, &state, now - self.opened)
+    }
+}
+
+#[cfg(test)]
+mod loading_fill_tests {
+    use super::*;
+
+    fn backdrop() -> Quad {
+        Quad {
+            texture: Some(PC_LOAD),
+            rect: [Vec2::ZERO, crate::frontend::CANVAS],
+            uv: [Vec2::ZERO, Vec2::ONE],
+            color: [1.0; 4],
+            z: 10.0,
+            angle: 0.0,
+            place: Place::CENTRE,
+        }
+    }
+
+    /// The strips lie outside the canvas, keep the picture's own edge texels (one texel line per strip: no
+    /// stretch of the picture, no crop), fade monotonically to dark, and the picture's quad is not touched.
+    #[test]
+    fn fill_strips_continue_the_edges_and_fade() {
+        let quads = [backdrop()];
+        let strips = Loading::fill_strips(&quads);
+        assert_eq!(strips.len(), 4 * FILL_STEPS);
+        let c = crate::frontend::CANVAS;
+        for q in &strips {
+            assert!(q.place.bleed && q.texture == Some(PC_LOAD));
+            let [a, b] = q.rect;
+            let outside = b.x <= 0.0 || a.x >= c.x || b.y <= 0.0 || a.y >= c.y;
+            assert!(outside, "strip {:?} inside the canvas", q.rect);
+            assert!(a.x >= -FILL_REACH - 0.01 && b.x <= c.x + FILL_REACH + 0.01);
+            // A side strip has one u, a top / bottom strip one v.
+            assert!(q.uv[0].x == q.uv[1].x || q.uv[0].y == q.uv[1].y);
+        }
+        let tints: Vec<f32> = strips.iter().step_by(4).map(|q| q.color[0]).collect();
+        assert!(tints.windows(2).all(|w| w[1] < w[0]) && tints[0] < 1.0 && *tints.last().unwrap() > 0.0);
+        assert!(strips.iter().all(|q| q.color[3] == 1.0));
+    }
+
+    /// No backdrop quad (another package): nothing is added.
+    #[test]
+    fn no_backdrop_no_strips() {
+        let mut q = backdrop();
+        q.texture = None;
+        assert!(Loading::fill_strips(&[q]).is_empty());
     }
 }
