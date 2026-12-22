@@ -4080,7 +4080,11 @@ fn the_online_page_takes_a_meeting_server_and_shows_how_the_game_is_connected() 
     a.event(&Event::Edit("online_rv", Edit::Backspace));
     a.event(&Event::Edit("online_rv", Edit::Backspace));
     a.rebuild(&fonts);
-    assert!(has(&a, "needs a port"), "{:?}", texts(&a));
+    assert!(!has(&a, "The meeting server is an IP address"), "no port is the default port: {:?}", texts(&a));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.rebuild(&fonts);
+    assert!(has(&a, "The meeting server is an IP address"), "{:?}", texts(&a));
     // Each state's line names the path.
     for (state, words) in [
         ("online-join-punched", "Connected, punched through the routers, ping 31 ms"),
@@ -4145,15 +4149,15 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     type_in(&mut a, "play.example");
     a.event(&Event::Activate("vp_add_btn"));
     a.rebuild(&fonts);
-    assert!(a.model.online.servers.is_empty() && has(&a, "IP address and a port"));
+    assert!(a.model.online.servers.is_empty() && has(&a, "The server is an IP address"));
     for _ in 0.."play.example".len() {
         a.event(&Event::Edit("vp_add", Edit::Backspace));
     }
-    type_in(&mut a, "203.0.113.5");
+    type_in(&mut a, "203.0.113.5:0");
     a.event(&Event::Activate("vp_add"));
     a.rebuild(&fonts);
-    assert!(a.model.online.servers.is_empty() && has(&a, "needs a port"));
-    for _ in 0.."203.0.113.5".len() {
+    assert!(a.model.online.servers.is_empty() && has(&a, "port cannot be 0"));
+    for _ in 0.."203.0.113.5:0".len() {
         a.event(&Event::Edit("vp_add", Edit::Backspace));
     }
     // A good one is listed (once), unpinned, with no key and nothing opened.
@@ -4170,6 +4174,24 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     a.rebuild(&fonts);
     assert_eq!(a.model.online.servers.len(), 1);
     assert!(has(&a, "already in the list"));
+    // The list shows the default port left off, and a server typed without a port is the entry with the default port.
+    a.model.vp.add.clear();
+    type_in(&mut a, "203.0.113.9");
+    a.event(&Event::Activate("vp_add_btn"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 2);
+    assert_eq!(a.model.online.servers[1].addr, "203.0.113.9:27020", "stored in full");
+    assert!(has(&a, "SERVER 2: 203.0.113.9") && !texts(&a).iter().any(|t| t.contains("203.0.113.9:27020")), "{:?}", texts(&a));
+    assert!(has(&a, "SERVER 1: 203.0.113.5:27040"), "another port is shown");
+    type_in(&mut a, "203.0.113.9:27020");
+    a.event(&Event::Activate("vp_add_btn"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 2, "the same server written with its port is not listed twice");
+    assert!(has(&a, "already in the list"));
+    a.model.vp.add.clear();
+    a.event(&Event::Activate("vp_remove_1"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 1);
     assert_eq!(FAKE_VP_TESTS.with(|n| n.get()), 0, "adding opens no connection");
     assert!(FAKE_VP_KEYS.with(|k| k.borrow().is_empty()), "adding makes no key");
     assert_eq!(ob_net::player_key::key_store_uses(), keys0);

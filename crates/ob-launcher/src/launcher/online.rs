@@ -98,7 +98,7 @@ pub struct OnlinePrefs {
     pub lobby_server: String,
     /// "Online races count for my career" (#787). Off by default.
     pub career: bool,
-    /// The meeting server (`IP:PORT`, empty: none, the default: the game holds no server address).
+    /// The meeting server (`IP` or `IP:PORT`, empty: none, the default: the game holds no server address).
     pub rendezvous: String,
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
     /// the traffic stays encrypted end to end).
@@ -179,15 +179,7 @@ impl OnlinePrefs {
 
     /// The meeting server's address when it is not usable (the page says so).
     pub fn rendezvous_problem(&self) -> Option<String> {
-        let r = self.rendezvous.trim();
-        if r.is_empty() || r.parse::<std::net::SocketAddr>().is_ok() {
-            return None;
-        }
-        Some(if r.parse::<std::net::IpAddr>().is_ok() {
-            "The meeting server needs a port: 203.0.113.5:27030.".into()
-        } else {
-            "The meeting server is an IP address and a port, like 203.0.113.5:27030.".into()
-        })
+        ob_net::meeting_server_problem(&self.rendezvous)
     }
 
     /// The game offers time trials with these choices: verified play on and a server listed.
@@ -612,8 +604,8 @@ mod tests {
     fn server_addresses_are_checked_and_fingerprints_read_like_the_operators() {
         assert!(check_server_address(" 203.0.113.5:27040 ").is_ok());
         assert!(check_server_address("").unwrap_err().contains("Type"));
-        assert!(check_server_address("203.0.113.5").unwrap_err().contains("needs a port"));
-        assert!(check_server_address("play.example:1").unwrap_err().contains("IP address and a port"));
+        assert_eq!(check_server_address("203.0.113.5").unwrap().to_string(), "203.0.113.5:27020");
+        assert!(check_server_address("play.example:1").unwrap_err().contains("IP address"));
         let mut c = [0u8; 32];
         for (i, b) in c.iter_mut().enumerate() {
             *b = (i as u8).wrapping_mul(17);
@@ -663,11 +655,15 @@ mod tests {
         let no_rv = OnlinePrefs { relay: false, ..base.clone() };
         assert!(game_env(&no_rv, id).iter().all(|(k, _)| k != ENV_RELAY));
         // A server address that cannot be used is explained, and nothing starts.
-        for bad in ["meet.example", "203.0.113.5", "203.0.113.5:port"] {
+        for bad in ["meet.example", "203.0.113.5:0", "203.0.113.5:port"] {
             let p = OnlinePrefs { rendezvous: bad.into(), ..base.clone() };
             assert!(p.problem().unwrap().contains("meeting server"), "{bad}");
             assert!(game_env(&p, id).iter().all(|(k, _)| k != ENV_HOST && k != ENV_JOIN), "{bad}: no room starts");
         }
+        // No port: the default one, passed on in full.
+        let dp = OnlinePrefs { rendezvous: "203.0.113.5".into(), ..r.clone() };
+        assert!(dp.problem().is_none());
+        assert!(game_env(&dp, id).contains(&(ENV_RENDEZVOUS.to_string(), "203.0.113.5:27020".to_string())));
         // Off: nothing at all, whatever is typed.
         assert!(game_env(&OnlinePrefs { on: false, ..r }, id).is_empty());
     }

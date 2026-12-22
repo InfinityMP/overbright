@@ -3,7 +3,7 @@
 For anyone who wants a server for lobby games, a shared free roam or both: a friend group, a community, a club. The
 server keeps rooms in memory, relays the players' traffic, keeps the clock the race times come from and checks what
 players report. It is optional: the project **runs no server and endorses none**, the game ships no server address and
-no list, and players type the address of the server they want.
+no list, and players type the address of the server they want: the IP alone when the server uses the default port 27020 (the start log's "players type this" line shows exactly what to type), `IP:PORT` for another port.
 
 **You run it, so what it holds is yours.** Overbright supplies the program and this guide and cannot see your server.
 Tell your players what you keep (below: almost nothing) and keep the server up to date. Time trials, a daily run and
@@ -564,7 +564,7 @@ opposite action (`unban`, `unmute`) and the owner may still `undo` it.
 `ob-server admin --help` lists everything. One of three ways in, then a command:
 
 ```
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]] [--json] COMMAND
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST[:PORT] --pin CODE [--key FILE]] [--json] COMMAND
 ```
 
 ```

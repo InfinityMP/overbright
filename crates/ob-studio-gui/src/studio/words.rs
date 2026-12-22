@@ -3122,7 +3122,7 @@ pub const LIVE_SSH_TARGET: &str = "Where to ssh";
 pub const LIVE_SSH_HINT: &str = "Like op@lakeside, or a Host of your ssh config";
 pub const LIVE_SSH_SOCKET: &str = "Server's socket";
 pub const LIVE_SSH_SOCKET_HINT: &str = "Empty: /run/ob-server/admin.sock";
-pub const LIVE_KEY_ADDRESS_HINT: &str = "Like lobby.example:27020";
+pub const LIVE_KEY_ADDRESS_HINT: &str = "Like lobby.example (port optional)";
 pub const LIVE_KEY_PIN: &str = "Server's pin";
 pub const LIVE_KEY_FILE: &str = "Key file";
 pub const LIVE_WAY: &str = "Way in";
@@ -3593,7 +3593,7 @@ pub const LIVE_KEY_PASTE: &str = "Paste this line into the server's admin keys f
 pub const LIVE_KEY_COPIED: &str = "The line is on the clipboard.";
 pub const LIVE_KEY_NOT_MADE: &str = "The key could not be made";
 pub const LIVE_KEY_NOTE: &str = "Studio";
-pub const LIVE_TYPE_ADDRESS: &str = "Type the server's address, like lobby.example:27020.";
+pub const LIVE_TYPE_ADDRESS: &str = "Type the server's address, like lobby.example (the port is optional: 27020 when left out).";
 pub const LIVE_TYPE_KEY_FILE: &str = "Type the operator key's file, or make a key first.";
 
 /// "Ban Racer (0123-4567-89ab-cdef)", the panel's title.

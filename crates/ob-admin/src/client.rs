@@ -49,14 +49,13 @@ impl RemoteWay {
     pub fn resolve(&self) -> Result<std::net::SocketAddr, Error> {
         use std::net::ToSocketAddrs;
         let a = self.addr.trim();
-        let with_port = if a.parse::<std::net::SocketAddr>().is_ok() {
-            a.to_string()
-        } else if a.parse::<std::net::IpAddr>().is_ok() {
-            std::net::SocketAddr::new(a.parse().unwrap(), 27020).to_string()
+        // An IP address with or without a port (IPv6 bare or in brackets): the one shared parser; names go on below.
+        let with_port = if let Ok(sa) = ob_net::parse_server_addr(a) {
+            sa.to_string()
         } else if a.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) {
             a.to_string()
         } else {
-            format!("{a}:27020")
+            format!("{a}:{}", ob_net::DEFAULT_PORT)
         };
         with_port
             .to_socket_addrs()
@@ -694,4 +693,26 @@ pub fn open_socket(path: &Path) -> Result<Box<dyn Stream>, Error> {
         "the admin socket {}: this system has no admin socket yet; use an operator key (a later version)",
         path.display()
     )))
+}
+
+#[cfg(test)]
+mod default_port_tests {
+    use super::*;
+
+    fn way(addr: &str) -> RemoteWay {
+        RemoteWay { addr: addr.into(), pin: vec![0; 16], key: PathBuf::new() }
+    }
+
+    #[test]
+    fn the_remote_address_may_leave_the_port_out() {
+        for (typed, want) in [
+            ("203.0.113.5", "203.0.113.5:27020"),
+            ("203.0.113.5:27040", "203.0.113.5:27040"),
+            ("[2001:db8::1]", "[2001:db8::1]:27020"),
+            ("2001:db8::1", "[2001:db8::1]:27020"),
+            ("[2001:db8::1]:9", "[2001:db8::1]:9"),
+        ] {
+            assert_eq!(way(typed).resolve().unwrap().to_string(), want, "{typed}");
+        }
+    }
 }
