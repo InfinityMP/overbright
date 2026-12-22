@@ -46,10 +46,10 @@ pub(crate) fn patient(mut config: crate::trials::config::Config) -> crate::trial
 }
 
 
-/// A test's wait for something to happen while it steps the game: a budget of wall time that does not run during a stall
-/// of the test process. A gap between two looks at it longer than [`Wait::GAP`] (the process was not run, or a step took
-/// long on a loaded machine) counts as that much, so a wait of 10 s still lets the game and the server take 10 s of
-/// steps, whatever the machine does between them. A wait that never ends still ends, after the budget of steps.
+/// A test's wait for something to happen while it steps the game: a budget of work, given as the seconds it takes on an
+/// idle machine. A gap between two looks at it counts at most [`Wait::GAP`], about a frame: a wait of 10 s ends after at
+/// least 500 looks (a step of the game and a poll of its bots each), however long a loaded machine takes for them. A wait
+/// for something that never comes still ends, after the budget of looks.
 pub(crate) struct Wait {
     left: std::time::Duration,
     last: std::time::Instant,
@@ -57,7 +57,7 @@ pub(crate) struct Wait {
 
 impl Wait {
     /// The longest gap between two looks that counts as it is.
-    pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(250);
+    pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(20);
 
     pub(crate) fn secs(secs: u64) -> Wait {
         Wait::of(std::time::Duration::from_secs(secs))

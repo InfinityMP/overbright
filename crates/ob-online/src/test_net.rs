@@ -15,8 +15,8 @@ static CALM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 /// (QUIC's idle time of 6 s, the server's hello and join steps, its wait for a closing connection to take the last
 /// bytes). A machine that does not run the test process for a few seconds (a loaded gate) stops both ends at once, which
 /// a lost peer cannot be told from, and the test fails with a closed connection or a join that ran out. So the process's
-/// connections get [`PATIENCE`] (`ob_net::set_test_idle`, [`patient_cfg`]); the tests of the lost peer itself take
-/// [`real_timing`]. Called by `Game::new`, once.
+/// connections get [`PATIENCE`] (`ob_net::set_test_idle`, [`patient_cfg`]); the tests of the lost peer itself give
+/// their own server [`real_timing`]. Called by `Game::new`, once.
 pub fn calm_net() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -26,39 +26,39 @@ pub fn calm_net() {
     });
 }
 
-/// `config` with the server's waits for the joiners and for a closing connection given patience (as they are in a test
-/// process with [`calm_net`], unless the test asked for [`real_timing`]).
+/// `config` with the server's waits for the joiners and for a closing connection given patience (a server with
+/// [`real_timing`] does not take this).
 pub fn patient_cfg(mut config: ob_server::ServerConfig) -> ob_server::ServerConfig {
     // Tests with bots and no `Game` start their server here first.
     calm_net();
-    if CALM.load(std::sync::atomic::Ordering::SeqCst) {
-        config.hello_timeout_us = PATIENCE.as_micros() as u64;
-        config.join_cap_us = PATIENCE.as_micros() as u64;
-        config.close_wait_us = 10_000_000;
-        config.close_linger_us = 300_000;
+    config.hello_timeout_us = PATIENCE.as_micros() as u64;
+    config.join_cap_us = PATIENCE.as_micros() as u64;
+    config.close_wait_us = 10_000_000;
+    config.close_linger_us = 300_000;
+    // How long a race waits for a player who has not loaded, has not finished or is coming back, a challenge for its answer
+    // and the shared world for a player's key: a loaded machine is slow to do each. A test of one of these times sets its
+    // own.
+    let normal = ob_server::ServerConfig::default();
+    for (wait, default) in [
+        (&mut config.load_timeout_us, normal.load_timeout_us),
+        (&mut config.straggler_timeout_us, normal.straggler_timeout_us),
+        (&mut config.resume_grace_us, normal.resume_grace_us),
+        (&mut config.challenge_expiry_us, normal.challenge_expiry_us),
+        (&mut config.world_key_wait_us, normal.world_key_wait_us),
+    ] {
+        if *wait == default {
+            *wait = PATIENCE.as_micros() as u64;
+        }
     }
     config
 }
 
-/// While it lives the process's connections have the product's own waits again (QUIC's 6 s idle time, the server's
-/// 5 s hello): a test of a lost or stalled peer takes it after the serial lock, as the closing of the connection is the
-/// thing it looks at. Dropping it restores [`calm_net`]'s patience.
-pub struct RealTiming;
-
-pub fn real_timing() -> RealTiming {
+/// Gives `server` the product's own waits (QUIC's 6 s idle time for its connections, its 5 s hello): for a test of a lost
+/// or stalled peer, as the closing of the connection is the thing it looks at. Only this server's connections have them;
+/// the process's patience stays, as other online tests run beside this one.
+pub fn real_timing(server: &mut ob_server::Server) {
     calm_net();
-    ob_net::set_test_idle(None);
-    ob_net::verified::set_test_witness_stall(None);
-    CALM.store(false, std::sync::atomic::Ordering::SeqCst);
-    RealTiming
-}
-
-impl Drop for RealTiming {
-    fn drop(&mut self) {
-        ob_net::set_test_idle(Some(PATIENCE));
-        ob_net::verified::set_test_witness_stall(Some(PATIENCE));
-        CALM.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
+    server.idle = Some(ob_net::IDLE_TIMEOUT);
 }
 
 thread_local! {

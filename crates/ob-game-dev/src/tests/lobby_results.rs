@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 fn room_results() -> (Vec<ResultLine>, Vec<SatOutLine>, Option<u32>) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 300_000;
-    s.config.load_timeout_us = 3_000_000;
     s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));

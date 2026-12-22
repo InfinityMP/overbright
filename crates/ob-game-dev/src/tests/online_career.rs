@@ -71,16 +71,14 @@ pub(super) struct SaveWrite {
 pub(super) enum Cut {
     /// Every packet both ways dropped for good: a pulled cable, a dead router.
     Kill,
-    /// Every packet both ways dropped for [`STALL`], the sockets open; then the wire carries again.
+    /// Every packet both ways dropped, the sockets open; the wire carries again once the guest's game has seen its
+    /// connection end.
     Stall,
     /// The host's game dies with its server inside (#719: the room carries on at the successor's).
     HostDies,
     /// The room's server stops (its operator shuts it down): the players are told and the room is gone.
     ServerStops,
 }
-
-/// How long a stalled socket stays stalled.
-pub(super) const STALL: Duration = Duration::from_secs(10);
 
 /// A fault at a tick of the segment (after that tick, before the next): what is cut and the phase it falls in.
 #[derive(Clone, Copy, Debug)]
@@ -345,8 +343,10 @@ struct Track {
     /// The save file as last seen: its inode, its change time and its length.
     file_seen: Option<(u64, i64, i64, u64)>,
     faults: std::collections::VecDeque<Fault>,
-    /// The fault on now, its index and when it began.
-    active: Option<(usize, Fault, Instant)>,
+    /// The fault on now and its index.
+    active: Option<(usize, Fault)>,
+    /// The guest of the cut on now has lost its connection ([`Way::lose`]).
+    lost: bool,
     /// The guest's host when the host's game died (its certificate's fingerprint): the cut lasts until the guest is
     /// connected to another.
     dead_host: Option<[u8; ob_net::FINGERPRINT_LEN]>,
@@ -406,6 +406,18 @@ impl Way {
         format!("guest {guest:?}, note {:?}; room {bots:?}", g.online_play.notice_text())
     }
 
+    /// A cut guest's connection ends, as QUIC's idle time would end it, and the room's host takes the silent player out.
+    /// The test says when (after the tick that follows the cut): with the idle time's own 6 s a loaded machine could end
+    /// it before the save of that tick. That the idle time ends a silent connection is
+    /// `online_save_safety::a_silent_wire_ends_the_connection`.
+    fn lose(&self, g: &Game) {
+        let net = g.online_play.net.as_ref().expect("the cut guest's connection");
+        net.client().abandon();
+        if let (Lobby::Plain(r), Some(me)) = (&*self.room.borrow(), net.me) {
+            r.ann.net.kick(me);
+        }
+    }
+
     /// Polls the guest's connection and the room until `done` (else an error after `secs`).
     fn wait(&self, g: &mut Game, secs: u64, what: &str, done: impl Fn(&Game, &Way) -> bool) -> anyhow::Result<()> {
         let mut end = Wait::secs(secs);
@@ -432,15 +444,13 @@ fn link_of(g: &Game) -> Option<Link> {
 /// The fault on now is over: a stall has run its time, a cut connection has ended in the guest's game (its note
 /// shown), a dead host's room has been taken over. A cut guest then joins again for the next fault.
 fn settle(g: &mut Game, way: &Way, tr: &mut Track, players: usize) -> anyhow::Result<()> {
-    let Some((i, f, at)) = tr.active.take() else { return Ok(()) };
+    let Some((i, f)) = tr.active.take() else { return Ok(()) };
+    if matches!(f.cut, Cut::Kill | Cut::Stall) && !std::mem::take(&mut tr.lost) {
+        way.lose(g);
+    }
     match f.cut {
         Cut::Kill | Cut::Stall | Cut::ServerStops => {
-            way.wait(g, 40, "offline after the cut", |g, way| {
-                if f.cut == Cut::Stall && at.elapsed() >= STALL {
-                    way.wire.as_ref().unwrap().set_cut(false);
-                }
-                matches!(link_of(g), Some(Link::Closed(_))) && (f.cut == Cut::Kill || at.elapsed() >= STALL)
-            })?;
+            way.wait(g, 40, "offline after the cut", |g, _| matches!(link_of(g), Some(Link::Closed(_))))?;
         }
         Cut::HostDies => {
             way.wait(g, 40, "back in the room at the next host", |g, way| {
@@ -522,7 +532,7 @@ fn segment_here(hz: u32, room: Option<Lobby>, opts: Opts) -> (Run, Option<Lobby>
                         ob_formats::formats::native_save::NativeSave::parse(&bytes)
                             .map_err(|e| anyhow::anyhow!("tick {tick}: the save written is not whole: {e:#}"))?;
                         anyhow::ensure!(!path.with_extension("tmp").exists(), "tick {tick}: a temporary save file is left");
-                        let during = tr.active.as_ref().map(|(i, f, _)| {
+                        let during = tr.active.as_ref().map(|(i, f)| {
                             let cut = match (f.cut, way.as_ref().and_then(|w| w.wire.as_ref())) {
                                 (Cut::HostDies, _) => {
                                     link_of(g) != Some(Link::Online)
@@ -539,12 +549,17 @@ fn segment_here(hz: u32, room: Option<Lobby>, opts: Opts) -> (Run, Option<Lobby>
                     tr.file_seen = now;
                 }
                 let Some(way) = way.as_ref() else { return Ok(()) };
-                // A stall's time is up: the wire carries again.
-                if let Some((_, f, at)) = tr.active
-                    && f.cut == Cut::Stall
-                    && at.elapsed() >= STALL
+                // The tick after the cut is done (and its save looked at, above): the connection ends now, and a stalled
+                // wire carries again once the game has seen that.
+                if let Some((_, f)) = tr.active
+                    && matches!(f.cut, Cut::Kill | Cut::Stall)
                 {
-                    way.wire.as_ref().unwrap().set_cut(false);
+                    if !tr.lost {
+                        tr.lost = true;
+                        way.lose(g);
+                    } else if f.cut == Cut::Stall && matches!(link_of(g), Some(Link::Closed(_))) {
+                        way.wire.as_ref().unwrap().set_cut(false);
+                    }
                 }
                 if tr.faults.front().is_some_and(|f| f.tick == tick) {
                     let n = players(way);
@@ -559,7 +574,7 @@ fn segment_here(hz: u32, room: Option<Lobby>, opts: Opts) -> (Run, Option<Lobby>
                         }
                         Cut::ServerStops => way.room.borrow_mut().stop_server(),
                     }
-                    tr.active = Some((i, f, Instant::now()));
+                    tr.active = Some((i, f));
                 }
                 Ok(())
             }

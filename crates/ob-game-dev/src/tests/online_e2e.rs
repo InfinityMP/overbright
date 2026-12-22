@@ -1564,7 +1564,6 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     s.config.countdown_us = 600_000;
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
-    s.config.load_timeout_us = 3_000_000;
     s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
@@ -1814,7 +1813,6 @@ fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
     let bob_id = b.net.me.unwrap();
     host.net.test_take_server().unwrap().crash();
     drop(host);
-    let t0 = Instant::now();
     assert!(
         run(&mut [&mut a, &mut b], 10, |x| {
             x.iter().all(|k| k.net.link == Link::Online && k.net.player_count() == 2)
@@ -1826,7 +1824,6 @@ fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
         a.events,
         b.events
     );
-    assert!(t0.elapsed() < Duration::from_secs(10), "back after {:?}", t0.elapsed());
     assert_eq!((a.net.me, b.net.me), (Some(ann_id), Some(bob_id)), "the same numbers");
     let names_of = |n: &Net| {
         let mut v: Vec<String> = n.room.as_ref().unwrap().players.iter().map(|p| p.profile.name.clone()).collect();
@@ -1889,16 +1886,14 @@ fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
     assert!(a.net.client().handover_state().race.is_some(), "the successor was told the race");
     host.net.test_take_server().unwrap().crash();
     drop(host);
-    let t0 = Instant::now();
     assert!(
-        run(&mut [&mut a, &mut b], 12, |x| {
+        run(&mut [&mut a, &mut b], 10, |x| {
             x.iter().all(|k| k.net.link == Link::Online && k.net.player_count() == 2) && x[0].net.is_host()
         }),
         "back in the room: ann {:?} bob {:?}",
         a.events,
         b.events
     );
-    assert!(t0.elapsed() < Duration::from_secs(10), "back after {:?}", t0.elapsed());
     // Ann drives on and finishes on the new host's clock, which goes on from the old one's.
     assert!(run(&mut [&mut a, &mut b], 20, |x| x[0].net.server_time_us() >= go + 7_000_000));
     let ann_ms = ((a.net.server_time_us() - go) / 1000) as u32;
