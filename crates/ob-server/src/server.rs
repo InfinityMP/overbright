@@ -1,6 +1,7 @@
 //! The Hub on QUIC.
 
 use crate::hub::{ConnId, Hub, Out, ServerConfig};
+use crate::outbox::PoseOutbox;
 use ob_net::quinn;
 use ob_net::{AttemptGuard, CodeStatus, JoinCode, Limits, LinkProfile, RoomCode, RoomId, ServerIdentity};
 use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
@@ -656,6 +657,7 @@ async fn serve(
         hub.seed_race(c);
     }
     let mut outs: HashMap<ConnId, mpsc::Sender<ConnOut>> = HashMap::new();
+    let mut outbox = PoseOutbox::new(hub.config().pose_batch_us);
     let next_id = AtomicU64::new(1);
     let open = Arc::new(AtomicUsize::new(0));
     let per_ip_open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
@@ -739,9 +741,10 @@ async fn serve(
                         hub.datagram_sized(cid, d, len, t)
                     }
                     Ev::Malformed(cid, fatal) => hub.malformed(cid, fatal, t),
-                    Ev::Disconnect(cid) => { outs.remove(&cid); hub.disconnect(cid, t); }
+                    Ev::Disconnect(cid) => { outs.remove(&cid); outbox.forget(cid); hub.disconnect(cid, t); }
                 }
-                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+                let more = !ev_rx.is_empty();
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref(), &mut outbox, more, now(&origin));
             }
             // While a line or the state file is out with the writer, admin requests wait in their channel: an action
             // is decided and applied with no other admin change in between. Players are never held.
@@ -752,7 +755,7 @@ async fn serve(
                 let mut facts = || side.facts(&stats, &ev_tx, &rv_status, reports.as_ref(), origin, ban_failing);
                 admin_event(&mut hub, &mut live, a, t, &mut facts, admin_door.as_ref(), &mut admin_waiting);
                 live.push(hub.take_admin_events());
-                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref(), &mut outbox, false, now(&origin));
             }
             w = async { match written_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
                 match w {
@@ -766,7 +769,16 @@ async fn serve(
                     }
                 }
                 live.push(hub.take_admin_events());
-                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref(), &mut outbox, false, now(&origin));
+            }
+            // The far cars' poses that wait for company leave when their window is over; with none waiting no timer runs.
+            _ = async { match outbox.next_due() {
+                Some(t) => tokio::time::sleep(Duration::from_micros(t.saturating_sub(now(&origin)))).await,
+                None => std::future::pending().await,
+            } } => {
+                let mut ready = Vec::new();
+                outbox.flush_due(now(&origin), &mut ready);
+                send_batches(&outs, &stats, ready);
             }
             _ = tick.tick() => {
                 // The meeting server's handover token goes to the room's successor, so only it can take over (#718).
@@ -805,7 +817,7 @@ async fn serve(
                 }
                 let began = Instant::now();
                 hub.tick(now(&origin));
-                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref(), &mut outbox, false, now(&origin));
                 side.tick_took(began.elapsed());
                 // Live updates for the admin sessions, at most EVENTS_PER_SEC times a second; never waited on.
                 live.push(hub.take_admin_events());
@@ -880,7 +892,7 @@ async fn serve(
         }
     }
     hub.shutdown(now(&origin));
-    dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
+    dispatch(&mut hub, &mut outs, &stats, reports.as_ref(), &mut outbox, false, now(&origin));
     tokio::time::sleep(Duration::from_millis(100)).await;
     ep.close(0u32.into(), b"server closing");
     let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
@@ -1147,11 +1159,34 @@ fn rss_mib() -> u32 {
     }
 }
 
-fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats, reports: Option<&crate::report::ReportSink>) {
+/// Sends the outbox's datagrams.
+fn send_batches(outs: &HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats, batches: Vec<(ConnId, Vec<u8>)>) {
+    for (cid, b) in batches {
+        if let Some(tx) = outs.get(&cid) {
+            stats.bytes_out.fetch_add(b.len() as u64, Ordering::Relaxed);
+            let _ = tx.try_send(ConnOut::Datagram(b)); // datagrams may be lost
+        }
+    }
+}
+
+fn dispatch(
+    hub: &mut Hub,
+    outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>,
+    stats: &LiveStats,
+    reports: Option<&crate::report::ReportSink>,
+    outbox: &mut PoseOutbox,
+    more: bool,
+    now_us: u64,
+) {
+    let mut ready: Vec<(ConnId, Vec<u8>)> = Vec::new();
     for r in hub.take_reports() {
         if let Some(sink) = reports {
             sink.push(r);
         }
+    }
+    // Relayed poses leave as each receiver takes them: compact and together, or full.
+    for r in hub.take_relays() {
+        outbox.push(&r, now_us, &mut ready);
     }
     for o in hub.drain() {
         match o {
@@ -1182,12 +1217,16 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
                 }
             }
             Out::Close(cid) => {
+                outbox.forget(cid);
                 if let Some(tx) = outs.remove(&cid) {
                     let _ = tx.try_send(ConnOut::Close);
                 }
             }
         }
     }
+    // With more messages queued, their poses may share these datagrams.
+    if more { outbox.flush_overdue(now_us, &mut ready) } else { outbox.flush_due(now_us, &mut ready) }
+    send_batches(outs, stats, ready);
     stats.players.store(hub.player_count(), Ordering::Relaxed);
     stats.query_players.store(hub.player_count().min(u16::MAX as usize) as u16, Ordering::Relaxed);
     stats.rooms.store(hub.room_count(), Ordering::Relaxed);

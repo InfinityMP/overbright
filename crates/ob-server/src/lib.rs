@@ -24,6 +24,7 @@ mod handover;
 mod hub;
 mod interest;
 mod lobby;
+pub mod outbox;
 mod look;
 #[cfg(feature = "store")]
 pub mod kit;
