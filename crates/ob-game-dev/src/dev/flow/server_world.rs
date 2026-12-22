@@ -855,7 +855,7 @@ fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
     game.menu_key(Key::Left)?;
     game.menu_key(Key::Accept)?;
     wait(game, run, "the Online Main Menu again", |g| on_online_main(g))?;
-    run.say(format!("back_on_online_main={}", u8::from(game.fe.online_main.as_ref().is_some_and(|s| s.server == server))));
+    run.say(format!("back_on_online_main={}", u8::from(game.fe.online_main.as_ref().is_some_and(|s| s.link.as_ref().is_some_and(|l| l.addr.to_string() == server)))));
     run.say(format!("session_ended={}", u8::from(game.online_play.net.is_none() && game.online_play.world.is_none() && !game.online.active())));
     game.menu_key(Key::Back)?; // the Logoff question, No focused
     run.say(format!("logoff_question={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Dialog(..))))));

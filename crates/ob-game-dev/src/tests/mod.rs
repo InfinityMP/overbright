@@ -99,6 +99,7 @@ mod online_save_safety;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]
 mod online_front_end;
+mod online_polish;
 mod lan_create;
 // #764: internet lobbies in the LAN tab, on a lobby server.
 #[cfg(test)]

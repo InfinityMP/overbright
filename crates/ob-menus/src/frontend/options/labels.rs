@@ -227,6 +227,8 @@ pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
 pub const LOBBY_ACCESS: u32 = 0xC1_04E1_08;
 pub const LOBBY_OPEN: u32 = 0xC1_04E1_09;
 pub const LOBBY_BY_CODE: u32 = 0xC1_04E1_0A;
+/// Open, for a game hosted here: listed without a lock, and still joined with the room code.
+pub const LOBBY_OPEN_WITH_CODE: u32 = 0xC1_04E1_33;
 /// Create Game's "Play On" row (#764, only with a lobby server set up): this network (the default) or the server.
 pub const LOBBY_WHERE: u32 = 0xC1_04E1_0B;
 pub const LOBBY_THIS_NETWORK: u32 = 0xC1_04E1_0C;
@@ -402,6 +404,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         TRIAL_ENTRY => "Time Trial",
         LOBBY_ACCESS => "Access",
         LOBBY_OPEN => "Open",
+        LOBBY_OPEN_WITH_CODE => "Open, with Code",
         LOBBY_BY_CODE => "Join Code",
         LOBBY_WHERE => "Play On",
         LOBBY_THIS_NETWORK => "This Network",

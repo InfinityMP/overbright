@@ -19,6 +19,8 @@ pub(super) const WAIT: Duration = Duration::from_secs(8);
 const VERDICT_WAIT: Duration = Duration::from_secs(240);
 
 pub(crate) enum Job {
+    /// Whether the server takes verified play: connected and let go, with no key, no name and no sign-in.
+    Offer,
     /// The trials, the day and the classes.
     List,
     /// An attempt token for a trial; with a feed, the attempt is then witnessed: its input lines come through the feed
@@ -33,6 +35,8 @@ pub(crate) enum Job {
 }
 
 pub(crate) enum Done {
+    /// It does.
+    Offered,
     Listed {
         day: u32,
         trials: Vec<TrialInfo>,
@@ -85,6 +89,7 @@ impl Worker {
                     continue;
                 }
                 let name = match &job {
+                    Job::Offer => "offer",
                     Job::List => "list",
                     Job::Attempt(..) => "attempt",
                     Job::Submit(_) => "submit",
@@ -118,7 +123,8 @@ fn words(e: VpError, s: &Server) -> String {
     ob_net::verified::failure_words(&e, s.addr)
 }
 
-async fn session(cfg: &Config) -> Result<(VpConnection, std::sync::Arc<ob_net::player_key::PlayerKey>), String> {
+/// The connection to the server, not signed in: nothing of the player's was sent.
+async fn reach(cfg: &Config) -> Result<VpConnection, String> {
     let s = cfg.servers.first().ok_or("no server")?;
     let pin = s.cert.map(|c| {
         let mut p = [0u8; ob_net::FINGERPRINT_LEN];
@@ -129,7 +135,12 @@ async fn session(cfg: &Config) -> Result<(VpConnection, std::sync::Arc<ob_net::p
         Some(p) => (p, p),
         None => (WAIT, ob_net::IDLE_TIMEOUT),
     };
-    let mut c = connect_idle(s.addr, pin, None, wait, idle).await.map_err(|e| words(e, s))?;
+    connect_idle(s.addr, pin, None, wait, idle).await.map_err(|e| words(e, s))
+}
+
+async fn session(cfg: &Config) -> Result<(VpConnection, std::sync::Arc<ob_net::player_key::PlayerKey>), String> {
+    let s = cfg.servers.first().ok_or("no server")?;
+    let mut c = reach(cfg).await?;
     let key = match &cfg.key {
         Some(k) => k.0.clone(),
         None => std::sync::Arc::new(
@@ -232,10 +243,15 @@ async fn drain(feed: &Receiver<Feed>) -> Streamed {
 }
 
 async fn run(cfg: &Config, job: Job) -> Result<Done, String> {
+    if matches!(job, Job::Offer) {
+        reach(cfg).await?.close().await;
+        return Ok(Done::Offered);
+    }
     let (mut c, key) = session(cfg).await?;
     let s = cfg.servers[0].clone();
     let r = async {
         Ok(match job {
+            Job::Offer => Done::Offered,
             Job::List => {
                 let (day, trials) = c.trials().await?;
                 let classes = c.classes().await?;

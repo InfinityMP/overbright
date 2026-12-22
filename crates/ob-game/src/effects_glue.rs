@@ -1,5 +1,8 @@
 use crate::*;
 
+/// The first place of the other players' cars in the effects' car list.
+const ONLINE_PLACES: usize = 32;
+
 impl Game {
     /// The particle effects while driving (frozen under a pause, as the
     /// game's 0x492E10 runs in the world update).
@@ -34,6 +37,12 @@ impl Game {
                 ob_assets::particles::drain();
                 return;
             }
+        }
+        // The other players' cars (online play; none without it) after every place the game's own cars can take.
+        let others = self.online.smoking();
+        if others.iter().any(Option::is_some) {
+            cars.resize(cars.len().max(ONLINE_PLACES), None);
+            cars.extend(others);
         }
         // Particle System (custom value 10, 0x870CEC).
         v.effects.system.particles_off = self.settings.custom[10] == 0;

@@ -34,6 +34,8 @@ pub struct Listing {
 /// What the game is waiting for the server to answer (a dialog is up meanwhile).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Wait {
+    /// Whether the server has challenges at all, before the privacy notice.
+    Offer,
     List,
     Board,
     Ghost,

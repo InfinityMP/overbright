@@ -224,6 +224,10 @@ own online play is switched on in the launcher (the **Online** tab, off by defau
 opens no network connection, writes no online file and its pause menus are the original's; with it on, other players'
 cars appear in free roam (render-only: no collisions, never in the simulation), the free-roam pause menu of the host
 gains **Online Race** (a Sprint, Circuit, URL, Street X, Drag or Drift race, with the laps; a Drift race is scored by each game and the results list says "score not checked"), and an online race runs without AI rivals and traffic, each player on a grid slot of its own.
+The other players' cars smoke, squeal and sound as the original's racers do (the same ground effects, one engine and one
+tyre sound each, at the racers' levels). What their tyres do is worked out from how the cars move and is **inferred**: a
+wheel locked by the brakes on a straight road is not seen. Free Run in a shared world with others in it starts beside the
+original's start, not on it.
 In a shared world's free roam with shared traffic, the game that runs a group's traffic places and keeps cars around
 every player of the group, as the original does around its human racers (**traced**). The original measures from at most six human
 cars, while a group can have up to 32 players, and the other players are measured where they were 0.2 s earlier (their

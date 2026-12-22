@@ -603,6 +603,8 @@ struct Failover {
     me: u32,
 }
 
+/// The shared world's most players (this one included) with which each one's coming and going is said.
+const WORLD_MOVES_SAID: u16 = 16;
 /// How long the host's server may be silent before the others carry on without it (#719).
 const HOST_SILENT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -1164,8 +1166,34 @@ impl Net {
         }
     }
 
+    /// How long the server has said nothing, once that is longer than a healthy link's pauses ([`HOST_SILENT`]; it
+    /// answers a clock question twice a second). `None` as host, not in the room, and while the room is carried on.
+    pub fn unanswered(&self) -> Option<std::time::Duration> {
+        let quiet = self.client.silent_for();
+        (self.server.is_none() && matches!(self.link, Link::Online) && self.failover.is_none() && quiet >= HOST_SILENT)
+            .then_some(quiet)
+    }
+
+    /// What the status line says apart from the numbers that run on (the ping): it is shown again when this changes.
+    pub fn status_key(&self) -> String {
+        if self.unanswered().is_some() {
+            return "unanswered".into();
+        }
+        let mut s = self.conn_status();
+        s.ping_ms = 0;
+        s.summary()
+    }
+
+    /// Whether the status line stays up: anything but a link that works.
+    pub fn status_lasts(&self) -> bool {
+        self.unanswered().is_some() || !matches!(self.link, Link::Online)
+    }
+
     /// The status line: shown only while online.
     pub fn status_text(&self) -> String {
+        if let Some(quiet) = self.unanswered() {
+            return format!("Online: no answer from the server for {} s", quiet.as_secs());
+        }
         format!("Online: {}", self.conn_status().summary())
     }
 
@@ -1846,9 +1874,14 @@ impl Net {
         let me = self.me;
         let settled = self.world.is_some_and(|w| w.settled);
         self.world = Some(WorldSeen { instance: u.instance, count: u.count, capacity: u.capacity, settled });
+        // Who comes and goes, once this game is in; not in a crowd, where the lines would push the chat out.
+        let said = settled && u.count <= WORLD_MOVES_SAID;
         for id in u.left {
-            if self.told.remove(&id).is_some() {
+            if let Some((name, _)) = self.told.remove(&id) {
                 self.feed.send(Feed::Gone { id });
+                if said {
+                    self.push_chat(ChatIn::Leave(name));
+                }
             }
             self.clocks.remove(&id);
         }
@@ -1861,6 +1894,9 @@ impl Net {
             let was = self.told.get(&p.id);
             if was.is_some_and(|w| w.0 == p.profile.name && w.1 == p.profile.car) {
                 continue;
+            }
+            if said && was.is_none() {
+                self.push_chat(ChatIn::Join(p.profile.name.clone()));
             }
             self.feed.send(Feed::Join { id: p.id, name: p.profile.name.clone() });
             if let Some(n) = self.car_names.get(p.profile.car as usize) {

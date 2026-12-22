@@ -259,7 +259,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     assert_eq!(rows.first(), Some(&RowId::LobbyAccess));
     assert_eq!(rows.last(), Some(&RowId::LobbyMaxPlayers));
     assert!(!rows.contains(&RowId::QrLaps) && !rows.contains(&RowId::QrOpponents));
-    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: false, max_players: 4, ..Default::default() }));
+    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: false, max_players: 4, code_asked: true, ..Default::default() }));
     key(&mut game, Key::Back);
     assert!(matches!(game.mode, Mode::Menu(Menu::QuickRace(_))), "Options' Back: the track list");
     key(&mut game, Key::Accept);
@@ -269,7 +269,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     }
     key(&mut game, Key::Right);
     key(&mut game, Key::Right); // 6 players
-    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: true, max_players: 6, ..Default::default() }));
+    assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: true, max_players: 6, code_asked: true, ..Default::default() }));
     let track = game.settings.qr[ob_menus::frontend::quick_race::race_type(screens::QrMode::Sprint)].track;
     key(&mut game, Key::Accept);
     assert!(in_room(&game), "Continue hosts: {:?}", game.online_play.notice_text());

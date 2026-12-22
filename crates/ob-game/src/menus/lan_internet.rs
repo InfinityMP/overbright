@@ -145,6 +145,7 @@ impl Game {
         };
         if let (Some(w), Mode::Menu(Menu::LanOnline(o))) = (words, &mut self.mode) {
             o.notice = Some(w);
+            o.in_box = true;
         }
         true
     }

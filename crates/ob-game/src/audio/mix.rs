@@ -167,15 +167,20 @@ impl Game {
         scene.sfx.push(ambience);
         scene.sfx.extend(speech);
         scene.sfx.push((0, 0, 0x55, dyno_scene as i32));
+        // Each racer's SFXCTL_Skid output is its copy's skid field; the other players' cars come after the racers.
+        let skids = a.car_sfx.ai_skid_levels();
+        let other = |k: usize, x: &ob_audio::audio::mixmap::CarFields| ob_audio::audio::mixmap::CarFields {
+            skid: skids.get(k).copied().unwrap_or(0),
+            ..*x
+        };
         if let Mode::Race(r) = mode {
-            // Each racer's SFXCTL_Skid output is its copy's skid field.
-            let skids = a.car_sfx.ai_skid_levels();
             scene.ai = r
                 .racers
                 .rivals
                 .iter()
                 .enumerate()
                 .map(|(k, x)| car_fields(&x.car, &x.state, 0, skids.get(k).copied().unwrap_or(0)))
+                .chain(remote.iter().enumerate().map(|(k, x)| other(r.racers.rivals.len() + k, x)))
                 .collect();
             // SFXCTL_MasterVol f6 (0x471C0B): a replay paused (manager
             // +0x14, also set by every skip, 0x4A4C8C) fades the world's
@@ -186,7 +191,7 @@ impl Game {
                 Self::ending_racers(shop_scene, replay).iter().map(|x| car_fields(x.1, x.2, 0, 0)).collect();
         } else if matches!(mode, Mode::Explore) {
             // The other players' cars (online play; empty without it) are copies of the AI class.
-            scene.ai = remote.to_vec();
+            scene.ai = remote.iter().enumerate().map(|(k, x)| other(k, x)).collect();
         }
         // The traffic: the race's, or free roam's (none for an ending: the
         // race's traffic is not kept, **inferred** silent).

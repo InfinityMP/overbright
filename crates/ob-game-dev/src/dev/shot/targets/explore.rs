@@ -1339,6 +1339,7 @@ pub(super) fn online_world_note(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let text = ob_menus::frontend::online_text::fill("world.lost", &[("server", "203.0.113.5:27040")]);
     // Stamped ahead of now: the shot's render may take longer than the note's six seconds on screen.
     game.online_play.note_for_shot(text);
+    game.online_play.offline = true;
     Ok(mode)
 }
 
