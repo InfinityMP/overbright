@@ -175,6 +175,8 @@ and the other players know your name, your car and its look, and what you are do
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
    mode (Sprint, Circuit, Street X, URL, Drag or Drift), then the track; for a lapped mode (Drift too, on its laps
    tracks) or a track that runs both ways a last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
+   Known problem in 0.17: the others race and you, the host, stay in free roam. A race from a server's Server Lobby
+   starts with everybody.
     With a career loaded, the strip has one more entry, **Career**: the events that are open in your own career
    (the stage's World Map list), of the modes that race online. Sprint, Circuit, URL, Street X, Drag and Drift events are listed; a stage's final
    event, the last race, tournaments and scripted events stay solo and never appear. The
@@ -663,7 +665,7 @@ not offer long codes and takes no new player with one. The dedicated server stil
 
 The host's game runs the room, so the room has to survive the host's game. While everybody is connected, the room
 prepares for it, and when the host quits, or its game does not answer for about two seconds (a crash, a pulled
-cable), another player's game takes over. Nobody has to do anything.
+cable), another player's game can take over by itself. This does not always work: see **Limits** below.
 
 **Who becomes the host.** The first player, in the order the players joined, that the others could reach. A player who
 joined through a meeting server counts as reachable. On a local network a player is reached at its address there. A
@@ -691,7 +693,7 @@ changes:
 - A racer that does not come back to the new host within 30 seconds is out of the race (**left**); the race waits
   for it until then.
 - The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
-- Players removed for flagged results by the old host are not barred any more at the new one.
+- Players removed by the old host stay out at the new one.
 - A race that counts for your career still counts: the new host's results go through your career as any other
   results do. One exception: if your game is the one that took over and nobody else came back to it (the old host
   only went quiet, which looks the same as your own connection failing), the results are of a room of your own and
@@ -706,6 +708,13 @@ network. If the room cannot carry on, the status line says why and you play on o
 
 **Limits.**
 
+- If the host closes the game (the window, or **Quit Game**) while hosting on their own PC, the game can end for
+  everyone, even though another player could take it over. The others then see that the connection was lost, that the
+  server stopped or, after up to about 12 seconds, that nobody took the game over in time. If you host, finish the race
+  first, then leave the online game before you close the game: **Back** in the Game Room, or on the main menu **LAN**,
+  **Create Game**, **Leave Game**. **Quit to Main Menu** alone does not leave it. Leaving first makes it more likely that the
+  others can play on, but it is not certain. If it has happened, make a new game to play on. Games on a lobby server are
+  not affected.
 - The room must be ready: the host's game gives the others a moment (under a second) to confirm the successor when it
   quits. A player who joined only a moment before the host left may not have the successor's key yet; if the
   room has no successor, the session ends for everybody as before and the status line says **Failed: ...** with the
@@ -1022,6 +1031,9 @@ A **Drag** career event is one run ranked by time, like the other timed events.
 - **Failed: nobody took the game over in time** or **the host left and no other player could take the game over**:
   the host left and the room could not move to another game (see [Limits](#when-the-host-leaves) above). Join a
   new game with the new host's code.
+- **"The connection has been lost"** or, in free roam, **"the server stopped"**: the host may have closed the game while
+  hosting, which can end it for everyone. Make a new game to play on. How the host leaves without this is under
+  [Limits](#when-the-host-leaves) above.
 - **The status line says "The host left. Carrying on without them..." and stays there**: the takeover is tried
   for 12 seconds; then the line says who hosts now or that it failed.
 - **A result is marked "(flagged)"**: the server doubts it. After a handover that is the old host's finish, which

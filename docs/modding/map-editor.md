@@ -1180,7 +1180,7 @@ Open: the original's own pack build is not traced (the cell rule is read from th
 - Copy and paste in text fields use the system's clipboard through the system's own tools (see Studio's
   "Settings and accessibility"); if none is installed they work only inside the editor. The editor's window is Studio's, which is read by screen
   readers.
-- Tested on Linux; on Windows only under Wine.
+- Tested on Linux, and on Windows under Wine.
 
 ## Where map mods live
 
