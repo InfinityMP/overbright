@@ -189,6 +189,40 @@ Other things the original does with a pad, which Original keeps:
 Fixed in both layouts: the d-pad works on pads whose driver reports it as a hat (Linux xpad; before, it did
 nothing), and a third pad is taken when one of the first two is unplugged (before, it was never attached).
 
+## If the game does not see your controller
+
+Overbright writes a log of every run in the `logs` folder beside its settings (`game-<time>.log`). A few
+seconds after the start it lists every controller it found, on a line starting with `pads: devices:`. A
+controller it found but does not use gets a line of its own with the reason, starting with `pads: left out`.
+
+### PlayStation pads on Windows
+
+A DualSense or DualShock 4 needs no extra program: Overbright reads it directly, over USB or Bluetooth, with
+PlayStation button names. A log of a working pad shows its name and ids (DualSense `054c:0ce6`, DualSense Edge
+`054c:0df2`, DualShock 4 `054c:05c4` or `054c:09cc`), for example
+`pads: devices: Windows.Gaming.Input "DualSense Wireless Controller" 054c:0ce6 (other class)`, then
+`pads: "DualSense Wireless Controller" (054c:0ce6) read through Windows.Gaming.Input; …`.
+
+If the game does not react to the pad:
+
+- **DS4Windows (or another remapper) installed HidHide.** HidHide hides the real pad from every program that is
+  not on its list, and it keeps doing so after DS4Windows is closed. Either open "HidHide Configuration Client",
+  tab Applications, and add `game.exe` (and `overbright.exe`, the launcher) from the Overbright folder; or untick
+  "Enable device hiding" on its Devices tab; or uninstall HidHide (and DS4Windows' ViGEmBus driver if you no
+  longer use DS4Windows) and restart Windows. The log then says `pads: HidHide is installed (…)` and, for the
+  hidden pad, `pads: left out "HID game controller" (054c:0ce6): … it does not open for this game …`.
+- **DS4Windows running**: the game reads DS4Windows' virtual Xbox pad instead (`045e:028e` in the log). That
+  works too, with Xbox button names; close DS4Windows to have the pad read directly.
+- **Steam**: Steam Input does not hide the pad. When you start the game from Steam with Steam Input on, the
+  game reads Steam's virtual pad (`28de:11ff`, Xbox button names) and the real pad beside it; either one drives.
+- **Bluetooth**: pair the pad in Windows' Bluetooth settings first (hold Create/Share and the PS button until the
+  light flashes). The log shows the same ids as over USB; the rumble line says `Bluetooth` or `USB`.
+- **Nothing on the `pads: devices:` line** (`none`) and no `left out` line: Windows lists no controller to the
+  game at all. Check that the pad shows under "Set up USB game controllers" (joy.cpl) in Windows, try another
+  cable or port, and send the log.
+- `pads: the controllers' reader has not started …`: Windows' controller interfaces did not answer; a restart of
+  Windows usually helps. Please send the log.
+
 ## How it works
 
 The rest of this page is for developers. The original's pad model and addresses are in
@@ -216,7 +250,8 @@ The slot's ids come from XInputGetCapabilitiesEx (else an Xbox 360 pad's 045E:02
 have different ids in the two: Windows' driver gives every Xbox One / Series pad 045E:02FF on its HID side, while
 Windows.Gaming.Input names the real ones. So the surest matches go first: the same ids, then a pad
 Windows.Gaming.Input has as a Gamepad (as it has every XInput device) of the same vendor, then an Xbox pad,
-then another Gamepad, never a Sony or Nintendo one. The log lists the devices and the ones left out
+then another Gamepad, never a Sony or Nintendo one. The log lists the devices once the reader has settled (`xinput::SETTLE`, 2 s; `none` when there are none) and
+on every change, and the ones left out
 (`pads: devices: XInput slot 0 (Xbox-class pad) 045e:02ff; Windows.Gaming.Input "…" 045e:0b12 (Gamepad, left out:
 the same controller as XInput slot 0)`). An empty slot is asked again once a second. Rumble on these pads goes through XInputSetState. Their
 profile GUID is made from the ids and the slot; a controller map saved under the nil GUID Windows.Gaming.Input gave
@@ -227,6 +262,25 @@ a_map_saved_under_the_wgi_guid_carries_over_to_xinput`, `tests::pad_navigation::
 a_pad_map_saved_under_the_old_guid_carries_over`. The launcher reads XInput's slots through the same
 `xinput::SlotReader` and the same filter as its gilrs pads (docs/launcher.md; test
 `launcher::pad_filter::tests::a_steam_pad_through_xinput_navigates`).
+
+Every device the reader reports gets one line (`pads: "…" (vid:pid) read through …; <mapping>; standard pad,
+<layout> layout, <family> button names`), and a device that is not used one line with the reason, once per
+connection (`host::left_out_line`: `pads: left out "…" (vid:pid): <reason>`: the copy of an XInput slot, both
+channels taken, the original's skip list). A PlayStation pad that gilrs's Windows.Gaming.Input backend lists is a
+RawGameController (no Gamepad class), so its GUID is made of its ids, its SDL mapping is found by them, and its
+layout (Sony under Original), button names (PlayStation) and HID rumble device all follow from vendor and product
+id. A pad that Windows.Gaming.Input never lists leaves nothing behind in gilrs, so on Windows the reader also looks
+at the system's HID devices on a thread of its own (`hid_rumble::win::census`, 3 s after the start, then every
+15 s): a gamepad or joystick collection that neither Windows.Gaming.Input nor an XInput slot lists is logged as
+`left out` with the reason. A PlayStation pad whose device does not open for the game (HidHide's filter refuses
+every program not on its allow list; another program may hold it) is logged at once with the Windows error; one
+that opens only when two looks in a row miss it. HidHide's driver on the system is logged once. A reader that has
+not come up after `worker::LATE_START` (5 s) is logged too, so a log never says nothing about the controllers.
+Untested on a real pad: the order in which Windows.Gaming.Input gives a PlayStation pad's axes (gilrs
+assumes DirectInput's, as its SDL mapping does). Tests: `xinput::tests::
+a_dualsense_through_wgi_attaches_with_the_playstation_layout`, `a_left_out_device_is_logged_once`,
+`a_pad_hidden_from_windows_gaming_input_is_logged_with_the_reason`, `unlisted_counts_identical_pads`,
+`hid_rumble::tests::ids_from_usb_and_bluetooth_paths`.
 
 Linux: gilrs also reads some keyboards' extra nodes (a "System Control" node, say) as pads, with a default mapping
 (`No mapping found for UUID …` in the log; they are not standard pads). Only two devices get a channel, and the

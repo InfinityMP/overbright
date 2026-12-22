@@ -509,6 +509,8 @@ pub struct Host {
     stick_echo: Echo,
     /// The pairs of devices a copied press was logged for.
     echo_logged: Vec<(Source, Source)>,
+    /// The devices whose "left out" line was logged (once per connection).
+    left_logged: Vec<Source>,
 }
 
 /// A stick or trigger counts as input beyond this (a resting virtual pad
@@ -623,6 +625,7 @@ impl Host {
             echo: Echo::default(),
             stick_echo: Echo::default(),
             echo_logged: Vec::new(),
+            left_logged: Vec::new(),
         }
     }
 
@@ -784,7 +787,11 @@ impl Host {
     /// 0x5CD200 / 0x5CA6A0: a new device takes the first free channel
     /// (none past two); 0x5CEF10's skip list first.
     fn attach(&mut self, d: Device) -> bool {
-        if self.devices.iter().any(|e| e.source == d.source) || ob_sim::pad::skipped(d.caps.vid, d.caps.pid, &d.name) {
+        if self.devices.iter().any(|e| e.source == d.source) {
+            return false;
+        }
+        if ob_sim::pad::skipped(d.caps.vid, d.caps.pid, &d.name) {
+            self.left_out(&d, "the original game skips this device (its own skip list)".into());
             return false;
         }
         if self.devices.len() >= CHANNELS {
@@ -793,7 +800,11 @@ impl Host {
             // legacy product) and has never sent anything, such as a
             // keyboard's extra node that gilrs reads with a default mapping.
             let junk = |e: &Device| !e.standard && !legacy_product(e.caps.vid, e.caps.pid) && !self.activity.iter().any(|a| a.0 == e.source && a.1.is_finite());
-            let Some(at) = self.devices.iter().position(junk).filter(|_| d.standard) else { return false };
+            let Some(at) = self.devices.iter().position(junk).filter(|_| d.standard) else {
+                let taken: Vec<String> = self.devices.iter().map(|e| format!("{:?} ({:04x}:{:04x})", e.name, e.caps.vid, e.caps.pid)).collect();
+                self.left_out(&d, format!("both controller channels are taken, by {}; it is attached when one of them goes", taken.join(" and ")));
+                return false;
+            };
             let (name, vid, pid, source) = {
                 let g = &self.devices[at];
                 (g.name.clone(), g.caps.vid, g.caps.pid, g.source)
@@ -801,8 +812,17 @@ impl Host {
             log::warn!("pads: {name:?} ({vid:04x}:{pid:04x}) is not a standard pad and sent nothing: {:?} ({:04x}:{:04x}) takes its place", d.name, d.caps.vid, d.caps.pid);
             self.detach(source, &mut Changes::default());
         }
+        self.left_logged.retain(|s| *s != d.source);
         self.devices.push(d);
         true
+    }
+
+    /// Logs once per connection that `d` is not attached, and why.
+    fn left_out(&mut self, d: &Device, why: String) {
+        if !self.left_logged.contains(&d.source) {
+            self.left_logged.push(d.source);
+            log::warn!("{}", left_out_line(&d.name, d.caps.vid, d.caps.pid, &why));
+        }
     }
 
     fn detach(&mut self, source: Source, ch: &mut Changes) -> bool {
@@ -831,14 +851,15 @@ impl Host {
         for n in notes {
             match n {
                 super::worker::Note::Connected(p) => {
-                    log::warn!("pads: {:?} ({:04x}:{:04x}) read through {}", p.name, p.vid, p.pid, p.path);
                     self.pads.retain(|e| e.id != p.id);
                     self.pads.push(p.clone());
-                    let d = self.present(Source::Gilrs(p.id), p.uuid, p.name, p.vid, p.pid, p.standard);
+                    let d = self.present(Source::Gilrs(p.id), p.uuid, p.name.clone(), p.vid, p.pid, p.standard);
+                    log::warn!("{}", read_line(&p, &d));
                     ch.attached |= self.attach(d);
                 }
                 super::worker::Note::Disconnected(id) => {
                     self.pads.retain(|e| e.id != id);
+                    self.left_logged.retain(|s| *s != Source::Gilrs(id));
                     if self.detach(Source::Gilrs(id), &mut ch) {
                         ch.detached = true;
                         ch.attached |= self.rescan();
@@ -1311,6 +1332,20 @@ impl Host {
             }
         }
     }
+}
+
+/// The log's line for a device that is not used: `pads: left out "name"
+/// (vid:pid): reason` (also the reader's, [`super::xinput`]).
+pub fn left_out_line(name: &str, vid: u16, pid: u16, why: &str) -> String {
+    format!("pads: left out {name:?} ({vid:04x}:{pid:04x}): {why}")
+}
+
+/// The log's line for a pad the reader reports: how it is read, its
+/// mapping, and the layout and button names it is attached with.
+fn read_line(p: &super::worker::PadInfo, d: &Device) -> String {
+    let mapping = if p.mapping.is_empty() { String::new() } else { format!("; {}", p.mapping) };
+    let kind = if p.standard { "standard pad" } else { "not a standard pad" };
+    format!("pads: {:?} ({:04x}:{:04x}) read through {}{mapping}; {kind}, {:?} layout, {:?} button names", p.name, p.vid, p.pid, p.path, d.layout, d.family)
 }
 
 /// The log line for a pad whose force-feedback lookup found nothing, with
@@ -1920,6 +1955,7 @@ mod tests {
             ff: crate::pad::worker::FfKey::VidPid(0x28DE, 0x11FF),
             legacy_uuid: None,
             path: "a fake".into(),
+            mapping: String::new(),
         }
     }
 
