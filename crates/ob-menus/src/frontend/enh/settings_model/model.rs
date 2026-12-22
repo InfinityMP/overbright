@@ -160,6 +160,8 @@ pub static MODEL: &[RowModel] = &[
     m(RowId::PadPauseControls, Controller, Utility, Live),
     m(RowId::PadStickShift, Controller, Enhanced, Live),
     m(RowId::PadTextEntry, Controller, Enhanced, Live),
+    m(RowId::PadMenuRightStick, Controller, Enhanced, Live),
+    m(RowId::PadMenuWasd, Controller, Enhanced, Live),
     m(RowId::ListsOpenInstalled, GameplayAccessibility, Enhanced, Live),
     m(RowId::OutrunVariety, GameplayAccessibility, Enhanced, Live),
     m(RowId::OutrunRoadGap, GameplayAccessibility, Enhanced, Live),

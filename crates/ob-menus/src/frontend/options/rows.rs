@@ -128,6 +128,8 @@ pub enum RowId {
     PadPauseControls,
     PadStickShift,
     PadTextEntry,
+    PadMenuRightStick,
+    PadMenuWasd,
     /// docs/notes/performance/overlay.md: the performance overlay's rows.
     PerfOverlay,
     OverlayPosition,

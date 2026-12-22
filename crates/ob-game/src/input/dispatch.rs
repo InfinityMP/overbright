@@ -7,6 +7,8 @@ use ob_map::tools::map::sim::format::ACT_CAMERA;
 impl Game {
     /// A key pressed (`exit` ends the game: Back on the main menu).
     pub fn key(&mut self, code: KeyCode, exit: &mut dyn FnMut()) -> Result<()> {
+        // W A S D in Menus (opt-in): the arrows' twins where no text box or capture wants the letter.
+        let code = self.menu_wasd_key(code);
         let key = match code {
             KeyCode::ArrowLeft => Some(Key::Left),
             KeyCode::ArrowRight => Some(Key::Right),

@@ -191,6 +191,8 @@ pub(crate) const PAD_KB_STEER: u32 = 0xC1_04E0_3D;
 pub(crate) const PAD_PAUSE_CONTROLS: u32 = 0xC1_04E0_3E;
 pub(crate) const PAD_STICK_SHIFT: u32 = 0xC1_04E0_3F;
 pub(crate) const PAD_TEXT_ENTRY: u32 = 0xC1_04E0_FC;
+pub(crate) const PAD_MENU_RIGHT_STICK: u32 = 0xC1_04E0_F6;
+pub(crate) const PAD_MENU_WASD: u32 = 0xC1_04E0_F7;
 pub(crate) const UX_RESET_GROUP: u32 = 0xC1_04E0_87;
 pub(crate) const UX_NO_MATCH: u32 = 0xC1_04E0_88;
 /// The streamlined graphics page (docs/developing/settings-page.md "Graphics mode and
@@ -379,6 +381,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         PAD_PAUSE_CONTROLS => "Controls in Pause Menu",
         PAD_STICK_SHIFT => "Right Stick Shifting",
         PAD_TEXT_ENTRY => "On-Screen Keys and Paste",
+        PAD_MENU_RIGHT_STICK => "Right Stick in Menus",
+        PAD_MENU_WASD => "W A S D in Menus",
         UX_RESET_GROUP => "Reset Group to Native",
         UX_NO_MATCH => "Nothing Matches the Filter",
         GRAPHICS_MODE => "Graphics Mode",

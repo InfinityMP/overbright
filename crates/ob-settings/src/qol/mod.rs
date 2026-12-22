@@ -637,6 +637,8 @@ mod tests {
                 pause_controls: true,
                 stick_shift: true,
                 text_entry: true,
+                menu_right_stick: true,
+                menu_wasd: true,
             },
             smooth_cars: true,
             far_draw: true,
@@ -669,7 +671,7 @@ mod tests {
             assert!(back.parse(k, v));
         }
         assert_eq!(back, e);
-        assert_eq!(e.deviations().len(), 97);
+        assert_eq!(e.deviations().len(), 99);
         assert!(!back.parse("detail", "3"));
         // Volumetric Fog's Next-Gen tier (3) and the Sky row round-trip, clamped.
         let mut n = Enhancements::default();
