@@ -54,6 +54,9 @@ pub struct Server {
     pub config: ServerConfig,
     /// Tests: the seeded lossy link this server sends through.
     pub link: Option<LinkProfile>,
+    /// Tests: the QUIC idle time of this server's game connections ([`ob_net::set_endpoint_idle`]; not with
+    /// [`Self::verified`]). `None` (the default): the process's own.
+    pub idle: Option<std::time::Duration>,
     /// Connections from one address at a time.
     pub max_per_ip: usize,
     /// The room code (room part and secret). `None`: a new one each start (see [`ob_net::RoomCode::load_or_create`]
@@ -157,6 +160,7 @@ impl Server {
             identity: None,
             config: ServerConfig::default(),
             link: None,
+            idle: None,
             max_per_ip: 8,
             code: None,
             limits: Limits::default(),
@@ -206,6 +210,7 @@ impl Server {
         let rv_status = Arc::new(Mutex::new(if rv_list.is_empty() { RvStatus::Off } else { RvStatus::Connecting }));
         let rv_status2 = rv_status.clone();
         let relay_via = self.relay;
+        let idle = self.idle;
         let relay_slot: Arc<Mutex<Option<ob_net::RelayHandle>>> = Arc::default();
         let relay_slot2 = relay_slot.clone();
         let (disc_tx, disc_rx) = std::sync::mpsc::channel();
@@ -242,6 +247,10 @@ impl Server {
                 };
                 let listened = match (listened, &door) {
                     (Ok(ep), Some(_)) => ob_net::answer_verified_too(&ep, &identity).map(|()| ep),
+                    (l, _) => l,
+                };
+                let listened = match (listened, idle) {
+                    (Ok(ep), Some(idle)) => ob_net::set_endpoint_idle(&ep, &identity, idle).map(|()| ep),
                     (l, _) => l,
                 };
                 match listened {

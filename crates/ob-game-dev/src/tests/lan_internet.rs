@@ -18,6 +18,12 @@ use std::time::{Duration, Instant};
 
 /// A lobby server with game rooms on loopback, with every track `game` has; its join code (address and certificate).
 fn server(game: &Game) -> (ob_server::ServerHandle, String) {
+    server_as(game, false)
+}
+
+/// [`server`]; with `real_hello` it closes a connection that joins no room after the product's own time (5 s). Its
+/// connections keep the tests' patience: a stopped test process must not lose the host's room.
+fn server_as(game: &Game, real_hello: bool) -> (ob_server::ServerHandle, String) {
     let mut s = ob_server::Server::new("127.0.0.1:0".parse().unwrap());
     s.discovery = None;
     // Every game here is one address: the server's per-address cap (8) is for real players' separate addresses.
@@ -32,6 +38,9 @@ fn server(game: &Game) -> (ob_server::ServerHandle, String) {
         ..ob_server::ServerConfig::default()
     };
     s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
+    if real_hello {
+        s.config.hello_timeout_us = ob_server::ServerConfig::default().hello_timeout_us;
+    }
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)
@@ -313,11 +322,10 @@ fn create_with_no_wait(game: &mut Game) {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // The server's own hello timeout is what the test looks at.
-    let _real = ob_online::test_net::real_timing();
     let (dh, dg) = (dir("srv-long-host"), dir("srv-long-guest"));
     let probe = Game::new().unwrap();
-    let (_server, code) = server(&probe);
+    // The server's own hello timeout is what the test looks at.
+    let (_server, code) = server_as(&probe, true);
     drop(probe);
     let mut host = in_lobby(&dh, "Ann", &code);
     create_on_server(&mut host, "Long game", false);

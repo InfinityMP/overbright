@@ -1,10 +1,11 @@
 //! #786: online never writes, locks or delays a career save. The career segment of #784 (`dev::playthrough::
 //! career_segment`) runs offline, then in a room with the guest's connection cut at the worst moments: in a career
 //! race, in a shop, right before an autosave and in free roam. A cut is a network kill (every packet both ways
-//! dropped for good), a socket stalled for 10 s (dropped, then carried again) or the host's game dying with its
-//! server inside (the room carries on at the successor's, #719); and once, the room's server stopping right before an
-//! autosave. The guest's connection goes through a UDP wire the test cuts (`online_career::Wire`), so the real QUIC
-//! stack sees a real silence.
+//! dropped for good), a stalled socket (dropped, then carried again) or the host's game dying with its server inside
+//! (the room carries on at the successor's, #719); and once, the room's server stopping right before an autosave. The
+//! guest's connection goes through a UDP wire the test cuts (`online_career::Wire`). The test's ticks give the order,
+//! not the wall clock: the cut, the next tick (the save's), then the end of the connection (`online_career::Way::lose`).
+//! That a silent wire ends a connection by QUIC's own idle time is a test of its own here.
 //!
 //! Each run must equal the offline run: per tick its state hashes and its activity (the game stays in its mode), the
 //! save written at the same ticks, every save whole when written (it parses, no temporary file left), and at the end
@@ -14,9 +15,10 @@
 
 use super::Wait;
 use super::online_busy::Room;
-use super::online_career::{Cut, Fault, Lobby, Opts, Run, STALL, segment_with};
-use super::online_e2e::SERIAL;
+use super::online_career::{Cut, Fault, Lobby, Opts, Run, Wire, segment_with};
+use super::online_e2e::{Bot, SERIAL, car_at};
 use crate::online_race::Doing;
+use ob_online::net::Link;
 use std::time::Instant;
 
 /// The first stretch of `what` from tick `from`: its first and last tick.
@@ -110,13 +112,33 @@ fn check(hz: u32, durable: bool, off: &Run, on: &Run, plan: &[Fault]) {
     assert_eq!(off.attempts, 0, "{tag}: online off opened no socket");
 }
 
-/// The kill and the 10 s stall at each worst moment, with Durable Saves off (at 30 fps) and on (at 120 fps).
+/// A wire gone silent ends the connection by QUIC's idle time (the product's 6 s), with no word from either end. How long
+/// it takes is not looked at: only that it ends, and why.
+#[test]
+fn a_silent_wire_ends_the_connection() {
+    let room = Room::open_real_timing();
+    let mut code = room.server.join_code(std::net::Ipv4Addr::LOCALHOST.into());
+    let wire = Wire::to(code.addr);
+    code.addr = wire.addr;
+    let mut bot = Bot::join("Bob", &code, 2);
+    let mut end = Wait::secs(40);
+    while !matches!(bot.net.link, Link::Closed(_)) {
+        assert!(!end.out(), "the connection outlived the silence: {:?}", bot.net.link);
+        if bot.net.link == Link::Online {
+            wire.set_cut(true);
+        }
+        bot.pump(Some(&car_at(7.0)));
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    let Link::Closed(why) = &bot.net.link else { unreachable!() };
+    assert!(why.contains("connection lost"), "{why}");
+}
+
+/// The kill and the stall at each worst moment, with Durable Saves off (at 30 fps) and on (at 120 fps).
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn the_save_is_the_offline_one_when_the_connection_is_killed_or_stalls_at_each_worst_moment() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // A stalled wire is detected by the connection's own idle time: the product's, not the patience of other tests.
-    let _real = ob_online::test_net::real_timing();
     for (hz, durable) in [(30u32, false), (120, true)] {
         let t = Instant::now();
         let (off, _) = segment_with(hz, None, Opts { durable: Some(durable), ..Default::default() });
@@ -128,8 +150,7 @@ fn the_save_is_the_offline_one_when_the_connection_is_killed_or_stalls_at_each_w
             let (on, room) =
                 segment_with(hz, Some(room), Opts { durable: Some(durable), wire: true, faults: plan.clone() });
             eprintln!(
-                "{hz} fps, durable {durable}, {cut:?} ({} s stall): faults {:?}; writes {:?}; seen {:?}; notes {:?} ({t_off:.1} s offline, {:.1} s faulted)",
-                STALL.as_secs(),
+                "{hz} fps, durable {durable}, {cut:?}: faults {:?}; writes {:?}; seen {:?}; notes {:?} ({t_off:.1} s offline, {:.1} s faulted)",
                 plan.iter().map(|f| (f.phase, f.tick)).collect::<Vec<_>>(),
                 on.writes.iter().map(|w| (w.tick, w.during)).collect::<Vec<_>>(),
                 on.faults.iter().map(|s| (s.fault.phase, s.closed.clone(), s.note.clone())).collect::<Vec<_>>(),

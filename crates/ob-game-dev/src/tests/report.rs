@@ -3,6 +3,7 @@
 //! say what is sent; Cancel and Back send nothing, Report sends exactly one report; the player's own row, and a server
 //! that takes no reports, show no Report at all. The Game Room's options and the pause menu's strip are checked on their
 //! views.
+use super::Wait;
 use super::hub_chat::{lines, pick_player, say, screen, until};
 use super::lan_create::{dir, key};
 use super::online_e2e::SERIAL;
@@ -108,9 +109,9 @@ fn report_asks_first_cancel_sends_nothing_and_report_sends_exactly_one() {
     key(&mut a, Key::Accept);
     key(&mut a, Key::Left);
     key(&mut a, Key::Accept);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut end = Wait::secs(10);
     while written(&log) == 0 {
-        assert!(std::time::Instant::now() < end, "no report written");
+        assert!(!end.out(), "no report written");
         a.step_for(1.0 / 60.0).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }

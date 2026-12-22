@@ -349,6 +349,15 @@ pub fn answer_verified_too(ep: &quinn::Endpoint, identity: &ServerIdentity) -> R
     Ok(())
 }
 
+/// Tests only: gives the connections `ep` (a plain game server's endpoint) accepts from now on `idle` as their QUIC idle
+/// time, whatever the process's own is ([`set_test_idle`]). QUIC takes the shorter of the two ends' times, so a test of a
+/// lost or stalled peer gets the product's [`IDLE_TIMEOUT`] for its own server and leaves every other test's
+/// connections their patience.
+pub fn set_endpoint_idle(ep: &quinn::Endpoint, identity: &ServerIdentity, idle: Duration) -> Result<(), NetError> {
+    ep.set_server_config(Some(server_config(identity, tls::Service::Game, idle)?));
+    Ok(())
+}
+
 /// The server settings of a game's server endpoint that answers verified play (`verified`, as
 /// [`answer_verified_too`]) and the admin protocol's key way (`admin`, #1079,
 /// [`ob_net_proto::admin::ADMIN_ALPN`]) besides the game's own ALPNs. The server hands it to the connections it lets
