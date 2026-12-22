@@ -172,3 +172,81 @@ fn valid_opus_streams_decode_to_the_same_samples() {
     }
     assert_eq!(got, [0x4d7d_fd1a_6e6b_9bba]);
 }
+
+/// Raw Opus packets with every table-of-contents byte, random and damaged payloads, many sizes: the decoder gives
+/// samples or an error and never panics (a debug build panics on an overflowing shift or sum; a release build
+/// would wrap to garbage).
+#[test]
+fn damaged_opus_packets_are_errors_never_panics() {
+    let mut head = b"OpusHead".to_vec();
+    head.extend([1, 2, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0]);
+    let mut next = rng(0x0badf00d);
+    let mut panics = Vec::new();
+    for channels in [1u8, 2] {
+        head[9] = channels;
+        for toc in 0..=255u8 {
+            let mut core = OpusCore::from_head(&head).unwrap();
+            for round in 0..16 {
+                let len = [1usize, 2, 3, 8, 20, 60, 120, 400, 1275][(next() % 9) as usize];
+                let mut p: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+                p[0] = toc;
+                if round % 4 == 0 {
+                    p.iter_mut().skip(1).for_each(|b| *b = if round % 8 == 0 { 0xff } else { 0 });
+                }
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| core.decode(&p)));
+                if r.is_err() {
+                    panics.push((toc, channels, len));
+                }
+            }
+        }
+    }
+    assert!(panics.is_empty(), "the Opus decoder panicked on {} damaged packets, first (toc, channels, len): {:?}", panics.len(), &panics[..panics.len().min(5)]);
+}
+
+/// The real packets of the Opus fixture, damaged: bits flipped, bytes overwritten, packets cut and every frame-size
+/// and mode code of the first byte tried on their bodies. The decoder returns samples or an error, never panics.
+#[test]
+fn damaged_real_opus_packets_are_errors_never_panics() {
+    let file = fixture("tone.opus");
+    let mut reader = crate::media::ogg::Reader::new(std::io::Cursor::new(file));
+    let mut packets = Vec::new();
+    while let Some(p) = reader.next_packet().unwrap() {
+        packets.push(p.data);
+    }
+    let head = packets.remove(0);
+    packets.remove(0); // OpusTags
+    assert!(packets.len() > 10, "the fixture has audio packets");
+    let mut next = rng(0xdec0de);
+    let mut panics = Vec::new();
+    for (n, good) in packets.iter().enumerate().take(60) {
+        for round in 0..60 {
+            let mut core = OpusCore::from_head(&head).unwrap();
+            let mut p = good.clone();
+            match round % 4 {
+                0 => {
+                    for _ in 0..1 + next() % 6 {
+                        let at = (next() as usize) % p.len();
+                        p[at] ^= 1 << (next() % 8);
+                    }
+                }
+                1 => p.truncate(1 + (next() as usize) % p.len()),
+                2 => p[0] = next() as u8,
+                _ => {
+                    let at = (next() as usize) % p.len();
+                    p[at] = next() as u8;
+                    let at = (next() as usize) % p.len();
+                    p[at] = 0xff;
+                }
+            }
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = core.decode(good);
+                let _ = core.decode(&p);
+            }))
+            .is_err()
+            {
+                panics.push((n, round));
+            }
+        }
+    }
+    assert!(panics.is_empty(), "the Opus decoder panicked on {} damaged packets, first (packet, round): {:?}", panics.len(), &panics[..panics.len().min(5)]);
+}

@@ -186,6 +186,15 @@ pub(crate) fn intro_drive(game: &mut Game) -> Result<()> {
                     let cm = s.position + r * Vec3::from(d.car.car_type.handling.centre_of_mass);
                     let w = &s.wheels;
                     let t = s.drivetrain.as_ref();
+                    #[allow(clippy::disallowed_methods, reason = "the smallest distance over every pair: order-free")]
+                    let nearest = s.pairs.values().filter_map(|c| c.as_ref().and_then(|c| c.last_distance())).fold(9.0f32, f32::min);
+                    // The records' ages in key order (a hash map's own order differs between runs).
+                    let ages = {
+                        #[allow(clippy::disallowed_methods, reason = "sorted by key right after")]
+                        let mut v: Vec<_> = s.records.iter().map(|(k, r)| (*k, r.age)).collect();
+                        v.sort_by_key(|p| p.0);
+                        v
+                    };
                     writeln!(
                         out,
                         "{k} pos {:.4} {:.4} {:.4} V {:.4} {:.4} {:.4} w {:.4} {:.4} {:.4} fwd {:.5} {:.5} {:.5} up {:.5} {:.5} {:.5} gear {} sh {} pend {} rpm {:.1} ew {:.3} clutch {:.3} steer {:.3} down {} spin {:.2} {:.2} {:.2} {:.2} slip {:.3} {:.3} {:.3} {:.3} load {:.3} {:.3} {:.3} {:.3} comp {:.4} {:.4} {:.4} {:.4} nos {} wall {} T {:.3} {:.3} {:.3} {:.3} fx {:.3} {:.3} {:.3} {:.3} lk {}{}{}{} recs {} {} share {:.2} near {:.4} thr {:.3} pow {:.3} hop {} L {:.4} {:.4} {:.4} fy {:.3} {:.3} {:.3} {:.3} sl {}{}{}{} vy {:.3} {:.3} {:.3} {:.3} circ {:.3} {:.3} {:.3} {:.3}",
@@ -243,12 +252,9 @@ pub(crate) fn intro_drive(game: &mut Game) -> Result<()> {
                         w[2].locked as u8,
                         w[3].locked as u8,
                         s.records.len(),
-                        s.records.values().map(|r| format!("{:.2}", r.age)).collect::<Vec<_>>().join(","),
+                        ages.iter().map(|(_, a)| format!("{a:.2}")).collect::<Vec<_>>().join(","),
                         t.map_or(0.0, |t| t.rear_share),
-                        s.pairs
-                            .values()
-                            .filter_map(|c| c.as_ref().and_then(|c| c.last_distance()))
-                            .fold(9.0f32, f32::min),
+                        nearest,
                         t.map_or(0.0, |t| t.throttle),
                         t.map_or(0.0, |t| t.power),
                         s.hop,
@@ -340,6 +346,8 @@ pub(crate) fn intro_drive(game: &mut Game) -> Result<()> {
                     let cm = d.state.position
                         + glam::Mat3::from_quat(d.state.orientation)
                             * Vec3::from(d.car.car_type.handling.centre_of_mass);
+                    #[allow(clippy::disallowed_methods, reason = "a count: order-free")]
+                    let upright = d.state.records.values().filter(|r| r.upright).count();
                     eprintln!(
                         "{keys} t {:.2} pos {:.2} {:.2} {:.2} head {:.1} speed {:.2} rpm {:.0} gear {:?} wall {:?} contacts {} recs {} upright {} wb {:.3?} fz {:.4} vz {:.3} down {} ld {:.2} {:.2} {:.2} {:.2}",
                         t0 + i as f32 / hz,
@@ -353,7 +361,7 @@ pub(crate) fn intro_drive(game: &mut Game) -> Result<()> {
                         d.state.wall_contact,
                         d.state.contacts.len(),
                         d.state.records.len(),
-                        d.state.records.values().filter(|r| r.upright).count(),
+                        upright,
                         glam::Mat3::from_quat(d.state.orientation).transpose() * d.state.spin,
                         f.z,
                         d.state.velocity.z,
@@ -408,6 +416,7 @@ pub(crate) fn intro_drive(game: &mut Game) -> Result<()> {
                         );
                     }
                     if std::env::var_os("INTRO_PAIRS").is_some() {
+                        #[allow(clippy::disallowed_methods, reason = "sorted by key right after")]
                         let mut near: Vec<_> = d
                             .state
                             .pairs

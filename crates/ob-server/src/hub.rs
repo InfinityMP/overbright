@@ -236,7 +236,9 @@ pub struct ServerConfig {
     pub close_wait_us: u64,
     /// How long the server lets a closing connection's reader take what it was sent after the connection has
     /// acknowledged it, before it closes the connection (an acknowledged stream is lost when the close arrives before the
-    /// reader has taken it). 0 (the default): at once. Tests with both ends in one process give it a moment.
+    /// reader has taken it). Default 100 ms (measured in `refusal_delivered`: the refusal reaches a client that reads late, and the
+    /// server's stop and its refusals take that much longer at most); 0: at once. Tests with both ends in one process
+    /// give it more.
     pub close_linger_us: u64,
     /// Run the shared world (#759, [`features::WORLD`]): free roam with no host, in instances. A game that hosts has
     /// none (default off); `ob-server --world` runs one.
@@ -453,7 +455,7 @@ impl Default for ServerConfig {
             max_message: MAX_CONTROL,
             idle_timeout_us: 0,
             close_wait_us: 500_000,
-            close_linger_us: 0,
+            close_linger_us: 100_000,
             world: false,
             world_capacity: 64,
             world_instances: 4,

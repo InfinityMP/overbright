@@ -412,7 +412,7 @@ fn transform_fill_for_quant(
         if blocks_orig == 0 {
             break;
         }
-        fill |= fill << blocks_orig;
+        fill |= fill.checked_shl(blocks_orig as u32).unwrap_or(0);
         blocks_orig <<= 1;
     }
     fill

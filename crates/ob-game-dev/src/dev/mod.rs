@@ -1,3 +1,4 @@
+#![deny(clippy::disallowed_methods)] // order audit of the whole developer harness (docs/developing/determinism.md)
 pub(crate) mod first_drag;
 pub(crate) mod first_race;
 pub(crate) mod mouse_shots;
