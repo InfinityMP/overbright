@@ -104,6 +104,11 @@ in force; regression test
   after it. A game test that mounts packs calls `test_isolation::exclusive_with_packs()`, which takes both in that
   order; a test fails when a game test takes the packs' lock by itself. (Taken the other way round, two tests wait for
   each other and the run never ends.)
+* The game tests share one maps folder and its enabled set, and a run file's header holds the hash of the enabled
+  mods (`data=`). A test that compares two run files whole pins its own mod's hash first (`sim_mod`, `rec_run_mod` in
+  the `sim_stream` tests), or a mod another test enables between the two runs changes the second header:
+  `a_simulated_race_streams_every_car_and_repeats_for_its_seed` failed that way in a loaded gate; regression test
+  `a_mod_enabled_by_another_test_does_not_change_a_simulated_run`.
 * A test that measures the process's memory (`/proc/self/status`, the
   allocation count) runs it in a process of its own: `exclusive()` holds
   off only the other game tests. Tests without a `Game`, threads earlier

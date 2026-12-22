@@ -57,6 +57,17 @@ fn simulate(seed: u64, seconds: f32) -> (String, &'static str) {
     simulate_with(seed, seconds, "sim-run", Vec::new(), Vec::new())
 }
 
+/// The test mod `folder` written and enabled, and this thread's data hash pinned to it alone (see
+/// [`rec_run_mod`]: another test's mod must not change the header of a run that is compared whole).
+fn sim_mod(
+    folder: &str,
+    props: Vec<ob_map::tools::map::format::PropEdit>,
+    collision: Vec<ob_map::tools::map::format::CollisionEdit>,
+) {
+    sprint_mod_with(&Game::new().unwrap(), folder, props, collision);
+    ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash(folder)));
+}
+
 /// [`simulate`] of the sprint with the scenery edits `props`, in `folder`.
 fn simulate_with(
     seed: u64,
@@ -67,7 +78,7 @@ fn simulate_with(
 ) -> (String, &'static str) {
     // The mod is written before the game that runs it starts (its
     // start preloads the region with the mods as they are then).
-    sprint_mod_with(&Game::new().unwrap(), folder, props, collision);
+    sim_mod(folder, props, collision);
     let mut game = Game::new().unwrap();
     game.profile = None;
     let t = crate::shell::cli::MapTest {
@@ -241,7 +252,7 @@ fn a_drawn_wall_stops_the_simulated_racers() {
 
 /// `simulate` with the channels `c` on.
 fn simulate_channels(seed: u64, seconds: f32, c: Channels) -> String {
-    sprint_mod_with(&Game::new().unwrap(), "sim-run", Vec::new(), Vec::new());
+    sim_mod("sim-run", Vec::new(), Vec::new());
     let mut game = Game::new().unwrap();
     game.profile = None;
     let t = crate::shell::cli::MapTest {
@@ -547,6 +558,22 @@ fn a_mod_enabled_by_another_test_does_not_change_the_run_file() {
         "the run file has the test mod's own data hash"
     );
     assert_eq!(first, second, "the same run file with another mod enabled in between");
+}
+
+/// The same for the simulated runs that a test makes twice and compares whole: a mod another test enables between the
+/// two runs changed the `data=` word of the second header ("the stream repeats for its seed" failed now and then).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_mod_enabled_by_another_test_does_not_change_a_simulated_run() {
+    let runs = || (simulate(7, 1.0).0, simulate_on_world(3, 1.0).0, roam_run(5, 1.0, false).0);
+    let first = runs();
+    sprint_mod_with(&Game::new().unwrap(), "sim-hash-other", Vec::new(), Vec::new());
+    let second = runs();
+    let header = |t: &str| t.lines().next().unwrap().to_string();
+    for (a, b) in [(&first.0, &second.0), (&first.1, &second.1), (&first.2, &second.2)] {
+        assert_eq!(header(a), header(b), "the run's header with another mod enabled in between");
+        assert!(a == b, "the same run with another mod enabled in between");
+    }
 }
 
 /// Telemetry on a file that does not ask for the drive channels still sends them, and leaves the file as it is
@@ -1528,7 +1555,7 @@ fn a_ghost_is_refused_for_an_incomplete_or_foreign_run() {
 /// [`simulate`] as it ran before the world loop: the whole game's update each frame (`advance_ns`), with the
 /// state hash every tick and the drive channels. The reference the world loop must write byte for byte.
 fn simulate_on_game(seed: u64, seconds: f32) -> (String, &'static str) {
-    sprint_mod_with(&Game::new().unwrap(), "sim-run", Vec::new(), Vec::new());
+    sim_mod("sim-run", Vec::new(), Vec::new());
     let mut game = Game::new().unwrap();
     game.profile = None;
     let t = crate::shell::cli::MapTest {
@@ -1561,7 +1588,7 @@ fn simulate_on_game(seed: u64, seconds: f32) -> (String, &'static str) {
 
 /// [`simulate`] through the world loop with the same channels as [`simulate_on_game`].
 fn simulate_on_world(seed: u64, seconds: f32) -> (String, &'static str) {
-    sprint_mod_with(&Game::new().unwrap(), "sim-run", Vec::new(), Vec::new());
+    sim_mod("sim-run", Vec::new(), Vec::new());
     let mut game = Game::new().unwrap();
     game.profile = None;
     let t = crate::shell::cli::MapTest {
@@ -1612,7 +1639,7 @@ fn a_whole_simulated_race_on_the_world_loop_is_the_game_updates_run_byte_for_byt
 /// channels: through the game's whole update each frame (`on_game`, as it ran before the world loop) or as
 /// [`Game::simulate`] runs it now (the world loop).
 fn roam_run(seed: u64, seconds: f32, on_game: bool) -> (String, &'static str) {
-    sprint_mod_with(&Game::new().unwrap(), "sim-roam-world", Vec::new(), Vec::new());
+    sim_mod("sim-roam-world", Vec::new(), Vec::new());
     let mut game = Game::new().unwrap();
     game.profile = None;
     let at = Vec3::new(-664.0, 759.0, 32.5);

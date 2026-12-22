@@ -30,6 +30,14 @@ pub struct MagTrigger {
     pub slots: [u8; 3],
 }
 
+impl MagTrigger {
+    /// Offered for outrun wins (condition 2): in the original's table these are the 8 unique-part challenges, and the
+    /// 20 others the magazine shows (condition 0).
+    pub fn outrun_prize(&self) -> bool {
+        self.condition == 2
+    }
+}
+
 /// The trigger of a record of the table.
 impl From<ChallengeRecord> for MagTrigger {
     fn from(r: ChallengeRecord) -> MagTrigger {

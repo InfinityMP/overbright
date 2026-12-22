@@ -254,6 +254,9 @@ mod tests {
             LOADING_FILL,
             LOADING_ORIGINAL,
             LOADING_WIDE_FILL,
+            OUTRUN_AUTOSAVE,
+            OUTRUN_PRIZE_SYMBOL,
+            URL_RACE_COUNT,
             LOD_FADE,
             KEEP_LOADED,
             TEXTURE_FILTERING,
@@ -701,6 +704,9 @@ mod tests {
                 RowId::KeepViewAfterDrift,
                 RowId::LoadingFill,
                 RowId::DriftStabilityOff,
+                RowId::OutrunAutosave,
+                RowId::OutrunPrizeSymbol,
+                RowId::UrlRaceCount,
                 RowId::PhotoMode,
                 RowId::SkipMovies,
                 RowId::SkipTitle,
@@ -1103,6 +1109,60 @@ mod tests {
         s.restore_native();
         assert!(s.enh.is_native() && s.deviations().is_empty());
         assert_eq!(clone_label(DRIFT_STABILITY_OFF), Some("Drift Stability Off"));
+    }
+
+    /// Outrun Autosave: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by Restore Native.
+    #[test]
+    fn outrun_autosave_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::OutrunAutosave).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::OutrunAutosave, &mut s, 0, true, false);
+        assert!(s.enh.outrun_autosave);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("outrun autosave"));
+        change(RowId::OutrunAutosave, &mut s, 0, false, false);
+        assert!(!s.enh.outrun_autosave);
+        s.enh.outrun_autosave = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(OUTRUN_AUTOSAVE), Some("Outrun Autosave"));
+    }
+
+    /// Outrun Prize Symbol: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by Restore Native.
+    #[test]
+    fn outrun_prize_symbol_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::OutrunPrizeSymbol).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::OutrunPrizeSymbol, &mut s, 0, true, false);
+        assert!(s.enh.outrun_prize_symbol);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("outrun prize symbol"));
+        change(RowId::OutrunPrizeSymbol, &mut s, 0, false, false);
+        assert!(!s.enh.outrun_prize_symbol);
+        s.enh.outrun_prize_symbol = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(OUTRUN_PRIZE_SYMBOL), Some("Outrun Prize Symbol"));
+    }
+
+    /// URL Race Count: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by Restore Native.
+    #[test]
+    fn url_race_count_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::UrlRaceCount).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::UrlRaceCount, &mut s, 0, true, false);
+        assert!(s.enh.url_race_count);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("url race count"));
+        change(RowId::UrlRaceCount, &mut s, 0, false, false);
+        assert!(!s.enh.url_race_count);
+        s.enh.url_race_count = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(URL_RACE_COUNT), Some("URL Race Count"));
     }
 
     #[test]

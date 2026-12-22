@@ -144,7 +144,7 @@ Where and when it rains stays the original's.
 | Overlay Scale | 100% | Overlay size |
 | Performance Log (CSV) | Off | Writes frame times to a CSV file |
 
-### 3.6 Gameplay & Accessibility (20)
+### 3.6 Gameplay & Accessibility (28)
 | Option | Default | What it changes |
 |---|---|---|
 | Field Of View | 0 | Degrees added to the player cameras (scene and replay cameras keep theirs) |
@@ -164,6 +164,9 @@ Where and when it rains stays the original's.
 | Loading Screen | Original | On screens that are not 4:3 (Aspect Ratio Wide) the loading screens' picture is kept as it is and its edges carry on beside it (above and below on a tall screen), fading to black, instead of plain black bars. Wide Fill; no stretching or cropping (docs/playing/ultrawide.md; `enh.loading_fill`) |
 | Keep View After Drift | Off | A fix of the original: after a drift race (free roam or the next race) the camera goes back to the view you had before it. The original puts a drift race on Super Far without keeping your view (0x4FF0CC, career 0x532569) and every later set-up turns Super Far into Far (0x4FF1BF free roam, 0x4FEFE0 / 0x4FF05F / 0x4FF146 / 0x53257E races), so you always come back in the far view. A view you pick during the drift race stays, as native. Other race types never change the view (`enh.keep_view_after_drift`) |
 | Drift Stability Off | Off | Stability Control is switched off for the length of a drift event (Quick Race, career, custom and online drift races, and the drift Test Run) whatever your own setting, and your setting is back in free roam and in every other event. The original keeps your setting in drift events too (a drift event only drops the 0.85 grip factor of Stability Control, 0x5A4DA8). Your saved Stability Control option is never changed, and the AI racers keep taking your own setting as natively (0x403C20; **inferred** that nothing else reads it per event). Same physics at any frame rate (`enh.drift_stability_off`) |
+| URL Race Count | Off | The invitation of a U.R.L. event with 2 or 3 races (a tournament) adds the race count to its race type, "U.R.L. - 3 Races", before you accept it. The original does not say (`enh.url_race_count`) |
+| Outrun Prize Symbol | Off | The markers of the unique parts offered for outrun wins show the game's own check mark on the minimap and the World Map instead of the yellow star. The original gives the star to them and to the magazine covers alike; the magazine covers keep it. The legend rows and the Show/Hide groups stay the original's (the shared Special Event row shows the symbol of its first marker) (`enh.outrun_prize_symbol`) |
+| Outrun Autosave | Off | The profile is written to its file as soon as an outrun ends, won or lost, the way Autosave writes it at a save point (no prompt, no message). The original does not save after an outrun (its end, 0x541330, only changes the career in memory); with this off nothing is written there (`enh.outrun_autosave`) |
 | Replay Cameras | Native | Extra replay angles and slow-motion steps |
 | Photo Mode in Pause Menu | Off | Adds Photo Mode to the pause menu |
 | Skip Intro Movies | Off | On: the opening movies (EA, THX, the warning screen, the intro) are passed as missing movie files are (0x566250); the title screen still follows unless Skip Title Screen is on (docs/original/start-and-menus.md). Also in the launcher |
