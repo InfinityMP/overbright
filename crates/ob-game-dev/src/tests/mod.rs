@@ -71,6 +71,11 @@ impl Wait {
         Wait { left: budget, last: std::time::Instant::now() }
     }
 
+    /// What is left of the budget.
+    pub(crate) fn left(&self) -> std::time::Duration {
+        self.left
+    }
+
     /// Whether the budget is used up (each look takes the time since the last one, at most [`Wait::GAP`]).
     pub(crate) fn out(&mut self) -> bool {
         let now = std::time::Instant::now();

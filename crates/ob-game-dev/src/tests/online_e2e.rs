@@ -591,6 +591,46 @@ enum Hub {
     Quick,
 }
 
+/// How a wait of [`race_start_impl`] went so far.
+#[derive(Clone, Copy, Default)]
+struct Waited {
+    looks: u32,
+    real: Duration,
+    /// What [`Wait`] counted of it.
+    counted: Duration,
+    /// The longest time between two looks: a stop of the test process, or a slow step.
+    longest: Duration,
+}
+
+/// Where the host's game and its guest stand, for a wait that ran out.
+fn start_words(game: &Game, bot: &Bot, w: Waited) -> String {
+    let link = |n: &Net| {
+        format!(
+            "{:?}, me {:?}, host {}, players {}, server silent for {:?}, room race {:?}",
+            n.link,
+            n.me,
+            n.is_host(),
+            n.player_count(),
+            n.client().silent_for(),
+            n.room.as_ref().map(|r| r.race)
+        )
+    };
+    format!(
+        "waited {:.1} s ({:.1} s counted, {} looks, longest gap {:.2} s); the game: {}, {:?}, stage {:?}, notice {:?}, net {}; the guest: {}, last events {:?}",
+        w.real.as_secs_f32(),
+        w.counted.as_secs_f32(),
+        w.looks,
+        w.longest.as_secs_f32(),
+        game.input_tag(),
+        game.online_doing(),
+        game.online_play.stage,
+        game.online_play.notice(),
+        game.online_play.net.as_ref().map_or("none".into(), link),
+        link(&bot.net),
+        &bot.events[bot.events.len().saturating_sub(12)..],
+    )
+}
+
 fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: Hub, challenge: bool) -> StartAt {
     let dir = std::env::temp_dir().join(format!(
         "ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub:?}-{challenge}",
@@ -687,9 +727,21 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         results_tick: Option<u64>,
     }
     let mut seen = Seen::default();
+    let waited = std::cell::Cell::new(Waited::default());
+    // What a wait that ran out found.
+    let words = |g: &Game, b: &Bot| format!("{mode:?} at {fps} fps, stall {stall_ms} ms: {}", start_words(g, b, waited.get()));
     let mut play = |game: &mut Game, bot: &mut Bot, secs: f32, done: &mut dyn FnMut(&Game, &Bot, &Seen) -> bool| {
         let mut end = Wait::secs_f(f64::from(secs));
+        let (began, mut looked) = (Instant::now(), Instant::now());
+        waited.set(Waited::default());
         while !end.out() {
+            let mut w = waited.get();
+            w.looks += 1;
+            w.real = began.elapsed();
+            w.counted = Duration::from_secs_f32(secs).saturating_sub(end.left());
+            w.longest = w.longest.max(looked.elapsed());
+            looked = Instant::now();
+            waited.set(w);
             if let Some(w) = (last + frame).checked_duration_since(Instant::now()) {
                 std::thread::sleep(w);
             }
@@ -745,7 +797,7 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
     // In the front end the host has no car on the road for the guest to draw.
     assert!(play(&mut game, &mut bot, 30.0, &mut |g, b, _| g.online.active()
         && g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)
-        && (lobby || b.players.drawn().count() == 1)));
+        && (lobby || b.players.drawn().count() == 1)), "the guest is in the room: {}", words(&game, &bot));
     let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
     let kind = crate::online_race::race_mode(mode).unwrap();
     let setup = RaceSetup { mode: kind, track: u32::from(track), laps: if kind.lapped() { 2 } else { 1 }, options: 0 };
@@ -761,10 +813,10 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         game.online_play.net.as_ref().unwrap().pick_race(setup);
     }
     assert!(play(&mut game, &mut bot, 40.0, &mut |g, b, _| matches!(g.mode, Mode::Race(_))
-        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))), "both load the race: {}", words(&game, &bot));
     bot.net.race_ready();
     std::thread::sleep(Duration::from_millis(stall_ms));
-    assert!(play(&mut game, &mut bot, 60.0, &mut |_, _, s| s.after.is_some()), "the race started at {fps} fps");
+    assert!(play(&mut game, &mut bot, 60.0, &mut |_, _, s| s.after.is_some()), "the race started: {}", words(&game, &bot));
     if lobby {
         assert!(game.online_play.from_lobby, "the race came from the lobby");
     }
@@ -772,14 +824,14 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         // Both end the race (a believable finish needs the whole route): the results come, taken on a tick.
         game.online_report_did_not_finish();
         bot.net.did_not_finish();
-        assert!(play(&mut game, &mut bot, 20.0, &mut |g, _, s| s.results_tick.is_some() && g.online_play.results.is_some()));
+        assert!(play(&mut game, &mut bot, 20.0, &mut |g, _, s| s.results_tick.is_some() && g.online_play.results.is_some()), "the results came: {}", words(&game, &bot));
     }
     if challenge {
         // Back in free roam, and the server's verdict on the challenge reaches both (nobody finished: not counted).
         assert!(matches!(game.mode, Mode::Explore), "the challenge race returns to free roam");
         let verdict = |e: &NetEvent| matches!(e, NetEvent::Challenge(ob_net_proto::ChallengeEvent::Result { .. }));
         assert!(play(&mut game, &mut bot, 10.0, &mut |g, b, _| b.events.iter().any(verdict)
-            && g.online_play.challenges.racing.is_none()), "the verdict came");
+            && g.online_play.challenges.racing.is_none()), "the verdict came: {}", words(&game, &bot));
         assert!(game.online_play.notice().is_some_and(|t| t.starts_with("Challenge not counted")), "{:?}", game.online_play.notice());
     }
     let (green_err_ms, clock_at_green) = seen.green.unwrap();
