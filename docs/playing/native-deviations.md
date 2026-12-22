@@ -232,6 +232,7 @@ In a shared world's free roam with shared traffic, the game that runs a group's 
 every player of the group, as the original does around its human racers (**traced**). The original measures from at most six human
 cars, while a group can have up to 32 players, and the other players are measured where they were 0.2 s earlier (their
 network poses) ([room protocol, Shared traffic](../developing/room-protocol.md#shared-traffic-version-5-the-traffic-feature-bit-864)).
+The shared world's Free Run has the career free roam's traffic level (3) in place of Quick Race's setting.
 
 Your career online (online play on only; [online.md](online.md#your-career-online)). Everything about a career you play offline is the original's. Added, all of it off or out of sight until online play is on:
 

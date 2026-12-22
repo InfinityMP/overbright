@@ -717,7 +717,7 @@ fn seeds() -> Vec<u64> {
     }
 }
 
-fn traffic_cars(t: &Traffic) -> Vec<(String, Vec2, Vec2)> {
+pub(crate) fn traffic_cars(t: &Traffic) -> Vec<(String, Vec2, Vec2)> {
     t.cars
         .iter()
         .enumerate()
@@ -726,7 +726,7 @@ fn traffic_cars(t: &Traffic) -> Vec<(String, Vec2, Vec2)> {
         .collect()
 }
 
-fn set_keys(game: &mut Game, k: [bool; 4]) {
+pub(crate) fn set_keys(game: &mut Game, k: [bool; 4]) {
     game.platform.keys.clear();
     for (on, code) in k.into_iter().zip([KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft, KeyCode::ArrowRight])
     {

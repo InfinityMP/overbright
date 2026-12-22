@@ -44,6 +44,8 @@ pub struct Effects {
     /// The turbo's flame pops (0x5EBE10 at a shift, 0x5F5F5F revving in
     /// neutral), per car: what each remembers between updates.
     pub(crate) pops: std::collections::HashMap<usize, ob_sim::carfx_pops::Pops>,
+    /// The player's car popped in this update: its message 9 to the sound, which `particle_effects` hands over.
+    pub(crate) player_popped: bool,
     /// Seconds of world updates (the pops' 0.5 s gate reads the game's
     /// clock 0x865188 for this).
     pub clock: f32,
@@ -163,6 +165,7 @@ impl Default for Effects {
             knocked: Vec::new(),
             purges: Default::default(),
             pops: Default::default(),
+            player_popped: false,
             clock: 0.0,
             detail: Default::default(),
             cinematic: Default::default(),
@@ -534,7 +537,7 @@ impl Effects {
             // The player's car (first in `cars`) sends message 9 after
             // a pop (0x5EBF0E / 0x5F6059): CAR_Sputter's p8.
             if ci == 0 && !pops.is_empty() {
-                ob_audio::audio::carfx::note_backfire();
+                this.player_popped = true;
             }
             for amount in pops {
                 this.flame_burst(library, ci, car, state, amount);

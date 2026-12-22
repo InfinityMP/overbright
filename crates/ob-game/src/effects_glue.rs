@@ -90,6 +90,12 @@ impl Game {
             v.effects.places = self.sim.route_triggers.places().clone();
         }
         v.effects.step_in_order(&d.world, d.camera.position, &cars, &scene_flames, order, dt, settings);
+        // The player's pop to this game's own sound (heard from the next tick's sounds on).
+        if std::mem::take(&mut v.effects.player_popped)
+            && let Some(a) = self.audio.as_mut()
+        {
+            a.car_sfx.note_backfire();
+        }
     }
 }
 

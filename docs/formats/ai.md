@@ -605,6 +605,14 @@ Everything above the low-level driver; verified except where noted.
      (key as in 3); sorted again; live −= dropped. Live types 5 / 10 set
      bit 2 (bit 18 = own record's bit 1) or bit 3 on the record they lead
      to.
+  **The traffic drives closed roads** (**verified**, the disassembly; **observed** under Wine). 0x5D5020 sets +0x10
+  and +0x12 of each barrier it closes, and step 7 passes over a barrier with +0x12 for k = 1, the traffic's links
+  (bits 4-7), so no closed barrier ever prunes them: they are the same at every career stage (test
+  `the_traffics_roads_are_the_same_at_every_career_stage`), while the racers' and the GPS's (k = 0, 2) avoid the closed
+  road. In the running original at stage 1 the 11 closed barriers all read +0x10 = 1 and +0x12 = 1, and traffic cars
+  drove on through three of them, at (-290, 220), (-859, 263) and (-361, 325), at 10-16 m/s; at the first, the barrier
+  stands there (red and black with lock signs) and a van went through it in view. Nothing stops them: only racers'
+  cars list the barrier's walls (0x5F54B0, cars-1.md).
   Then 0x5DDFD0 / 0x5E8790 (speeds, below). The encounter racers' copy
   of RoutesFreeRoam goes through the same post-load before its speeds
   (`Encounters::new`, career stage's barriers).

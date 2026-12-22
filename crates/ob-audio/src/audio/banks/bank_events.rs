@@ -3,17 +3,6 @@ use super::sink::Sink;
 use crate::audio::aems::{Events, StartBlock, VoiceHost};
 use std::collections::HashMap;
 
-/// The player context's +0xF0: set by message 9, which the player car
-/// sends right after an exhaust flame pop (car effect 10 from the shift
-/// pop 0x5EBE10 at 0x5EBF0E and the neutral rev pop at 0x5F6059; not the
-/// nitrous flame); read by CAR_Sputter's p8.
-pub static BACKFIRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Message 9 from the player's car ([`BACKFIRE`]).
-pub fn note_backfire() {
-    BACKFIRE.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// The library's voices for one bank's graphs, played on a [`Sink`]:
 /// the start block's volume byte / 127 × the second volume byte / 127 as
 /// the gain, live volumes v / 32767 (0x72085B: +0x38 = v · 1/32767, the

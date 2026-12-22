@@ -13,7 +13,7 @@ use ob_server::InterestLimits;
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
 
-/// The allocator's counters are the process's: one test at a time.
+/// One test at a time, so the CPU numbers of one are not another's (the allocator counts each thread for itself).
 static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn alone() -> std::sync::MutexGuard<'static, ()> {
