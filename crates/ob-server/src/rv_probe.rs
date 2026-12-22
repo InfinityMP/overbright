@@ -393,6 +393,7 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
         let start = Instant::now();
         let end = start + Duration::from_secs(secs);
         let mut pose_hz = 30u64;
+        let mut compact = false;
         let mut joined = false;
         let mut ended = String::from("stayed");
         let mut got: std::collections::BTreeMap<u32, u64> = Default::default();
@@ -425,7 +426,8 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
                     let t = start.elapsed().as_secs_f32();
                     let p = Pose { seq, sent_us: start.elapsed().as_micros() as u32, position: [60.0 * t, 0.0, 0.0], velocity: [60.0, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], speed: 60.0, ..Pose::default() };
                     seq = seq.wrapping_add(1);
-                    if let Ok(b) = encode_datagram(&DatagramUp::Pose(p)) {
+                    let up = if compact { DatagramUp::PoseQ(PackedPose::pack(&p)) } else { DatagramUp::Pose(p) };
+                    if let Ok(b) = encode_datagram(&up) {
                         let _ = conn.send_datagram(b.into());
                         sent += 1;
                     }
@@ -468,7 +470,10 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
                         frames.push(&buf[..n]);
                         while let Ok(Some(f)) = frames.next_frame() {
                             match decode_control::<ServerMsg>(&f) {
-                                Ok(ServerMsg::Hello { pose_hz: hz, .. }) => pose_hz = u64::from(hz.max(1)),
+                                Ok(ServerMsg::Hello { pose_hz: hz, features: offered, .. }) => {
+                                    pose_hz = u64::from(hz.max(1));
+                                    compact = offered & features::COMPACT_POSE != 0;
+                                }
                                 Ok(ServerMsg::Joined { player, .. }) => {
                                     joined = true;
                                     println!("JOINED player={player}");
@@ -503,8 +508,14 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
                 },
                 d = conn.read_datagram() => match d {
                     Ok(b) => {
-                        if let Ok(DatagramDown::Pose { player, .. }) = decode_datagram::<DatagramDown>(&b) {
-                            *got.entry(player).or_default() += 1;
+                        match decode_datagram::<DatagramDown>(&b) {
+                            Ok(DatagramDown::Pose { player, .. }) => *got.entry(player).or_default() += 1,
+                            Ok(DatagramDown::PoseBatch(batch)) => {
+                                for c in batch.0 {
+                                    *got.entry(c.player).or_default() += 1;
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     Err(_) => {

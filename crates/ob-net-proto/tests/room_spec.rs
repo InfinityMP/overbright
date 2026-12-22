@@ -507,14 +507,108 @@ fn v4_vectors() -> Vec<V> {
     v
 }
 
-/// Every vector of the current version (6, 0.15): version 5's whole set, then version 6's blocks in their order.
+/// Every vector of the current version (6): its set as shipped in 0.15, then what 0.17 added to it behind a feature bit
+/// (compact poses, #795).
 fn vectors() -> Vec<V> {
+    let mut v = v6_set();
+    v.extend(compact_vectors());
+    v
+}
+
+/// Version 6's whole set (0.15), in its order: version 5's, then version 6's blocks. Version 6 shipped: this set never
+/// changes (`version_6_vectors_are_byte_identical`).
+fn v6_set() -> Vec<V> {
     let mut v = v5_set();
     v.extend(career_vectors());
     v.extend(look_vectors());
     v.extend(challenge_vectors());
     v.extend(report_vectors());
     v
+}
+
+/// The pose of the compact vectors and its 40 bytes written by hand from the rules (docs/developing/room-protocol.md,
+/// "Compact poses"): every value is a whole number of its field's steps, so the hand's arithmetic is exact.
+fn compact_pose() -> (Pose, Vec<u8>) {
+    let p = Pose {
+        seq: 300,
+        sent_us: 1_000_000,
+        epoch: 1,
+        activity: Activity::Racing,
+        position: [1.0, 2.0, -3.0],
+        velocity: [0.5, 0.0, -0.5],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+        spin: [0.0, 0.0, 1.0],
+        steer: -0.5,
+        throttle: 1.0,
+        brake: 0.0,
+        rpm: 5000.0,
+        speed: 12.0,
+        gear: -1,
+        lights: lights::HEADLIGHTS | lights::BRAKE,
+    };
+    let mut b = Vec::new();
+    b.extend(300u16.to_le_bytes());
+    b.extend(1_000_000u32.to_le_bytes());
+    b.push(1); // epoch
+    b.push(1 | (0 << 3)); // activity Racing = 1; gear -1 + 1 = 0
+    b.push(lights::HEADLIGHTS | lights::BRAKE);
+    for m in [512i32, 1024, -1536] {
+        b.extend(&m.to_le_bytes()[..3]); // metres x 512, 24 bits
+    }
+    for m in [64i16, 0, -64] {
+        b.extend(m.to_le_bytes()); // metres per second x 128
+    }
+    // Smallest three: the largest (w, index 3) is left out; the others are 0, which is code 16383 of 0..32766.
+    b.extend(&((3u64 << 45) | (16383 << 30) | (16383 << 15) | 16383).to_le_bytes()[..6]);
+    b.extend([0u8, 0, 8]); // spin x 8, signed bytes
+    b.push((-64i8) as u8); // steer -0.5 x 127 = -63.5, half away from zero
+    b.push(255); // throttle 1
+    b.push(0); // brake 0
+    b.extend(2500u16.to_le_bytes()); // rpm / 2
+    b.extend(1536i16.to_le_bytes()); // speed x 128
+    assert_eq!(b.len(), PACKED_LEN);
+    (p, b)
+}
+
+/// Compact poses (0.17, #795): the hello that offers them, the pose up, the batch down.
+fn compact_vectors() -> Vec<V> {
+    let (p, hand) = compact_pose();
+    let packed = PackedPose::pack(&p);
+    let two = PoseBatch(vec![BatchedPose { player: 2, pose: packed }, BatchedPose { player: 300, pose: packed }]);
+    let one = PoseBatch(vec![BatchedPose { player: 2, pose: packed }]);
+    let dg_up = DatagramUp::PoseQ(packed);
+    let dg_one = DatagramDown::PoseBatch(one);
+    let dg_two = DatagramDown::PoseBatch(two);
+    vec![
+        down(
+            "down-hello-compact",
+            ServerMsg::Hello {
+                version: 6,
+                server_time_us: 5_000_000,
+                pose_hz: 30,
+                features: features::CHAT | features::COMPACT_POSE,
+            },
+            W::default().u(0).u(6).u(5_000_000).byte(30).u(514),
+        ),
+        V {
+            name: "dg-up-pose-q",
+            bytes: postcard::to_stdvec(&dg_up).unwrap(),
+            msg: M::DgUp(dg_up),
+            hand: W::default().u(3).raw(&hand).done(),
+        },
+        V {
+            name: "dg-down-pose-batch-one",
+            bytes: postcard::to_stdvec(&dg_one).unwrap(),
+            msg: M::DgDown(dg_one),
+            hand: W::default().u(3).u(1).u(2).raw(&hand).done(),
+        },
+        V {
+            name: "dg-down-pose-batch-two",
+            bytes: postcard::to_stdvec(&dg_two).unwrap(),
+            msg: M::DgDown(dg_two),
+            hand: W::default().u(3).u(2).u(2).raw(&hand).u(300).raw(&hand).done(),
+        },
+    ]
 }
 
 /// Version 5's whole set (0.14), in its order: version 4's, then what version 5 appended (game rooms, #762; the
@@ -1372,7 +1466,7 @@ fn every_message_has_a_vector() {
     let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 11], [0; 9], [0; 21], [0; 6], [0; 5]);
     let (mut invite_ends, mut invite_refusals, mut presence_states) = ([0; 6], [0; 11], [0; 4]);
     let mut activities = [0; 7];
-    let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);
+    let (mut dg_up, mut dg_down, mut chat) = ([0; 4], [0; 4], [0; 5]);
     let mut traffic_modes = [0; 3];
     let (mut game_refusals, mut phases, mut targets) = ([0; 8], [0; 3], [0; 2]);
     let (mut ch_events, mut ch_refusals, mut ch_ends, mut verdicts, mut directions) = ([0; 6], [0; 7], [0; 5], [0; 4], [0; 2]);
@@ -1425,6 +1519,8 @@ fn every_message_has_a_vector() {
             M::DgDown(DatagramDown::ClockPong { .. }) => dg_down[1] += 1,
             M::DgUp(DatagramUp::Traffic(_)) => dg_up[2] += 1,
             M::DgDown(DatagramDown::Traffic(_)) => dg_down[2] += 1,
+            M::DgUp(DatagramUp::PoseQ(_)) => dg_up[3] += 1,
+            M::DgDown(DatagramDown::PoseBatch(_)) => dg_down[3] += 1,
             M::QueryQ(_) | M::QueryA(_) => {}
         }
     }
@@ -1524,7 +1620,7 @@ fn spec() -> String {
 #[test]
 fn the_spec_names_this_versions_digest() {
     let want = format!("| {} |", PROTOCOL_VERSION);
-    let d = digest(&vectors());
+    let d = digest(&v6_set());
     let spec = spec();
     let row = spec.lines().find(|l| l.starts_with(&want) && l.contains("sha256:")).unwrap_or_else(|| {
         panic!("the spec's version table has no row for version {PROTOCOL_VERSION}: add `{want} ... | sha256:{d} |`")
@@ -1561,6 +1657,39 @@ fn version_5_vectors_are_byte_identical() {
     let row = spec.lines().find(|l| l.starts_with("| 5 |")).expect("the spec's version table has a row for version 5");
     assert!(row.contains(&format!("sha256:{d}")), "a version 5 vector changed (digest now {d}); row: {row}");
     assert_eq!(d, "1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf");
+}
+
+/// Version 6 shipped in 0.15: its whole set keeps its bytes, so its digest still equals its row of the spec's table.
+#[test]
+fn version_6_vectors_are_byte_identical() {
+    let d = digest(&v6_set());
+    let spec = spec();
+    let row = spec.lines().find(|l| l.starts_with("| 6 |")).expect("the spec's version table has a row for version 6");
+    assert!(row.contains(&format!("sha256:{d}")), "a version 6 vector changed (digest now {d}); row: {row}");
+}
+
+/// What 0.17 added to version 6 appends after its shipped set: the datagram variants after the last one, behind a bit of
+/// their own that a 0.15 or 0.16 build does not know, so it is never sent one. The block's digest has a row too.
+#[test]
+fn compact_poses_append_to_version_6_behind_their_bit() {
+    let d = digest(&compact_vectors());
+    let spec = spec();
+    let row = spec.lines().find(|l| l.starts_with("| 6 + `COMPACT_POSE` |")).expect("the spec's row of the compact poses");
+    assert!(row.contains(&format!("sha256:{d}")), "a compact pose vector changed (digest now {d}); row: {row}");
+    let shipped = features::DEFINED & !features::COMPACT_POSE;
+    assert_eq!((features::COMPACT_POSE, shipped), (512, 511), "0.15 and 0.16 know the bits up to 256");
+    for x in compact_vectors() {
+        match &x.msg {
+            M::Down(ServerMsg::Hello { .. }) => {}
+            M::DgUp(m) => assert!(matches!(m, DatagramUp::PoseQ(_)), "{}", x.name),
+            M::DgDown(m) => assert!(matches!(m, DatagramDown::PoseBatch(_)), "{}", x.name),
+            _ => panic!("{}: compact poses change datagrams only", x.name),
+        }
+    }
+    // The tags are the next free ones (3), after the clock's and the traffic's.
+    assert_eq!(postcard::to_stdvec(&DatagramUp::Traffic(TrafficBatch { group: 1, epoch: 0, sent_us: 0, cars: vec![] })).unwrap()[0], 2);
+    let (p, _) = compact_pose();
+    assert_eq!(postcard::to_stdvec(&DatagramUp::PoseQ(PackedPose::pack(&p))).unwrap()[0], 3);
 }
 
 /// Version 6's blocks (career events #787, tuned cars #791, player challenges #778) hold only what version 6 appended:

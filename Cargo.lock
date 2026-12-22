@@ -3099,6 +3099,7 @@ dependencies = [
  "ob-net",
  "ob-net-proto",
  "ob-operator",
+ "ob-presence",
  "ob-sim",
  "ob-verify",
  "ob-verify-worker",

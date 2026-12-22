@@ -1,5 +1,6 @@
 //! The messages. The order of variants and fields is the wire format (see the crate docs).
 
+use crate::packed::{PackedPose, PoseBatch};
 use serde::{Deserialize, Serialize};
 
 /// What the player is doing, as its own game says ([`ClientMsg::SetActivity`], and the pose for drawing). Only
@@ -1274,6 +1275,9 @@ pub enum DatagramUp {
     /// it holds), at most [`limits::TRAFFIC_BATCH`] a datagram; the server passes each car on to the members that are
     /// near it.
     Traffic(TrafficBatch),
+    /// The compact pose (behind [`crate::features::COMPACT_POSE`], #795): the same state as [`DatagramUp::Pose`] in [`PACKED_LEN`] bytes, at the
+    /// precision of [`crate::packed`].
+    PoseQ(PackedPose),
 }
 
 /// Server to client, as datagrams.
@@ -1292,4 +1296,6 @@ pub enum DatagramDown {
     /// Shared traffic (version 5, #864): the group's cars near this player, from the game that runs them, as the
     /// server picked them for this player (nearer cars more often, within the player's allowance).
     Traffic(TrafficBatch),
+    /// Compact poses (behind [`crate::features::COMPACT_POSE`], #795): several cars in one datagram, each as [`DatagramUp::PoseQ`] has it.
+    PoseBatch(PoseBatch),
 }

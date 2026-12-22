@@ -133,7 +133,7 @@ fn challenges_need_the_bit_on_both_sides() {
     let mut t = T::new(ServerConfig { challenges: false, ..ServerConfig::default() });
     t.greet(1);
     assert!(
-        matches!(t.take(1)[0], ServerMsg::Hello { version: 6, features, .. } if features & features::CHALLENGES == 0)
+        matches!(t.take(1)[0], ServerMsg::Hello { version: PROTOCOL_VERSION, features, .. } if features & features::CHALLENGES == 0)
     );
     t.ctl(1, ClientMsg::Join { room: "r".into(), profile: profile("Ann"), resume: None, features: ALL });
     t.take(1);
@@ -533,10 +533,10 @@ fn older_builds_and_malformed_challenges_are_refused() {
     let mut t = T::new(ServerConfig::default());
     t.hub.connect(1, 0);
     t.ctl(1, ClientMsg::Hello { version: 5, build: "ob 0.14.0".into() });
-    assert_eq!(t.take(1), [ServerMsg::Refused(RefuseReason::VersionMismatch { server: 6 })]);
+    assert_eq!(t.take(1), [ServerMsg::Refused(RefuseReason::VersionMismatch { server: PROTOCOL_VERSION })]);
     // The refusal's bytes are the ones every version keeps, so the older build reads it and says which side is older.
-    let refusal = codec::encode_control(&ServerMsg::Refused(RefuseReason::VersionMismatch { server: 6 })).unwrap();
-    assert_eq!(refusal, [3, 0, 2, 0, 6], "a 3-byte frame");
+    let refusal = codec::encode_control(&ServerMsg::Refused(RefuseReason::VersionMismatch { server: PROTOCOL_VERSION })).unwrap();
+    assert_eq!(refusal, [3, 0, 2, 0, PROTOCOL_VERSION as u8], "a 3-byte frame");
 
     let mut t = T::new(ServerConfig::default());
     let a = t.join(1, "Ann", ALL);

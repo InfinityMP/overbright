@@ -28,6 +28,7 @@ pub const VALUE_KEYS: &[&str] = &[
     "world-capacity",
     "world-instances",
     "world-pose-cap",
+    "pose-batch-ms",
     "traffic",
     "chat-ban",
     "chat-ban-file",

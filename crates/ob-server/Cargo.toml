@@ -77,7 +77,10 @@ default = ["store"]
 store = ["dep:rusqlite", "dep:ob-map", "dep:ob-verify", "dep:ob-verify-worker"]
 
 [dev-dependencies]
-# The tests that read the operator's own copy of the game name its files the way the game does.
+# The efficiency harness (tests/efficiency) draws the other cars with the game's own interpolator.
+ob-presence = { path = "../ob-presence" }
+# The tests that read the operator's own copy of the game name its files the way the game does; the
+# efficiency harness's routes use its sine and cosine (detmath).
 ob-core = { path = "../ob-core", features = ["dev-harness"] }
 # The trial tests record time trials on the world crate as the game does (crates/ob-server/tests/trials.rs).
 ob-sim = { path = "../ob-sim" }

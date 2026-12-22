@@ -166,6 +166,21 @@ impl Validate for Pose {
     }
 }
 
+impl Validate for crate::PackedPose {
+    fn validate(&self) -> Result<(), &'static str> {
+        self.unpack().ok_or("compact pose")?.validate()
+    }
+}
+
+impl Validate for crate::PoseBatch {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.0.is_empty() || self.0.len() > crate::MAX_POSE_BATCH {
+            return Err("pose batch size");
+        }
+        self.0.iter().try_for_each(|b| b.pose.validate())
+    }
+}
+
 impl Validate for Profile {
     fn validate(&self) -> Result<(), &'static str> {
         name_ok(&self.name, NAME_CHARS)?;
@@ -412,6 +427,7 @@ impl Validate for DatagramUp {
             DatagramUp::Pose(p) => p.validate(),
             DatagramUp::ClockPing { .. } => Ok(()),
             DatagramUp::Traffic(b) => b.validate(),
+            DatagramUp::PoseQ(p) => p.validate(),
         }
     }
 }
@@ -422,6 +438,7 @@ impl Validate for DatagramDown {
             DatagramDown::Pose { pose, .. } => pose.validate(),
             DatagramDown::ClockPong { .. } => Ok(()),
             DatagramDown::Traffic(b) => b.validate(),
+            DatagramDown::PoseBatch(b) => b.validate(),
         }
     }
 }
