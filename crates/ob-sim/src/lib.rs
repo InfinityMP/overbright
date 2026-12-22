@@ -74,6 +74,7 @@ pub mod sky;
 pub mod mark_spot;
 pub mod rng_sites;
 pub mod shop_scene;
+pub mod skidmarks;
 pub mod melo;
 pub mod screen_flash;
 pub mod screen_tint;

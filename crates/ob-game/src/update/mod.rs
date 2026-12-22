@@ -42,6 +42,11 @@ impl Game {
             self.sim.collision_stamps = stamps;
             r
         };
+        // The skid marks the movers laid in the world's update (0x59DBC0)
+        // and the draw's list touches on it.
+        if ran.0 {
+            self.skid_marks();
+        }
         self.update_end(dt, ran);
         r
     }

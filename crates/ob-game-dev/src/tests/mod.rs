@@ -188,6 +188,7 @@ mod wall_top_speed;
 #[cfg(test)]
 mod rival_pace;
 mod rivals_ahead;
+mod skid_rates;
 // Restart and Next Race: the same field raced again.
 #[cfg(test)]
 mod race_again;

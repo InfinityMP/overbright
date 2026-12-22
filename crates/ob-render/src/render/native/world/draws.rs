@@ -261,6 +261,9 @@ pub(crate) const MAX_REFLECTION_GLOWS: usize = 1000;
 
 /// Particle quads drawn per frame at most (the game's pool, 0x488750).
 pub(crate) const MAX_PARTICLE_QUADS: usize = ob_assets::particles::MAX_PARTICLES;
+/// The skid marks' segments at their most: seven a strip, the whole pool
+/// (`ob_sim::skidmarks`).
+pub(crate) const MAX_SKID_QUADS: usize = ob_sim::skidmarks::STRIPS * (ob_sim::skidmarks::POINTS - 1);
 
 #[cfg(test)]
 mod sprite_batch_tests {

@@ -1501,6 +1501,114 @@ bench.
   `frac(t·speed)`; kind 2: `frac(trunc(t/step)·speed)`; kind 3: fixed;
   frac(x) = `x − trunc(x)`. `t` is EA's 4000 Hz tick × 0.00025, i.e. seconds.
 
+## Tyre skid marks (2026-12-21; verified unless marked)
+
+Traced in SPEED2.EXE and read back from the original's memory under Wine
+(Quick Race circuit, the 206). Port: `ob_sim::skidmarks` (laying, pool,
+lists), `effects_glue::skid_marks` (the cars that lay, on the world's
+update), `ob_render` `native/world/skids.rs` (the draw).
+
+**Who lays.** Each wheel once per mover frame through 0x59DBC0
+(`SkidMark_LayWheel`), called by the physics mover 0x5B72E0 (at 0x5B7527),
+the NIS mover's publish 0x5A2B70 (0x5A2F74) and the path mover 0x59EC90
+(0x59F4CB); the Melo mover does not lay. The physics and NIS movers skip
+it on a drag track (g_TrackNumber 0x89E7A0 in 4400..4499) and the physics
+mover while its hold (+0x84, the dyno's) is set. All three ask 0x5F6800
+(`Car_LaysSkids`): car kind (car +0x14 → +4) not 3 (traffic never lays),
+not hidden (+0x998 = 0), active (+0x550), +0x5CC non-zero. The path mover
+also needs the nearest view within 200 m (0x5F1170 < 0x7A1824); its wheels
+are written by 0x59CBA0 (velocity, on the ground, the surface, +0x160
+from the mover's +0x34 byte; load and circle left as they were, observed
+0). The clone lays for the player, race rivals (the belt movers with the
+200 m test), free roam's active encounter racers and an ending scene's
+companion; Melo cars and held movers are left out.
+
+**When a wheel lays** (0x59DBC0): (slides (+0x160) or circle (+0x170) ×
+load (+0x164) > 8 (0x7881F4)) and on the ground (+0x11C) and the car's
++0x95C mask bit for the wheel clear (nothing sets it in play) and the
+horizontal speed of the wheel (+0xF0) > 1 m/s. Otherwise 0x5D3240 lets go
+of the wheel's strip (+0x198); the strip stays.
+
+**The point.** d = normalize(−vy, vx, 0) across the travel (0x43CF10;
+zero → (1, 0, 0)); k = |axle · d| with the axle the wheel matrix's y row
+(+0x80; the front wheels' include their steer, observed at full lock);
+half width W = tyre width (wheel spec +0x14) × the surface's skid width
+(0x800EF4 + 0x98·surface) × max(k, 0.5) × 0.5; c = d at length W
+(0x43CF90). The hub P (+0xA0, the matrix translation); h1 = ground(P + c)
++ wheel +0x18C (0 in play), h2 = ground(P − c) (0x5E7E80(p, 0, 0, 0));
+point (P.x, P.y, (h1 + h2) / 2), cross (c.x, c.y, (h1 − h2) / 2) set to
+length W. Intensity k, a third when not sliding (0x786348); surface 13 →
+0, else at least 0.3. Observed: a locked 206 rear on the road lays cross
+(0, ±6, 0) or (4, 4, 0) in 1/64 m (0.205 m tyre: 6.56 → 6) and intensity
+254.
+
+**The strip** (0x110 bytes, pool "SkidSetSlotPool" 0x883D74 built by
+0x5D3260 from the world constructor at 0x5FF62A: 128 strips, 64 when the
+human racer count 0x89E7C0 is 2; freed with the world, 0x5FF79A). +0x24
+car, +0x28 view flag (car +0x5B4), +0x2C section, +0x30 its node in the
+section's list, +0x34 the wheel holding it, +0x38 surface, +0x10 the last
+segment's direction, +0x20 the run merged into the last point, +0x50 /
++0x60 box max / min, +0x100 the box centre, +0xF0 count, +0x70 + 16i the
+points: three floats, the cross as three signed bytes ftol(c × 64)
+(0x5D2F60, read back × 1/64 by 0x5D3050), intensity ftol(i × 255).
+
+0x5E6E80 (`SkidMark_LayPoint`): a point more than 4 m from the car's +0x50
+is dropped. No strip on the wheel → 0x5E6D90 makes one. Else, with the
+same flag and surface, 0x5DC690 adds the point; when it reports full, or
+the surface changed, the old strip lets go and a new one starts at the old
+one's last point (0x5D2FD0: position, cross, intensity) with the new
+surface, then takes the new point.
+
+0x5DC690 (`SkidStrip_AddPoint`): len = |p − last|, dir = its direction.
+From the third point on: bend = 1 − dir · (+0x10), run = len + (+0x20);
+bend > 0.2 → the strip lets go of its wheel and the point is dropped (the
+next frame starts a new strip); run ≤ 3 and (bend < 0.002 or run < 0.25)
+→ the point replaces the last one and +0x20 = run. Otherwise a full strip
+(8 points) returns 1; else the point is appended (+0x10 = dir from the
+second point on, +0x20 = len). The box grows by the point ± len
+(0x43D610), the centre follows, and so does the section's box (0x43D6E0).
+Observed: most strips of a stop have two points.
+
+**Lists and eviction.** Strip list 0x88F270 (tail 0x88F274): new strips
+at the head (0x5E6D90); a full pool frees the tail strip. Section pool
+0x883D80, 40 sections of 0x50 (0x5D3310), list 0x88F1BC: 0x5E6760 keys a
+point to its 64 m cell (((ftol(y·65536) >> 22) << 16) + (ftol(x·65536)
+>> 22 & 0xFFFF)); a found section gets the clock (0x7FB71C) at +0x14 and
+goes to the head; a new one goes to the head, the tail section with all
+its strips (0x5E0A80) going when all 40 are taken. Observed: the pool
+fills to exactly 128 after a long slide. There is no fading with time.
+
+**Draw** (0x5D7E80 from Render_Frame 0x5CAAE0 at 0x5CB2B5, the main view
+only, after the scenery, world.efx 0x86EB28 bound, before the motion blur
+and the cars). Per section in list order: 0x48AD50's screen size (0
+behind the eye by more than the box's radius; else F when the distance
+less the radius is within the radius, F·r / d otherwise; F the view's
++0xC = 256 / tan(fov / 2)) over 10 and 0x5BC310 not out; a section not
+touched for 300 updates is stamped and moved to the head. Per strip
+(0x5D7D60): the view mask, 0x5BC310 on its box, v = 0x48AC70(1, |centre −
+eye|) (F / d, 2F within 0.5 m) over 4; fade 0 above 10, else
+ftol(256 − (v − 4)·256 / 6); a drawn strip moves to the head of the strip
+list (so a full pool drops the strip seen least recently). 0x5D30E0: per
+segment a quad p + c, p' + c', p' − c', p − c lifted 0.05 m (0x7A463C),
+UVs (0,0) (1,0) (1,1) (0,1) (0x5BB1D0, the texture once per segment),
+colour 0x80 grey, alpha (intensity − fade, at least 0) >> 1 per end, the
+surface's texture (0x876C80[surface], loaded by 0x5D3290 from the table's
++0x30: SKID_ROAD for 1–7, 10–13, 16–19; SKID_DIRT width 1.4 for 8, 9;
+SKID_GRASS width 1.4 for 15; none for 0, 14, 20–28) with its own blend
+(alpha, no alpha test). **Inferred**: 0x5BC310's corner test is a box
+against the planes (the clone keeps a box not wholly outside one plane);
+a new section's +0x14 is 0; the clone's ground query falls back to the
+hub's height where there is no ground; the draw's list touches are made
+once per world update with the update's camera and the last frame's
+aspect. Not ported: the two-player 64-strip pool (no split screen); the
+NIS mover's lays in the shop scenes (their cars are not in the list).
+
+**Replays.** The marks belong to the world, not to a replay snapshot: an
+instant replay re-runs the race on the same world from its snapshots, so
+the race's marks stay and the replayed cars lay again where they slide
+(**inferred** for the original: its replay re-runs the movers, which
+lay, and the pool is not in its snapshots).
+
 ## Open
 
 * Region textures (0x57FC5E): GLOBAL/GLOBALTEXTURESNA.BIN for region 0

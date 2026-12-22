@@ -102,6 +102,14 @@ pub(in crate::render) fn assign_textures<'w>(device: &wgpu::Device, world: &'w W
     if let Some((slot, t)) = slot_of(rain).zip(world.textures.get(&rain)) {
         particle_textures.insert(rain, (slot, PipelineKey { effect: Effect::World, blend: t.blend, alpha_test: t.alpha_test }));
     }
+    // The skid marks (0x5D30E0 → 0x5C7E90, 0x876C80[surface]), drawn
+    // with world.efx bound (0x86EB28 at 0x5CB2B5): fogged.
+    for name in ["SKID_ROAD", "SKID_DIRT", "SKID_GRASS"] {
+        let hash = bin_hash(name);
+        if let Some((slot, t)) = slot_of(hash).zip(world.textures.get(&hash)) {
+            particle_textures.insert(hash, (slot, PipelineKey { effect: Effect::World, blend: t.blend, alpha_test: t.alpha_test }));
+        }
+    }
     let mut glow_textures = HashMap::new();
     // NEONBLUR: the cars' neon tubes (`shadow::neon_tube_quads`), drawn
     // with the glows (0x61ACA0 → 0x615A20 → 0x60D800).

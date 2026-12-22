@@ -8,6 +8,8 @@ race
 qrstart
 drift
 drift_angle
+skid_stop
+skid_handbrake
 drag
 ending
 garage_neon
