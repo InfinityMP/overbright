@@ -312,7 +312,10 @@ impl<'a> Builder<'a> {
                 };
                 let mut k = 1.0;
                 let mut f = fit(k);
-                while x1 - f.4 - self.a(52.0) < brand_right && k > 0.55 {
+                // Text set larger: the names keep their size and the mark stands alone, before they shrink.
+                let larger = self.m.u > Metrics::for_size(self.m.w as u32, self.m.h as u32, self.m.dpi).u * 1.01;
+                let least = if larger { 0.95 } else { 0.55 };
+                while x1 - f.4 - self.a(52.0) < brand_right && k > least {
                     k -= 0.05;
                     f = fit(k);
                 }
@@ -321,6 +324,10 @@ impl<'a> Builder<'a> {
                 if x1 - f.4 - self.a(52.0) < brand_right {
                     self.widgets.remove(brand_at);
                     let ring_right = x0 + ring + self.a(12.0);
+                    if larger {
+                        k = 1.0;
+                        f = fit(k);
+                    }
                     while x1 - f.4 - self.a(52.0) < ring_right && k > 0.25 {
                         k -= 0.05;
                         f = fit(k);
@@ -853,7 +860,9 @@ impl<'a> Builder<'a> {
         let t = super::draw::theme();
         let slab_bottom = self.slab.map_or(self.y, |i| self.widgets[i].rect.bottom());
         let h = self.a(30.0);
-        let y = (self.m.h - self.ac(46.0) - h / 2.0 + self.a(14.0)).max(slab_bottom + self.ac(16.0));
+        // In a low window too the legends' outlines (shown with the mouse) end inside the window.
+        let lowest = self.m.h - self.a(22.0) - h / 2.0;
+        let y = (self.m.h - self.ac(46.0) - h / 2.0 + self.a(14.0)).min(lowest).max(slab_bottom + self.ac(16.0));
         let vs = self.fs_min(Face::LabelItalic, 15.0, 14.0);
         let vh = self.lh_of(Face::LabelItalic, vs);
         let vw = self.fonts.width(Face::LabelItalic, vs, version);
@@ -1591,7 +1600,8 @@ pub fn build_fit_scaled(
 ) -> Ui {
     let m0 = Metrics::for_size(w, h, dpi);
     let mut u = m0.u * scale.max(1.0);
-    let floor = if shrink && scale <= 1.0 { min_unit * dpi } else { u };
+    let give = if min_unit > super::ui::MIN_UNIT { 1.0 } else { super::ui::floor_factor(m0.h, dpi) };
+    let floor = if shrink && scale <= 1.0 { min_unit * dpi * give } else { u };
     loop {
         let mut b = Builder::new(fonts, m0.with_unit(u), st);
         f(&mut b);

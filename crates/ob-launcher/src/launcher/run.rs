@@ -159,7 +159,22 @@ impl Ended {
             Some(k) => k,
             None if self.panicked => ErrorKind::Crash,
             None if self.no_window => ErrorKind::NoWindow,
+            None if self.crashed() => ErrorKind::Crash,
             None => ErrorKind::Other,
+        }
+    }
+
+    /// The system ended it for a fault: a signal (not one that asks a program to stop: a closed terminal, Ctrl+C,
+    /// a termination) or a Windows exception code (not Ctrl+C's).
+    fn crashed(&self) -> bool {
+        const CTRL_C: u32 = 0xC000_013A;
+        match (self.signal, self.code) {
+            (Some(s), _) => !matches!(s, 1 | 2 | 15),
+            (None, Some(c)) => {
+                let u = c as u32;
+                u != CTRL_C && (u >= 0xC000_0000 && c < -1000 || ob_core::diag::native_crash::status_name(u).is_some())
+            }
+            (None, None) => false,
         }
     }
 

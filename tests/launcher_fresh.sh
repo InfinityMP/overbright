@@ -11,7 +11,7 @@
 #      folder focused) and used (the probe runs again with that folder);
 #   p. the prepare step (docs/developing/prepare.md) runs by itself once the folder is used, behind the main screen
 #      (no screen of its own, the line beside Play says what it does) and is not started again;
-#      Settings › Advanced › "Get shaders ready again" opens its screen and runs to its end (Done, Continue), the stamp is in the cache
+#      Settings › Advanced › "Get shaders ready" opens its screen and runs to its end (Done, Continue), the stamp is in the cache
 #      folder and `game --probe` says prepared=1;
 #   d. a folder whose files are all in another case (symlinks to the real game, names case-swapped)
 #      is accepted and used: the probe runs again with it;
@@ -257,7 +257,7 @@ n=$(grep -c "screen main$" "$L"); screen main "$n" || fail "no main screen after
 has "Getting the shaders ready" && fail "the main screen still says it is preparing: $(cat "$W/screen.txt")"
 [ "$(grep -c 'prepare: started' "$L")" = 1 ] || fail "the prepare step was started a second time"
 goto_advanced
-click prepare || fail "no Get shaders ready again row: $(cat "$W/screen.txt")"
+click prepare || fail "no Get shaders ready row: $(cat "$W/screen.txt")"
 wait_for "prepare: started" 2 10 || fail "Prepare again did not start a run"
 wait_for "prepare: Done" 2 300 || fail "the prepare run did not finish: $(grep 'prepare:' "$L" | tail -3)"
 # The launcher draws the screen again a frame after it logs the Done line (later on a busy machine): read the
@@ -271,9 +271,9 @@ done
 [ -n "$done_ok" ] || fail "no Done line and Continue: $(cat "$W/screen.txt")"
 shot p-prepare-done
 [ -s "$H/.cache/overbright/prepared.txt" ] || fail "no prepared.txt in the cache folder"
-m0=$(grep -c "screen main$" "$L")
+m0=$(grep -c "screen advanced$" "$L")
 X xdotool key Return   # Continue
-screen main $((m0 + 1)) || fail "Continue did not return to the main screen"
+screen advanced $((m0 + 1)) || fail "Continue did not return to the Advanced page"
 PROBE2=$(cd "$H" && env -i HOME="$H" PATH=/usr/bin:/bin NFSU2_ROOT="$B" "$BIN/game" --probe 2> /dev/null | grep '^prepared=')
 [ "$PROBE2" = "prepared=1" ] || fail "game --probe after the prepare run says ${PROBE2:-nothing}"
 ok "ran by itself behind the main screen (${seen:+its line shown, }not started again), Prepare again ran to its end ($(grep -c 'prepare: Running' "$L") steps logged), stamp written, probe: $PROBE2"

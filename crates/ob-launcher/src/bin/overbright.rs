@@ -41,6 +41,20 @@ use ob_launcher::launcher::{
 /// Set for a launcher started again by "Restart now".
 const RESTARTED: &str = "OB_LAUNCHER_RESTARTED";
 
+/// Prints to stdout like the standard macro, but ends quietly when the reader has gone (`--list-screens | head`).
+macro_rules! println {
+    ($($t:tt)*) => { print_line(format_args!($($t)*)) };
+}
+
+fn print_line(line: std::fmt::Arguments) {
+    use std::io::Write;
+    if let Err(e) = writeln!(std::io::stdout(), "{line}")
+        && e.kind() == std::io::ErrorKind::BrokenPipe
+    {
+        std::process::exit(0);
+    }
+}
+
 const USAGE: &str = "usage: overbright [--launcher] [--screen <name>] [-- game args]\n       overbright --render <screen|state> --size WxH [--scale F] [--input pad|deck|ps|kbd|mouse] out.png\n       overbright --support-file [folder]\n       overbright --list-screens\n       overbright --version\n       overbright --list-folder <dir> [game|packages|hud]\n       overbright --add-packages <file|folder>…\n       overbright --add-hud-mod <file|folder>…";
 
 /// `--list-folder`: the browser's rows (folders, then the package or
@@ -126,6 +140,10 @@ fn add_hud_mod(paths: &[String]) -> Result<(), String> {
     if ok { Ok(()) } else { Err("the HUD mod was not set up".into()) }
 }
 
+/// A second start while a launcher (or the game it started) runs.
+const ALREADY_RUNNING: &str = "Overbright is already running. Switch to its window, or to the game it started. To \
+start it again, close that one first.";
+
 fn main() -> ExitCode {
     ob_core::console::attach();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -155,7 +173,7 @@ fn main() -> ExitCode {
         match got {
             Ok(Some(l)) => Some(l),
             Ok(None) => {
-                ob_core::console::fatal("Overbright is already running.");
+                ob_launcher::launcher::notice::show(ALREADY_RUNNING, false);
                 return ExitCode::SUCCESS;
             }
             Err(e) => {
@@ -181,6 +199,10 @@ fn main() -> ExitCode {
     let result = std::panic::catch_unwind(|| run_cli(&args));
     let log = start_log::path();
     let told = |what: &str| if logged { start_log::failure_text(what, &log) } else { what.to_string() };
+    // A window's run is told on the desktop too; a command's only where it prints.
+    let tell = |msg: &str| {
+        if logged { ob_launcher::launcher::notice::show(msg, true) } else { ob_core::console::fatal(msg) }
+    };
     match result {
         Ok(Ok(())) => {
             start_log::finish();
@@ -188,13 +210,13 @@ fn main() -> ExitCode {
         }
         Ok(Err(e)) => {
             start_log::line(&format!("end: the launcher stopped: {e}"));
-            ob_core::console::fatal(&told(&format!("overbright: {e}")));
+            tell(&told(&format!("overbright: {e}")));
             ExitCode::from(2)
         }
         Err(_) => {
             let what = start_log::panic_message().unwrap_or_else(|| "(no message)".into());
             start_log::line("end: the launcher stopped after an internal error");
-            ob_core::console::fatal(&told(&format!("The launcher stopped after an internal error: {what}")));
+            tell(&told(&format!("The launcher stopped after an internal error: {what}")));
             ExitCode::from(101)
         }
     }
@@ -327,13 +349,18 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     // (One launcher at a time: `main` holds the lock.)
     // The full check of the folder found (the check screen's), so the
     // first screen says what is true; a refused folder opens on the check.
-    let check = ob_assets::qol::setup::find().map(|r| model::Env::check(&model::RealEnv, &r));
+    // A kept folder that is gone is checked too: the first screen then says so (`model::first_screen`).
+    let check = model::check_at_start(&model::RealEnv);
     let usable = check.as_ref().is_some_and(|c| c.usable);
     let root = check.as_ref().map(|c| c.root.clone());
     log::info!(
         "start: game folder {} ({}); game program {}",
         root.as_ref().map_or("none found".to_string(), |r| r.display().to_string()),
-        if usable { "usable" } else { "not usable" },
+        match &check {
+            Some(c) if c.usable => "usable",
+            Some(c) if c.gone() => "not there",
+            _ => "not usable",
+        },
         dirs::game_exe().display()
     );
     let game =
@@ -387,13 +414,12 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             run::clear_start_marker();
             Screen::Recover
         }
-        (None, None) if usable => Screen::Main,
-        (None, None) if check.is_some() => Screen::Check,
-        _ => Screen::FirstRun,
+        (None, None) => model::first_screen(check.as_ref()),
     };
+    let gone = check.as_ref().is_some_and(model::CheckResult::gone);
     log::info!("start: the window, screen {}", first.name());
     let env = model::RealEnv;
-    let start = window::Start { screen: first, root: root.filter(|_| usable), failure, check, probe: true, game };
+    let start = window::Start { screen: first, root: root.filter(|_| usable || gone), failure, check, probe: true, game };
     match window::run_with_root(&env, start)? {
         Outcome::Restart => {
             // The same program with the same arguments, once this one ends.

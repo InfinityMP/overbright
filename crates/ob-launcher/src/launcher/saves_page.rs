@@ -465,8 +465,6 @@ pub fn legends(v: &mut Vec<super::legends::Action>) {
     use super::legends::{Btn, action};
     v.push(action(Btn::X, "Actions"));
     v.push(action(Btn::Y, "Back up"));
-    v.push(action(Btn::Pages, "Pages"));
-    v.push(action(Btn::Back, words::BACK));
 }
 
 impl<'e> App<'e> {
