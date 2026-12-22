@@ -38,8 +38,10 @@ window's close to its end:
 * `Game::exit` (shell/exit.rs): the window hidden at once, the log's last drive line and the run's
   length written (docs/developing/waits-log.md; at most 0.2 s for the log's thread), the audio muted and left
   to the process's end (the system closes the device), then everything else dropped in its order as
-  before (the renderer before the window's surface: the other order panics in wgpu-hal with a
-  swap-chain image still held). Each part's time is logged (`exit: … at N ms`).
+  before. The last frame may still be on its way to the display on a render thread, holding a
+  swap-chain image; dropping the surface under it panics in wgpu-hal, so the window's drop waits for
+  that frame first (at most 3 s; after that the surface is left to the process's end, with a line in
+  the log). Each part's time is logged (`exit: … at N ms`).
 
 Measured after (loaded, 9 runs at 0.5 / 2 / 12 s into a session, cold cache): 0.08–0.31 s.
 `tests/launcher_fresh.sh` (step h) and `tests/launcher_start.sh` pass (the gate's FRESH run).
