@@ -408,9 +408,13 @@ the page says so in the server's words when it does not.
 
 The Online Main Menu also takes you into the server's **shared world**: a free roam with no host that the server
 keeps running, with the other players' cars and, when the server shares it, the same traffic.
+Traffic cars do not turn off before a road that a career's barriers close. What happens at the barrier depends on the
+game that runs the car: one in its career lets it drive on through, one in Free Run stops it there, as the original's
+career and Quick Race's Free Run do (**observed** under Wine).
 
 - **Free Run** (Quick Race's own item) drives the free roam without a career, in the car you last picked for Quick
   Race (else your profile's car).
+  Its traffic is as dense as the career's free roam, not Quick Race's Traffic setting: everybody in the world shares it.
 - **Career** (the main menu's own item) is there when your profile's career is under way (from its first free roam
   on, right after the opening movie: the car lot to find in Rachel's car): your career's free roam, your car, your
   place, your events, the shops, the car lot, the garage and the World Map, as Resume Career has it. Your save stays

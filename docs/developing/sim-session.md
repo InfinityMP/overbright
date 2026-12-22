@@ -219,7 +219,7 @@ unchanged); "left" means not converted (reason below the table).
 | 6 | the camera director's draw | `nfsu2::rng_sites::director(&mut self.rng)` | the shared generator | inside the session (`rng` lent) |
 | 7 | style reports (race's `scoring.style.reports`, free roam's `roam_style`) | taken by `style_reports_update` in the HUD's update | HUD (H2) | state (kept: the HUD's update reads both after the tick; the race's reports are part of the race the replay snapshots copy, so an event would not remove a reach) |
 | 8 | impacts, scrapes (library physics: `drive/collide`, `smackable`) | process-wide queues `audio::collision::PENDING`, `audio::scrape::PUSHES` | `impact_sounds` (drain) | event `contacts` → `SimSession::contact_sounds` → `impact_sounds` |
-| 9 | the exhaust pop (`Effects::step`) | `audio::carfx::BACKFIRE` atomic | CAR_Sputter | left: `Effects::step` runs in `particle_effects`, after the tick's sounds, outside `update` |
+| 9 | the exhaust pop (`Effects::step`) | `Effects::player_popped` → `PlayerSfx::note_backfire`, in `particle_effects` | CAR_Sputter | left: `Effects::step` runs in `particle_effects`, after the tick's sounds, outside `update` |
 | 10 | particles, sparks, smoke (`fx::drain`, `particles::drain`) | queues drained by the effects glue | `particle_effects` | left: outside `update` (the boundary does not move `particle_effects`) |
 | 11 | screen flash, crash-camera flag, hydraulics kicks, engine state | drive / race fields | render, audio (`engine_sound`, `car_sounds`) | state |
 | 12 | camera cuts | `view_history_key` (scene shot, parked chase, mover type) | `capture_tick` / `frame_poses` | state |

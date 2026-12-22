@@ -303,7 +303,7 @@ original kicked down onto its limiter with the clone in gear.
 | at most 5 collision objects play (nearest kept), 10 queued per update | `collision::Pool` | 0x481850, 0x481CD0, 0x7ECBC8 |
 | engine abk p21 from the camera distance | `HybridMotor::engine_cutoff` | 0x46F460 |
 | turbo spool one step per update (no dt), fed the pedal % (+0x54) and its ±30 slew (+0x44) | `carfx::Turbo::spool_tick`, `PlayerSfx::ctx44`, `CarInput::throttle` | 0x472770, 0x484C50 |
-| FX_SHIFTING_01 p6 = bumper camera; CAR_Sputter p8 toggled by flame pops | `CarInput::bumper_cam`, `carfx::BACKFIRE` | 0x45E8C8, 0x459200, 0x469BC0, 0x45F780, 0x5EBF0E / 0x5F6059 |
+| FX_SHIFTING_01 p6 = bumper camera; CAR_Sputter p8 toggled by flame pops | `CarInput::bumper_cam`, `PlayerSfx::note_backfire` (the player context's +0xF0, clear in every new world: 0x481747) | 0x45E8C8, 0x459200, 0x469BC0, 0x45F780, 0x5EBF0E / 0x5F6059 |
 | skid slip ratios 0 unless moving forward | `skids::front_ratio` / `rear_ratio` | 0x5ED4A0 / 0x5ED540 |
 | device rate change rescales voices / engines / movie stream and reloads the FX graph | `Mix::set_rate`, `Audio::fx_rate` | (clone device handling) |
 | one-shots dropped while no device stream runs | `Mixer::rendering` | (clone device handling) |

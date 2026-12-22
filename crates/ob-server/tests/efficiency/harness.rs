@@ -15,9 +15,9 @@ use ob_presence::{Lights, PoseSample, interp::Interpolator};
 use ob_server::outbox::PoseOutbox;
 use ob_server::{Hub, InterestLimits, Out, ServerConfig};
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// This thread's CPU time, microseconds (not the wall clock: other work on the machine does not count; elsewhere than Linux the
@@ -35,47 +35,56 @@ fn cpu_us() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1e6
 }
 
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-static CALLS: AtomicUsize = AtomicUsize::new(0);
+/// What one thread allocated.
+#[derive(Clone, Copy)]
+struct Heap {
+    /// Bytes live now: below zero when the thread freed more of another thread's than it holds.
+    live: isize,
+    peak: isize,
+    calls: usize,
+}
 
-/// A global allocator that counts the live heap bytes and their peak (a binary that wants memory numbers installs it
-/// with `#[global_allocator]`; without it [`heap_live`] reads 0).
+thread_local! {
+    /// Each thread counts its own: the test runner's threads (a test starting, its result printed) allocate a few kilobytes
+    /// while a session runs, and counted with the server's they moved its peak from run to run.
+    static HEAP: Cell<Heap> = const { Cell::new(Heap { live: 0, peak: 0, calls: 0 }) };
+}
+
+fn count(bytes: isize, calls: usize) {
+    HEAP.with(|c| {
+        let mut h = c.get();
+        h.live += bytes;
+        h.peak = h.peak.max(h.live);
+        h.calls += calls;
+        c.set(h);
+    });
+}
+
+/// A global allocator that counts this thread's live heap bytes, their peak and its calls (a binary that wants memory
+/// numbers installs it with `#[global_allocator]`; without it they read 0).
 pub struct CountingAlloc;
 
-// SAFETY: every call is passed to the system allocator unchanged; only counters are added.
+// SAFETY: every call is passed to the system allocator unchanged; only counters are added (a `Cell` with a constant start
+// and no destructor, so counting never allocates).
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Ordering::Relaxed);
         let p = unsafe { System.alloc(l) };
-        if !p.is_null() {
-            let now = LIVE.fetch_add(l.size(), Ordering::Relaxed) + l.size();
-            PEAK.fetch_max(now, Ordering::Relaxed);
-        }
+        count(if p.is_null() { 0 } else { l.size() as isize }, 1);
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         unsafe { System.dealloc(p, l) };
-        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        count(-(l.size() as isize), 0);
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
-        CALLS.fetch_add(1, Ordering::Relaxed);
         let q = unsafe { System.realloc(p, l, new) };
-        if !q.is_null() {
-            if new >= l.size() {
-                let now = LIVE.fetch_add(new - l.size(), Ordering::Relaxed) + (new - l.size());
-                PEAK.fetch_max(now, Ordering::Relaxed);
-            } else {
-                LIVE.fetch_sub(l.size() - new, Ordering::Relaxed);
-            }
-        }
+        count(if q.is_null() { 0 } else { new as isize - l.size() as isize }, 1);
         q
     }
 }
 
-/// Heap bytes live now (0 without [`CountingAlloc`]).
-pub fn heap_live() -> usize {
-    LIVE.load(Ordering::Relaxed)
+fn heap() -> Heap {
+    HEAP.with(Cell::get)
 }
 
 /// How poses travel.
@@ -232,7 +241,7 @@ fn config(p: &Params) -> ServerConfig {
 
 /// Runs the session and returns what it measured.
 pub fn run(p: &Params) -> Report {
-    let heap0 = heap_live();
+    let heap0 = heap().live;
     let mut hub = Hub::new(config(p));
     let mut now = 0u64;
     for i in 0..p.players {
@@ -248,9 +257,9 @@ pub fn run(p: &Params) -> Report {
         );
         hub.drain();
     }
-    let heap_join = heap_live().saturating_sub(heap0);
-    let peak_base = heap_live();
-    PEAK.store(peak_base, Ordering::Relaxed);
+    let peak_base = heap().live;
+    let heap_join = peak_base - heap0;
+    HEAP.with(|c| c.set(Heap { peak: peak_base, ..c.get() }));
     now += 1_000_000;
     let routes = bots(p.players);
     let steps = (p.secs * 1e6 / US_STEP as f64) as u64;
@@ -280,7 +289,7 @@ pub fn run(p: &Params) -> Report {
             ups.push((at, p.wire.encode(&pose_of(b, t, k as u16, at as u32))));
         }
         // From here on it is the server's work: the bytes of every pose in, the bytes of every datagram out.
-        let (t0, calls) = (cpu_us(), CALLS.load(Ordering::Relaxed));
+        let (t0, calls) = (cpu_us(), heap().calls);
         for (i, (at, up)) in ups.iter().enumerate() {
             let at = *at;
             while last_tick + 50_000 <= at {
@@ -310,7 +319,7 @@ pub fn run(p: &Params) -> Report {
             }
         }
         let us = cpu_us() - t0;
-        r.allocs_per_step += (CALLS.load(Ordering::Relaxed) - calls) as f64 / steps as f64;
+        r.allocs_per_step += (heap().calls - calls) as f64 / steps as f64;
         cpu_total += us;
         step_us.push(us);
     }
@@ -321,7 +330,7 @@ pub fn run(p: &Params) -> Report {
     r.step_p99_us = step_us.get(((step_us.len() as f64) * 0.99) as usize).copied().unwrap_or(0.0);
     r.step_max_us = step_us.last().copied().unwrap_or(0.0);
     r.per_pose_us = cpu_total / (steps.max(1) as f64 * n);
-    r.heap_peak_per_player = PEAK.load(Ordering::Relaxed).saturating_sub(peak_base) as f64 / n;
+    r.heap_peak_per_player = (heap().peak - peak_base) as f64 / n;
     r.bytes_in_per_player_s = bytes_in as f64 / n / p.secs;
     r.bytes_out_per_player_s = bytes_out as f64 / n / p.secs;
     r.dgrams_out_per_player_s = dgrams as f64 / n / p.secs;

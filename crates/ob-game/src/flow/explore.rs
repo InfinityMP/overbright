@@ -145,8 +145,10 @@ impl Game {
     /// entries before, so the models were not drawn again).
     fn load_free_roam_population(&mut self, at: Vec3, career: bool) {
         // Career free roam sets level 3 (0x540790); Quick Race's Free Run
-        // its mode record's (0x53F590, `QUICK_RACE_LEVEL`).
-        let level = if self.race_flow.quick_free_run {
+        // its mode record's (0x53F590, `QUICK_RACE_LEVEL`). The shared online world's Free Run takes career free
+        // roam's (not native: the original has no shared world), so a player sees the density of single-player
+        // free roam whichever way the world was entered.
+        let level = if self.race_flow.quick_free_run && self.online_play.world.is_none() {
             self.settings.qr[9].traffic as usize
         } else {
             ob_sim::ai::traffic::FREE_ROAM_LEVEL

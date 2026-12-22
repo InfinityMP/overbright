@@ -25,7 +25,7 @@ fn server(world: bool) -> (ob_server::ServerHandle, ServerLink) {
     server_with(world, ob_net_proto::TrafficMode::Shared)
 }
 
-fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::ServerHandle, ServerLink) {
+pub(super) fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::ServerHandle, ServerLink) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.world = world;
     s.config.hub = true;
@@ -42,17 +42,22 @@ fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::S
 }
 
 fn game_on_server(tag: &str, link: &ServerLink) -> Game {
+    game_named(tag, link, "Ann")
+}
+
+/// A game on the server under `name` (a world takes no two players of one name into one instance).
+pub(super) fn game_named(tag: &str, link: &ServerLink, name: &str) -> Game {
     let d = std::env::temp_dir().join(format!("ob-online-world-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let mut game = Game::new().unwrap();
-    let p = OnlinePrefs { on: true, name: "Ann".into(), address: "127.0.0.1".into(), ..Default::default() };
+    let p = OnlinePrefs { on: true, name: name.into(), address: "127.0.0.1".into(), ..Default::default() };
     game.online_play.settings = Some(p.settings(&identity_file(&d)));
     game.quick.car = Some("350Z".into());
     let state = OnlineMainState {
         server: link.addr.to_string(),
         players: None,
-        profile: "ANN".into(),
+        profile: name.to_uppercase(),
         connected: true,
         link: Some(link.clone()),
     };
@@ -204,6 +209,10 @@ fn enter_and_leave_the_shared_world_at_30_60_120_and_200_fps() {
         let mut g = game_on_server(&format!("leave-{hz}"), &link);
         let (entered, online) = enter(&mut g, hz, &mut other);
         assert_eq!(entered, online, "{hz} fps: free roam starts on the tick the server's yes is taken");
+        // One traffic for the world whichever way it was entered: the career free roam's level, not the player's Quick
+        // Race setting (1 on a new save), so the group's density does not depend on whose game runs it.
+        let level = g.sim.traffic.as_ref().map(|t| t.level);
+        assert_eq!(level, Some(ob_sim::ai::traffic::FREE_ROAM_LEVEL), "{hz} fps: the world's traffic level");
         drive_with(&mut g, hz, &mut other);
         // Quit to Main Menu, OK on its question (Cancel is focused).
         g.mode = g.icon_menu(MenuKind::ExplorePause);

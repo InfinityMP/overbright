@@ -37,6 +37,11 @@ fixed, and now are. The unchanged binary passed 20/20 runs with 16 test
 threads and 10/10 with 4 under the same load. Evidence:
 `docs/evidence/test-determinism/` (per-run summaries; the outcome lists are internal evidence).
 
+The exhaust pop's flag (the player sound context's +0xF0) was a process-wide atomic until 2026-12: a pop in one
+test's game, with sound or without, stayed set until the next game with sound drove in neutral or first and played it,
+so `own_engine::an_added_car_drives_with_its_own_engine_and_times` heard its first drive differ from its second. It is
+now a field of each game's `PlayerSfx`; regression test `own_engine::a_pop_is_heard_in_its_own_drive_only`.
+
 Other process-wide state checked and left as is (no test reads it in a way
 that varies): `career::NativeContext` (set once from the same data), the
 asset cache (keyed by build id and source stat/hash, written atomically),

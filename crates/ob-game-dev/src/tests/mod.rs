@@ -267,6 +267,7 @@ mod traffic;
 mod traffic_paused_coast;
 // The traffic parity harness (docs/traffic-harness.md).
 mod traffic_harness;
+mod traffic_density;
 #[cfg(test)]
 mod visuals;
 #[cfg(test)]
