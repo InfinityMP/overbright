@@ -68,6 +68,12 @@ pub(super) struct Body {
     /// whether it started (class 2, `audio::collision`).
     #[serde(with = "ob_core::state_serde::entries")]
     pub(super) sounds: HashMap<Partner, bool>,
+    /// The tick it woke (+0x158) and the tick it was first knocked loose
+    /// (+0x15C, set once by 0x5ADFA0), for the pool's upkeep (`pool`).
+    #[serde(default)]
+    pub(super) woke_at: u64,
+    #[serde(default)]
+    pub(super) knocked_at: Option<u64>,
 }
 
 /// The shape in the world for a pose.
@@ -132,6 +138,8 @@ pub(super) fn wake(prop: &Prop) -> Body {
         made: HashMap::default(),
         draw_offset,
         sounds: HashMap::default(),
+        woke_at: 0,
+        knocked_at: None,
     };
     post_step(prop, &mut b);
     b

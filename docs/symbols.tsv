@@ -521,7 +521,7 @@ address	kind	name	description	confidence	doc_ref
 0x5EEC90	function	Standings_Sort	bubble sort racers	verified	formats.md:5666
 0x5F0E40	function	CarList_FindById	the car of a list (head [ecx]) whose i16 +0x0A is the argument, else 0	verified	formats.md:Light glow sprites (pooled flares)
 0x5F0FC0	function	Particles_ViewDistance	least 2D distance to view points	verified	formats.md:7691
-0x5F1170	function	Audio_ListenerNearest	nearest listener position for a sound object	verified	formats.md:3512
+0x5F1170	function	World_PlayerDistance	the smaller distance from a point to world +0x80 / +0x90 (the player cars; 9999999 without a second player): sound objects' nearest listener, the props' clean-up 0x5AD430	verified	formats.md:3512, cars-1.md (Pool and clean-up)
 0x5F1FE0	function	Camera_Factory	camera factory (type 1 racing chase camera)	verified	formats.md:3805
 0x5F33C0	function	HUD_LapInfoFeatures	HUD lap info / leaderboard features	verified	formats.md:6274
 0x5F3CC0	function	GPS_AidUpdate	GPS aid placement	verified	formats.md:10285
@@ -4131,6 +4131,14 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x4D6940	function	UI_OL_Challenge_Factory	screen record 0x7F8F64 (UI_OL_Challenge.fng 0x7902DC): new 0x168, class 0x4BE2C0	verified	notes/front-end/lan-online-flow.md (challenge popup)
 0x4BE2C0	function	UI_OL_Challenge_Ctor	vtable 0x794F9C; buttons 0xDA473D2F Accept, 0xDA473D30 Block, 0xDA473D31 Decline; then 0x4A2680	verified	notes/front-end/lan-online-flow.md (challenge popup)
 0x4A2680	function	UI_OL_Challenge_Fill	challenge record's GAMEMODE..NUMLAPS → CHALLENGE_NAME, labels 0x7248670A.., values 0x0CA49D8B..; TRKDIR read, not shown	verified	notes/front-end/lan-online-flow.md (challenge popup)
+0x86B374	global	g_PropPool	the prop bodies' pool: 0x20 slots of 0x510 (0x5B4230); +0x18 used, +0x2C slots	verified	cars-1.md (Pool and clean-up)
+0x86AD78	global	g_PropMadeBits	per placement: a prop body was made (set by 0x5B13A0, cleared by 0x5ADE20 and the track's start 0x5B4230)	verified	cars-1.md (Pool and clean-up)
+0x43CD20	function	Pool_FreeCount	pool +0x2C − +0x18	verified	cars-1.md (Pool and clean-up)
+0x43CD10	function	Pool_IsFull	pool +0x18 == +0x2C	verified	cars-1.md (Pool and clean-up)
+0x59E360	function	Props_CleanUpTick	world update: free < 4 → 0x5AD430(1), else 0x5AD430(0) when (0x7FB724 + 0x4D) mod 128 = 0	verified	cars-1.md (Pool and clean-up)
+0x5AD430	function	Props_CleanUp	deletes prop bodies with no ground or under it (arg 0), then with < 10 free the resting ones over 300 m (20 m under 4 free) or 120 m 15 s after the first knock	verified	cars-1.md (Pool and clean-up)
+0x5ADE20	function	Prop_Expire	end of a prop's frame: unhit, no pair, > 2 s awake → unhit body again; knocked for info +0xC0 s → deleted	verified	cars-1.md (Pool and clean-up)
+0x7FC854	global	g_PropSpeedSweep	1, never written: 0x5AD430's speed walk never runs	verified	cars-1.md (Pool and clean-up)
 0x418620	function	HumanController_SwitchBranch	in a race, moves the human controller's node to the junction branch the car takes (0..300 m past the key, behind both branch points)	verified	formats/ai.md (Human controller's branch switch)
 0x5D3FC0	function	Junction_BranchA	junction +0x18 record id / +0x1C point → control point (none for −1)	verified	formats/ai.md (Human controller's branch switch)
 0x5D4000	function	Junction_BranchB	junction +0x1A record id / +0x1E point → control point (none for −1)	verified	formats/ai.md (Human controller's branch switch)

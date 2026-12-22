@@ -54,6 +54,10 @@ pub struct ObjectInfo {
     /// +0xB0, prop space: 0x5B1550 copies it to the body's centre-of-mass
     /// offset (+0x1F0), which 0x5ADB30 adds to the pose.
     pub centre_of_mass: Vec3,
+    /// +0xC0: seconds after it is first knocked loose (+0x15C) that
+    /// 0x5ADE20 deletes the prop body for good; 0 never. L4RA:
+    /// `ZCS_BarrelFireA` 7, `ZCS_XO_GreenHDoor_00` 0.1, every other kind 0.
+    pub life: f32,
     /// +0xC4: the impulse it takes to knock the prop over (0x5B1550 copies
     /// it to +0x150; until then the prop is fixed, 0x5B2080).
     pub break_impulse: f32,
@@ -110,4 +114,4 @@ pub struct SceneryLink {
 
 ob_core::persist!(SceneryGroup { name, hash, on, members });
 ob_core::persist!(SceneryLink { section, instance, flags, kind, instance_flags });
-ob_core::persist!(ObjectInfo { name, key, mass, inertia, centre_of_mass, break_impulse, restitution, friction, material, effects });
+ob_core::persist!(ObjectInfo { name, key, mass, inertia, centre_of_mass, life, break_impulse, restitution, friction, material, effects });
