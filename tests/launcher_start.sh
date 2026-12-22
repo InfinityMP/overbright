@@ -10,7 +10,7 @@
 #      window: the failure screen again;
 #   4. a panic in the window (OB_LAUNCHER_PANIC_TEST) ends it with exit
 #      code 101 and is written to launcher.log;
-#   s. on the failure screen "Save support file…" (Tab from the fix, Enter) writes the support file into
+#   s. on the failure screen "Save support file…" (Tab twice from the fix, Enter) writes the support file into
 #      the logs folder while the window stays live;
 #   5. Windows (OB_WINE=1): with no game folder, Enter on "Choose the game folder…" opens the system's
 #      folder dialog (its title on the display), Escape cancels it and the first-run screen stays.
@@ -97,9 +97,12 @@ grep -q "exit code 101" "$LOG" || fail "log without the exit code: $(cat "$LOG")
 grep -q -E "no GPU adapter|crash test" "$LOG" || fail "log without the tail: $(cat "$LOG")"
 grep -q "a failed start" "$LOG" || fail "not judged a failed start"
 echo "log $LOG: ok"
-# s. Save support file… (the fix first, then the support file): written on a worker, the window answers.
+# s. Save support file… (Try again, Start with safe settings, then the support file: the order of
+# crash_report's buttons): written on a worker, the window answers.
 env -u WAYLAND_DISPLAY DISPLAY="$DISP" xdotool windowfocus "$WIN" 2>/dev/null
 sleep 0.3
+env -u WAYLAND_DISPLAY DISPLAY="$DISP" xdotool key Tab
+sleep 0.2
 env -u WAYLAND_DISPLAY DISPLAY="$DISP" xdotool key Tab
 sleep 0.2
 env -u WAYLAND_DISPLAY DISPLAY="$DISP" xdotool key Return

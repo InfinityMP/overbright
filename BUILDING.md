@@ -143,4 +143,4 @@ scripts/release/container/build.sh --windows --dev-harness --tests --fast <sourc
 The supported way to get Windows binaries is the container's cross-build above; `scripts/checks/wine_smoke.sh`
 runs the Windows harness build under Wine. A native build on Windows uses rustup with the MSVC toolchain and
 the Visual Studio Build Tools, then `cargo build --release`; build.rs then compiles the resources with
-`rc.exe`. The Windows builds have not yet been tested on real Windows hardware (docs/playing/platform-windows.md).
+`rc.exe`. The project checks the Windows builds under Wine, not on a Windows PC of its own (docs/playing/platform-windows.md).

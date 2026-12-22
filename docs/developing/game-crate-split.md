@@ -126,7 +126,7 @@ appended), then:
 
 Cold: a new, empty target folder, `loop` with `--timings` (dependencies included).
 
-The machine: 16 cores, 61 GB RAM, NVMe; other agents' work was running (1-minute load 3–8 during the runs).
+The machine: 16 cores, 61 GB RAM, NVMe; other work was running (1-minute load 3–8 during the runs).
 
 ### Before step 1 (master e9a3711a5)
 
@@ -464,7 +464,7 @@ Three facts follow:
   much". A changed signature or public type costs more.
 - **Smaller codegen units do most of it for every edit.** `codegen-units = 256` on the two game crates alone cuts a
   glue edit from about 41 to 13 CPU s, with no code moved (an edit in `state.rs` gains less, 39 → 29, as more of the
-  crate depends on `Game`). It changes only how the gate and agents' builds are cut into units, not the shipped build
+  crate depends on `Game`). It changes only how the gate and other development builds are cut into units, not the shipped build
   (`profile.release`: thin LTO, one unit). The wall times at this load do not show it; the quiet-machine wall time is
   the first thing sub-step 5.0 measures (result below, "Sub-step 5.0 measured").
 
@@ -481,10 +481,10 @@ What changed: `Cargo.toml` gets `[profile.gate.package.ob-game]` and `[profile.g
 | `test` | `cargo test` without `--profile` | inherits `dev`: no change needed |
 | `bench` | unused | inherits `release`: untouched |
 
-The agents' `--release` builds (`fastbuild.env` sets `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`) are not changed here:
+Development `--release` builds (their environment sets `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`) are not changed here:
 cargo reads no per-package value from an environment variable (tried: `CARGO_PROFILE_RELEASE_PACKAGE_dep-x_CODEGEN_UNITS`
 had no effect), only `--config 'profile.release.package.ob-game.codegen-units=256'` or a cargo config file does, and a
-config file in `$CARGO_HOME` would also reach `perf.sh build`'s shipped-profile builds. Agents' loops should use
+config file in `$CARGO_HOME` would also reach `perf.sh build`'s shipped-profile builds. Edit loops should use
 `--profile gate`.
 
 Edit loop, second PC (12 threads, `CARGO_BUILD_JOBS=8`, `nice -n 10`; the same probe-function edit as above, median of 3
@@ -605,7 +605,7 @@ project's pace (5–10 agent hours a unit):
 
 | sub-step | what | size | why here |
 |---|---|---:|---|
-| 5.0 | `[profile.gate.package.ob-game]` and `ob-game-dev`: `codegen-units = 256`; the same for the agents' `--release` builds through their own build settings (`fastbuild.env`; the shipped `profile.release` stays); measure the edit loop on a quiet machine and the gate's test step against master | 2 h | every edit 41 → 13 CPU s, no code moved; the base the other gains are measured against |
+| 5.0 | `[profile.gate.package.ob-game]` and `ob-game-dev`: `codegen-units = 256`; the same for development `--release` builds through their own build settings (the shipped `profile.release` stays); measure the edit loop on a quiet machine and the gate's test step against master | 2 h | every edit 41 → 13 CPU s, no code moved; the base the other gains are measured against |
 | 5a | `ob-game-model` | 7–9 h | the floor for 5b and 5c; the type cycles found and cut once |
 | 5b | `ob-game-sim` | 5–6 h | the smallest real move: proves the file split, the glob cleanup, the tests' paths and the check lists on 1,300 lines |
 | 5c | `ob-game-frame` part 1: `render/` (`native/`, `enh/`, `state.rs`, `visuals.rs`, `cars_ahead.rs`, `streak.rs`, `clocks.rs`) with `loads/kept.rs`, `loads/warm.rs`, `garage/scene.rs` (what `RenderState` holds) | 8–10 h | the most edited non-glue code (render: 7,900 edited lines in three weeks) |
@@ -679,7 +679,7 @@ glue's methods turned into functions over the owners they use, which is a rewrit
   that inventory, and the estimate is redone from it.
 - Cross-crate inlining in the gate profile (above): a measurable frame-time change blocks the merge until it is
   explained.
-- 5.0 makes the gate's and agents' builds use more, smaller units: a cold build of the two crates may take longer and
+- 5.0 makes the gate's and other development builds use more, smaller units: a cold build of the two crates may take longer and
   the test step's run time may move; both are measured before it merges, and 5.0 is reverted alone if the gate's test
   step gets slower overall.
 - Merge conflicts with parallel work, above.

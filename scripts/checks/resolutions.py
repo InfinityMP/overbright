@@ -193,8 +193,9 @@ SCREENS = {
     "online_world_chat": ("online_world_chat_typing", "game"),
     "online_results_career": ("online_results_career", "game"),
     "online_challenge": ("online_challenge", "game"),
-    "online_challenge_players": ("online_challenge_players", "fe"),
-    "online_report_players": ("online_report_players", "fe"),
+    # The two player lists of the pause menu are drawn on black: neither the garage nor the city is behind them.
+    "online_challenge_players": ("online_challenge_players", "fe2d"),
+    "online_report_players": ("online_report_players", "fe2d"),
     "online_report_ask": ("online_report_ask", "fe"),
     "pause": ("pause", "game"),
     "loading": ("loading", "pillar"),
@@ -569,7 +570,9 @@ def judge(g, w, h, opt, screen, kind, fails, notes):
     main = [p for p in projs if abs(p["aspect"] / asp - 1) < 1e-3]
     if kind in ("game", "nis") and not projs and screen not in ("pause", "world_map", "hdr_calibration_pause"):
         fails.append(("fov", "no 3D projection recorded"))
-    if projs and not main:
+    # "fe2d" draws no 3D view; a projection recorded there is only the skid marks' visibility test (4:3 until a view
+    # was drawn).
+    if projs and not main and kind != "fe2d":
         fails.append(("fov", f"no projection at the target's aspect {asp:.4f} (got {sorted({round(p['aspect'], 4) for p in projs})})"))
     gx, gy = g.get("fov_consts", [1.1, 1.265])
     for p in main:

@@ -245,7 +245,7 @@ speed curves (1 s 3.39 against 3.31 m/s, 5 s 14.75 against 14.29, 10 s 18.2 agai
 
 # The career's first drag (STAGE_1_DRAG_1, 4201): rival drop-outs, the original against this game (2026-12-21)
 # The original: trafh_native career:drag1 (the drag bot, 48 s), fixed 1/60, 61 boots every one valid by the
-# frame-rate guard (26 on the 7800 XT, 35 on the second PC's Vega 56; DXVK). This game: the first-drag flow
+# frame-rate guard (26 on one graphics card, 35 on another; DXVK). This game: the first-drag flow
 # (its own driver), 36 seeds, master merge-base (base) and this branch (fix: the traffic at the green).
                       rivals   totaled (car +0x964 / drop status 9)   not finished
   original (61)       183      0  (95 % upper bound 1.6 %)              3 (ended at frac 0.84-0.89, never totaled)

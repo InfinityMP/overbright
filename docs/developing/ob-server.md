@@ -337,7 +337,8 @@ for a room of eight. It holds what a server needs to carry on:
 | the host's player number | its car is not driven any more |
 
 What is **not** in it: resume tokens (the roster has digests only, #719), the cars (every game drives its own), the
-removed-players list (a player the host removed for flags is not barred at the new host), and the connections' message counters (a new connection starts clean).
+removed-players list (the roster carries it, so a removed player stays barred at the new host, by name only), and the
+connections' message counters (a new connection starts clean).
 
 **The clock.** Every time in the carry is on the old host's clock. The successor's game reads that clock from the clock
 sync it runs with the old host (`HandoverState::host_clock_us`) and starts its server with it (`Server::clock_base_us`):
