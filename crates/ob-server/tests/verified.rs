@@ -247,46 +247,61 @@ fn the_launchers_connection_test_pins_signs_in_and_notices_a_changed_certificate
 /// A store that is slow for longer than the connections' idle time (a disk that stalls a commit) must not stop the
 /// server: the network thread keeps every connection alive, answers a status query and a new connection, and a run
 /// submitted meanwhile is stored, and confirmed, once the store goes on.
+///
+/// The store is held until the test lets go of it, so whatever is answered before that was answered during the stall,
+/// however slowly a loaded machine runs this process: no deadline decides the result. A server whose network thread waits
+/// for the store fails it all the same: its connections end after the idle time. That time is longer here than the
+/// product's (both ends, the stall longer still), as both ends are in this process and one that is not run for a few
+/// seconds sends no keep-alive.
 #[test]
 fn a_store_that_stalls_longer_than_the_idle_time_does_not_stop_the_server() {
-    let stall = ob_net::IDLE_TIMEOUT + Duration::from_secs(2);
-    let h = start(relaxed());
+    let idle = Duration::from_secs(15);
+    assert!(idle > ob_net::IDLE_TIMEOUT);
+    // Only a bound on a hung test: a dead connection ends its waits by itself.
+    let long = Duration::from_secs(300);
+    let h = start(VpConfig { quic_idle: idle, sign_in_timeout: long, idle_timeout: long, ..relaxed() });
+    let join = || async { connect_idle(h.local_addr(), Some(h.fingerprint()), None, long, idle).await };
     // A player signed in before the stall, and one that submits during it.
     rt().block_on(async {
         let (ka, kb) = (PlayerKey::generate().unwrap(), PlayerKey::generate().unwrap());
-        // The submitting player waits for answers as long as the game does (the join budget).
-        let mut a = open(&h).await;
-        let mut b = connect(h.local_addr(), Some(h.fingerprint()), None, ob_net::CONNECT_TIMEOUT).await.unwrap();
+        let (mut a, mut b) = (join().await.unwrap(), join().await.unwrap());
         // (The sign-ins need the store: done before it stalls.)
         a.sign_in(&ka, "Ann").await.unwrap();
         b.sign_in(&kb, "Bob").await.unwrap();
         let sh = h.shared().clone();
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
-        let staller = std::thread::spawn(move || {
-            let _store = sh.store();
-            locked_tx.send(()).unwrap();
-            std::thread::sleep(stall);
-        });
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let freed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let staller = {
+            let freed = freed.clone();
+            std::thread::spawn(move || {
+                let store = sh.store();
+                locked_tx.send(()).unwrap();
+                // Held until the test says the stall has lasted long enough (or the test is gone).
+                let _ = go_rx.recv();
+                freed.store(true, std::sync::atomic::Ordering::SeqCst);
+                drop(store);
+            })
+        };
         locked_rx.recv().unwrap();
-        let stalled_at = std::time::Instant::now();
         let run = run_file(1, 100);
         let submit = async {
             let r = b.submit_run(&kb, &run).await.expect("the submit goes through once the store goes on");
-            assert!(stalled_at.elapsed() >= stall - Duration::from_secs(1), "stored before the store was free");
+            assert!(freed.load(std::sync::atomic::Ordering::SeqCst), "stored before the store was free");
             r
         };
         let meanwhile = async {
             // A status query is answered while the store stalls: "not yet" is an answer.
-            let q = tokio::time::timeout(Duration::from_secs(4), a.run_status(&[7; 32])).await;
-            assert!(matches!(q, Ok(Ok(RunState::Queued))), "status during the stall: {q:?}");
+            let q = a.run_status(&[7; 32]).await;
+            assert!(matches!(q, Ok(RunState::Queued)), "status during the stall: {q:?}");
             // A new connection is accepted and greeted.
-            let c = tokio::time::timeout(Duration::from_secs(4), open(&h)).await.expect("a new connection in time");
+            let c = join().await.expect("a new connection during the stall");
             c.close().await;
             // The connected player stays connected through more than the idle time.
-            tokio::time::sleep(ob_net::IDLE_TIMEOUT + Duration::from_secs(1)).await;
-            assert!(stalled_at.elapsed() < stall + Duration::from_secs(1), "slept past the stall");
+            tokio::time::sleep(idle + Duration::from_secs(1)).await;
             let q = a.run_status(&[7; 32]).await;
-            assert!(q.is_ok(), "the connection survived the stall: {q:?}");
+            assert!(matches!(q, Ok(RunState::Queued)), "the connection survived the stall: {q:?}");
+            go_tx.send(()).unwrap();
         };
         let (receipt, ()) = tokio::join!(submit, meanwhile);
         assert!(receipt.new);
