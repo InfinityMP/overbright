@@ -123,7 +123,7 @@
 #                    Rankings (the same board in all four, its label, an empty board) from the Online Main Menu, enters the
 #                    world, and plays a player challenge with its partner (1 with 2, 3 with 4): the first declined, the second
 #                    accepted, both drive the Sprint, the server's verdict (one winner, named alike by both) ends it in free roam
-#   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
+#   socket-trace     online off: the game opens no socket (socktrace.py: seccomp notification on socket/socketpair) in the explore shot
 #                    and in the career segment (--flow career, #784), with two
 #                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
 # Nothing is skipped: a case that cannot run (no netem, no tool, no network range) is a FAIL with its reason, because a
@@ -1426,29 +1426,29 @@ run_traffic_measure() {
 }
 
 # ---- online off: not one socket call -------------------------------------------------------------------------------
-# The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
-# parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
+# The game runs under socktrace.py: a seccomp filter hands every socket and socketpair system call of the game, its
+# threads and children to the tracer before it runs (no strace, no ptrace, no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
 # socket (a program that opens one) and the game with online ON must both be seen.
-cp "$HERE/socktrace.gdb" "$O/socktrace.gdb"
+cp "$HERE/socktrace.py" "$O/socktrace.py"
 # trace_sockets OUTFILE CMD…: runs CMD under the tracer; prints the count of socket calls it made.
 trace_sockets() {
   local out=$1; shift
-  timeout "${TRACE_TIMEOUT:-300}" gdb -q -batch -x "$O/socktrace.gdb" --args "$@" > "$out" 2>&1
+  timeout "${TRACE_TIMEOUT:-300}" python3 "$O/socktrace.py" "$@" > "$out" 2>&1
   grep -c '^SOCKETCALL' "$out"
 }
 run_socket_trace() {
   local name=socket-trace d=$O/socket-trace; N=$((N + 1))
   mkdir -p "$d"
-  say "$name: the game with online off makes no socket call (gdb catchpoints on socket/socketpair)"
+  say "$name: the game with online off makes no socket call (socktrace.py: seccomp notification on socket/socketpair)"
   local why=()
-  command -v gdb > /dev/null 2>&1 || { fail "$name" "gdb is not installed: the trace cannot run"; return; }
+  python3 -c "import socket; socket.send_fds" > /dev/null 2>&1 || { fail "$name" "python3 (3.9 or newer) is not installed: the trace cannot run"; return; }
   [ -x "$NATIVE_GAME" ] || { fail "$name" "no native game: $NATIVE_GAME"; return; }
   # Witness 1: a planted socket must be seen (and so must a planted socketpair).
   local planted; planted=$(trace_sockets "$d/planted.txt" python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM)')
   [ "$planted" -ge 1 ] || why+=("the tracer did not see a planted socket ($d/planted.txt)")
   local planted2; planted2=$(trace_sockets "$d/planted2.txt" python3 -c 'import socket; socket.socketpair()')
   [ "$planted2" -ge 1 ] || why+=("the tracer did not see a planted socketpair ($d/planted2.txt)")
-  local gcmd=("$HERE/home_mask.sh" run "$d/mask-on" gdb -q -batch -x "$O/socktrace.gdb" --args)
+  local gcmd=("$HERE/home_mask.sh" run "$d/mask-on" python3 "$O/socktrace.py")
   local genv=(NFSU2_ROOT="$NFSU2_ROOT" NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none RUST_LOG=info)
   # Witness 2: online ON (a host) must show sockets, or the tracer is blind to the game.
   local on
@@ -1458,20 +1458,20 @@ run_socket_trace() {
   on=$(grep -c '^SOCKETCALL socket domain=\(2\|10\)$' "$d/on.txt")
   [ "$on" -ge 1 ] || why+=("the game with online on showed no network socket: the tracer cannot see the game ($d/on.txt)")
   # The check: online off.
-  gcmd=("$HERE/home_mask.sh" run "$d/mask-off" gdb -q -batch -x "$O/socktrace.gdb" --args)
+  gcmd=("$HERE/home_mask.sh" run "$d/mask-off" python3 "$O/socktrace.py")
   env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${genv[@]}" NFSU2_CACHE_DIR="$d/cache-off" \
     timeout "${TRACE_TIMEOUT:-300}" "${gcmd[@]}" "$NATIVE_GAME" --shot explore "$d/off.png" > "$d/off.txt" 2>&1
   local off; off=$(grep -c '^SOCKETCALL' "$d/off.txt")
-  grep -q 'exited normally' "$d/off.txt" || why+=("the traced game did not run to its end ($d/off.txt)")
+  grep -qx 'SOCKTRACE: exited normally' "$d/off.txt" || why+=("the traced game did not run to its end ($d/off.txt)")
   [ "$off" = 0 ] || why+=("online off made $off socket call(s): $(grep -m3 '^SOCKETCALL' "$d/off.txt" | tr '\n' ' ')")
   "$HERE/home_mask.sh" verify "$d/mask-off" > "$d/mask-off-verify.txt" 2>&1 || why+=("the traced game wrote into the player's folders")
   # The career segment with online off (#784: races of each kind, an outrun, shops, the garage, a car lot, a sponsor,
   # scenes, SMS, a shoot, a World Map jump, autosaves): no socket either.
-  gcmd=("$HERE/home_mask.sh" run "$d/mask-career" gdb -q -batch -x "$O/socktrace.gdb" --args)
+  gcmd=("$HERE/home_mask.sh" run "$d/mask-career" python3 "$O/socktrace.py")
   env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${genv[@]}" NFSU2_CACHE_DIR="$d/cache-off" \
     XDG_DATA_HOME="$d/career-data" NFSU2_CAREER_HZ=60 timeout "${TRACE_TIMEOUT:-300}" "${gcmd[@]}" "$NATIVE_GAME" --flow career > "$d/career.txt" 2>&1
   local career; career=$(grep -c '^SOCKETCALL' "$d/career.txt")
-  grep -q 'exited normally' "$d/career.txt" || why+=("the traced career segment did not run to its end ($d/career.txt)")
+  grep -qx 'SOCKTRACE: exited normally' "$d/career.txt" || why+=("the traced career segment did not run to its end ($d/career.txt)")
   [ "$career" = 0 ] || why+=("the career segment with online off made $career socket call(s): $(grep -m3 '^SOCKETCALL' "$d/career.txt" | tr '\n' ' ')")
   "$HERE/home_mask.sh" verify "$d/mask-career" > "$d/mask-career-verify.txt" 2>&1 || why+=("the traced career segment wrote into the player's folders")
   if [ ${#why[@]} = 0 ]; then
