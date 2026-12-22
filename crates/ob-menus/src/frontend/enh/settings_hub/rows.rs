@@ -105,6 +105,7 @@ fn reset_row_to(id: RowId, s: &mut Settings, native_of_s: Option<&Settings>) {
         RowId::FreePurge => e.free_purge = d.free_purge,
         RowId::HoodShiftVolume => e.hood_shift_volume = d.hood_shift_volume,
         RowId::KeepViewAfterDrift => e.keep_view_after_drift = d.keep_view_after_drift,
+        RowId::DriftStabilityOff => e.drift_stability_off = d.drift_stability_off,
         RowId::PhotoMode => e.photo_mode = d.photo_mode,
         RowId::SkipMovies => {
             let title = e.skips_title();

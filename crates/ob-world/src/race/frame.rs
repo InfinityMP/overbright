@@ -211,12 +211,13 @@ pub fn reset_rival(world: &Region, r: &mut Rival, routes: &ob_sim::ai::route::Ai
     let p = f.records[record].points[cp].position + Vec3::Z * 5.0;
     let ground = world.road_height_below(p + Vec3::Z * 3.0).unwrap_or(p.z);
     let barriers = std::mem::take(&mut r.state.ground.barriers);
-    let (manual, held, stability_off) = (r.state.manual, r.state.held, r.state.stability_off);
+    let (manual, held, stability_off, drift_event) = (r.state.manual, r.state.held, r.state.stability_off, r.state.drift_event);
     r.state = CarState::placed(&r.car.car_type, world, Vec3::new(p.x, p.y, ground), detmath::atan2(dir.y, dir.x));
     r.state.ground.barriers = barriers;
     r.state.manual = manual;
     r.state.held = held;
     r.state.stability_off = stability_off;
+    r.state.drift_event = drift_event;
     r.state.set_placement_speed(kept);
     // Car_PlaceOnRoad with the stamp flag (0x601512 pushes 1 → 0x5FC027
     // → 0x5EBF80): the 2 s hold, ghosted against the other cars

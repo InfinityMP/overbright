@@ -971,6 +971,17 @@ options! {
         dev [71 flag "keep view after drift"],
         apply none,
         parse bool;
+
+    /// Drift Stability Off (docs/playing/native-deviations.md, opt-in): Stability Control (car +0x464, the
+    /// player's option 0x83AA7A) is Off for the length of a drift event whatever the player's own setting, and the
+    /// player's setting is in force again outside it. Natively the option stays as set in every event (a drift
+    /// event only drops the 0.85 grip factor, 0x5A4DA8). The saved option is never changed; the AI racers keep
+    /// taking the player's own byte (0x403C20). Off = native. Presets leave it alone.
+    drift_stability_off: bool = false,
+        key "enh.drift_stability_off", presets keep, write 79,
+        dev [72 flag "drift stability off"],
+        apply none,
+        parse bool;
 }
 
 impl Enhancements {

@@ -222,6 +222,7 @@ world.drive.state.crash_camera
 world.drive.state.crash_clear
 world.drive.state.crash_hit
 world.drive.state.draft
+world.drive.state.drift_event
 world.drive.state.drifting
 world.drive.state.drivetrain.bonus_since
 world.drive.state.drivetrain.catch_up
@@ -1183,6 +1184,7 @@ world.race.player.crash_camera
 world.race.player.crash_clear
 world.race.player.crash_hit
 world.race.player.draft
+world.race.player.drift_event
 world.race.player.drifting
 world.race.player.drivetrain.bonus_since
 world.race.player.drivetrain.catch_up
@@ -1805,6 +1807,7 @@ world.race.rivals[].state.crash_camera
 world.race.rivals[].state.crash_clear
 world.race.rivals[].state.crash_hit
 world.race.rivals[].state.draft
+world.race.rivals[].state.drift_event
 world.race.rivals[].state.drifting
 world.race.rivals[].state.drivetrain.bonus_since
 world.race.rivals[].state.drivetrain.catch_up
@@ -2170,6 +2173,7 @@ world.race.traffic.cars[][].cross.rates.sum
 world.race.traffic.cars[][].direction_ok
 world.race.traffic.cars[][].draft
 world.race.traffic.cars[][].drag
+world.race.traffic.cars[][].drift_event
 world.race.traffic.cars[][].drifting
 world.race.traffic.cars[][].drivetrain
 world.race.traffic.cars[][].drivetrain.bonus_since
@@ -3400,6 +3404,7 @@ world.race_extra.recording.instants[].state.player.crash_camera
 world.race_extra.recording.instants[].state.player.crash_clear
 world.race_extra.recording.instants[].state.player.crash_hit
 world.race_extra.recording.instants[].state.player.draft
+world.race_extra.recording.instants[].state.player.drift_event
 world.race_extra.recording.instants[].state.player.drifting
 world.race_extra.recording.instants[].state.player.drivetrain.bonus_since
 world.race_extra.recording.instants[].state.player.drivetrain.catch_up
@@ -4009,6 +4014,7 @@ world.race_extra.recording.instants[].state.rivals[].state.crash_camera
 world.race_extra.recording.instants[].state.rivals[].state.crash_clear
 world.race_extra.recording.instants[].state.rivals[].state.crash_hit
 world.race_extra.recording.instants[].state.rivals[].state.draft
+world.race_extra.recording.instants[].state.rivals[].state.drift_event
 world.race_extra.recording.instants[].state.rivals[].state.drifting
 world.race_extra.recording.instants[].state.rivals[].state.drivetrain.bonus_since
 world.race_extra.recording.instants[].state.rivals[].state.drivetrain.catch_up
@@ -4374,6 +4380,7 @@ world.race_extra.recording.instants[].state.traffic.cars[][].cross.rates.sum
 world.race_extra.recording.instants[].state.traffic.cars[][].direction_ok
 world.race_extra.recording.instants[].state.traffic.cars[][].draft
 world.race_extra.recording.instants[].state.traffic.cars[][].drag
+world.race_extra.recording.instants[].state.traffic.cars[][].drift_event
 world.race_extra.recording.instants[].state.traffic.cars[][].drifting
 world.race_extra.recording.instants[].state.traffic.cars[][].drivetrain
 world.race_extra.recording.instants[].state.traffic.cars[][].drivetrain.bonus_since
@@ -5291,6 +5298,7 @@ world.race_extra.recording.laps[].state.player.crash_camera
 world.race_extra.recording.laps[].state.player.crash_clear
 world.race_extra.recording.laps[].state.player.crash_hit
 world.race_extra.recording.laps[].state.player.draft
+world.race_extra.recording.laps[].state.player.drift_event
 world.race_extra.recording.laps[].state.player.drifting
 world.race_extra.recording.laps[].state.player.drivetrain.bonus_since
 world.race_extra.recording.laps[].state.player.drivetrain.catch_up
@@ -5882,6 +5890,7 @@ world.race_extra.recording.laps[].state.rivals[].state.crash_camera
 world.race_extra.recording.laps[].state.rivals[].state.crash_clear
 world.race_extra.recording.laps[].state.rivals[].state.crash_hit
 world.race_extra.recording.laps[].state.rivals[].state.draft
+world.race_extra.recording.laps[].state.rivals[].state.drift_event
 world.race_extra.recording.laps[].state.rivals[].state.drifting
 world.race_extra.recording.laps[].state.rivals[].state.drivetrain.bonus_since
 world.race_extra.recording.laps[].state.rivals[].state.drivetrain.catch_up
@@ -6226,6 +6235,7 @@ world.race_extra.recording.laps[].state.traffic.cars[][].cross.rates.sum
 world.race_extra.recording.laps[].state.traffic.cars[][].direction_ok
 world.race_extra.recording.laps[].state.traffic.cars[][].draft
 world.race_extra.recording.laps[].state.traffic.cars[][].drag
+world.race_extra.recording.laps[].state.traffic.cars[][].drift_event
 world.race_extra.recording.laps[].state.traffic.cars[][].drifting
 world.race_extra.recording.laps[].state.traffic.cars[][].drivetrain
 world.race_extra.recording.laps[].state.traffic.cars[][].drivetrain.bonus_since
@@ -7119,6 +7129,7 @@ world.race_extra.recording.start.player.crash_camera
 world.race_extra.recording.start.player.crash_clear
 world.race_extra.recording.start.player.crash_hit
 world.race_extra.recording.start.player.draft
+world.race_extra.recording.start.player.drift_event
 world.race_extra.recording.start.player.drifting
 world.race_extra.recording.start.player.drivetrain.bonus_since
 world.race_extra.recording.start.player.drivetrain.catch_up
@@ -7642,6 +7653,7 @@ world.race_extra.recording.start.rivals[].state.crash_camera
 world.race_extra.recording.start.rivals[].state.crash_clear
 world.race_extra.recording.start.rivals[].state.crash_hit
 world.race_extra.recording.start.rivals[].state.draft
+world.race_extra.recording.start.rivals[].state.drift_event
 world.race_extra.recording.start.rivals[].state.drifting
 world.race_extra.recording.start.rivals[].state.drivetrain.bonus_since
 world.race_extra.recording.start.rivals[].state.drivetrain.catch_up
@@ -7951,6 +7963,7 @@ world.race_extra.recording.start.traffic.cars[][].cross.rates.sum
 world.race_extra.recording.start.traffic.cars[][].direction_ok
 world.race_extra.recording.start.traffic.cars[][].draft
 world.race_extra.recording.start.traffic.cars[][].drag
+world.race_extra.recording.start.traffic.cars[][].drift_event
 world.race_extra.recording.start.traffic.cars[][].drifting
 world.race_extra.recording.start.traffic.cars[][].drivetrain
 world.race_extra.recording.start.traffic.cars[][].dyno_boost
@@ -8634,6 +8647,7 @@ world.roam.encounters.cars[].state.crash_camera
 world.roam.encounters.cars[].state.crash_clear
 world.roam.encounters.cars[].state.crash_hit
 world.roam.encounters.cars[].state.draft
+world.roam.encounters.cars[].state.drift_event
 world.roam.encounters.cars[].state.drifting
 world.roam.encounters.cars[].state.drivetrain
 world.roam.encounters.cars[].state.drivetrain.bonus_since
@@ -8988,6 +9002,7 @@ world.roam.traffic[].cars[][].cross.rates.sum
 world.roam.traffic[].cars[][].direction_ok
 world.roam.traffic[].cars[][].draft
 world.roam.traffic[].cars[][].drag
+world.roam.traffic[].cars[][].drift_event
 world.roam.traffic[].cars[][].drifting
 world.roam.traffic[].cars[][].drivetrain
 world.roam.traffic[].cars[][].drivetrain.bonus_since
