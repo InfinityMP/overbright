@@ -1212,7 +1212,7 @@ mod tests {
     /// #97: a linked test run is told of a saved menu file the way it is told of a saved record.
     #[test]
     fn a_saved_menu_package_font_or_layout_is_something_the_game_must_be_told() {
-        let root = std::env::temp_dir().join(format!("ob-testplay-ui-{}", std::process::id()));
+        let root = ob_testkit::temp_dir(format!("ob-testplay-ui-{}", std::process::id()));
         let editor = root.join(".editor");
         std::fs::create_dir_all(&editor).unwrap();
         let mut last = values_signature(&editor);
@@ -1374,7 +1374,7 @@ mod tests {
 
     #[test]
     fn the_menu_commands_reach_the_test() {
-        let dir = std::env::temp_dir().join(format!("ob-testpanel-{}", std::process::id()));
+        let dir = ob_testkit::temp_dir(format!("ob-testpanel-{}", std::process::id()));
         let mut s = state(&dir, MapMod::default());
         let mut panel = TestPanel::default();
         let ctx = egui::Context::default();

@@ -14,7 +14,7 @@ fn base() -> Vec<String> {
 fn scratch(tag: &str, name: &str) -> (PathBuf, PathBuf, PathBuf) {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("ob-studio-car-{tag}-{}-{n}", std::process::id()));
+    let root = ob_testkit::temp_dir(format!("ob-studio-car-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let maps = root.join("maps");
     let m = maps.join("mine");

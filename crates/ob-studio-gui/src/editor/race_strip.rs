@@ -156,6 +156,24 @@ pub fn strip(r: &CustomRace, k: usize, preview: Option<&Preview>, checks: &[Chec
     Strip { stops, legs, badge }
 }
 
+/// The race's length in words, the strip's legs added up: a sprint from its start to its finish, a circuit one lap
+/// (the way from the start line to its first checkpoint is part of the lap already). "—" before there is a leg.
+pub fn length_words(r: &CustomRace, strip: &Strip) -> String {
+    let lap = |j: usize| !(r.kind.loops() && strip.stops.get(j).is_some_and(|s| s.point.part == RacePart::Start));
+    let legs: Vec<f32> = strip.legs.iter().enumerate().filter(|(j, _)| lap(*j)).map(|(_, l)| l.metres).collect();
+    if legs.is_empty() { "—".into() } else { km(legs.iter().sum()) }
+}
+
+/// [`length_words`] of race `k` from its route preview.
+pub fn race_length(r: &CustomRace, k: usize, preview: Option<&Preview>) -> String {
+    length_words(r, &strip(r, k, usable(preview), &[]))
+}
+
+/// A preview that knows something of the route.
+fn usable(p: Option<&Preview>) -> Option<&Preview> {
+    p.filter(|p| p.road.is_some() || !p.legs.is_empty())
+}
+
 fn km(m: f32) -> String {
     if m >= 1000.0 { format!("{:.1} km", m / 1000.0) } else { format!("{m:.0} m") }
 }
@@ -181,15 +199,14 @@ pub fn tab(s: &mut EditorState, checks: &[Check], previews: &[Preview], ui: &mut
         return;
     };
     let r = s.session.map.races[k].clone();
-    let strip = strip(&r, k, previews.get(k).filter(|p| p.road.is_some() || !p.legs.is_empty()), checks);
+    let strip = strip(&r, k, usable(previews.get(k)), checks);
     let t = tokens();
     let title = if r.name.is_empty() { r.id.clone() } else { r.name.clone() };
     let mut pick = Pick::default();
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(title).strong());
-        let total: f32 = strip.legs.iter().map(|l| l.metres).sum();
         ui.label(
-            egui::RichText::new(format!("{} · track {} · {}", r.kind.name(), r.track, km(total))).color(rgb(t.dim)),
+            egui::RichText::new(format!("{} · track {} · {}", r.kind.name(), r.track, length_words(&r, &strip))).color(rgb(t.dim)),
         );
         let c = match strip.badge {
             Badge::CantRace => t.err,

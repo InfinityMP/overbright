@@ -44,6 +44,9 @@ pub(crate) enum Effect {
     NoFog,
     /// Clone-only road capture fragment; native entries have no plane discard.
     PlanarNoFog,
+    /// The same for the scenery the native road reflection leaves out ([`Draw::flags`] 0x0400: the
+    /// road and terrain pieces): its upright faces only (`fs_planar_upright`).
+    PlanarUpright,
     Reflect,
     /// clone, lamps module only: the cars' shadow texture over a
     /// ground the Contact Shadows already darkened, the two combined as
@@ -57,7 +60,7 @@ impl Effect {
         match self {
             Effect::World => 0,
             Effect::Reflect => 2,
-            Effect::NoFog | Effect::PlanarNoFog | Effect::CarShadow => 7,
+            Effect::NoFog | Effect::PlanarNoFog | Effect::PlanarUpright | Effect::CarShadow => 7,
             Effect::SkyMorph => 20,
         }
     }
@@ -261,6 +264,9 @@ pub(crate) const MAX_REFLECTION_GLOWS: usize = 1000;
 
 /// Particle quads drawn per frame at most (the game's pool, 0x488750).
 pub(crate) const MAX_PARTICLE_QUADS: usize = ob_assets::particles::MAX_PARTICLES;
+/// The skid marks' segments at their most: seven a strip, the whole pool
+/// (`ob_sim::skidmarks`).
+pub(crate) const MAX_SKID_QUADS: usize = ob_sim::skidmarks::STRIPS * (ob_sim::skidmarks::POINTS - 1);
 
 #[cfg(test)]
 mod sprite_batch_tests {

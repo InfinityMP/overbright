@@ -102,7 +102,7 @@ to switch on for the Online tab: the address players type there must be your ver
    ```
 
    It prints its address, the **certificate fingerprint** in groups of four (`3f2a-9c01-77de-4b10-...`), the store's
-   path and the retention it will apply. Give players the `IP:PORT` and the fingerprint; the launcher's Online page pins
+   path and the retention it will apply. Give players the address (`IP`, or `IP:PORT` when the port is not 27020; the start log prints the line "players type this") and the fingerprint; the launcher's Online page pins
    it the first time they test the server, and they can compare it by eye.
 4. Open the UDP port in your firewall (`sudo ufw allow 27040/udp`, or the same in your provider's panel).
 5. Run it as a service. The unit file is `deploy/server/ob-server.service` in the source: it restarts the server and gives
@@ -157,7 +157,7 @@ podman build -t ob-server -f deploy/server/Containerfile .
 
 builds the programs inside the build from the source (it needs the network for the base image and the crates).
 `--build-arg PROGRAMS=prebuilt` with a folder holding `ob-server` and `ob-verify-worker` as the build context packs programs
-you already have (built for glibc 2.36 or older, as a release's Linux programs are). Then, as the user that runs it
+you already have (built for glibc 2.36 or older). Then, as the user that runs it
 (no root needed):
 
 ```

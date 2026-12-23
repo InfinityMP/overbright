@@ -509,6 +509,8 @@ pub struct Host {
     stick_echo: Echo,
     /// The pairs of devices a copied press was logged for.
     echo_logged: Vec<(Source, Source)>,
+    /// The devices whose "left out" line was logged (once per connection).
+    left_logged: Vec<Source>,
 }
 
 /// A stick or trigger counts as input beyond this (a resting virtual pad
@@ -623,6 +625,7 @@ impl Host {
             echo: Echo::default(),
             stick_echo: Echo::default(),
             echo_logged: Vec::new(),
+            left_logged: Vec::new(),
         }
     }
 
@@ -784,7 +787,11 @@ impl Host {
     /// 0x5CD200 / 0x5CA6A0: a new device takes the first free channel
     /// (none past two); 0x5CEF10's skip list first.
     fn attach(&mut self, d: Device) -> bool {
-        if self.devices.iter().any(|e| e.source == d.source) || ob_sim::pad::skipped(d.caps.vid, d.caps.pid, &d.name) {
+        if self.devices.iter().any(|e| e.source == d.source) {
+            return false;
+        }
+        if ob_sim::pad::skipped(d.caps.vid, d.caps.pid, &d.name) {
+            self.left_out(&d, "the original game skips this device (its own skip list)".into());
             return false;
         }
         if self.devices.len() >= CHANNELS {
@@ -793,7 +800,11 @@ impl Host {
             // legacy product) and has never sent anything, such as a
             // keyboard's extra node that gilrs reads with a default mapping.
             let junk = |e: &Device| !e.standard && !legacy_product(e.caps.vid, e.caps.pid) && !self.activity.iter().any(|a| a.0 == e.source && a.1.is_finite());
-            let Some(at) = self.devices.iter().position(junk).filter(|_| d.standard) else { return false };
+            let Some(at) = self.devices.iter().position(junk).filter(|_| d.standard) else {
+                let taken: Vec<String> = self.devices.iter().map(|e| format!("{:?} ({:04x}:{:04x})", e.name, e.caps.vid, e.caps.pid)).collect();
+                self.left_out(&d, format!("both controller channels are taken, by {}; it is attached when one of them goes", taken.join(" and ")));
+                return false;
+            };
             let (name, vid, pid, source) = {
                 let g = &self.devices[at];
                 (g.name.clone(), g.caps.vid, g.caps.pid, g.source)
@@ -801,8 +812,17 @@ impl Host {
             log::warn!("pads: {name:?} ({vid:04x}:{pid:04x}) is not a standard pad and sent nothing: {:?} ({:04x}:{:04x}) takes its place", d.name, d.caps.vid, d.caps.pid);
             self.detach(source, &mut Changes::default());
         }
+        self.left_logged.retain(|s| *s != d.source);
         self.devices.push(d);
         true
+    }
+
+    /// Logs once per connection that `d` is not attached, and why.
+    fn left_out(&mut self, d: &Device, why: String) {
+        if !self.left_logged.contains(&d.source) {
+            self.left_logged.push(d.source);
+            log::warn!("{}", left_out_line(&d.name, d.caps.vid, d.caps.pid, &why));
+        }
     }
 
     fn detach(&mut self, source: Source, ch: &mut Changes) -> bool {
@@ -831,14 +851,15 @@ impl Host {
         for n in notes {
             match n {
                 super::worker::Note::Connected(p) => {
-                    log::warn!("pads: {:?} ({:04x}:{:04x}) read through {}", p.name, p.vid, p.pid, p.path);
                     self.pads.retain(|e| e.id != p.id);
                     self.pads.push(p.clone());
-                    let d = self.present(Source::Gilrs(p.id), p.uuid, p.name, p.vid, p.pid, p.standard);
+                    let d = self.present(Source::Gilrs(p.id), p.uuid, p.name.clone(), p.vid, p.pid, p.standard);
+                    log::warn!("{}", read_line(&p, &d));
                     ch.attached |= self.attach(d);
                 }
                 super::worker::Note::Disconnected(id) => {
                     self.pads.retain(|e| e.id != id);
+                    self.left_logged.retain(|s| *s != Source::Gilrs(id));
                     if self.detach(Source::Gilrs(id), &mut ch) {
                         ch.detached = true;
                         ch.attached |= self.rescan();
@@ -1267,10 +1288,17 @@ impl Host {
     /// clock. A step two devices report is one step ([`Echo`]).
     pub fn stick_pressed(&mut self) -> [bool; 4] {
         let mut out = [false; 4];
+        let o = self.options;
         for d in &mut self.devices {
             let tick = if d.layout == Layout::Modern { self.tick } else { 0 };
             let wheel = d.caps.dev_type == DevType::Driving;
-            let p = d.repeat.step(ob_sim::pad::fe_stick(&d.report, wheel), tick);
+            let mut now = ob_sim::pad::fe_stick(&d.report, wheel);
+            // Controller extra (Right Stick in Menus, off = native: never read): the right stick's directions
+            // join the same repeat state, and only while the left stick holds none, so a step is never doubled.
+            if o.menu_right_stick && !now.iter().any(|&b| b) && d.caps.dev_type != DevType::Driving {
+                now = ob_settings::pad::extras::right_stick_dirs(&o.shape(&d.inputs).sticks);
+            }
+            let p = d.repeat.step(now, tick);
             let new = (0..4).fold(0, |m, i| m | u64::from(p[i]) << i);
             let (new, _) = self.stick_echo.step(self.tick, d.source, new);
             for i in 0..4 {
@@ -1311,6 +1339,20 @@ impl Host {
             }
         }
     }
+}
+
+/// The log's line for a device that is not used: `pads: left out "name"
+/// (vid:pid): reason` (also the reader's, [`super::xinput`]).
+pub fn left_out_line(name: &str, vid: u16, pid: u16, why: &str) -> String {
+    format!("pads: left out {name:?} ({vid:04x}:{pid:04x}): {why}")
+}
+
+/// The log's line for a pad the reader reports: how it is read, its
+/// mapping, and the layout and button names it is attached with.
+fn read_line(p: &super::worker::PadInfo, d: &Device) -> String {
+    let mapping = if p.mapping.is_empty() { String::new() } else { format!("; {}", p.mapping) };
+    let kind = if p.standard { "standard pad" } else { "not a standard pad" };
+    format!("pads: {:?} ({:04x}:{:04x}) read through {}{mapping}; {kind}, {:?} layout, {:?} button names", p.name, p.vid, p.pid, p.path, d.layout, d.family)
 }
 
 /// The log line for a pad whose force-feedback lookup found nothing, with
@@ -1641,6 +1683,47 @@ mod tests {
         assert_eq!(n, 1);
     }
 
+    /// Right Stick in Menus: off, the right stick makes no menu step; on, it steps the four directions like the
+    /// left stick (the same repeat, the same at every poll rate); the left stick off centre wins, so a step is
+    /// never made twice.
+    #[test]
+    fn right_stick_in_menus_is_opt_in_and_rate_independent() {
+        // (up, down, left, right) presses over 2.5 s of `script`.
+        let run = |script: &str, hz: f64, layout: u8, on: bool| -> [u32; 4] {
+            let mut h = Host::scripted(script);
+            h.set_options(PadOptions { layout, menu_right_stick: on, ..Default::default() });
+            let (mut n, mut t) = ([0; 4], 0.0f64);
+            while t < 2.5 {
+                h.poll(t as f32);
+                let p = h.stick_pressed();
+                (0..4).for_each(|i| n[i] += u32::from(p[i]));
+                t += 1.0 / hz;
+            }
+            n
+        };
+        let right = "0 connect 1\n0.5 axis 1 ry 1\n1.5 axis 1 ry 0\n1.6 axis 1 ry -1\n1.7 axis 1 ry 0\n1.8 axis 1 rx -1\n1.9 axis 1 rx 0\n2.0 axis 1 rx 1\n2.1 axis 1 rx 0\n";
+        for layout in [0u8, 1] {
+            assert_eq!(run(right, 60.0, layout, false), [0; 4], "off: native");
+            let at60 = run(right, 60.0, layout, true);
+            // Native layout: the press only; Modern: the press and the repeats.
+            assert!(at60[1] == 1 && at60[2] == 1 && at60[3] == 1 && at60[0] >= 1, "{at60:?} layout {layout}");
+            assert_eq!(at60[0] == 1, layout == 0, "{at60:?}: repeats only in Modern");
+            for hz in [30.0, 120.0, 200.0, 1000.0] {
+                assert_eq!(run(right, hz, layout, true), at60, "{hz} polls a second, layout {layout}");
+            }
+        }
+        // The left stick pushed the same way and the right one: one stream, the press once.
+        let both = "0 connect 1\n0.5 axis 1 lx 1\n0.6 axis 1 rx 1\n0.75 axis 1 rx 0\n0.8 axis 1 lx 0\n";
+        let alone = "0 connect 1\n0.5 axis 1 lx 1\n0.8 axis 1 lx 0\n";
+        for hz in [30.0, 60.0, 200.0] {
+            let n = run(both, hz, 1, true);
+            assert_eq!(n, [0, 0, 0, 1], "{hz}: the right stick joins the left one's step, not doubles it");
+            assert_eq!(run(alone, hz, 1, true), n);
+        }
+        // The left stick off centre silences the right one even in another direction.
+        assert_eq!(run("0 connect 1\n0.5 axis 1 lx 1\n0.6 axis 1 ry 1\n1.4 axis 1 ry 0\n1.5 axis 1 lx 0\n", 60.0, 0, true), [0, 0, 0, 1]);
+    }
+
     #[test]
     fn auto_layout_resolves_per_pad() {
         use ob_settings::pad::extras::{resolved, LAYOUT_AUTO};
@@ -1920,6 +2003,7 @@ mod tests {
             ff: crate::pad::worker::FfKey::VidPid(0x28DE, 0x11FF),
             legacy_uuid: None,
             path: "a fake".into(),
+            mapping: String::new(),
         }
     }
 

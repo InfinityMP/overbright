@@ -120,8 +120,9 @@ fn fs_world_alpha_test(in: VertexOut, @builtin(view_index) view_index: u32) -> @
 
 // Dedicated entry points keep clipping unreachable from native fragments.
 fn planar_colour(in: VertexOut, alpha_test: bool) -> vec4<f32> {
-    // Half a centimetre prevents the receiver itself occluding its reflection.
-    if in.world_position.z <= frame.clip.x + 0.005 { discard; }
+    // Half a centimetre prevents the receiver itself occluding its reflection. Down a hill or over a
+    // crest the clip follows the road ahead down (`planar_clip_height`, world_reflect_enh.wgsl).
+    if in.world_position.z <= planar_clip_height(in.world_position) + 0.005 { discard; }
     return world_colour(in, alpha_test, false);
 }
 
@@ -143,6 +144,35 @@ fn fs_planar_nofog_alpha_test(in: VertexOut, @builtin(view_index) view_index: u3
     frame = frames[view_index];
 #endif
     return planar_colour(in, true);
+}
+
+// The road and terrain pieces the native reflection leaves out (instance flag 0x0400) hold the walls
+// beside the road too: only their upright faces (steeper than 45 degrees) go into the planar capture. The
+// ground itself, seen from the mirrored eye below it, would hide what the road reflects.
+fn planar_upright(in: VertexOut, alpha_test: bool) -> vec4<f32> {
+    let n = cross(dpdx(in.world_position), dpdy(in.world_position));
+    if n.z * n.z > 0.5 * dot(n, n) { discard; }
+    return planar_colour(in, alpha_test);
+}
+
+@fragment
+#if !MULTIVIEW
+fn fs_planar_upright(in: VertexOut) -> @location(0) vec4<f32> {
+#else
+fn fs_planar_upright(in: VertexOut, @builtin(view_index) view_index: u32) -> @location(0) vec4<f32> {
+    frame = frames[view_index];
+#endif
+    return planar_upright(in, false);
+}
+
+@fragment
+#if !MULTIVIEW
+fn fs_planar_upright_alpha_test(in: VertexOut) -> @location(0) vec4<f32> {
+#else
+fn fs_planar_upright_alpha_test(in: VertexOut, @builtin(view_index) view_index: u32) -> @location(0) vec4<f32> {
+    frame = frames[view_index];
+#endif
+    return planar_upright(in, true);
 }
 
 @fragment

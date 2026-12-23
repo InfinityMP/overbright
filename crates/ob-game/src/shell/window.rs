@@ -51,7 +51,7 @@ pub struct WindowState {
     /// The last frame's end, still going to the GPU on a render thread
     /// ([`ob_render::render::FrameEnd`]): waited for before anything is
     /// written to the GPU again ([`WindowState::settle`]).
-    pub(crate) frame_end: Option<ob_render::render::FrameEnd>,
+    pub frame_end: Option<ob_render::render::FrameEnd>,
     /// The frames ended so far, and the latest ones' last submissions
     /// (number, index), for the bench's frames in flight.
     pub frames_ended: u64,
@@ -88,6 +88,24 @@ pub struct WindowState {
     /// on, the display transform and its frame texture.
     pub(crate) hdr_offered: Option<ob_render::render::hdr_output::Signal>,
     pub(crate) hdr: Option<HdrState>,
+}
+
+/// How long the window's end waits for its last frame ([`WindowState`]'s drop).
+const LAST_FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The last frame's end may still hold the swap chain's image on its render
+/// thread, and dropping the surface under it panics in wgpu-hal: waited for
+/// first. One that does not end (a hung driver) leaves the surface to the
+/// process's end instead, so the game still closes.
+impl Drop for WindowState {
+    fn drop(&mut self) {
+        if let Some(end) = self.frame_end.take()
+            && !end.done_within(LAST_FRAME_WAIT)
+        {
+            log::warn!("exit: the last frame did not end; its surface is left to the process's end");
+            std::mem::forget(self.surface.take());
+        }
+    }
 }
 
 /// HDR Output in force on a window: the display transform reads the SDR
@@ -821,6 +839,8 @@ pub struct Platform {
     /// The front end's held-direction repeat (FEngine_ProcessPad 0x54D4C0:
     /// 320 ms, then every 120 ms of the package clock; `input::fe_repeat`).
     pub(crate) dir_repeat: ob_menus::frontend::dir_repeat::DirRepeat,
+    /// The W A S D letters a menu took as arrows and that are still down (`input::menu_wasd`).
+    pub menu_wasd: HashSet<KeyCode>,
     /// The mirror's image as bound in the UI renderer.
     pub(crate) rear_view_bound: Option<wgpu::TextureView>,
     /// The controllers (`ob_sim::pad`): gilrs in the window, the synthetic
@@ -855,6 +875,7 @@ impl Platform {
             mouse_state: Default::default(),
             input: Default::default(),
             dir_repeat: Default::default(),
+            menu_wasd: HashSet::new(),
             rear_view_bound: None,
             pads: ob_pad::pad::host::Host::new(false),
             exit_requested: false,

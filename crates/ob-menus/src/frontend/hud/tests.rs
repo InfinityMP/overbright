@@ -1,4 +1,5 @@
 use super::*;
+use crate::frontend::screens::MarkerSkin;
 use crate::frontend::feng::layout::with_hud_layout;
 use ob_assets::hud_layout;
 
@@ -415,7 +416,7 @@ fn minimap_package(markers: &[&str]) -> crate::frontend::feng::Package {
     crate::frontend::feng::Package { name: String::new(), path: String::new(), resources: Vec::new(), objects, buttons: Vec::new() }
 }
 
-fn minimap_view(icons: Vec<(&'static str, glam::Vec2, Option<f32>, bool)>) -> MapView {
+fn minimap_view(icons: Vec<(&'static str, glam::Vec2, Option<f32>, crate::frontend::screens::MarkerSkin)>) -> MapView {
     MapView { texture: Some(1), size: 1000.0, zoom: 1.0, range: 1.0, icons, ..Default::default() }
 }
 
@@ -427,8 +428,8 @@ fn sponsor_races_take_the_cross_on_the_minimap() {
     let package = minimap_package(&["CIRCUITEVENTINDICATOR_0", "CIRCUITEVENTINDICATOR_1"]);
     let at = glam::Vec2::new(10.0, 0.0);
     let view = minimap_view(vec![
-        ("CIRCUITEVENTINDICATOR_", at, None, true),
-        ("CIRCUITEVENTINDICATOR_", at, None, false),
+        ("CIRCUITEVENTINDICATOR_", at, None, MarkerSkin::Cross),
+        ("CIRCUITEVENTINDICATOR_", at, None, MarkerSkin::Own),
     ]);
     let mut s = ScreenState::default();
     minimap(&mut s, &package, &|_| true, &view);
@@ -438,6 +439,26 @@ fn sponsor_races_take_the_cross_on_the_minimap() {
     let mut s = ScreenState::default();
     minimap(&mut s, &package, &|_| false, &view);
     assert!(s.image.get(&fe_hash("CIRCUITEVENTINDICATOR_0")).is_none());
+}
+
+/// Outrun Prize Symbol (`enh.outrun_prize_symbol`, opt-in): an outrun prize's marker takes the check mark
+/// (Minimap_Icon_Tick, 0x62BC0DFC) in place of the showcase star; a marker with the native skin keeps the star, and
+/// without the texture in the archive the icon stays as it is.
+#[test]
+fn outrun_prize_markers_take_the_check_mark_on_the_minimap() {
+    let package = minimap_package(&["SHOWCASEINDICATOR_0", "SHOWCASEINDICATOR_1"]);
+    let at = glam::Vec2::new(10.0, 0.0);
+    let view = minimap_view(vec![
+        ("SHOWCASEINDICATOR_", at, None, MarkerSkin::Tick),
+        ("SHOWCASEINDICATOR_", at, None, MarkerSkin::Own),
+    ]);
+    let mut s = ScreenState::default();
+    minimap(&mut s, &package, &|_| true, &view);
+    assert_eq!(s.image.get(&fe_hash("SHOWCASEINDICATOR_0")), Some(&fe_ids::BOX_ON));
+    assert_eq!(s.image.get(&fe_hash("SHOWCASEINDICATOR_1")), None);
+    let mut s = ScreenState::default();
+    minimap(&mut s, &package, &|_| false, &view);
+    assert!(s.image.get(&fe_hash("SHOWCASEINDICATOR_0")).is_none());
 }
 
 /// 0x4C8410: the GPS group 0x697D2BCA goes to the target only while the

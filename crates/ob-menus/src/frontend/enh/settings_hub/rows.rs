@@ -105,6 +105,11 @@ fn reset_row_to(id: RowId, s: &mut Settings, native_of_s: Option<&Settings>) {
         RowId::FreePurge => e.free_purge = d.free_purge,
         RowId::HoodShiftVolume => e.hood_shift_volume = d.hood_shift_volume,
         RowId::KeepViewAfterDrift => e.keep_view_after_drift = d.keep_view_after_drift,
+        RowId::LoadingFill => e.loading_fill = d.loading_fill,
+        RowId::DriftStabilityOff => e.drift_stability_off = d.drift_stability_off,
+        RowId::OutrunAutosave => e.outrun_autosave = d.outrun_autosave,
+        RowId::OutrunPrizeSymbol => e.outrun_prize_symbol = d.outrun_prize_symbol,
+        RowId::UrlRaceCount => e.url_race_count = d.url_race_count,
         RowId::PhotoMode => e.photo_mode = d.photo_mode,
         RowId::SkipMovies => {
             let title = e.skips_title();
@@ -136,6 +141,8 @@ fn reset_row_to(id: RowId, s: &mut Settings, native_of_s: Option<&Settings>) {
         RowId::PadPauseControls => e.pad.pause_controls = d.pad.pause_controls,
         RowId::PadStickShift => e.pad.stick_shift = d.pad.stick_shift,
         RowId::PadTextEntry => e.pad.text_entry = d.pad.text_entry,
+        RowId::PadMenuRightStick => e.pad.menu_right_stick = d.pad.menu_right_stick,
+        RowId::PadMenuWasd => e.pad.menu_wasd = d.pad.menu_wasd,
         RowId::HdUi => e.hd_ui = d.hd_ui,
         RowId::ReloadPacks => e.reload_packs = d.reload_packs,
         RowId::OwnMusic => e.own_music = d.own_music,

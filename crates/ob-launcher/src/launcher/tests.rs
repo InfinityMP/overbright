@@ -230,6 +230,17 @@ fn scale_follows_size_and_display_scale() {
     assert!((m(800, 1280, 1.0) - 800.0 / 960.0).abs() < 1e-6, "portrait: by the width");
     assert_eq!(m(640, 480, 1.0), super::ui::MIN_UNIT, "the floor");
     assert_eq!(m(1280, 720, 2.0), 2.0 * super::ui::MIN_UNIT, "the floor follows the display scale");
+    // 1080p at 200 %: the window the launcher opens there shows the whole first pages, footer and all.
+    {
+        let (fonts, env) = (Fonts::new(), FakeEnv);
+        let (lw, lh) = super::window::initial_size(1920, 1080, 2.0);
+        let (w, h) = ((lw * 2.0) as u32, (lh * 2.0) as u32);
+        assert!(m(w, h, 2.0) < 2.0 * super::ui::MIN_UNIT);
+        for s in [Screen::Main, Screen::Settings, Screen::FirstRun, Screen::Check, Screen::Dev] {
+            let a = app(&env, &fonts, s, w, h, 2.0);
+            assert!(a.ui.content_h <= h as f32 + 0.5, "{s:?}: {} of {h}", a.ui.content_h);
+        }
+    }
     // At 200 % a 1280 × 720 window keeps 2x text; at 4K the text is 3x
     // the 960 × 720 size.
     let fonts = Fonts::new();
@@ -1360,6 +1371,218 @@ fn mods_page_flow() {
     assert_eq!(a.screen, Screen::Main);
 }
 
+/// The main page's status line: the chosen language, and a warning with what is wrong for a copy that is not whole.
+#[test]
+fn the_status_line_says_what_the_check_found() {
+    use super::check::Release;
+    use super::screens::main_status;
+    use super::ui::Mark;
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = app(&env, &fonts, Screen::Main, 960, 720, 1.0);
+    let s = a.model.check.as_mut().unwrap().summary.as_mut().unwrap();
+    (s.release, s.music, s.speech) = (Release::Known, None, None);
+    s.groups.iter_mut().for_each(|g| (g.found, g.missing) = (g.total, Vec::new()));
+    a.model.choices.language = "German".into();
+    assert_eq!(main_status(&a.model, None), (Mark::Ok, "Ready · version 1.2 · German".into()));
+    a.model.check.as_mut().unwrap().summary.as_mut().unwrap().music = Some("no SOUND folder".into());
+    assert_eq!(main_status(&a.model, None), (Mark::Warn, "Ready · version 1.2 · no music".into()));
+    a.model.check.as_mut().unwrap().summary.as_mut().unwrap().release = Release::Unknown;
+    assert_eq!(main_status(&a.model, None).0, Mark::Warn);
+}
+
+/// Back to defaults puts every choice its text names back.
+#[test]
+fn back_to_defaults_resets_the_title_screen_too() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = app(&env, &fonts, Screen::Settings, 960, 720, 1.0);
+    (a.model.choices.skip_movies, a.model.choices.skip_title, a.model.choices.skip) = (true, true, true);
+    a.st.focus = Some("reset");
+    key(&mut a, &fonts, Key::Enter);
+    assert!(all_text(&a).contains("title screen"), "{}", all_text(&a));
+    a.st.focus = Some("reset_yes");
+    key(&mut a, &fonts, Key::Enter);
+    let c = &a.model.choices;
+    assert!(!c.skip_movies && !c.skip_title && !c.skip);
+}
+
+/// Game data stands under the page it was opened from: in its title, in the top bar and for the shoulder buttons.
+#[test]
+fn game_data_belongs_to_the_page_it_came_from() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    for (from_settings, before, page, next) in
+        [(false, "Game", "page:game", Screen::Settings), (true, "Advanced", "page:settings", Screen::Mods)]
+    {
+        let mut a = app(&env, &fonts, Screen::Main, 1280, 800, 1.0);
+        a.open_game_data(from_settings);
+        a.rebuild(&fonts);
+        assert!(all_text(&a).contains(before), "{}", all_text(&a));
+        for w in &a.ui.widgets {
+            if let super::ui::Kind::PageTab { current } = &w.kind {
+                assert_eq!(*current, w.id == Some(page), "{:?}", w.id);
+            }
+        }
+        key(&mut a, &fonts, Key::PageNext);
+        assert_eq!(a.screen, next);
+    }
+}
+
+/// A low window (200 % on a 1080p monitor, 640x480) shows the legends' whole outlines, not cut at its edge.
+#[test]
+fn the_legends_end_inside_a_low_window() {
+    let fonts = Fonts::new();
+    for (w, h, dpi) in [(1766, 918, 2.0), (640, 480, 1.0), (1280, 720, 1.5), (960, 720, 1.0)] {
+        let a = app(&FakeEnv, &fonts, Screen::FirstRun, w, h, dpi);
+        let l = a.ui.widgets.iter().find(|w| matches!(w.kind, super::ui::Kind::Legends { .. })).unwrap();
+        // (An outline is 38 units high around the line's middle.)
+        let low = l.rect.y + l.rect.h / 2.0 + 19.0 * a.ui.metrics.as_ref().unwrap().u;
+        assert!(low <= h as f32, "{w}x{h} @ {dpi}: ends at {low}");
+    }
+}
+
+/// The legends come in one order on every screen, all fit at the smallest usual window, and they are true: Pages
+/// only where the shoulder buttons change the page, Remove only on a mod it removes.
+#[test]
+fn the_legends_are_the_same_everywhere_and_true() {
+    use super::legends::Btn;
+    let legends = |a: &App| {
+        let Some(super::ui::Kind::Legends { actions }) =
+            a.ui.widgets.iter().map(|w| &w.kind).find(|k| matches!(k, super::ui::Kind::Legends { .. }))
+        else {
+            panic!("no legends")
+        };
+        actions.clone()
+    };
+    let has = |a: &App, b| legends(a).iter().any(|x| x.btn == b);
+    let rank = |b| [Btn::Confirm, Btn::Change, Btn::X, Btn::Y, Btn::Pages, Btn::Back].iter().position(|x| *x == b).unwrap();
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    for s in Screen::ALL {
+        let a = app(&env, &fonts, s, 960, 720, 1.0);
+        let r: Vec<usize> = legends(&a).iter().map(|x| rank(x.btn)).collect();
+        assert!(r.is_sorted() && r.last() == Some(&5), "{s:?}: {r:?}");
+        assert_eq!(has(&a, Btn::Pages), s.pages(), "{s:?}");
+        for kind in [super::platform_deck::InputKind::Keyboard, super::platform_deck::InputKind::Xbox] {
+            let w = a.ui.widgets.iter().find(|w| matches!(w.kind, super::ui::Kind::Legends { .. })).unwrap();
+            let (_, n) = super::legends::fit(&fonts, kind, &legends(&a), w.rect.w, 1.0);
+            assert_eq!(n, r.len(), "{s:?} {kind:?}: all shown");
+        }
+    }
+    // Keys: Space is Remove's and the like only where it does that, on a list; there it does.
+    let mut a = app(&env, &fonts, Screen::Mods, 960, 720, 1.0);
+    a.st.focus = Some("pk0");
+    a.rebuild(&fonts);
+    assert!(!has(&a, Btn::X), "Space switches the row");
+    let mut a = app(&env, &fonts, Screen::Saves, 960, 720, 1.0);
+    a.st.focus = Some("saves_list");
+    a.rebuild(&fonts);
+    assert!(has(&a, Btn::X) && !a.model.saves.actions);
+    key(&mut a, &fonts, Key::Space);
+    assert!(a.model.saves.actions, "Space opens the actions");
+    let mut a = app(&env, &fonts, Screen::Mods, 960, 720, 1.0);
+    a.st.input = super::platform_deck::InputKind::Xbox;
+    let mut on = |a: &mut App, id: &'static str| {
+        a.st.focus = Some(id);
+        if id != "add" {
+            // (The chosen row follows the focus with each input.)
+            a.model.mods.cur = Some(id);
+        }
+        a.rebuild(&fonts);
+        (has(a, Btn::X), legends(a)[0].label.to_string())
+    };
+    assert_eq!(on(&mut a, "pk0"), (true, "Turn on or off".into()));
+    assert_eq!(on(&mut a, "mp0"), (false, "Turn on or off".into()));
+    assert!(!a.ui.get("remove").unwrap().enabled && all_text(&a).contains("Remove is for texture packs"));
+    assert_eq!(on(&mut a, "add"), (false, "Select".into()));
+    // Mods not in use: the X button does what the greyed Remove does, nothing.
+    a.model.mods.paused = true;
+    assert!(!on(&mut a, "pk0").0);
+    a.model.mods.confirm = None;
+    key(&mut a, &fonts, Key::ActionX);
+    assert!(a.model.mods.confirm.is_none());
+}
+
+/// A path as typed or pasted: quotes, blanks and `~`.
+#[test]
+fn typed_paths() {
+    use super::model::typed_path;
+    let home = std::path::Path::new("/home/player");
+    let t = |s| typed_path(s, Some(home)).display().to_string();
+    assert_eq!(t("  /games/NFSU2 "), "/games/NFSU2");
+    assert_eq!(t("\"C:\\EA GAMES\\NFSU2\""), "C:\\EA GAMES\\NFSU2");
+    assert_eq!(t("'/games/My Games'"), "/games/My Games");
+    assert_eq!(std::path::Path::new(&t("~/Games/NFSU2")), home.join("Games/NFSU2"));
+    assert_eq!(t("~"), "/home/player");
+    assert_eq!(t("~other/x"), "~other/x", "another user's home is not guessed");
+    assert_eq!(typed_path("~/x", None), std::path::Path::new("~/x"));
+}
+
+/// The help beside the settings rows: plain lines without stray marks, rows and pages that exist.
+#[test]
+fn the_settings_help_is_clean_and_current() {
+    use super::platform_deck::InputKind;
+    let m = super::model::Env::load(&FakeEnv);
+    for id in ["display", "resolution", "graphics", "skip_movies", "skip_title", "skip", "advanced", "reset"] {
+        for input in [InputKind::Mouse, InputKind::Xbox] {
+            let (_, t) = super::screens::describe_setting(&m, id, input);
+            assert!(!t.contains('\\') && !t.contains("  "), "{id}: {t:?}");
+        }
+    }
+    let t = super::screens::describe_setting(&m, "advanced", InputKind::Mouse).1;
+    assert!(t.contains("new versions") && t.contains("Dev page"), "{t}");
+    for t in [super::screens::DRIVER_HELP, super::screens::PATCH_HELP] {
+        assert!(!t.contains("docs/"), "the downloads have no docs folder: {t}");
+    }
+}
+
+/// The Storage page's Saved games row shows the folder the saves are in, not the one around it.
+#[test]
+fn storage_shows_the_saves_own_folder() {
+    let fonts = Fonts::new();
+    let a = app(&FakeEnv, &fonts, Screen::Storage, 1280, 720, 1.0);
+    let full = |a: &App| -> Vec<String> {
+        a.ui.widgets.iter().flat_map(|w| &w.texts).map(|t| t.full.clone().unwrap_or_else(|| t.text.clone())).collect()
+    };
+    let want = std::path::Path::new("/data/player/.local/share").join("NFS Underground 2").display().to_string();
+    assert!(full(&a).contains(&want), "{:?}", full(&a));
+}
+
+/// What a player reads of a folder that does not open and of a small file.
+#[test]
+fn plain_words_for_folders_and_sizes() {
+    use super::model::{read_dirs, size_words};
+    let d = std::env::temp_dir().join(format!("ob-launcher-words-{}", ob_core::unique_tag()));
+    let e = read_dirs(&d).unwrap_err();
+    assert!(e.ends_with("there is no folder at this path"), "{e}");
+    std::fs::write(&d, b"x").unwrap();
+    let e = read_dirs(&d).unwrap_err();
+    assert!(e.ends_with("this is a file, not a folder"), "{e}");
+    std::fs::remove_file(&d).unwrap();
+    assert_eq!([1, 400_000, 2_340_000, 120_000_000].map(size_words), ["1 KB", "400 KB", "2.3 MB", "120 MB"]);
+}
+
+/// A meeting server's address that cannot be used is said at its field.
+#[test]
+fn a_bad_meeting_server_is_said_at_its_field() {
+    let fonts = Fonts::new();
+    let mut a = app(&FakeEnv, &fonts, Screen::Online, 960, 720, 1.0);
+    a.model.online.on = true;
+    a.model.online.name = "Player".into();
+    a.model.online.rendezvous = "meet.example".into();
+    a.rebuild(&fonts);
+    let why = a.model.online.rendezvous_problem().expect("not an address");
+    let word = why.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
+    let field = a.ui.widgets.iter().position(|w| w.id == Some("online_rv")).unwrap();
+    let said: Vec<usize> = (0..a.ui.widgets.len())
+        .filter(|i| a.ui.widgets[*i].texts.iter().any(|t| t.text.contains(&word)))
+        .collect();
+    assert_eq!(said.len(), 1, "once: {word}");
+    assert!(said[0] > field && said[0] - field < 6, "beside the field: {said:?} {field}");
+    assert!(!all_text(&a).contains("does not change your save yet") && all_text(&a).contains("Drag"));
+}
+
 /// The order: Move up / Move down after "Change the order", within a list.
 #[test]
 fn mods_order_only_on_a_collision() {
@@ -1392,6 +1615,7 @@ fn launcher_prefs_and_paused_round_trip() {
         packages: vec![("roads-hd".into(), false)],
         maps: vec!["drift-park".into()],
         packs: vec!["docks-remix".into()],
+        sounds: vec!["own_music".into()],
         hud: true,
     };
     assert_eq!(Paused::parse(&q.text()), q);
@@ -1509,6 +1733,23 @@ fn mods_page_when_empty() {
     assert!(a.ui.get("map_editor").is_none() && a.ui.get("map_open").is_none(), "no stand-alone map editor");
     assert!(!a.ui.get("studio_mod").unwrap().enabled, "no mod to open");
     assert_eq!(super::screens::mods_summary(&a.model), "None: the game's own textures");
+    // A mod pack or own music alone is not "None".
+    let mut m = a.model.clone();
+    m.mods.packs = vec![super::model::PackRow {
+        id: "drift".into(),
+        name: "Drift".into(),
+        version: "1".into(),
+        on: true,
+        new: false,
+        refused: None,
+        clash: None,
+        affects_play: false,
+    }];
+    assert_eq!(super::screens::mods_summary(&m), "1 mod pack");
+    m.choices.own_music = true;
+    assert_eq!(super::screens::mods_summary(&m), "1 mod pack · own music");
+    m.mods.packs[0].refused = Some("too new".into());
+    assert_eq!(super::screens::mods_summary(&m), "own music", "a refused pack is not on for the game");
 }
 
 /// Text drawn on the page itself (over the backdrop, not on a panel or a
@@ -2091,7 +2332,7 @@ fn the_prepare_step_is_offered_once_skippable_and_can_be_asked_for() {
             .contains("in the background")))
     );
     assert!(!a.offer_prepare(), "not offered again in this session");
-    // "Get shaders ready again" under Settings › Advanced.
+    // "Get shaders ready" under Settings › Advanced.
     a.go(Screen::Advanced);
     a.rebuild(&fonts);
     a.st.focus = Some("prepare");
@@ -2104,7 +2345,7 @@ fn the_prepare_step_is_offered_once_skippable_and_can_be_asked_for() {
     a.rebuild(&fonts);
     assert_eq!(a.ui.focus_order(), ["continue"]);
     key(&mut a, &fonts, Key::Escape);
-    assert_eq!(a.screen, Screen::Main);
+    assert_eq!((a.screen, focus(&a)), (Screen::Advanced, "prepare"), "back where it was opened");
     // Every state fits at every size.
     for (w, h) in SIZES {
         for state in [
@@ -2223,6 +2464,80 @@ fn the_games_error_kind_line() {
     }
 }
 
+/// The game ended by a signal or a Windows exception code is a crash; one asked to stop is not.
+#[test]
+fn a_crash_by_signal_is_a_crash() {
+    use super::run::{Ended, ErrorKind};
+    let ended = |code: Option<u32>, signal| Ended {
+        code: code.map(|c| c as i32),
+        signal,
+        pid: 1,
+        started_at: std::time::SystemTime::UNIX_EPOCH,
+        secs: 1.0,
+        panicked: false,
+        no_window: false,
+        named: None,
+        tail: Vec::new(),
+        log: Some("/logs/launcher-1.log".into()),
+    };
+    for s in [4, 6, 7, 8, 9, 11] {
+        assert_eq!(ended(None, Some(s)).kind(), ErrorKind::Crash, "signal {s}");
+    }
+    for s in [1, 2, 15] {
+        assert_eq!(ended(None, Some(s)).kind(), ErrorKind::Other, "signal {s}");
+    }
+    for c in [0xC000_0005u32, 0xC000_0409, 0xC000_00FD] {
+        assert_eq!(ended(Some(c), None).kind(), ErrorKind::Crash, "{c:X}");
+    }
+    for c in [1u32, 2, 101, 0xC000_013A, u32::MAX] {
+        assert_eq!(ended(Some(c), None).kind(), ErrorKind::Other, "{c:X}");
+    }
+    // The screen: safe settings and the log, during the start and in play.
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    for (e, secs) in [(ended(None, Some(11)), 1.0), (ended(None, Some(11)), 600.0), (ended(Some(1), None), 1.0)] {
+        let mut a = app(&env, &fonts, Screen::Failure, 960, 720, 1.0);
+        a.model.failure = Some(super::window::failure_of(&Ended { secs, ..e }));
+        a.rebuild(&fonts);
+        let order = a.ui.focus_order();
+        assert!(order.contains(&"safe") && order.contains(&"open_logs"), "{order:?}");
+        assert!(all_text(&a).contains("/logs/launcher-1.log"), "{}", all_text(&a));
+    }
+}
+
+/// The safe start sets every kind of mod aside, and "Use mods" gives them all back.
+#[test]
+fn the_safe_start_is_without_any_mod() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = super::headless::state_app(&env, &fonts, "mods-1", 960, 720, 1.0)
+        .unwrap_or_else(|| app(&env, &fonts, Screen::Main, 960, 720, 1.0));
+    a.model.choices.own_music = true;
+    a.model.choices.hud_mod = true;
+    a.model.failure = Some(super::model::Failure {
+        kind: super::run::ErrorKind::Crash,
+        during_start: true,
+        how: "signal 11".into(),
+        tail: Vec::new(),
+        log: None,
+        report: None,
+        studio: None,
+    });
+    a.go(Screen::Failure);
+    a.rebuild(&fonts);
+    a.st.focus = Some("safe");
+    assert_eq!(key(&mut a, &fonts, Key::Enter), Outcome::Play);
+    let m = &a.model;
+    assert!(m.mods.paused && !m.choices.own_music && !m.choices.hud_mod && !m.choices.fullscreen);
+    assert!(m.mods.list.iter().all(|(e, _)| !e.on) && m.mods.own.iter().all(|o| !o.on));
+    assert!(m.mods.packs.iter().all(|r| !r.on) && m.mods.maps.iter().all(|r| !r.on));
+    a.go(Screen::Mods);
+    a.rebuild(&fonts);
+    a.st.focus = Some("use_mods");
+    key(&mut a, &fonts, Key::Space);
+    assert!(!a.model.mods.paused && a.model.choices.own_music && a.model.choices.hud_mod);
+}
+
 /// The failure screen's fixing buttons: Play windowed turns full screen
 /// off and starts; the game-files kind checks the folder again.
 #[test]
@@ -2232,6 +2547,7 @@ fn failure_fixes() {
     let mut a = super::headless::state_app(&env, &fonts, "no-game-window", 1280, 720, 1.0).unwrap();
     assert!(all_text(&a).contains("The game window didn't open"));
     assert_eq!(focus(&a), "windowed");
+    assert_eq!(a.ui.widgets.iter().filter(|w| w.id == Some("settings")).count(), 1, "one Settings button");
     assert!(a.model.choices.fullscreen);
     assert_eq!(key(&mut a, &fonts, Key::Enter), Outcome::Play);
     assert!(!a.model.choices.fullscreen, "Play windowed");
@@ -2301,6 +2617,42 @@ fn folders_near_the_game_and_overbrights_own() {
     assert_eq!(plain_windows_path(r"C:\x"), None);
 }
 
+/// A kept folder that is gone is not a fresh install: a start opens the main screen on the fix, offers nothing
+/// that needs the folder, and Check again goes on once it is back.
+#[test]
+fn a_kept_folder_that_is_gone_says_so() {
+    use super::model::{Problem, RealEnv, first_screen};
+    use super::model::Issue;
+    use super::screens::main_issue;
+    let gone = std::env::temp_dir().join(format!("ob-launcher-gone-{}", ob_core::unique_tag()));
+    let c = RealEnv.check(&gone);
+    assert_eq!(c.problem, Some(Problem::NotThere), "{c:?}");
+    assert_eq!(first_screen(Some(&c)), Screen::Main);
+    assert_eq!(first_screen(None), Screen::FirstRun, "nothing chosen yet");
+    assert_eq!(first_screen(Some(&FakeEnv.check(&FakeEnv::root()))), Screen::Main);
+    let file = std::env::temp_dir().join(format!("ob-launcher-file-{}", ob_core::unique_tag()));
+    std::fs::write(&file, b"x").unwrap();
+    assert_eq!(RealEnv.check(&file).problem, Some(Problem::NotThere), "a file is no folder");
+    std::fs::remove_file(&file).unwrap();
+
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = super::headless::state_app(&env, &fonts, "main-gone", 960, 720, 1.0).unwrap();
+    assert!(matches!(main_issue(&a.model), Some(Issue::FolderGone { .. })));
+    let t = all_text(&a);
+    assert!(t.contains("The game folder is not there") && t.contains("/media/player/USB"), "{t}");
+    assert!(a.ui.get("play").is_none());
+    assert_eq!(focus(&a), "recheck");
+    a.model.game_data.status = super::game_data::Status::None;
+    assert!(!a.offer_game_data(), "no copy is offered from a folder that is not there");
+    a.model.game_data.status = super::game_data::Status::Ready { edition: String::new(), known: true };
+    a.rebuild(&fonts);
+    assert!(all_text(&a).contains("Your own copy is still there"), "{}", all_text(&a));
+    // The drive is plugged in again (the fake check finds every folder).
+    key(&mut a, &fonts, Key::Enter);
+    assert!(main_issue(&a.model).is_none() && a.model.probe_again, "checked again with the folder");
+}
+
 /// The check leaves out the notes nothing can be done about (mod files,
 /// what SPEED2.EXE is), and says why a folder is refused.
 #[test]
@@ -2313,7 +2665,17 @@ fn check_result_lines_and_problem() {
     assert!(r.usable && r.problem.is_none() && r.verdict() == Verdict::Ready, "{r:?}");
     let some = setup::Check { missing: vec!["TRACKS/L4RA.BUN".into()], different: Vec::new(), ..Default::default() };
     let r = check_result(root, &some, None);
-    assert_eq!(r.problem, Some(Problem::NoGame), "not a game folder at all: {r:?}");
+    assert_eq!(r.problem, Some(Problem::Missing(1)), "{r:?}");
+    // A copy that stopped early: most files missing, the rest the game's own.
+    let names = |v: &[(&str, u64, Option<u64>)]| v.iter().map(|f| f.0.to_string()).collect::<Vec<_>>();
+    let early = setup::Check { missing: names(&setup::KEY_FILES[2..]), ..Default::default() };
+    let r = check_result(root, &early, None);
+    assert_eq!(r.problem, Some(Problem::Missing(7)), "{r:?}");
+    let w = r.issue().expect("refused").words();
+    assert!(w.title.contains("missing") && w.buttons.iter().any(|b| b.1 == "Show the missing files"), "{w:?}");
+    // Another game with folders and files of the same names: none is the game's.
+    let other = setup::Check { missing: names(&setup::KEY_FILES[2..]), different: names(&setup::KEY_FILES[..2]), ..Default::default() };
+    assert_eq!(check_result(root, &other, None).problem, Some(Problem::NoGame));
     let all =
         setup::Check { missing: setup::KEY_FILES.iter().map(|f| f.0.to_string()).collect(), different: Vec::new(), ..Default::default() };
     assert_eq!(check_result(root, &all, None).verdict(), Verdict::Refused(Problem::NoGame));
@@ -3313,6 +3675,7 @@ fn troubleshooting_table_matches_the_check_screen() {
         super::model::Issue::NoText { others: Vec::new() }.words().title,
         super::model::Issue::Missing { files: Vec::new() }.words().title,
         super::model::Issue::NoGame.words().title,
+        super::model::Issue::NotThere.words().title,
         super::model::Issue::OwnFolder.words().title,
         super::model::Issue::Unreadable.words().title,
     ]
@@ -4080,7 +4443,11 @@ fn the_online_page_takes_a_meeting_server_and_shows_how_the_game_is_connected() 
     a.event(&Event::Edit("online_rv", Edit::Backspace));
     a.event(&Event::Edit("online_rv", Edit::Backspace));
     a.rebuild(&fonts);
-    assert!(has(&a, "needs a port"), "{:?}", texts(&a));
+    assert!(!has(&a, "The meeting server is an IP address"), "no port is the default port: {:?}", texts(&a));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.rebuild(&fonts);
+    assert!(has(&a, "The meeting server is an IP address"), "{:?}", texts(&a));
     // Each state's line names the path.
     for (state, words) in [
         ("online-join-punched", "Connected, punched through the routers, ping 31 ms"),
@@ -4145,15 +4512,15 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     type_in(&mut a, "play.example");
     a.event(&Event::Activate("vp_add_btn"));
     a.rebuild(&fonts);
-    assert!(a.model.online.servers.is_empty() && has(&a, "IP address and a port"));
+    assert!(a.model.online.servers.is_empty() && has(&a, "The server is an IP address"));
     for _ in 0.."play.example".len() {
         a.event(&Event::Edit("vp_add", Edit::Backspace));
     }
-    type_in(&mut a, "203.0.113.5");
+    type_in(&mut a, "203.0.113.5:0");
     a.event(&Event::Activate("vp_add"));
     a.rebuild(&fonts);
-    assert!(a.model.online.servers.is_empty() && has(&a, "needs a port"));
-    for _ in 0.."203.0.113.5".len() {
+    assert!(a.model.online.servers.is_empty() && has(&a, "port cannot be 0"));
+    for _ in 0.."203.0.113.5:0".len() {
         a.event(&Event::Edit("vp_add", Edit::Backspace));
     }
     // A good one is listed (once), unpinned, with no key and nothing opened.
@@ -4170,6 +4537,24 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     a.rebuild(&fonts);
     assert_eq!(a.model.online.servers.len(), 1);
     assert!(has(&a, "already in the list"));
+    // The list shows the default port left off, and a server typed without a port is the entry with the default port.
+    a.model.vp.add.clear();
+    type_in(&mut a, "203.0.113.9");
+    a.event(&Event::Activate("vp_add_btn"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 2);
+    assert_eq!(a.model.online.servers[1].addr, "203.0.113.9:27020", "stored in full");
+    assert!(has(&a, "SERVER 2: 203.0.113.9") && !texts(&a).iter().any(|t| t.contains("203.0.113.9:27020")), "{:?}", texts(&a));
+    assert!(has(&a, "SERVER 1: 203.0.113.5:27040"), "another port is shown");
+    type_in(&mut a, "203.0.113.9:27020");
+    a.event(&Event::Activate("vp_add_btn"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 2, "the same server written with its port is not listed twice");
+    assert!(has(&a, "already in the list"));
+    a.model.vp.add.clear();
+    a.event(&Event::Activate("vp_remove_1"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 1);
     assert_eq!(FAKE_VP_TESTS.with(|n| n.get()), 0, "adding opens no connection");
     assert!(FAKE_VP_KEYS.with(|k| k.borrow().is_empty()), "adding makes no key");
     assert_eq!(ob_net::player_key::key_store_uses(), keys0);

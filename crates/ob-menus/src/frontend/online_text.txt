@@ -62,6 +62,8 @@ servers.connect = Connect
 servers.mark_ok = OK
 servers.mark_other = Other version
 servers.mark_none = -
+servers.mark_asking = Asking ...
+servers.mark_no_answer = No answer
 servers.unknown = -
 servers.empty.1 = No servers yet.
 servers.empty.2 = Press Add server to enter the address of a server you know.
@@ -120,6 +122,7 @@ world.ok = OK
 world.failed = Could not enter the shared world on {server}: {why}
 world.no_server = You are not on a server.
 world.lost = The connection to {server} was lost. You drive on offline.
+world.offline = Offline. Quit to Main Menu to go back online.
 world.no_answer = The server did not answer in time.
 
 # The Server Lobby (#773)

@@ -1526,7 +1526,7 @@ pub fn run_with_root(env: &dyn Env, start: Start) -> Result<Outcome, String> {
     log::info!("start: gamepads {}", if pad.is_some() { "on" } else { "off" });
     let xinput = std::env::var_os("NFSU2_NO_PADS").is_none().then(ob_pad::pad::xinput::SlotReader::system).flatten();
     let probed_root = model_root.clone();
-    let probe = start.probe.then(|| super::probe::spawn(start.game.exe.clone(), probed_root.clone()));
+    let probe = start.probe.then(|| super::probe::spawn(start.game.exe.clone(), probed_root.clone().filter(|r| r.is_dir())));
     let mut run = Run {
         app,
         fonts,

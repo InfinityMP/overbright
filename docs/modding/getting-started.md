@@ -20,7 +20,7 @@ tutorial has five steps:
 
 1. **Make a mod.** A name, and Studio makes the folder.
 2. **Go to a street.** The camera moves to street level in the city.
-3. **Place a prop.** Drag one from the Prop browser, or let Studio place a cone where you look.
+3. **Place a prop.** Drag one from the Prop browser, or let Studio place a crash barrel where you look.
 4. **Drive it.** The game starts at that spot with your mod loaded.
 5. **Share it.** The Mod page, covered in step 6 below.
 

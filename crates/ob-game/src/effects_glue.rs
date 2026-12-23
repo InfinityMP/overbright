@@ -1,5 +1,8 @@
 use crate::*;
 
+/// The first place of the other players' cars in the effects' car list.
+const ONLINE_PLACES: usize = 32;
+
 impl Game {
     /// The particle effects while driving (frozen under a pause, as the
     /// game's 0x492E10 runs in the world update).
@@ -34,6 +37,12 @@ impl Game {
                 ob_assets::particles::drain();
                 return;
             }
+        }
+        // The other players' cars (online play; none without it) after every place the game's own cars can take.
+        let others = self.online.smoking();
+        if others.iter().any(Option::is_some) {
+            cars.resize(cars.len().max(ONLINE_PLACES), None);
+            cars.extend(others);
         }
         // Particle System (custom value 10, 0x870CEC).
         v.effects.system.particles_off = self.settings.custom[10] == 0;
@@ -81,5 +90,75 @@ impl Game {
             v.effects.places = self.sim.route_triggers.places().clone();
         }
         v.effects.step_in_order(&d.world, d.camera.position, &cars, &scene_flames, order, dt, settings);
+        // The player's pop to this game's own sound (heard from the next tick's sounds on).
+        if std::mem::take(&mut v.effects.player_popped)
+            && let Some(a) = self.audio.as_mut()
+        {
+            a.car_sfx.note_backfire();
+        }
+    }
+}
+
+impl Game {
+    /// The tyre skid marks on the world's update (`ob_sim::skidmarks`):
+    /// each laying car's wheels (0x59DBC0 from the movers' updates), then
+    /// the draw's list touches with the update's main view (0x5D7E80).
+    pub(crate) fn skid_marks(&mut self) {
+        let clock = self.pacing.clocks.world_counter;
+        let (Some(d), Some(v)) = (self.sim.drive.as_ref(), self.sim.view.as_mut()) else { return };
+        // The movers that lay (0x5F6800: not traffic, shown, active):
+        // (slot, car, state, path mover). Slots are stable per car: the
+        // player 0, race rivals 1.., encounter slots 1.. with holes, the
+        // scene companion 1.
+        let mut cars: Vec<(usize, &ob_assets::car::Car, &ob_sim::drive::CarState, bool)> = vec![(0, &d.car, &d.state, false)];
+        // 0x5B74F7 / 0x5A2F5E: never on a drag track (4400..4499).
+        let drag = matches!(&self.mode, Mode::Race(r) if r.drag);
+        match &self.mode {
+            Mode::Race(r) => {
+                cars.extend(r.racers.rivals.iter().enumerate().map(|(i, r)| (1 + i, &r.car, &r.state, r.belt.belt.is_some())))
+            }
+            Mode::Explore => cars.extend(
+                self.sim
+                    .encounters
+                    .iter()
+                    .flat_map(|e| e.cars.iter())
+                    .enumerate()
+                    .filter(|(_, c)| c.active)
+                    .map(|(i, c)| (1 + i, &*c.car, &c.state, false)),
+            ),
+            _ => {
+                if let Some(c) = self.sim.scene.as_ref().and_then(|r| r.companion.as_ref()) {
+                    cars.push((1, &c.car, &c.state, false));
+                }
+            }
+        }
+        let world = &d.world;
+        let eye = d.camera.position;
+        let mut ground = |p: glam::Vec3| {
+            world.ground_for(&mut ob_assets::ground::GroundQuery::default(), p).map_or(p.z, |(z, _, _)| z)
+        };
+        for (slot, car, state, path) in cars {
+            // The physics mover's lay is skipped while held (mover +0x84,
+            // 0x5B74E9); the NIS mover's state comes the same way here.
+            if drag || state.aero_off || state.melo.is_some() {
+                continue;
+            }
+            // The path mover lays only within 200 m of the nearest view
+            // (0x59F4B6, 0x5F1170 < 0x7A1824).
+            if path && (state.position - eye).length() >= 200.0 {
+                continue;
+            }
+            for (i, w) in state.skid_wheels(car).iter().enumerate() {
+                v.skids.lay((slot, i), state.position, w, clock, &mut ground);
+            }
+        }
+        let cam = &d.camera;
+        let view = ob_sim::skidmarks::View::new(
+            cam.position,
+            cam.forward(),
+            cam.game_fov.unwrap_or(cam.fov_y),
+            cam.view_projection(v.skid_aspect),
+        );
+        v.skids.touch(&view, clock);
     }
 }

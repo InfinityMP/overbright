@@ -141,10 +141,20 @@ pub fn take_from(with: &str) -> String {
     format!("Take it from {with}")
 }
 pub const SETTINGS_PAGE: &str =
-    "Studio's settings: the world view, the size of the window, contrast and motion. Keys and pads come next.";
+    "Studio's settings: the world view, the size of the window, contrast and motion, and the keys and pad buttons.";
 pub const WORLD_VIEW: &str = "WORLD VIEW";
 pub const WORLD_VIEW_LINE: &str = "Auto draws the lighter picture on integrated and software graphics. Weak GPU draws smaller, shorter and without shadows or reflections. Only Studio's view changes, never the game.";
 pub const TOOLS_COME: &str = "Open a mod to edit its world";
+pub const DOES_NOT_READ: &str = "Does not read";
+/// [`DOES_NOT_READ`] after a name or in a line ("Harbour does not read").
+pub fn does_not_read() -> String {
+    t(DOES_NOT_READ).to_lowercase()
+}
+pub const CHANGES_NOT_KNOWN: &str = "Not known: its file does not read";
+pub const OPEN_WHEN_IT_READS: &str = "Nothing until it reads";
+pub const CANNOT_READ_LINE: &str = "Nothing was changed in it. Correct that line in the file, and Studio reads it again.";
+pub const HOME_HAS_ITS_REPAIR: &str = "Home and Problems say what is wrong with its file";
+pub const SHOW_ITS_FOLDER: &str = "Show its folder";
 pub const VIEW_PLACEHOLDER: &str = "Open a mod on Home or in the Mod menu";
 pub const INSPECTOR_EMPTY: &str = "Pick something in the view or the tree.";
 pub const LEGEND_NOTE_KEYS: &str = "Keyboard: the legend follows the device you used last";
@@ -538,6 +548,10 @@ pub const NOTHING_TO_RESET_HERE_PICK_A: &str = "Nothing to reset here: pick a va
 pub const UNDONE: &str = "Undone";
 pub const REDONE: &str = "Redone";
 pub const NOTHING_TO_TAKE_BACK: &str = "Nothing to take back";
+pub const ORDER_CHANGED_SINCE: &str = "Not undone: the load order was changed again since, in the launcher or by another program";
+pub const UNDO_NO_MOD: &str = "Nothing to take back: no mod is open";
+pub const UNDO_NOT_SAVES: &str = "A save belongs to no mod, so Ctrl+Z does not reach it: Undo the last apply takes the last change back";
+pub const UNDO_NOT_LIVE: &str = "What was done on the server is not a step of a mod: its own Undo in the log takes it back";
 pub const SHOW_IN_RACES: &str = "Show in Races";
 pub const SHOW_IN_HISTORY: &str = "Show in History";
 pub const WORLD: &str = "← World";
@@ -623,21 +637,36 @@ pub const SHARE_IT: &str = "Share it";
 pub const YOUR_FIRST_RACE_IS_DONE: &str = "Your first race is done";
 pub const YOUR_FIRST_MOD_IS_DONE: &str = "Your first mod is done";
 pub const TAKE_ME_THERE: &str = "Take me there";
-pub const PLACE_A_CONE: &str = "Place a cone";
+pub const PLACE_A_BARREL: &str = "Place a barrel";
 pub const DRIVE_HERE: &str = "Drive here";
 pub const GO_TO_THE_DOCKS: &str = "Go to the docks";
 pub const ADD_THEM_AHEAD: &str = "Add them ahead";
 pub const TEST_RACE: &str = "Test race";
 pub const GO_TO_MOD: &str = "Go to Mod";
 pub const CLOSE: &str = "Close";
+/// The question before the window closes with text that is not kept.
+pub const CLOSE_ASK: &str = "Close and lose what is typed?";
+pub const KEEP_EDITING: &str = "Keep editing";
+pub const CLOSE_ANYWAY: &str = "Close anyway";
+pub const UNKEPT_DRAFT: &str = "Saves: the draft is not applied to the copy yet";
+pub const TEXT_WAITS: &str = "The text waits in its field";
+/// "Cars: what is typed there is not kept yet".
+pub fn typed_on(place: &str) -> String {
+    format!("{place}: what is typed there is not kept yet")
+}
+/// "Not kept in the mod that was open: 12x".
+pub fn typed_dropped(text: &str) -> String {
+    format!("Not kept in the mod that was open: {text}")
+}
 pub const MY_FIRST_MOD: &str = "My first mod";
 pub const MY_FIRST_RACE: &str = "My first race";
 pub const HERE_STREET_LEVEL_A_PLACE_TO: &str = "Here: street level, a place to start";
 pub const MAKE_A_RACE_FIRST_GO_TO: &str = "Make a race first: Go to the docks, or Test › New race";
 pub const START_LINE_PLACED_THE_CARS_LINE: &str = "Start line placed: the cars line up behind it, facing down the road";
 pub const PLACE_THE_START_LINE_FIRST: &str = "Place the start line first";
+pub const NO_GROUND_FOR_DROP: &str = "Nothing placed: there is no ground under the pointer. Drop it on a road or a pavement.";
 pub const NO_GROUND_IN_VIEW_PRESS_TAKE: &str = "No ground in view: press Take me there, or fly down to a street";
-pub const NO_CONE_IN_THIS_CITY_DRAG: &str = "No cone in this city: drag a prop from the Prop browser";
+pub const NO_BARREL_IN_THIS_CITY_DRAG: &str = "No crash barrel in this city: drag a prop from the Prop browser";
 pub const NONE_YET_THE_ORIGINAL_EVERYWHERE: &str = "None yet · the original everywhere";
 pub const AUTHOR: &str = "Author";
 pub const DESCRIPTION: &str = "Description";
@@ -905,10 +934,11 @@ pub fn ui_art_sub((textures, fonts, packages): (usize, usize, usize)) -> String 
     }
 }
 pub const UI_ART: &str = "UI art from this mod";
+pub const NOT_USED_HERE: &str = "Not used in this region";
 /// Looks: how many models draw a texture.
 pub fn models(n: usize) -> String {
     match n {
-        0 => "unused".to_string(),
+        0 => t(NOT_USED_HERE).to_string(),
         1 => "1 model".to_string(),
         n => format!("{n} models"),
     }
@@ -961,6 +991,10 @@ pub const COLLISION_FLOOR_OFF: &str = "A floor that is not ground";
 /// Settings ▸ UI size, High contrast and Reduced motion (the window's own settings, kept for every mod).
 pub const UI_SIZE: &str = "UI SIZE";
 pub const UI_SIZE_LINE: &str = "Auto sizes the window's text and shapes to the screen. A fixed size keeps it, as far as the window has room. Only Studio's window changes, never the game.";
+/// The chosen UI size (`chosen`) does not fit: the size it is shown at (`room`), both in percent.
+pub fn ui_size_room(chosen: u32, room: u32) -> String {
+    format!("This window has room for {room}%, so {chosen}% shows as {room}%. A larger window shows it larger.")
+}
 pub const UI_SIZE_AUTO: &str = "Auto";
 pub const HIGH_CONTRAST: &str = "HIGH CONTRAST";
 pub const HIGH_CONTRAST_LINE: &str = "A black page, white text, stronger lines, and status colours that stay apart for colour blindness. Statuses always carry a shape or words as well.";
@@ -1442,6 +1476,9 @@ pub const CARS_WHAT: &str = "Make a new car from a copy of one the game has: nam
 pub const CARS_NOTE: &str = "A new car starts as a copy of a car the game has. The mod keeps the list of added cars; the game's own files and saves stay as they are. Removing a car takes it off the list and keeps its files in cars/NAME/; importing a car of that name again takes the folder over.";
 pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
 pub const CARS_MAKE: &str = "Make a car";
+/// What an added car is on the Changes page, and the part form's choice of every car.
+pub const CARS_ONE: &str = "Car";
+pub const CARS_EVERY: &str = "Every car";
 pub const CARS_COPY_OF: &str = "Copy of";
 pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
 pub const CARS_UNLOCK: &str = "Unlocked by";
@@ -1641,7 +1678,24 @@ pub fn career_card_named(name: &str, stage: u8) -> String {
 }
 
 pub const ALL: &[&str] = &[
+    LIVE_STOPPED_AGAIN,
+    LIVE_WAITING_OUT,
+    LIVE_PICK_WHY,
+    LIVE_NAME_A_SOCKET,
+    LIVE_NOT_REACHED,
+    LIVE_LINK_DOWN,
+    LIVE_OLD_NO_ACTIONS,
+    LIVE_OLD_FROM,
+    LIVE_SILENT,
+    LIVE_KICK_BARS,
+    LIVE_KICK_NO_KEY,
+    LIVE_SAVED_NEXT,
+    LIVE_THE_PLAYER,
+    LIVE_LEFT,
+    LIVE_LEFT_NOTHING,
+    LIVE_LEFT_KEY,
     LIVE_SENDING,
+    LIVE_WAITING_DISK,
     LIVE_KEY_PIN_HINT,
     LIVE_CASE_CLOSED_DONE,
     LIVE_NOTE_ADDED,
@@ -1710,7 +1764,7 @@ pub const ALL: &[&str] = &[
     LIVE_UNDONE_NOTE,
     LIVE_KEY_MADE,
     LIVE_KEY_PASTE,
-    LIVE_KEY_COPIED,
+    LIVE_KEY_PIN_NEXT,
     LIVE_KEY_NOT_MADE,
     LIVE_KEY_NOTE,
     LIVE_TYPE_ADDRESS,
@@ -1813,6 +1867,7 @@ pub const ALL: &[&str] = &[
     CARS_NOTE,
     CARS_NO_MOD,
     CARS_MAKE,
+    CARS_EVERY,
     CARS_COPY_OF,
     CARS_NAME_HINT,
     CARS_UNLOCK,
@@ -2119,6 +2174,12 @@ pub const ALL: &[&str] = &[
     WORLD_VIEW,
     WORLD_VIEW_LINE,
     TOOLS_COME,
+    DOES_NOT_READ,
+    CHANGES_NOT_KNOWN,
+    OPEN_WHEN_IT_READS,
+    CANNOT_READ_LINE,
+    SHOW_ITS_FOLDER,
+    HOME_HAS_ITS_REPAIR,
     VIEW_PLACEHOLDER,
     INSPECTOR_EMPTY,
     LEGEND_NOTE_KEYS,
@@ -2442,6 +2503,16 @@ pub const ALL: &[&str] = &[
     UNDONE,
     REDONE,
     NOTHING_TO_TAKE_BACK,
+    ORDER_CHANGED_SINCE,
+    UNDO_NO_MOD,
+    UNDO_NOT_SAVES,
+    UNDO_NOT_LIVE,
+    NOT_USED_HERE,
+    CLOSE_ASK,
+    KEEP_EDITING,
+    CLOSE_ANYWAY,
+    UNKEPT_DRAFT,
+    TEXT_WAITS,
     SHOW_IN_RACES,
     SHOW_IN_HISTORY,
     WORLD,
@@ -2526,7 +2597,7 @@ pub const ALL: &[&str] = &[
     YOUR_FIRST_RACE_IS_DONE,
     YOUR_FIRST_MOD_IS_DONE,
     TAKE_ME_THERE,
-    PLACE_A_CONE,
+    PLACE_A_BARREL,
     DRIVE_HERE,
     GO_TO_THE_DOCKS,
     ADD_THEM_AHEAD,
@@ -2539,6 +2610,7 @@ pub const ALL: &[&str] = &[
     MAKE_A_RACE_FIRST_GO_TO,
     START_LINE_PLACED_THE_CARS_LINE,
     PLACE_THE_START_LINE_FIRST,
+    NO_GROUND_FOR_DROP,
     NO_GROUND_IN_VIEW_PRESS_TAKE,
     DRAG_CANCELLED,
     SNAP_TO_SURFACE,
@@ -2550,7 +2622,7 @@ pub const ALL: &[&str] = &[
     NO_STREET_HERE,
     APPLY,
     TYPED_VALUE_WAITING,
-    NO_CONE_IN_THIS_CITY_DRAG,
+    NO_BARREL_IN_THIS_CITY_DRAG,
     NONE_YET_THE_ORIGINAL_EVERYWHERE,
     AUTHOR,
     DESCRIPTION,
@@ -3106,7 +3178,7 @@ pub const LIVE_WAY_SSH: &str = "Through SSH";
 pub const LIVE_WAY_SSH_WHAT: &str = "The server is on another computer you reach with ssh. Your ssh agent and keys sign you in; Overbright keeps no password.";
 pub const LIVE_WAY_KEY: &str = "With an operator key";
 pub const LIVE_WAY_KEY_WHAT: &str = "For a moderator without an account on the server: a key you made, over the game's own port. The server must turn it on.";
-pub const LIVE_GUIDE: &str = "The operator guide explains each way: docs/running-a-lobby-server.md, Admin access.";
+pub const LIVE_GUIDE: &str = "The operator guide explains each way: docs/running-a-lobby-server.md (Admin access) in the source at github.com/j0braun/overbright. The server itself, ob-server, is built from that source; the release packages do not hold it.";
 pub const LIVE_YOUR_SERVERS: &str = "Your servers";
 pub const LIVE_NO_SERVERS: &str = "No server is saved yet. Add one, or connect to this machine.";
 pub const LIVE_CONNECT: &str = "Connect";
@@ -3122,7 +3194,7 @@ pub const LIVE_SSH_TARGET: &str = "Where to ssh";
 pub const LIVE_SSH_HINT: &str = "Like op@lakeside, or a Host of your ssh config";
 pub const LIVE_SSH_SOCKET: &str = "Server's socket";
 pub const LIVE_SSH_SOCKET_HINT: &str = "Empty: /run/ob-server/admin.sock";
-pub const LIVE_KEY_ADDRESS_HINT: &str = "Like lobby.example:27020";
+pub const LIVE_KEY_ADDRESS_HINT: &str = "Like lobby.example (port optional)";
 pub const LIVE_KEY_PIN: &str = "Server's pin";
 pub const LIVE_KEY_FILE: &str = "Key file";
 pub const LIVE_WAY: &str = "Way in";
@@ -3173,12 +3245,25 @@ pub fn live_header(way: &str, role: &str) -> String {
 }
 
 /// "Reconnecting: the socket is gone. Trying again (attempt 3)."
-pub fn live_reconnecting(why: &str, attempt: u32) -> String {
-    format!("The link is down: {why} Trying again (attempt {attempt}).")
+/// `before`: there was a link.
+pub fn live_reconnecting(why: &str, attempt: u32, before: bool) -> String {
+    let stop = if why.ends_with(['.', '!', '?']) { "" } else { "." };
+    format!("{} {why}{stop} Trying again (attempt {attempt}).", t(if before { LIVE_LINK_DOWN } else { LIVE_NOT_REACHED }))
 }
 
 pub fn live_stopped(why: &str) -> String {
-    format!("Stopped: {why}")
+    format!("Stopped: {why} {}", t(LIVE_STOPPED_AGAIN))
+}
+
+/// "Waiting for the server: it answers when the action is in its audit log on disk (12 s)."
+pub fn live_waiting_disk(secs: u64) -> String {
+    format!("{} ({secs} s).", t(LIVE_WAITING_DISK))
+}
+
+/// Locked out: "… The next try is in 9:58, by itself."
+pub fn live_waiting(why: &str, left_ms: u64) -> String {
+    let s = left_ms.div_ceil(1000);
+    format!("{why} {} {}:{:02}.", t(LIVE_WAITING_OUT), s / 60, s % 60)
 }
 
 pub fn live_tile_players(now: u32, max: u32) -> String {
@@ -3249,12 +3334,12 @@ pub fn live_age(secs: u32) -> String {
     }
 }
 
-/// "14:03" (UTC), with the day ("12-20 14:03") when it is not today's (`now_ms`).
+/// "14:03 UTC", with the day ("12-20 14:03 UTC") when it is not today's (`now_ms`).
 pub fn live_clock(ms: u64, now_ms: u64) -> String {
     let full = ob_admin::target::time_words(ms);
     // "2026-12-20 14:03:11 UTC"
     let (day, clock) = (full.get(5..10).unwrap_or(""), full.get(11..16).unwrap_or(""));
-    if ob_admin::target::time_words(now_ms).get(..10) == full.get(..10) { clock.to_string() } else { format!("{day} {clock}") }
+    if ob_admin::target::time_words(now_ms).get(..10) == full.get(..10) { format!("{clock} UTC") } else { format!("{day} {clock} UTC") }
 }
 
 /// The first part of an action's row: "ban 7 days", "kick", "undo".
@@ -3286,6 +3371,11 @@ pub fn live_connected_named(name: &str) -> String {
 
 pub fn live_saved_at(path: &str) -> String {
     format!("{} {path}", t(LIVE_SAVED_AT))
+}
+
+/// "Saved: Lakeside lobby. It is in Your servers: Connect opens it."
+pub fn live_saved_server(name: &str) -> String {
+    format!("{}: {name}. {}", t(ROW_SAVED), t(LIVE_SAVED_NEXT))
 }
 
 pub fn live_removed(name: &str) -> String {
@@ -3552,6 +3642,7 @@ pub const LIVE_REASON_NEEDED: &str = "A reason is needed: at least 3 letters.";
 pub const LIVE_REASON_TOO_LONG: &str = "The reason is too long: 200 letters at most.";
 pub const LIVE_REASON_BAD_TEXT: &str = "The reason holds a character the log does not take.";
 pub const LIVE_SENDING: &str = "Sending to the server…";
+pub const LIVE_WAITING_DISK: &str = "Waiting for the server: it answers when the action is in its audit log on disk";
 pub const LIVE_KEY_PIN_HINT: &str = "The admin pin line of ob-server --check-config";
 pub const LIVE_NOTE: &str = "Case note";
 pub const LIVE_NOTE_HINT: &str = "A line for the other moderators";
@@ -3589,11 +3680,11 @@ pub const LIVE_NOT_ALLOWED_WATCH: &str = "Your role here is watch: you can look,
 pub const LIVE_UNDO_REASON: &str = "Undone by the operator inside the undo window";
 pub const LIVE_UNDONE_NOTE: &str = "Undone.";
 pub const LIVE_KEY_MADE: &str = "Operator key made";
-pub const LIVE_KEY_PASTE: &str = "Paste this line into the server's admin keys file (watch or moderate), and copy the server's pin (the admin pin line of ob-server --check-config) when you add the server:";
-pub const LIVE_KEY_COPIED: &str = "The line is on the clipboard.";
+pub const LIVE_KEY_PASTE: &str = "Its line for the server's admin keys file is on the clipboard. Give it to the server's owner:";
+pub const LIVE_KEY_PIN_NEXT: &str = "Then add the server with its address and its pin (the admin pin line of ob-server --check-config, from the owner).";
 pub const LIVE_KEY_NOT_MADE: &str = "The key could not be made";
 pub const LIVE_KEY_NOTE: &str = "Studio";
-pub const LIVE_TYPE_ADDRESS: &str = "Type the server's address, like lobby.example:27020.";
+pub const LIVE_TYPE_ADDRESS: &str = "Type the server's address, like lobby.example (the port is optional: 27020 when left out).";
 pub const LIVE_TYPE_KEY_FILE: &str = "Type the operator key's file, or make a key first.";
 
 /// "Ban Racer (0123-4567-89ab-cdef)", the panel's title.
@@ -3602,8 +3693,10 @@ pub fn live_panel_title(kind: &str, who: &str) -> String {
 }
 
 /// "Takes effect now; you can undo it for 10 minutes."
-pub fn live_panel_effect(undo_secs: u32) -> String {
-    format!("Takes effect now; you can undo it for {}.", live_minutes(undo_secs))
+/// `more`: what the action does, when its name does not say it.
+pub fn live_panel_effect(undo_secs: u32, more: Option<&str>) -> String {
+    let more = more.map(|m| format!("{m} ")).unwrap_or_default();
+    format!("{more}Takes effect now; you can undo it for {}.", live_minutes(undo_secs))
 }
 
 /// "10 minutes", "1 minute", "30 seconds".
@@ -3613,6 +3706,37 @@ pub fn live_minutes(secs: u32) -> String {
         s if s >= 60 => "1 minute".into(),
         s => format!("{s} seconds"),
     }
+}
+
+/// The focused player left: "Racer has left the server."
+pub fn live_left(name: &str) -> String {
+    t(LIVE_LEFT).replace("NAME", if name.is_empty() { t(LIVE_THE_PLAYER) } else { name })
+}
+
+/// A panel that needs its player here, after they left.
+pub fn live_left_nothing(name: &str) -> String {
+    format!("{} {}", live_left(name), t(LIVE_LEFT_NOTHING))
+}
+
+/// A panel on a player's key, after they left.
+pub fn live_left_key(name: &str) -> String {
+    format!("{} {}", live_left(name), t(LIVE_LEFT_KEY))
+}
+
+/// No socket on this machine, or more than one: "No server's … Add a server… takes a path."
+pub fn live_no_socket(why: &str) -> String {
+    format!("{why} {}", t(LIVE_NAME_A_SOCKET))
+}
+
+/// "What you see is from 14:02:11 UTC."
+pub fn live_old(unix_ms: u64) -> String {
+    let full = ob_admin::target::time_words(unix_ms);
+    format!("{} {}.", t(LIVE_OLD_FROM), full.get(11..).unwrap_or(&full))
+}
+
+/// "The server has not answered for 8 s."
+pub fn live_silent(secs: u64) -> String {
+    format!("{} {secs} s.", t(LIVE_SILENT))
 }
 
 /// A duration chip: "10 min", "1 h", "1 day", "7 days".
@@ -3710,6 +3834,23 @@ pub const LIVE_DO_SHOP: &str = "In a shop";
 pub const LIVE_DO_SCENE: &str = "In a scene";
 pub const LIVE_DO_MENUS: &str = "In menus";
 pub const LIVE_NOTE_ADDED: &str = "Note added";
+pub const LIVE_STOPPED_AGAIN: &str = "Connect in Servers tries again.";
+pub const LIVE_WAITING_OUT: &str = "This counts for every key at your address. Nothing is sent until then; Studio connects again by itself in";
+pub const LIVE_PICK_WHY: &str = "Pick why first.";
+pub const LIVE_NAME_A_SOCKET: &str = "Add a server… takes the path of any socket.";
+pub const LIVE_NOT_REACHED: &str = "The server was not reached:";
+pub const LIVE_LINK_DOWN: &str = "The link is down:";
+pub const LIVE_OLD_NO_ACTIONS: &str = "No action can be sent until the server answers again.";
+pub const LIVE_OLD_FROM: &str = "What you see is from";
+pub const LIVE_SILENT: &str = "The server has not answered for";
+pub const LIVE_KICK_BARS: &str = "Removes them and keeps their key out for 10 minutes.";
+pub const LIVE_KICK_NO_KEY: &str = "Removes them; without a key they can join again at once.";
+pub const LIVE_SAVED_NEXT: &str = "It is in Your servers: Connect opens it.";
+pub const LIVE_THE_PLAYER: &str = "That player";
+/// NAME: the player's.
+pub const LIVE_LEFT: &str = "NAME has left the server.";
+pub const LIVE_LEFT_NOTHING: &str = "There is nobody to act on: Cancel closes this.";
+pub const LIVE_LEFT_KEY: &str = "Apply still counts for their key.";
 pub const LIVE_CASE_CLOSED_DONE: &str = "Case closed";
 
 /// What a player is doing.

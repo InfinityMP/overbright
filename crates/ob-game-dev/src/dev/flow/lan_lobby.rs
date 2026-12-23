@@ -427,7 +427,6 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     press_button(game, 3)?; // Join code
     anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
     game.key_down(KeyCode::KeyA, Some(&code), false);
-    game.menu_key(Key::Accept)?;
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
     anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join: {}", notice(game));
@@ -455,7 +454,6 @@ fn wrong_code(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<(
     game.menu_key(Key::Accept)?;
     anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Accept on the row did not open the join code box");
     game.key_down(KeyCode::KeyA, Some(&bad), false);
-    game.menu_key(Key::Accept)?;
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
     let refused = |g: &Game| match g.online_play.net.as_ref() {
@@ -513,7 +511,6 @@ fn guest_part2(game: &mut Game, run: &mut Run, code: &str) -> Result<()> {
     searched(game, run)?;
     press_button(game, 3)?; // Join code
     game.key_down(KeyCode::KeyA, Some(code), false);
-    game.menu_key(Key::Accept)?;
     game.menu_key(Key::Accept)?; // Join
     let refused = |g: &Game| {
         let why = lobby(g).and_then(|l| l.notice.clone()).unwrap_or_else(|| notice(g));
@@ -548,7 +545,6 @@ fn join_row(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<()>
     game.menu_key(Key::Accept)?;
     anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Accept on the row did not open the join code box");
     game.key_down(KeyCode::KeyA, Some(code), false);
-    game.menu_key(Key::Accept)?; // out of the box
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
     anyhow::ensure!(in_room(game), "lan-lobby: joining from the list failed: {}", notice(game));
@@ -796,7 +792,6 @@ fn join_again(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Re
     press_button(game, 3)?; // Join code
     anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
     game.key_down(KeyCode::KeyA, Some(&code), false);
-    game.menu_key(Key::Accept)?;
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
     anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join the new game: {}", notice(game));
@@ -833,7 +828,6 @@ fn race_guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Re
     press_button(game, 3)?; // Join code
     anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
     game.key_down(KeyCode::KeyA, Some(&code), false);
-    game.menu_key(Key::Accept)?;
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
     anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join: {}", notice(game));

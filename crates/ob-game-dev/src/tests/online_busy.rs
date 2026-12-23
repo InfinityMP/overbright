@@ -55,9 +55,6 @@ pub(super) struct Room {
 #[derive(Default)]
 struct BotRace {
     picked: bool,
-    /// When the host picked, when the host saw the load and when it learned the go time (wall clock).
-    picked_at: Option<Instant>,
-    go_seen_at: Option<Instant>,
     /// The load's racers and the sit-out notes as the host's game got them.
     load: Option<Vec<u32>>,
     sat_out: Vec<(String, Activity)>,
@@ -76,13 +73,25 @@ impl Room {
 
     /// A room whose server runs free roam's traffic in `traffic` mode (#864).
     pub(super) fn open_with(traffic: ob_net_proto::TrafficMode) -> Room {
+        Room::open_as(traffic, false)
+    }
+
+    /// [`Room::open`] whose server has the product's own waits (`test_net::real_timing`): a test of a lost peer.
+    pub(super) fn open_real_timing() -> Room {
+        Room::open_as(ob_net_proto::TrafficMode::Local, true)
+    }
+
+    fn open_as(traffic: ob_net_proto::TrafficMode, real_timing: bool) -> Room {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
         // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
         s.discovery = Some(0);
         s.config.traffic = traffic;
         s.config.countdown_us = 600_000;
-        s.config.load_timeout_us = 3_000_000;
-        s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
+        if real_timing {
+            ob_online::test_net::real_timing(&mut s);
+        } else {
+            s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
+        }
         let server = s.start().expect("server starts");
         let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
         let mut ann = Bot::join("Ann", &code, 0);
@@ -126,7 +135,6 @@ impl Room {
         if r.go.is_none() {
             r.go = self.ann.events.iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
             if r.go.is_some() {
-                r.go_seen_at = Some(Instant::now());
             }
         }
         if let Some(go) = r.go
@@ -238,7 +246,6 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
                 room.cid.events.clear();
                 room.ann.net.pick_race(room.setup);
                 bots.picked = true;
-                bots.picked_at = Some(Instant::now());
             }
             room.step(&mut bots);
             // Wall time for the room's race while the career race runs (the server's load time-out, the countdown,
@@ -280,9 +287,9 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
         assert_eq!(bots.sat_out, [("Guest".to_string(), Activity::CareerRace)], "{hz} fps: the host's sit-out notes");
         let words = Doing::of_activity(bots.sat_out[0].1).words();
         assert_eq!(format!("{} is {words}", bots.sat_out[0].0), "Guest is in a career race");
-        // Counted out at once: the countdown followed the two loads, long before the guest's 3 s load time-out.
-        let waited = bots.go_seen_at.expect("go") - bots.picked_at.expect("picked");
-        assert!(waited < Duration::from_millis(2_500), "{hz} fps: the race waited {waited:?} for the busy guest");
+        // Counted out at once: the room's load time-out is minutes (`patient_cfg`), so a race that waited for the guest
+        // would not have started.
+        assert!(bots.go.is_some(), "{hz} fps: the race did not wait for the busy guest");
         assert!(
             notes.iter().any(|n| n == "A race was picked: you are in a career race, so you sit this one out"),
             "{hz} fps: the guest is told why it sits out: {notes:?}"

@@ -1,4 +1,5 @@
 use crate::*;
+use ob_menus::frontend::screens::MarkerSkin;
 
 impl Game {
     /// UI_InGame_WorldMap for career free roam (see [`InGameWorldMap`]),
@@ -107,7 +108,7 @@ impl Game {
                         kind,
                         at: centre(&t),
                         heading: None,
-                        sponsor: false,
+                        skin: MarkerSkin::Own,
                         target: Some((self.game_data.career.shops[s].hash, t)),
                     });
                 }
@@ -116,7 +117,7 @@ impl Game {
                     kind: 6,
                     at: centre(&t),
                     heading: None,
-                    sponsor: false,
+                    skin: MarkerSkin::Own,
                     target: Some((h, t)),
                 }),
                 _ => {}
@@ -132,7 +133,7 @@ impl Game {
                     kind,
                     at: centre(t),
                     heading: None,
-                    sponsor: false,
+                    skin: MarkerSkin::Own,
                     target: Some((s.hash, *t)),
                 });
             }
@@ -144,7 +145,7 @@ impl Game {
                     kind: 6,
                     at: centre(t),
                     heading: None,
-                    sponsor: false,
+                    skin: MarkerSkin::Own,
                     target: Some((m.hash, *t)),
                 });
             }
@@ -158,7 +159,7 @@ impl Game {
                     kind,
                     at: centre(&t),
                     heading: None,
-                    sponsor: e.category == career::Category::Sponsor,
+                    skin: MarkerSkin::sponsor(e.category == career::Category::Sponsor),
                     target: Some((e.unlock, t)),
                 });
             }
@@ -169,7 +170,7 @@ impl Game {
                 kind: 0xF,
                 at: centre(&t),
                 heading: None,
-                sponsor: false,
+                skin: self.challenge_skin(i),
                 target: Some((self.game_data.career.mag_triggers[i].name, t)),
             });
         }
@@ -179,7 +180,7 @@ impl Game {
                 kind: 0xE,
                 at: c.state.position.truncate(),
                 heading: Some(c.state.heading()),
-                sponsor: false,
+                skin: MarkerSkin::Own,
                 target: None,
             }));
         }
@@ -189,11 +190,19 @@ impl Game {
                 kind: 0x10,
                 at: d.state.position.truncate(),
                 heading: Some(d.state.heading()),
-                sponsor: false,
+                skin: MarkerSkin::Own,
                 target: None,
             });
         }
         icons
+    }
+
+    /// Outrun Prize Symbol (`enh.outrun_prize_symbol`, opt-in, #542): the check mark for the marker of a world challenge
+    /// offered for outrun wins (a unique part, `MagTrigger::outrun_prize`), else the object's own star (the showcase
+    /// indicator, as native): the magazine shows' challenges keep it.
+    pub(crate) fn challenge_skin(&self, challenge: usize) -> MarkerSkin {
+        let prize = self.game_data.career.mag_triggers.get(challenge).is_some_and(|t| t.outrun_prize());
+        if self.settings.enh.outrun_prize_symbol && prize { MarkerSkin::Tick } else { MarkerSkin::Own }
     }
 
     /// Free roam's map icons (the minimap 0x4CA840 and the in-game World
@@ -206,9 +215,15 @@ impl Game {
     /// takes the cross texture (0x4AC460, called per item by 0x4CA840).
     pub fn world_entries(
         &self,
-    ) -> Vec<(&'static str, glam::Vec2, Option<f32>, Option<(u32, career::Trigger)>, bool)> {
+    ) -> Vec<(&'static str, glam::Vec2, Option<f32>, Option<(u32, career::Trigger)>, MarkerSkin)> {
+        // The marker items (events, shops, photo shoots, world challenges) come from the career's marker table, whose
+        // walk 0x500EE0 (0x4EC950 at 0x4ECB34..0x4ECB67, free roam only) yields nothing unless game mode 0x850078 is 1:
+        // a career's free roam. Quick Race's Free Run (offline, or the shared world's Free Run, game mode 8) shows
+        // none, as it engages none (`update::explore`'s marker gate) and opens no World Map (`in_game_map`): an icon
+        // is there exactly when its trigger works. The AI cars' items (type 3) are not from that table and stay.
+        let career = self.profile.is_some() && !self.race_flow.quick_free_run;
         let icons =
-            self.career_world.event_starts.as_ref().filter(|_| self.career_world.challenge.is_none()).map_or_else(Vec::new, |(_, starts)| {
+            self.career_world.event_starts.as_ref().filter(|_| career && self.career_world.challenge.is_none()).map_or_else(Vec::new, |(_, starts)| {
                 starts
                     .iter()
                     .filter(|&&(i, _)| self.event_on_map(&self.game_data.career.events[i]))
@@ -223,35 +238,35 @@ impl Game {
                             (career::EventKind::StreetX, _) => "STREETEVENTINDICATOR_",
                             _ => "CIRCUITEVENTINDICATOR_",
                         };
-                        (name, t.position.truncate(), None, Some((e.unlock, t)), e.category == career::Category::Sponsor)
+                        (name, t.position.truncate(), None, Some((e.unlock, t)), MarkerSkin::sponsor(e.category == career::Category::Sponsor))
                     })
                     .collect()
             });
         let mut icons: Vec<_> = icons;
-        match self.challenge_goal_marker() {
+        match self.challenge_goal_marker().filter(|_| career) {
             Some((MarkerTarget::Shop(s), t)) => {
-                icons.push((self.game_data.career.shops[s].icon(), t.position.truncate(), None, Some((self.game_data.career.shops[s].hash, t)), false))
+                icons.push((self.game_data.career.shops[s].icon(), t.position.truncate(), None, Some((self.game_data.career.shops[s].hash, t)), MarkerSkin::Own))
             }
             Some((MarkerTarget::Shoot(h), t)) => {
-                icons.push(("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((h, t)), false))
+                icons.push(("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((h, t)), MarkerSkin::Own))
             }
             Some(_) => {}
-            None if self.career_world.challenge.is_some() => {}
+            None if self.career_world.challenge.is_some() || !career => {}
             None => {
                 icons.extend(self.open_shops().into_iter().map(|(s, t)| {
-                    (self.game_data.career.shops[s].icon(), t.position.truncate(), None, Some((self.game_data.career.shops[s].hash, t)), false)
+                    (self.game_data.career.shops[s].icon(), t.position.truncate(), None, Some((self.game_data.career.shops[s].hash, t)), MarkerSkin::Own)
                 }));
                 icons.extend(
                     self.shoots()
                         .into_iter()
-                        .map(|(h, t)| ("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((h, t)), false)),
+                        .map(|(h, t)| ("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((h, t)), MarkerSkin::Own)),
                 );
             }
         }
         // The world challenges on offer (type 15, legend group 0xD: the
         // showcase icon, 0x4965F0).
-        icons.extend(self.challenge_markers().into_iter().map(|(i, t)| {
-            ("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((self.game_data.career.mag_triggers[i].name, t)), false)
+        icons.extend(self.challenge_markers().into_iter().filter(|_| career).map(|(i, t)| {
+            ("SHOWCASEINDICATOR_", t.position.truncate(), None, Some((self.game_data.career.mag_triggers[i].name, t)), self.challenge_skin(i))
         }));
         // An outrun (race state 7): 0x607190 makes every AI car of
         // the world list a racer (0x5FC2B0), so each gets a type-3
@@ -272,7 +287,7 @@ impl Game {
                 e.cars
                     .iter()
                     .filter(|c| c.active && c.done.is_none())
-                    .map(|c| ("AIRACERINDICATOR_", c.state.position.truncate(), Some(c.state.heading()), None, false)),
+                    .map(|c| ("AIRACERINDICATOR_", c.state.position.truncate(), Some(c.state.heading()), None, MarkerSkin::Own)),
             );
         }
         icons
@@ -331,13 +346,13 @@ impl Game {
 
     /// The other players' dots on the minimap (online play; none without a session): the AI racer dot of the
     /// original's minimap, in the slots the eight AI racer objects leave free, the nearest players first.
-    fn remote_map_icons(&self, icons: &mut Vec<(&'static str, glam::Vec2, Option<f32>, bool)>, from: Vec3) {
+    fn remote_map_icons(&self, icons: &mut Vec<(&'static str, glam::Vec2, Option<f32>, MarkerSkin)>, from: Vec3) {
         if !self.online.active() {
             return;
         }
         let used = icons.iter().filter(|i| i.0 == "AIRACERINDICATOR_").count();
         for (at, heading, _) in self.online.map_dots(from).into_iter().take(crate::online_presence::MAP_DOTS_MAX.saturating_sub(used)) {
-            icons.push(("AIRACERINDICATOR_", at, Some(heading), false));
+            icons.push(("AIRACERINDICATOR_", at, Some(heading), MarkerSkin::Own));
         }
     }
 
@@ -359,7 +374,7 @@ impl Game {
                     .racers.rivals
                     .iter()
                     .filter(|v| v.progress.finished.is_none())
-                    .map(|v| ("AIRACERINDICATOR_", v.state.position.truncate(), Some(v.state.heading()), false))
+                    .map(|v| ("AIRACERINDICATOR_", v.state.position.truncate(), Some(v.state.heading()), MarkerSkin::Own))
                     .collect();
                 (track, icons, 1.0)
             }

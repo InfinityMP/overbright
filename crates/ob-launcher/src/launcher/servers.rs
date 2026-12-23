@@ -15,31 +15,27 @@ pub const ADDR_MAX: usize = 64;
 pub const FILE_MAX: u64 = 64 * 1024;
 
 /// An address as typed into the one stored form `IP:PORT` (IPv6 as `[IP]:PORT`, lower case, an IPv4 address carried
-/// in IPv6 as plain IPv4), or what is wrong in plain words. Names are not taken: a name would need a lookup, and a
-/// lookup is a network request nobody asked for.
+/// in IPv6 as plain IPv4), or what is wrong in plain words. The port may be left out: the default one is meant
+/// ([`ob_net::parse_server_addr`] holds the rules), so `203.0.113.5` and `203.0.113.5:27020` are the same entry.
+/// Names are not taken: a name would need a lookup, and a lookup is a network request nobody asked for.
 pub fn normalize_address(typed: &str) -> Result<String, String> {
     let t = typed.trim();
-    if t.is_empty() {
-        return Err("Type the server's address first.".into());
-    }
-    let shape = || {
-        if t.parse::<IpAddr>().is_ok() {
-            "The server needs a port: 203.0.113.5:27040.".to_string()
-        } else {
-            "The server is an IP address and a port, like 203.0.113.5:27040.".to_string()
-        }
-    };
+    let shape = || format!("The server is an IP address, like 203.0.113.5 ({} when you leave the port out) or 203.0.113.5:27040.", ob_net::DEFAULT_PORT);
     if t.chars().count() > ADDR_MAX || !t.is_ascii() || t.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err(shape());
+        return Err(if t.is_empty() { "Type the server's address first.".into() } else { shape() });
     }
-    let sa: SocketAddr = t.parse().map_err(|_| shape())?;
+    let sa = match ob_net::parse_server_addr(t) {
+        Ok(sa) => sa,
+        Err(ob_net::AddrError::Empty) => return Err("Type the server's address first.".into()),
+        Err(ob_net::AddrError::ZeroPort) => {
+            return Err("The port cannot be 0: use the port the server's operator gave, like 27040, or leave it out.".into());
+        }
+        Err(ob_net::AddrError::Shape) => return Err(shape()),
+    };
     let ip = match sa.ip() {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
         v4 => v4,
     };
-    if sa.port() == 0 {
-        return Err("The port cannot be 0: use the port the server's operator gave, like 27040.".into());
-    }
     if ip.is_unspecified() || ip.is_multicast() || matches!(ip, IpAddr::V4(v4) if v4.is_broadcast()) {
         return Err("That is not the address of one server. Use the address its operator gave.".into());
     }
@@ -125,9 +121,10 @@ pub fn ask_version(addr: SocketAddr) -> Refreshed {
             Some(w) => Refreshed::OtherVersion(w),
         },
         Err(ob_net::query::QueryFailure::NoAnswer) => Refreshed::NoAnswer(format!(
-            "No answer from {addr}. It may be off, its UDP port closed, an older version, or it does not answer this question."
+            "No answer from {}. It may be off, its UDP port closed, an older version, or it does not answer this question.",
+            ob_net::display_server_addr(&addr.to_string())
         )),
-        Err(e) => Refreshed::NoAnswer(format!("Could not ask {addr}: {e}.")),
+        Err(e) => Refreshed::NoAnswer(format!("Could not ask {}: {e}.", ob_net::display_server_addr(&addr.to_string()))),
     }
 }
 
@@ -142,10 +139,14 @@ mod tests {
         assert_eq!(normalize_address("[::ffff:203.0.113.5]:27040").unwrap(), "203.0.113.5:27040");
         assert_eq!(normalize_address("[0:0:0:0:0:0:0:1]:5").unwrap(), "[::1]:5");
         assert!(normalize_address("").unwrap_err().contains("Type"));
-        assert!(normalize_address("203.0.113.5").unwrap_err().contains("needs a port"));
-        assert!(normalize_address("2001:db8::1").unwrap_err().contains("needs a port"));
+        // No port: the default one (27020), the same stored entry as the typed-out form.
+        assert_eq!(normalize_address("203.0.113.5").unwrap(), "203.0.113.5:27020");
+        assert_eq!(normalize_address("203.0.113.5:27020").unwrap(), "203.0.113.5:27020");
+        assert_eq!(normalize_address("[2001:DB8::1]").unwrap(), "[2001:db8::1]:27020");
+        assert_eq!(normalize_address("2001:db8::1").unwrap(), "[2001:db8::1]:27020");
+        assert_eq!(normalize_address("::ffff:203.0.113.5").unwrap(), "203.0.113.5:27020");
         for bad in ["play.example:1", "play.example", "203.0.113.5:99999", "203.0.113.5:-1", "1.2.3:4", "a b:1", "203.0.113.5:27040;x", "ünï:1", "1.2.3.4:5\n6.7.8.9:1", "[::1"] {
-            assert!(normalize_address(bad).unwrap_err().contains("IP address and a port"), "{bad:?}");
+            assert!(normalize_address(bad).unwrap_err().contains("IP address"), "{bad:?}");
         }
         assert!(normalize_address("203.0.113.5:0").unwrap_err().contains("port cannot be 0"));
         for bad in ["0.0.0.0:1", "255.255.255.255:1", "224.0.0.1:1", "[::]:1", "[ff02::1]:1"] {
@@ -153,6 +154,26 @@ mod tests {
         }
         assert!(normalize_address("[fe80::1]:1").unwrap_err().contains("link-local"));
         assert!(normalize_address(&format!("1.2.3.4:{}", "1".repeat(80))).is_err());
+    }
+
+    #[test]
+    fn a_server_typed_with_and_without_the_default_port_is_one_entry() {
+        let mut l = Vec::new();
+        add(&mut l, "203.0.113.5").unwrap();
+        assert_eq!(l[0].addr, "203.0.113.5:27020");
+        assert!(add(&mut l, "203.0.113.5:27020").unwrap_err().contains("already"));
+        assert!(add(&mut l, "[::ffff:203.0.113.5]").unwrap_err().contains("already"));
+        add(&mut l, "203.0.113.5:27040").unwrap();
+        assert_eq!(l.len(), 2, "another port is another server");
+        // Saved lists: the old full form and a portless hand edit load as one entry, in the stored full form.
+        let loaded = from_lines([("server", "203.0.113.9:27020"), ("server", "203.0.113.9"), ("server", "203.0.113.8")]);
+        assert_eq!(loaded.iter().map(|s| s.addr.as_str()).collect::<Vec<_>>(), ["203.0.113.9:27020", "203.0.113.8:27020"]);
+        // What is shown drops the default port and types back to the same entry.
+        for s in &loaded {
+            let shown = ob_net::display_server_addr(&s.addr);
+            assert!(!shown.contains(":27020"), "{shown}");
+            assert_eq!(normalize_address(&shown).unwrap(), s.addr);
+        }
     }
 
     #[test]

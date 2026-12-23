@@ -68,7 +68,7 @@ mod splash;
 pub use menus::{CUSTOMIZE_MENU, INFINITY_OPTION, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, ONLINE_CAREER_OPTION, online_career_menu, CHALLENGE_LABEL, challenge_players_menu, report_option, report_players_menu, TIME_TRIALS_OPTION, RANKING_ICON, RANKINGS_LABEL, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, shared_world_options, server_boards_options, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
 pub(crate) use menus::{ui_main};
 pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_zoom_count, world_map_region, world_map_region_track};
-pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
+pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, MarkerSkin, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
 pub use trial_board::{BoardKey, BoardLook, BoardText, TrialBoard};
 pub use server_list::{ListKey, ServerList};
@@ -77,7 +77,7 @@ pub use game_room::{
     RoomFocus, RoomOption, RoomOptions, RoomSlot, RoomView, option_band, option_text, room_arrow, room_band, room_light, room_name,
 };
 pub use server_lobby::{HUB_CHAT_AREA, HUB_CHAT_ROWS};
-pub use room_chat::{AREA as CHAT_AREA, CHAT_HERE, CHAT_LINE_CHARS, ChatKind, ChatLine, ChatMode, HISTORY as CHAT_HISTORY, NAME_CHARS as CHAT_NAME_CHARS, RoomChat, chat_glyph, chat_safe};
+pub use room_chat::{AREA as CHAT_AREA, CHAT_HERE, CHAT_LINE_CHARS, ChatKind, ChatLine, ChatMode, HISTORY as CHAT_HISTORY, NAME_CHARS as CHAT_NAME_CHARS, ROWS as CHAT_ROWS, STEP as CHAT_STEP, RoomChat, chat_glyph, chat_safe};
 pub use lan_lobby::{LOBBY_ARROWS, LOBBY_BUTTONS, LOBBY_LABELS, LOBBY_PACKAGE, LOBBY_ROWS, LanLobby, LobbyAction, LobbyFocus, LobbyMode, LobbyRow, lan_quick_choice, lobby_band, lobby_field};
 pub use list_panel::{ListPanel, PANEL_HEADERS, PanelFocus, PanelKey, PanelRow, PanelView, panel_quads};
 pub use server_lobby::{HubGame, HubIntent, HubPlayer, HubState, HubWhere, LobbyPage, QuickChoice, ServerLobby, ServerLobbyAction, quick_choice, quick_fits};

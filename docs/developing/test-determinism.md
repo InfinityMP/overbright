@@ -37,6 +37,11 @@ fixed, and now are. The unchanged binary passed 20/20 runs with 16 test
 threads and 10/10 with 4 under the same load. Evidence:
 `docs/evidence/test-determinism/` (per-run summaries; the outcome lists are internal evidence).
 
+The exhaust pop's flag (the player sound context's +0xF0) was a process-wide atomic until 2026-12: a pop in one
+test's game, with sound or without, stayed set until the next game with sound drove in neutral or first and played it,
+so `own_engine::an_added_car_drives_with_its_own_engine_and_times` heard its first drive differ from its second. It is
+now a field of each game's `PlayerSfx`; regression test `own_engine::a_pop_is_heard_in_its_own_drive_only`.
+
 Other process-wide state checked and left as is (no test reads it in a way
 that varies): `career::NativeContext` (set once from the same data), the
 asset cache (keyed by build id and source stat/hash, written atomically),
@@ -104,6 +109,11 @@ in force; regression test
   after it. A game test that mounts packs calls `test_isolation::exclusive_with_packs()`, which takes both in that
   order; a test fails when a game test takes the packs' lock by itself. (Taken the other way round, two tests wait for
   each other and the run never ends.)
+* The game tests share one maps folder and its enabled set, and a run file's header holds the hash of the enabled
+  mods (`data=`). A test that compares two run files whole pins its own mod's hash first (`sim_mod`, `rec_run_mod` in
+  the `sim_stream` tests), or a mod another test enables between the two runs changes the second header:
+  `a_simulated_race_streams_every_car_and_repeats_for_its_seed` failed that way in a loaded gate; regression test
+  `a_mod_enabled_by_another_test_does_not_change_a_simulated_run`.
 * A test that measures the process's memory (`/proc/self/status`, the
   allocation count) runs it in a process of its own: `exclusive()` holds
   off only the other game tests. Tests without a `Game`, threads earlier
@@ -126,13 +136,19 @@ in force; regression test
   off (docs/developing/perf-gates.md, "Determinism notes").
 * Online tests (a game and its server, or two games, in one process): a connection's waits are wall clock, and a
   machine that does not run the test process for a few seconds (a loaded gate, a debugger) stops both ends at once, which
-  a lost server cannot be told from. Never budget a wait by `Instant::now() + 8 s`: use `tests::Wait` (a budget that does
-  not run through a stall: a gap of over 250 ms between two looks counts as 250 ms). The process's connections get
+  a lost server cannot be told from. Never budget a wait by `Instant::now() + 8 s`: use `tests::Wait` (a budget of work:
+  two looks count at most 20 ms apart, so 10 s are at least 500 steps of the game, however slow the machine; a wait for
+  something that never comes still ends). Never assert that something took less than some seconds: let the thing it is
+  told apart from never happen in the test (`patient_cfg` gives a race minutes for a load, a finish and a comeback,
+  and a challenge for its answer), or look at what was said. Where an order matters (a save before the connection ends), the test's ticks make both events
+  (`online_career::Way::lose`), not two wall-clock limits. The process's connections get
   `tests::PATIENCE` from `Game::new` (`ob_net::set_test_idle`: QUIC's idle time; `tests::patient_cfg` for a test
   server: its hello and join steps and its wait for a closing connection), and the game's own waits for a server (the
   Server Lobby's entry, the look-up, the world's entry, the host's silence) do not count the time a stall took
-  (`tests::note_step`, `stall_credit`, `just_stalled`). A test of the lost or silent peer itself takes
-  `tests::real_timing()` after the serial lock. Reproduce with SIGSTOP of the test process (your own PID) for 9 s once its
+  (`tests::note_step`, `stall_credit`, `just_stalled`). A test of the lost or silent peer itself gives
+  its own server the product's waits (`test_net::real_timing(&mut server)`: `Server::idle`; QUIC takes the shorter of the
+  two ends' idle times). Never switch the process's patience off for it: `SERIAL` lets six online tests run at once, and a
+  connection another of them makes meanwhile would get the 6 s too and be lost on a loaded machine. Reproduce with SIGSTOP of the test process (your own PID) for 9 s once its
   first UDP sockets are open. Product timeouts are untouched (`ServerConfig::close_wait_us` defaults to its old 500 ms).
 * Read a drawn frame back only after `WindowState::settle`: the frame's
   last command buffers are submitted from a worker (`FrameEnd`), so a

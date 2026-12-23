@@ -929,6 +929,37 @@ pub fn traffic_stream(world: &Region, t: &mut Traffic, player: &CarState) {
     }
 }
 
+/// The race's traffic at the green: every placed car the world under
+/// which is loaded (car +0x5C0) is put on its TrafficMover from where
+/// and how fast it is, and made active (the scene pause's resume
+/// 0x409A30, **verified** in the disassembly: for each paused car
+/// (+0x77D) whose world is loaded, body vt+0x54(0), 0x5F46B0(0x5F4410(car))
+/// = mode 2 for traffic, 0x5ED5D0(1), +0x77D cleared; the scene pause
+/// 0x4099B0 paused every car). **Observed** under Wine (Quick Race drag,
+/// `TRAFH_NAT_PREGREEN_AFTER`, 2 boots): 6–8 of the 16 cars on the
+/// MeloMvr (mode 3) at the countdown's last sample were all on mode 2 at
+/// the first sample of race state 4, every car at the same speed (0.09 /
+/// 0.50 m/s), so the MeloMvr cars start like the others (parked at the
+/// first pass at 1.028 m/s, as the TrafficMover cars). The race's
+/// message handler 0x60B3B0 calls NIS_Stop 0x43B7A0 (→ 0x409A30) on its
+/// message 2 (jump table 0x60B72C index 1 → 0x60B3F0, **verified**); that
+/// this message is the green is **inferred** from the observed timing. A
+/// car over an unloaded world keeps its BeltMover (0x5F46B0 turns mode 2
+/// into 4 there).
+pub fn traffic_green(t: &mut Traffic) {
+    use ob_sim::ai::traffic::TrafficMover;
+    for c in t.cars.iter_mut().filter(|c| c.lane.is_some() && !c.remote && c.state.streamed) {
+        if c.mover.is_none() {
+            let speed = c.state.exported_forward_speed();
+            c.belt.belt = None;
+            c.state.leave_melo();
+            c.mover = Some(TrafficMover { position: c.state.position.truncate(), heading: c.state.heading(), speed });
+        }
+        c.active = true;
+        c.held = false;
+    }
+}
+
 /// The race's traffic before the green (2026-10-31, race7; **observed**
 /// under Wine in a Quick Race drag, memory log `race7-tmp/probe7.log`,
 /// and **verified** in the disassembly unless marked): the start scene's
@@ -973,11 +1004,16 @@ pub fn traffic_coast(
         // Before the green no race coordinates are handed on: every
         // object passes 0x6148F0's race-coordinate test (the cars stand).
         let others = traffic_others(t, player, player_half, racers, None);
+        // The resumed think runs for every placed car, whatever its
+        // mover (the controller's think does not read the mode): a car on
+        // its TrafficMover over loaded world that takes a new "Avoid
+        // Cars" action goes to the MeloMvr as after the green
+        // (0x42A004–0x42A028; **observed** under Wine: 6–8 of the 16 drag
+        // cars on mode 3 through the countdown, `traffic_green`).
         for (i, c) in t.cars.iter_mut().enumerate() {
-            if c.belt.belt.is_none() {
-                continue;
-            }
-            let speed = traffic_belt_speed(c);
+            let belt = c.belt.belt.is_some();
+            let speed =
+                if belt { traffic_belt_speed(c) } else { c.mover.map_or(c.state.velocity.length(), |m| m.speed) };
             let Some(lane) = c.lane.as_mut() else { continue };
             if !c.stopped && slot == Some(i) {
                 let rest: Vec<Other> = others.iter().copied().filter(|o| o.traffic != Some(i)).collect();
@@ -989,10 +1025,18 @@ pub fn traffic_coast(
                 if let Some(plan) =
                     lane.think(&t.routes, i, c.state.position, speed, &own, &mut t.crossings, &rest, &mut t.field.rng)
                 {
-                    lane.take_avoid();
-                    build_belt_state(&c.car, &c.state, &mut c.belt, &*c.accel, speed, &plan.0, plan.1);
+                    let took = lane.take_avoid();
+                    if belt {
+                        build_belt_state(&c.car, &c.state, &mut c.belt, &*c.accel, speed, &plan.0, plan.1);
+                    } else if took && c.mover.is_some() && c.state.streamed {
+                        c.mover = None;
+                        c.state.melo = Some(ob_sim::melo::Melo::new(&c.car, &c.state, c.rating));
+                    }
                     c.plan = Some(plan);
                 }
+            }
+            if !belt {
+                continue;
             }
             let sample = c.state.begin_world_update(dt);
             let plan = c.plan.clone().unwrap_or_default();

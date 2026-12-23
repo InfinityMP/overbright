@@ -11,7 +11,8 @@ It is off until you allow it, and it only ever changes Overbright's own program 
 - **No is no.** Until you have answered, and when the answer is No, the launcher makes no network request at all.
 - **What is sent.** With the check on, once per start and in the background, the launcher asks GitHub for the public list
   of Overbright's releases. Nothing else is sent: no account, no identifier, no body. GitHub sees the address the request
-  comes from, as for any web request. If the check fails, the launcher carries on and only writes a line to its log.
+  comes from, as for any web request. If the check fails, the launcher carries on: the main page says nothing, a note under
+  **New versions** (Settings › Advanced) says that there was no answer, and the reason is in the launcher's log.
 - **Switching it off (or on) again.** Settings › Advanced › **New versions**, at any time. For a single run,
   start the launcher with the environment variable `OVERBRIGHT_NO_UPDATE_CHECK=1`.
 

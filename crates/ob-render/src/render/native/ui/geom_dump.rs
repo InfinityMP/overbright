@@ -123,7 +123,7 @@ pub(super) fn quad(
 }
 
 fn place_json(p: Place) -> String {
-    format!("{{\"x\":{},\"y\":{},\"fill\":{},\"stretch\":{},\"hud\":{}}}", p.x, p.y, p.fill, p.stretch, p.hud)
+    format!("{{\"x\":{},\"y\":{},\"fill\":{},\"stretch\":{},\"hud\":{},\"bleed\":{}}}", p.x, p.y, p.fill, p.stretch, p.hud, p.bleed)
 }
 
 fn esc(s: &str) -> String {

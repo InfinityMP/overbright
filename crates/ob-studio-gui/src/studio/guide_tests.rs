@@ -1,5 +1,5 @@
 //! The tutorials walked through headless, by keyboard (F1 and the dialog's keys) and by pad (Home's card),
-//! on a flat city with cones; the card and Home's new rows fit at every common size.
+//! on a flat city with crash barrels (`guide_game_tests` walks them on the real one); the card and Home's new rows fit at every common size.
 
 use glam::Vec3;
 use ob_look::legends::InputKind;
@@ -15,7 +15,7 @@ use crate::testkit::Scratch;
 use ob_map::tools::map::format::PropEdit;
 use ob_assets::world::World;
 
-/// A flat city 4 km across (the tutorial's spot is on it) with the cone the tutorial places.
+/// A flat city 4 km across (the tutorial's spot is on it) with the barrel the tutorial places.
 fn city() -> World {
     let solid = |name: &str| ob_formats::formats::solid::Solid {
         name: name.into(),
@@ -33,7 +33,7 @@ fn city() -> World {
         light_markers: Vec::new(),
     };
     let mut w = World::flat(2000.0);
-    w.solids = vec![solid("XO_CONE_01")];
+    w.solids = vec![solid(guide::BARREL)];
     w
 }
 
@@ -140,7 +140,7 @@ fn first_mod_by_keyboard(name: &str) {
     let cam = s.editor.as_ref().unwrap().app.state.as_ref().unwrap().camera.position;
     assert!(cam.distance(Vec3::from(guide::SPOT)) < 60.0, "{cam}");
     assert_eq!(step(&s), Step::PlaceProp);
-    // Place a cone: the editor's own add, one step (Ctrl+Z would take it back).
+    // Place a barrel: the editor's own add, one step (Ctrl+Z would take it back).
     press(&mut s, egui::Key::F1);
     assert_eq!(added(&s), 1);
     assert_eq!(step(&s), Step::DriveIt);

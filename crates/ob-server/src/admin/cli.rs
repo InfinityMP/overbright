@@ -5,7 +5,9 @@
 //! Exit codes: 0 done, 2 refused (the refusal's words on stderr), 1 could not connect, broke, or a wrong command line.
 //! `--json` prints the answer as one JSON line on stdout (`ob_admin::json`), a refusal too (as `{"Refused":…}`).
 
-use ob_admin::target::{Known, Typed, hex, parse_duration, parse_target, resolve, span_words, time_words};
+use ob_admin::target::{
+    Known, Typed, hex, key_words, parse_duration, parse_target, resolve, session_words, span_words, time_words,
+};
 use ob_admin::{Client, Error, Way, json};
 use ob_net_proto::admin::*;
 use std::io::Write;
@@ -13,15 +15,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const USAGE: &str = "\
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]]
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST[:PORT] --pin CODE [--key FILE]]
                 [--json] COMMAND
   status                                   the health numbers and warnings
-  sessions | players [--in SESSION] [--find TEXT]      SESSION: room:N, game:N, world:N or hub
-  player FP|KEY|conn:N
-  kick   FP|KEY|conn:N        --why CATEGORY --reason TEXT
-  mute   FP|KEY|conn:N --for 1h --why CATEGORY --reason TEXT
-  unmute FP|KEY|conn:N        [--why CATEGORY] --reason TEXT
-  ban    FP|KEY [--scope server|chat|rankings] (--for 7d | --permanent) --why CATEGORY --reason TEXT
+  sessions | players [--in SESSION] [--find TEXT]      SESSION: \"Room 1\", room:N, game:N, world:N or hub
+  player FP|KEY|conn:N|NAME
+  kick   FP|KEY|conn:N|NAME   --why CATEGORY --reason TEXT
+  mute   FP|KEY|conn:N|NAME --for 1h --why CATEGORY --reason TEXT
+  unmute FP|KEY|conn:N|NAME   [--why CATEGORY] --reason TEXT
+  ban    FP|KEY|NAME [--scope server|chat|rankings] (--for 7d | --permanent) --why CATEGORY --reason TEXT
   unban  FP|KEY [--scope …]   [--why CATEGORY] --reason TEXT
   undo   ACTION               [--why CATEGORY] --reason TEXT
   bans [--scope …] | mutes | reports | cases [--all] | case N [--note TEXT] [--close]
@@ -34,10 +36,11 @@ ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remo
   record FILE                              save a fixture for Studio's pictures and tests
 
   CATEGORY: cheating, abuse, griefing, spam, name, other. Durations: 90s, 10m, 1h, 7d, 2w.
-  A key is 64 hex digits; a fingerprint (0123-4567-89ab-cdef) must name exactly one key the server knows.
-  The socket by default: $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock (--port N, default 27020), else the service's
-  /run/ob-server/admin.sock. --ssh starts `ssh -N -L` itself; ssh does the authentication.
-  --remote signs in with an operator key over the server's own port (its admin-remote must be on and the key in its
+  A key is 64 hex digits; a fingerprint (0123-4567-89ab-cdef) must name exactly one key the server knows; a NAME must be
+  that of exactly one player who is on (quote one with spaces).
+  The socket by default: $XDG_RUNTIME_DIR/ob-server-PORT/admin.sock (--port N names it; else 27020's, else the one other
+  server there), else the service's /run/ob-server/admin.sock. --ssh starts `ssh -N -L` itself; ssh does the authentication.
+  --remote signs in with an operator key over the server's own port (HOST alone means the game port, 27020; its admin-remote must be on and the key in its
   admin-keys): --pin is the server's fingerprint (the 'admin pin:' line of its start and --check-config); --key the key file, by default the
   only one in ~/.config/overbright/operator-keys.
   Exit codes: 0 done, 2 refused, 1 could not connect.
@@ -147,7 +150,7 @@ impl Args {
         if let Some(p) = &self.socket {
             return Ok(Way::Socket(p.clone()));
         }
-        Ok(Way::Socket(default_socket(self.port.unwrap_or(27020))))
+        ob_admin::find::socket(self.port).map(Way::Socket)
     }
 
     fn reason(&self, default_cat: Option<Category>) -> Result<Reason, String> {
@@ -171,16 +174,6 @@ impl Args {
                     .ok_or_else(|| format!("--scope {s}: server, chat or rankings"))
             })
             .transpose()
-    }
-}
-
-/// The socket when none is named: the user's runtime folder's (a server run by hand), else the service's.
-fn default_socket(port: u16) -> PathBuf {
-    let mine = super::socket::default_path(None, std::env::var_os("XDG_RUNTIME_DIR").as_deref(), port);
-    let service = PathBuf::from("/run/ob-server/admin.sock");
-    match mine {
-        Some(p) if std::fs::symlink_metadata(&p).is_ok() || std::fs::symlink_metadata(&service).is_err() => p,
-        _ => service,
     }
 }
 
@@ -238,7 +231,7 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     match command(&a, out) {
         Ok(()) => 0,
         Err(Fail::Usage(e)) => {
-            let _ = writeln!(err, "ob-server admin: {e} (ob-server admin --help)");
+            let _ = writeln!(err, "ob-server admin: {e}");
             1
         }
         Err(Fail::Other(e)) => {
@@ -252,6 +245,9 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
                 }
             }
             let _ = writeln!(err, "ob-server admin: {}", e.words());
+            if let Some(what) = e.advice() {
+                let _ = writeln!(err, "{what}");
+            }
             e.exit_code()
         }
     }
@@ -288,7 +284,7 @@ fn known(c: &mut Client, t: &Typed) -> Result<Known, Error> {
 }
 
 fn target_of(c: &mut Client, a: &Args, i: usize) -> Result<Target, Fail> {
-    let w = a.word(i).ok_or("a target is needed: FP, KEY or conn:N")?;
+    let w = a.word(i).ok_or("a target is needed: a fingerprint, a key, conn:N or a player's name")?;
     let t = parse_target(w)?;
     let k = known(c, &t)?;
     Ok(resolve(&t, &k)?)
@@ -327,17 +323,32 @@ fn command(a: &Args, out: &mut dyn Write) -> Result<(), Fail> {
                 return w(out, json::line(&AdminDown::Sessions { id: 0, total: rows.len() as u32, rows }));
             }
             let mut s = String::new();
+            let ids: Vec<SessionId> = rows.iter().map(|r| r.id).collect();
             for r in &rows {
-                s.push_str(&session_line(r));
+                s.push_str(&session_line(r, &session_words(&r.id, ids.iter().copied())));
                 s.push('\n');
             }
             s.push_str(&format!("{} sessions", rows.len()));
             w(out, s)
         }
         "players" => {
+            // `room:N` and the like are read before anything connects; a name is looked up among the sessions.
+            let named = |s: &str| ["room ", "game ", "world ", "server "].iter().any(|k| s.to_lowercase().starts_with(k));
+            let typed = a.opt("--in").filter(|s| !named(s)).map(parse_session).transpose()?;
             let mut c = connect(a)?;
+            let ids: Vec<SessionId> = c.sessions()?.iter().map(|r| r.id).collect();
+            let label = |id: &SessionId| session_words(id, ids.iter().copied());
+            let session = match a.opt("--in").filter(|s| named(s)) {
+                None => typed,
+                Some(n) => Some(
+                    ids.iter()
+                        .copied()
+                        .find(|id| label(id).eq_ignore_ascii_case(n.trim()))
+                        .ok_or_else(|| format!("--in: there is no session '{n}' (ob-server admin sessions lists them)"))?,
+                ),
+            };
             let f = PlayerFilter {
-                session: a.opt("--in").map(parse_session).transpose()?,
+                session,
                 text: a.opt("--find").map(|t| admin_text_clean(t, limits::FIND_CHARS)).filter(|t| !t.is_empty()),
                 keyed_only: a.flag("--keyed"),
             };
@@ -347,7 +358,7 @@ fn command(a: &Args, out: &mut dyn Write) -> Result<(), Fail> {
             }
             let mut s = String::new();
             for r in &rows {
-                s.push_str(&player_line(r));
+                s.push_str(&player_line(r, label));
                 s.push('\n');
             }
             s.push_str(&format!("{} players", rows.len()));
@@ -360,7 +371,8 @@ fn command(a: &Args, out: &mut dyn Write) -> Result<(), Fail> {
             if a.json {
                 return w(out, json::line(&AdminDown::Player { id: 0, detail: d }));
             }
-            let mut s = player_line(&d.row);
+            let ids: Vec<SessionId> = c.sessions()?.iter().map(|r| r.id).collect();
+            let mut s = player_line(&d.row, |id| session_words(id, ids.iter().copied()));
             s.push_str(&format!(
                 "\n  key {}\n  car {}, {} reports kept{}",
                 d.row.key.map_or("none".into(), |k| hex(&k)),
@@ -570,7 +582,7 @@ fn command(a: &Args, out: &mut dyn Write) -> Result<(), Fail> {
                 ),
             )
         }
-        other => Err(Fail::Usage(format!("unknown command '{other}'"))),
+        other => Err(Fail::Usage(format!("unknown command '{other}'; ob-server admin --help lists them"))),
     }
 }
 
@@ -655,9 +667,9 @@ fn watch(a: &Args, out: &mut dyn Write) -> Result<(), Fail> {
                     ))
                 }
                 AdminEvent::Health(_) => None,
-                AdminEvent::Joined(p) => Some(format!("player: {}", player_line(p))),
+                AdminEvent::Joined(p) => Some(format!("player: {}", player_line(p, session_id))),
                 AdminEvent::Left { conn } => Some(format!("left: conn:{conn}")),
-                AdminEvent::Session(s) => Some(format!("session: {}", session_line(s))),
+                AdminEvent::Session(s) => Some(format!("session: {}", session_line(s, ""))),
                 AdminEvent::SessionEnded(id) => Some(format!("session ended: {}", session_id(id))),
                 AdminEvent::Action(r) => Some(format!("action: {}", audit_line(r))),
                 AdminEvent::Report(r) => Some(format!("report #{} on {} ({} lines)", r.seq, r.fp, r.lines.len())),
@@ -850,11 +862,13 @@ fn session_id(id: &SessionId) -> String {
     }
 }
 
-fn session_line(r: &SessionRow) -> String {
+/// `label`: the name Studio shows for it ("Room 1"), or empty.
+fn session_line(r: &SessionRow, label: &str) -> String {
+    let name = if r.name.is_empty() { String::new() } else { format!("\"{}\"", admin_text_clean(&r.name, 24)) };
     format!(
-        "{:10} {:24} {}/{}  {:?}  {}",
+        "{:16} {:36} {}/{}  {:?}  {}",
         session_id(&r.id),
-        format!("\"{}\"", admin_text_clean(&r.name, 24)),
+        format!("{label} {name}").trim(),
         r.players,
         r.capacity,
         r.state,
@@ -862,13 +876,13 @@ fn session_line(r: &SessionRow) -> String {
     )
 }
 
-fn player_line(r: &PlayerRow) -> String {
+fn player_line(r: &PlayerRow, label: impl Fn(&SessionId) -> String) -> String {
     format!(
-        "conn:{:<5} {:24} {:19}  {:10} {:?}  ping {} ms  {} kbit/s{}{}",
+        "conn:{:<5} {:24} {:19}  {:12} {:?}  ping {} ms  {} kbit/s{}{}",
         r.conn,
         admin_text_clean(&r.name, 24),
         r.fp.as_deref().unwrap_or("no key"),
-        r.session.as_ref().map_or("-".into(), session_id),
+        r.session.as_ref().map_or("-".into(), label),
         r.activity,
         r.rtt_ms,
         r.kbps_in,
@@ -880,7 +894,7 @@ fn player_line(r: &PlayerRow) -> String {
 fn actor_words(a: &Actor) -> String {
     match a {
         Actor::Local { uid, user } => format!("{} (uid {uid})", admin_text_clean(user, 32)),
-        Actor::Key { key, note } => format!("key {}… {}", &hex(key)[..8], admin_text_clean(note, 60)),
+        Actor::Key { key, note } => format!("key {} {}", key_words(key), admin_text_clean(note, 60)),
         Actor::Server => "the server".into(),
     }
 }

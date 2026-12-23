@@ -300,6 +300,53 @@ Everything above the low-level driver; verified except where noted.
   car's velocity (speed > 1) or forward vector decides. **Clone**: the
   old-node blend is not used (in a race the record decides anyway);
   the walk's start passes no race coordinate.
+* **Human controller's branch switch** (0x418620, called by the human
+  controller's think 0x42CAA0 at 0x42CB0D, its only caller, between
+  0x41D0E0 and 0x42A190; **traced**, dis 0x418620..0x4188B1): a junction's
+  bytes +0x18 / +0x1A are two record ids and +0x1C / +0x1E their control
+  points (0x5D3FC0 / 0x5D4000 return those points, none for −1), the two
+  branches past it (e.g. Routes4014F's junction 3: own 475:24, branches
+  658:4 and 659:5; 198 of its 444 junctions have both). Over the live
+  junctions (0x883DB4) with both branches: d = 0x5D5CE0(car +0x8FC, key
+  +0x00) on the race road (the short way round a circuit), negated when
+  0x89E7A4 is set; the junction counts when 0 < d < 300 (0x7852A8), the car
+  lies behind both branch points along their tangents (0x40CBC0(car, 0) <
+  0) and its +0x42C is above 1 m/s (0x784250). Each counted junction offers
+  branch A then B by the dot of its tangent with the car's 2D velocity
+  (0x43CE50, (1, 0) for zero), each taken only above the best so far, which
+  starts at 0. When the winner's record (point +0x0C & 0x7FF) is not the
+  node's record's id (record +0x0A; no node counts as another), 0x5E2E50
+  on the winner's record with mode 1 and radius 99999 (0x47C34F80): after
+  the record's box grown by the radius holds the car, the nearest point
+  (3D) under the radius lying more than 0.1 m (0x784358) ahead of the car
+  along its own tangent, any flags. With the car inside that point's road
+  across (0x40CD00 < 0) and at most 5 m (0x7843E8) from its height,
+  vt+0x18 (0x40A1A0) makes it the node (and stores +0x54 = 0.1, +0x5C = car
+  +0x430, which the human path does not read: **inferred** from 0x42A190 /
+  0x411490), the walk is cleared (0x411BE0) with the 16 junction decisions
+  (+0x14…, bits 0–1); the way (+0x10) is kept. 0x42A190 then runs in the
+  same frame on the new node: the walk is empty, so 0x411490 keeps the
+  node's record only when a bit-27 point within 50 m holds the car within
+  5 m, else 0x40F180 searches again — which can take the old road back,
+  so the switch shows only where the branch holds the car. The tangent
+  scales 0x81E7FC (0x40CBC0, 0x401B20) and 0x88EA70 (0x5E2E50) both read
+  1/32767 under Wine (**observed**). In free roam every junction key and
+  every car's +0x8FC is 0 (above; traffic +0x8FC observed 0), so d = 0 and
+  the switch never acts there (**inferred** from those observations, not
+  logged per frame). **Observed** under Wine (Quick Race circuit 4014
+  forward, the harness bot on this game's autopilot line, `TRAFH_NAT_HNODE=1`,
+  the controller's +0x0C each poll): through race coordinates (+0x8FC) 853–890 the original's node
+  goes 430:18 → 444:10 → 784:7 while the car drives on record 915's road; at
+  1126 and 1207 it moves to 422 where the model predicts it; where the
+  model's switch would be undone by 0x42A190 (1380 → 574, 1680 →
+  755) the node stays on 594 / 759. **Clone**:
+  `HumanRoad::switch_branch` in races (`HumanRoad::update`'s `branch`); its
+  node sequence there matches the original's (430:18 → 444:10 → 444:11 →
+  784:6; before the port it kept 915 through the stretch). Measured effect
+  (this game, 6 seeds of circuit 4014 and of the first sprint, autopilot):
+  about 7 junction stretches a lap of 4014 where the node changes earlier
+  (0.03–2.4 s); traffic statistics (`trafh.py stats`) and the rivals'
+  (`racerstats.py`) stay within the seeds' spread.
 * **Walk** (0x422220 / 0x41EC20): a point per control point (at a junction that is
   no turn a new point under 3 m on is walked past, but in a drag race the list's last
   point is dropped instead, docs/notes/parity/drag-stage4-parity.md 8.6); at a point's
@@ -558,6 +605,14 @@ Everything above the low-level driver; verified except where noted.
      (key as in 3); sorted again; live −= dropped. Live types 5 / 10 set
      bit 2 (bit 18 = own record's bit 1) or bit 3 on the record they lead
      to.
+  **The traffic drives closed roads** (**verified**, the disassembly; **observed** under Wine). 0x5D5020 sets +0x10
+  and +0x12 of each barrier it closes, and step 7 passes over a barrier with +0x12 for k = 1, the traffic's links
+  (bits 4-7), so no closed barrier ever prunes them: they are the same at every career stage (test
+  `the_traffics_roads_are_the_same_at_every_career_stage`), while the racers' and the GPS's (k = 0, 2) avoid the closed
+  road. In the running original at stage 1 the 11 closed barriers all read +0x10 = 1 and +0x12 = 1, and traffic cars
+  drove on through three of them, at (-290, 220), (-859, 263) and (-361, 325), at 10-16 m/s; at the first, the barrier
+  stands there (red and black with lock signs) and a van went through it in view. Nothing stops them: only racers'
+  cars list the barrier's walls (0x5F54B0, cars-1.md).
   Then 0x5DDFD0 / 0x5E8790 (speeds, below). The encounter racers' copy
   of RoutesFreeRoam goes through the same post-load before its speeds
   (`Encounters::new`, career stage's barriers).
@@ -3617,6 +3672,12 @@ meters" (0xA227EAD5). Quick Race's Outrun (race type 8) is the split-screen
   record's +0xDC; a loss takes it off, at least 0; then 0x529BE0, 0x533AA0
   (the magazine triggers, condition 2 reads +0xDC), 0x5110C0, 0x533320,
   0x4F92A0.
+  0x541330 itself (0x541330..0x54142D: the bank, the stage record's count and those five calls) starts
+  no save (the memory-card flow 0x4A3100 is not among its calls; the five callees were not traced for writes,
+  **inferred**): an outrun, won or lost, only changes the career in memory, and
+  with Autosave on a won and a lost outrun left the profile file as it was (observed under Wine). Opt-in
+  `enh.outrun_autosave` (Outrun Autosave, #541) writes the file at the end as a save point's Autosave does
+  (`Profile::save`, no prompt, no message); test `tests::outrun_autosave`.
 * **HUD**: 0x5F33C0 in race state 7 sets high 0x40 (the getaway meter) and
   no leader board (0x800000 only outside state 7). The meter (0x4F87E0:
   +0x28 Getaway_Distance_Bar, +0x2C Distance_Number, +0x30

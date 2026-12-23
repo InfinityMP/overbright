@@ -32,11 +32,18 @@ pub(crate) fn shot(game: &mut Game, screen: &str, out: &str) -> Result<()> {
         let dir = ob_menus::frontend::profiles::data_home().join("photo-shot");
         return super::photo_check::photo_check(game, &dir.to_string_lossy(), "explore", Some(out));
     }
-    let screen = if screen == "explore_rain" {
-        SHOT_RAIN_CLOCK.store(162f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
-        "explore"
-    } else {
-        screen
+    // `explore_night` (#1084): the same without the shower, at clock 100 s (outside the shower's 144-218 s at the start
+    // line), night from about 61 s on.
+    let screen = match screen {
+        "explore_rain" => {
+            SHOT_RAIN_CLOCK.store(162f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            "explore"
+        }
+        "explore_night" => {
+            SHOT_RAIN_CLOCK.store(100f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            "explore"
+        }
+        s => s,
     };
     let env = ShotEnv::from_env();
     let s = setup(game, screen, &env)?;

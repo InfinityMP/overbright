@@ -77,7 +77,39 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// A folder name from a mod's name ("Casino sprints" → casino-sprints; [`UNNAMED`] when nothing is left).
+/// A Latin letter with an accent, or a joined one, as the plain letters a folder name may use ("ü" is "ue", "é" is
+/// "e"); any other character as nothing.
+fn plain_letters(c: char) -> &'static str {
+    match c {
+        'ä' | 'æ' => "ae",
+        'ö' | 'œ' => "oe",
+        'ü' => "ue",
+        'ß' => "ss",
+        'à' | 'á' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => "a",
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+        'ď' | 'đ' | 'ð' => "d",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
+        'ĥ' | 'ħ' => "h",
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
+        'ĵ' => "j",
+        'ķ' => "k",
+        'ĺ' | 'ļ' | 'ľ' | 'ł' => "l",
+        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
+        'ŕ' | 'ŗ' | 'ř' => "r",
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
+        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
+        'ù' | 'ú' | 'û' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
+        'ŵ' => "w",
+        'ý' | 'ÿ' | 'ŷ' => "y",
+        'ź' | 'ż' | 'ž' => "z",
+        'þ' => "th",
+        _ => "",
+    }
+}
+
+/// A folder name from a mod's name ("Casino sprints" → casino-sprints, "Müller Straße" → mueller-strasse; [`UNNAMED`] when nothing is left).
 pub fn folder_from(name: &str) -> String {
     let mut f = String::new();
     for c in name.trim().chars() {
@@ -85,6 +117,8 @@ pub fn folder_from(name: &str) -> String {
             f.push(c.to_ascii_lowercase());
         } else if (c == ' ' || c == '-' || c == '_') && !f.ends_with('-') && !f.is_empty() {
             f.push('-');
+        } else {
+            c.to_lowercase().for_each(|c| f.push_str(plain_letters(c)));
         }
     }
     let f = f.chars().take(40).collect::<String>().trim_end_matches('-').to_string();
@@ -234,7 +268,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ob-studio-create-{name}-{}", std::process::id()));
+        let d = ob_testkit::temp_dir(format!("ob-studio-create-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -244,7 +278,10 @@ mod tests {
     fn the_folder_comes_from_the_name() {
         assert_eq!(folder_from("Casino sprints"), "casino-sprints");
         assert_eq!(folder_from("  Dock  -- Remix! "), "dock-remix");
-        assert_eq!(folder_from("Ünïcode ✓"), "ncode");
+        assert_eq!(folder_from("Ünïcode ✓"), "uenicode");
+        assert_eq!(folder_from("Müller Straße"), "mueller-strasse");
+        assert_eq!(folder_from("ÉCLAIR Łódź"), "eclair-lodz");
+        assert_eq!(folder_from("Гонка"), UNNAMED, "another script leaves nothing");
         assert_eq!(folder_from("!!!"), UNNAMED);
         assert_eq!(folder_from(&"a ".repeat(40)).len(), 39, "at most 40, no dash at the end");
     }

@@ -61,6 +61,7 @@ pub fn parse_infos(chunk: Chunk<'_>) -> Vec<ObjectInfo> {
             mass: r.f32_at(0x20)?,
             inertia: Mat3::from_cols_array(&inertia),
             centre_of_mass: Vec3::from(r.vec3_at(0xB0)?),
+            life: r.f32_at(0xC0)?,
             break_impulse: r.f32_at(0xC4)?,
             restitution: r.f32_at(0xCC)?.min(0.005),
             friction: r.f32_at(0xE0)?.max(0.3),

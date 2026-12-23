@@ -146,7 +146,7 @@ fn the_index_follows_the_world() {
 
 #[test]
 fn ctrl_4_opens_it_and_it_draws_without_a_mod() {
-    let dir = std::env::temp_dir().join(format!("ob-studio-browser-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-studio-browser-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("m")).unwrap();
     std::fs::write(dir.join("m").join(ob_map::tools::map::store::FILE), "overbright-map 1\nname = M\n").unwrap();
@@ -545,7 +545,7 @@ fn a_model_without_geometry_reads_as_a_helper_and_wears_the_no_picture_mark() {
 
 /// A mod folder with two sound files for the Mod media chip: one that plays, one that does not.
 fn media_mod(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ob-media-chip-{tag}-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-media-chip-{tag}-{}", std::process::id()));
     let good = dir.join("audio/sounds/FE/FE_MB");
     std::fs::create_dir_all(&good).unwrap();
     let n = 2205u32;

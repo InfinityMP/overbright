@@ -170,13 +170,8 @@ impl Settings {
         if let Some(why) = self.name_problem() {
             return Some(why);
         }
-        let r = self.rendezvous.trim();
-        if !r.is_empty() && r.parse::<std::net::SocketAddr>().is_err() {
-            return Some(if r.parse::<std::net::IpAddr>().is_ok() {
-                "The meeting server needs a port: 203.0.113.5:27030.".into()
-            } else {
-                "The meeting server is an IP address and a port, like 203.0.113.5:27030.".into()
-            });
+        if let Some(why) = crate::meeting_server_problem(&self.rendezvous) {
+            return Some(why);
         }
         match room {
             Room::Join(code) => {
@@ -207,7 +202,7 @@ impl Settings {
             (env::CONNECTION.to_string(), self.connection.display().to_string()),
         ];
         if self.uses_rendezvous() {
-            v.push((env::RENDEZVOUS.into(), self.rendezvous.trim().to_string()));
+            v.push((env::RENDEZVOUS.into(), crate::meeting_server_full(&self.rendezvous)));
             if !self.relay {
                 v.push((env::RELAY.into(), "off".into()));
             }
@@ -530,8 +525,14 @@ mod tests {
         assert!(matches!(room.lobby_server_code(), Some(Err(_))));
         assert!(m.problem(&Room::Host).is_none());
         let mut bad = m.clone();
+        bad.rendezvous = "meet.example".into();
+        assert!(bad.problem(&Room::Host).unwrap().contains("IP address"));
+        bad.rendezvous = "203.0.113.5:0".into();
+        assert!(bad.problem(&Room::Host).unwrap().contains("cannot be 0"));
         bad.rendezvous = "203.0.113.5".into();
-        assert!(bad.problem(&Room::Host).unwrap().contains("port"));
+        assert!(bad.problem(&Room::Host).is_none(), "no port: the default");
+        let given = bad.to_env(None);
+        assert!(given.iter().any(|(k, v)| k == env::RENDEZVOUS && v == "203.0.113.5:27020"), "the game is told the full address");
         let mut caret = m.clone();
         caret.name = "a^b".into();
         assert!(caret.problem(&Room::Host).unwrap().contains('^'), "a name with ^ would break a line where it is drawn");

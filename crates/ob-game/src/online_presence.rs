@@ -18,6 +18,7 @@ use ob_presence::{DrawnPlayer, Feed, FeedSender, RemotePlayers};
 use ob_render::render::display::{Place, UiFrame};
 use ob_online::look::Fit;
 use ob_net_proto::Activity;
+use crate::online_tyres::{Driven, Tyres};
 use std::collections::BTreeMap;
 
 /// Name labels: only for cars nearer than this (metres).
@@ -80,6 +81,8 @@ pub struct RemoteCar {
     pub(crate) rpm: f32,
     pub(crate) throttle: f32,
     pub(crate) headlights: bool,
+    /// The gear: -1 reverse, 0 neutral, 1.. forward.
+    pub(crate) gear: i8,
 }
 
 /// The game's view of the remote players: empty and inert unless a feed is attached.
@@ -101,6 +104,8 @@ pub struct RemoteCars {
     began: Option<Instant>,
     /// The remote cars whose engines play (stable order: a car keeps its sound slot while it stays near).
     pub audible: Vec<u32>,
+    /// The nearest cars' tyres, for their smoke and their sound (`online_tyres`).
+    tyres: Tyres,
     /// The harness's synthetic players (no network): their sender and the last update's time.
     #[cfg(feature = "dev-harness")]
     bot: Option<Bot>,
@@ -123,6 +128,7 @@ impl RemoteCars {
         self.players.detach();
         self.cars.clear();
         self.audible.clear();
+        self.tyres.clear();
         self.shown.clear();
         self.fits.clear();
     }
@@ -264,6 +270,32 @@ impl RemoteCars {
         self.audible = keep;
     }
 
+    /// Works out what the nearest cars' tyres are doing at `now` (`online_tyres`), after the models are settled.
+    pub fn step_tyres(&mut self, now: f64, listener: Vec3, world: &World) {
+        let near: Vec<(u32, f32)> = self.drawn().map(|(id, _, r)| (id, r.state.position.distance(listener))).collect();
+        self.tyres.choose(&near);
+        let slots = *self.tyres.slots();
+        for id in slots.into_iter().flatten() {
+            let Some(r) = self.cars.get_mut(&id) else { continue };
+            let Some(car) = r.drawn_with.as_ref().and_then(|m| self.models.get(m)?.as_ref()) else { continue };
+            let driven = Driven { rpm: r.rpm, throttle: r.throttle, gear: r.gear };
+            // A cache for this car's four wheels, now: one kept would outlive the world it is of.
+            let mut query = ob_assets::ground::GroundQuery::default();
+            // A little above the hub, so the road under the wheel is found on a slope too.
+            let ground = |p: Vec3| world.ground_for(&mut query, p + Vec3::Z * 0.5).map(|(z, _, s)| (z, s));
+            self.tyres.set(id, now, car, &mut r.state, driven, ground);
+        }
+    }
+
+    /// The cars whose tyres are worked out, each in its own steady place, for the ground effects.
+    pub fn smoking(&self) -> Vec<Option<(&Car, &CarState)>> {
+        let one = |id: Option<u32>| {
+            let r = self.cars.get(&id?).filter(|r| !r.hidden)?;
+            Some((&**self.models.get(r.drawn_with.as_ref()?)?.as_ref()?, &r.state))
+        };
+        self.tyres.slots().iter().map(|id| one(*id)).collect()
+    }
+
     /// The cars to draw: each shown remote player with a loaded model, not in a shop or scene.
     pub fn drawn(&self) -> impl Iterator<Item = (u32, &Arc<Car>, &RemoteCar)> + '_ {
         self.cars.iter().filter(|(_, p)| !p.hidden).filter_map(|(id, p)| {
@@ -342,6 +374,7 @@ fn remote_car(d: &DrawnPlayer) -> RemoteCar {
         rpm: pose.rpm,
         throttle: pose.throttle.clamp(0.0, 1.0),
         headlights: pose.lights.head(),
+        gear: pose.gear,
     }
 }
 
@@ -362,6 +395,9 @@ impl Game {
         let root = self.game_data.root.clone();
         self.online.load_models(&root, &self.game_data.career.packages);
         self.online.settle();
+        if let Some(d) = self.sim.drive.as_ref() {
+            self.online.step_tyres(now, listener, &d.world);
+        }
     }
 
     /// The name labels over the remote cars (canvas quads), for the frame's camera. The canvas is the centred 4:3
@@ -424,20 +460,27 @@ fn label_text(assets: &Assets, font: &ob_formats::formats::fe_font_data::Font, f
 pub struct RemoteVoice {
     pub(crate) fields: ob_audio::audio::mixmap::CarFields,
     pub(crate) input: ob_audio::audio::traffic::AiInput,
+    pub(crate) skid: ob_audio::audio::carfx::AiSkidInput,
 }
 
 impl Game {
-    /// The remote cars' engines for this frame's audio (free roam, a feed attached; none otherwise): each runs
-    /// through the native AI engine (`audio::others`) and the mix map's AI copies, so its level follows the
-    /// distance, the azimuth and the game's own sound options like every other car's. At most [`AUDIBLE_MAX`],
-    /// stable slots.
+    /// The remote cars' engines and tyres for this frame's audio (free roam or an online race, a feed attached; none
+    /// otherwise): each runs through the native AI racer's engine and skid sounds (`audio::others`) and the mix map's AI copies, so its levels follow the
+    /// distance, the azimuth and the game's own sound options like every other car's. At most [`AUDIBLE_MAX`] with
+    /// the race's own racers, stable slots.
     pub fn remote_voices(&self) -> Vec<RemoteVoice> {
-        if !self.online.active() || !matches!(self.mode, Mode::Explore) {
+        if !self.online.active() {
             return Vec::new();
         }
+        let racers = match &self.mode {
+            Mode::Explore => 0,
+            Mode::Race(r) => r.racers.rivals.len(),
+            _ => return Vec::new(),
+        };
         self.online
             .voices()
             .into_iter()
+            .take(AUDIBLE_MAX.saturating_sub(racers))
             .map(|(car, st, rpm, throttle)| {
                 let e = &car.car_type.handling.engine;
                 let ctx_rpm = ((rpm - e.idle_rpm) / (e.max_rpm - e.idle_rpm).max(1.0) * 9000.0 + 1000.0).clamp(1000.0, 10000.0);
@@ -462,6 +505,11 @@ impl Game {
                         ctx_rpm,
                         throttle,
                         position: st.position,
+                        mix: Default::default(),
+                    },
+                    skid: ob_audio::audio::carfx::AiSkidInput {
+                        skid: crate::audio::world::skid_input(st),
+                        sound_index: ob_audio::audio::engine::sound_index(car_type),
                         mix: Default::default(),
                     },
                 }

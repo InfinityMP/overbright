@@ -96,7 +96,7 @@ fn a_save_shows_in_the_test_game_within_a_second() {
 /// The child's run of the test: its output, Err when it failed.
 #[cfg(unix)]
 fn run_child() -> Result<String, String> {
-    let scratch = std::env::temp_dir().join(format!("ob-looks-live-{}", std::process::id()));
+    let scratch = ob_testkit::temp_dir(format!("ob-looks-live-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();
     let out = std::process::Command::new(std::env::current_exe().unwrap())

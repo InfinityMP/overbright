@@ -60,7 +60,7 @@ impl Studio {
     /// The shell's own controls have the keys: the focused area is not a page's rows or the map editor's own part,
     /// and nothing is typed or open over it.
     pub(super) fn on_spots(&self) -> bool {
-        self.spot_area() && self.verdict.is_none()
+        self.spot_area()
     }
 
     /// The focused area's controls are the shell's (its ring shows), whatever message is up.

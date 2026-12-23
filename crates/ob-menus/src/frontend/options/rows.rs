@@ -83,6 +83,16 @@ pub enum RowId {
     HoodShiftVolume,
     /// Keep View After Drift (opt-in, a fix of the original): after a drift race the view the player had before it.
     KeepViewAfterDrift,
+    /// Loading Screen (opt-in, ultrawide): Original / Wide Fill.
+    LoadingFill,
+    /// Drift Stability Off (opt-in): Stability Control is Off during a drift event.
+    DriftStabilityOff,
+    /// Outrun Autosave (opt-in): the profile is written when an outrun ends.
+    OutrunAutosave,
+    /// Outrun Prize Symbol (opt-in): the markers of prizes won by outruns show a check mark, not the star.
+    OutrunPrizeSymbol,
+    /// URL Race Count (opt-in): a U.R.L. tournament's invitation says how many races it has.
+    UrlRaceCount,
     /// Skip Title Screen (docs/original/start-and-menus.md).
     SkipTitle,
     /// Skip Intro Movies (docs/original/start-and-menus.md).
@@ -118,6 +128,8 @@ pub enum RowId {
     PadPauseControls,
     PadStickShift,
     PadTextEntry,
+    PadMenuRightStick,
+    PadMenuWasd,
     /// docs/notes/performance/overlay.md: the performance overlay's rows.
     PerfOverlay,
     OverlayPosition,

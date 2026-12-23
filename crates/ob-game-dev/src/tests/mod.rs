@@ -48,10 +48,10 @@ pub(crate) fn patient(mut config: crate::trials::config::Config) -> crate::trial
 }
 
 
-/// A test's wait for something to happen while it steps the game: a budget of wall time that does not run during a stall
-/// of the test process. A gap between two looks at it longer than [`Wait::GAP`] (the process was not run, or a step took
-/// long on a loaded machine) counts as that much, so a wait of 10 s still lets the game and the server take 10 s of
-/// steps, whatever the machine does between them. A wait that never ends still ends, after the budget of steps.
+/// A test's wait for something to happen while it steps the game: a budget of work, given as the seconds it takes on an
+/// idle machine. A gap between two looks at it counts at most [`Wait::GAP`], about a frame: a wait of 10 s ends after at
+/// least 500 looks (a step of the game and a poll of its bots each), however long a loaded machine takes for them. A wait
+/// for something that never comes still ends, after the budget of looks.
 pub(crate) struct Wait {
     left: std::time::Duration,
     last: std::time::Instant,
@@ -59,7 +59,7 @@ pub(crate) struct Wait {
 
 impl Wait {
     /// The longest gap between two looks that counts as it is.
-    pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(250);
+    pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(20);
 
     pub(crate) fn secs(secs: u64) -> Wait {
         Wait::of(std::time::Duration::from_secs(secs))
@@ -71,6 +71,11 @@ impl Wait {
 
     pub(crate) fn of(budget: std::time::Duration) -> Wait {
         Wait { left: budget, last: std::time::Instant::now() }
+    }
+
+    /// What is left of the budget.
+    pub(crate) fn left(&self) -> std::time::Duration {
+        self.left
     }
 
     /// Whether the budget is used up (each look takes the time since the last one, at most [`Wait::GAP`]).
@@ -101,6 +106,7 @@ mod online_save_safety;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]
 mod online_front_end;
+mod online_polish;
 mod lan_create;
 // #764: internet lobbies in the LAN tab, on a lobby server.
 #[cfg(test)]
@@ -156,6 +162,7 @@ mod paint_shop_layers;
 #[cfg(test)]
 mod intro_skip_grid;
 #[cfg(test)]
+mod menu_input_extras;
 mod menu_repeat;
 mod pad_navigation;
 #[cfg(test)]
@@ -175,8 +182,11 @@ mod part_group_owned_bits;
 // Photo mode's picture in every window format.
 mod photo_formats;
 mod outrun_road_gap;
+mod outrun_autosave;
+mod outrun_prize_symbol;
 mod free_purge;
 mod hood_shift_volume;
+mod drift_stability_off;
 mod keep_view_after_drift;
 mod physics_ai;
 mod race_route;
@@ -190,6 +200,7 @@ mod wall_top_speed;
 #[cfg(test)]
 mod rival_pace;
 mod rivals_ahead;
+mod skid_rates;
 // Restart and Next Race: the same field raced again.
 #[cfg(test)]
 mod race_again;
@@ -263,6 +274,7 @@ mod traffic;
 mod traffic_paused_coast;
 // The traffic parity harness (docs/traffic-harness.md).
 mod traffic_harness;
+mod traffic_density;
 #[cfg(test)]
 mod visuals;
 #[cfg(test)]

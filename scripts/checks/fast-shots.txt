@@ -8,6 +8,8 @@ race
 qrstart
 drift
 drift_angle
+skid_stop
+skid_handbrake
 drag
 ending
 garage_neon
@@ -31,3 +33,4 @@ options_texture_pack_ready
 boot_loading
 settings_lighting
 mouse_settings
+explore_night

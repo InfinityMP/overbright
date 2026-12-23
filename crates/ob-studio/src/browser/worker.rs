@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     fn script(tag: &str, body: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ob-worker-{tag}-{}", ob_core::unique_tag()));
+        let d = ob_testkit::temp_dir(format!("ob-worker-{tag}-{}", ob_core::unique_tag()));
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("worker.sh");
         ob_testkit::write_script(&p, &format!("#!/bin/sh\n{body}\n"));

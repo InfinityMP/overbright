@@ -1391,6 +1391,7 @@ mod tests {
                 mass: 0.1 * key as f32,
                 inertia: Mat3::IDENTITY,
                 centre_of_mass: Vec3::Z * 0.5,
+                life: 0.0,
                 break_impulse: 1.0,
                 restitution: 0.0,
                 friction: 0.5,

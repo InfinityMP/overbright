@@ -21,12 +21,14 @@ is `crates/ob-net/src/pake.rs`.
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 | 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
 | 6 | 0.15 | `overbright/1` | sha256:c21d01eb210d4e94be0492604055452f8b655f944d4152f011dbc6046e910933 |
+| 6 + `COMPACT_POSE` | 0.17 | `overbright/1` | sha256:263c6ea769682f7598d449a8eeb8442317577456f41e2c6e7691e14f7427090c |
 
 Version 5 is 0.14's (released): game rooms on a server (#762), the shared world room (#759), shared traffic (#864), the
 Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits.
-Version 6 is 0.15's: its blocks are appended after version 5's in the order they landed (a career event as the picked
+Version 6 is 0.15's, and 0.16 and 0.17 speak it too: its blocks are appended after version 5's in the order they landed (a career event as the picked
 race, #787; tuned cars, #791; player challenges, #778; chat reports, #761). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
-`version_5_vectors_are_byte_identical` check their digests against their rows.
+`version_5_vectors_are_byte_identical` and `version_6_vectors_are_byte_identical` check their digests against their rows. 0.17 adds
+compact poses (#795, "Compact poses" below) to version 6 behind a feature bit; their vectors have the row of their own.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
 the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
@@ -65,9 +67,10 @@ and its bytes, in the test's order).
 | `CAR_LOOK` | 64 | version 6: each player says how its tuned car looks and the room is told (#791) |
 | `CHALLENGES` | 128 | version 6: players challenge each other to two-player races (#778, below) |
 | `REPORT` | 256 | version 6: the server's operator takes chat reports (#761, "Chat reports" below) |
+| `COMPACT_POSE` | 512 | version 6, since 0.17: poses travel compact and several to a datagram (#795, "Compact poses" below); 0.15 and 0.16 do not know the bit and get full poses |
 
 `features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`,
-`CAR_LOOK`, `CHALLENGES` and `REPORT`; each feature's change sets its bit. A server offers `REPORT` only when its
+`CAR_LOOK`, `CHALLENGES`, `REPORT` and `COMPACT_POSE`; each feature's change sets its bit. A server offers `REPORT` only when its
 operator named a place for reports (`report-log` or `report-url`) and chat is on; a client takes it whenever it is
 offered (it only shows Report). A server offers `CHALLENGES` unless its operator turns
 it off (`ServerConfig::challenges`, `ob-server --no-challenges`); a client takes it only when its game asks
@@ -145,6 +148,16 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 - A version 5 build (0.14) is refused at the hello with the version refusal every version keeps: "This game is older
   than the server (online version 5 here, 6 there): update Overbright to play with it."; this build at a version 5
   server says "The server is older than this game (online version 5 there, 6 here): ...".
+
+### What 0.17 added to version 6
+
+- Compact poses (#795): `DatagramUp::PoseQ(PackedPose)` (3) and `DatagramDown::PoseBatch(PoseBatch)` (3), appended after
+  the traffic datagrams (2); the types `PackedPose`, `BatchedPose`, `PoseBatch`; the constants `PACKED_LEN` (40) and
+  `MAX_POSE_BATCH` (10); the feature bit `COMPACT_POSE` (512). The version stays 6 and every shipped message keeps its
+  bytes. Rules: "Compact poses" below.
+- What meets what: a 0.15 or 0.16 game at a 0.17 server joins as before (it does not take the bit): it sends full poses
+  and gets full poses, also of the players that send compact ones. A 0.17 game at a 0.15 or 0.16 server or host joins as
+  before (the bit is not offered) and sends and gets full poses. Both kinds share a room, a race and the world.
 
 ### Numbers reserved for version 6
 
@@ -546,7 +559,7 @@ server's miss allowance, a day of guessing, a flood of creations, the code's end
     every message a connection sends that its own rate limit took (poses, pings, control messages) counts at its size
     on the wire; one past the allowance is dropped and counts as an overflow, and 60 overflows close the connection
     (`Kicked(RateLimit)`). The per-message limits alone let about 7 kB/s through (the longest chat lines at the control
-    rate beside the poses); an honest game sends under 2.6 kB/s (30 poses a second of about 80 bytes, two clock
+    rate beside the poses); an honest game sends under 2.6 kB/s (30 poses a second of about 83 bytes, 41 compact, two clock
     pings), also when its frame rate is far above the pose rate (the poses past the rate are dropped by the pose limit
     and cost nothing here). What a player receives is the others' relayed traffic, held by their allowances and the
     room's size.
@@ -604,8 +617,9 @@ closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/wo
   to their tier's rate while the cap allows. When one a second for everybody would pass the cap (more than 240 others
   at the default), that floor is stretched to the slowest cadence that fits, in whole milliseconds, but never slower
   than one every 1.5 s (#793): a 256-player instance keeps every car drawn under the default cap (one every 1.063 s),
-  and only past 360 others at the default cap do the farthest go without. A player with no pose yet counts as farthest. The plan is made again every
-  quarter second, on a join or a leave and on a player's first pose, from the event times alone: the same poses in give
+  and only past 360 others at the default cap do the farthest go without (#796: those past 1 km are not measured or sorted, a spatial grid of 1 km cells finds the nearer ones, so
+  at that point the lowest numbers are kept rather than the nearest). A player with no pose yet counts as farthest. The plan is made again every
+  quarter second and on a leave; a player's first pose adds that player's links only (what it is sent, and what each receiver gets of it at its tier's cadence), from the event times alone: the same poses in give
   the same poses out. A receiver cannot tell a thinned sender from a slow one; the game's interpolation already takes
   updates as sparse as 250 ms (its longest delay is 350 ms). Rooms keep passing every pose on. The 64- and
   256-player measures are in [online-test-network.md](online-test-network.md#the-256-player-measure-793).
@@ -776,6 +790,47 @@ where it goes: docs/playing/online.md "What Report sends" and docs/running-a-lob
 - **The game asks first.** A game sends it only after the player confirmed a dialog saying what is sent; Cancel sends
   nothing.
 - **Online off** is native: no socket, nothing of this reachable.
+
+## Compact poses (the `COMPACT_POSE` feature bit, #795)
+
+A full pose is about 83 bytes as a datagram (an `f32` for each of 17 numbers), a compact one 41. The layout is fixed,
+little-endian and stateless: every pose stands alone, so a lost datagram costs that pose and nothing after it.
+`crates/ob-net-proto/src/packed.rs` has the code and the precision table, `tests/packed.rs` measures the precision over
+many poses and holds the golden bytes.
+
+| Bytes | Field | Encoding |
+|---|---|---|
+| 0-1 | `seq` | `u16` |
+| 2-5 | `sent_us` | `u32` |
+| 6 | `epoch` | `u8` |
+| 7 | `activity`, `gear` | bits 0-2: the `Activity` number (7 is malformed); bits 3-6: `gear + 1` clamped to 0..15; bit 7 must be 0 |
+| 8 | `lights` | the `lights` bits (a bit past 63 is malformed) |
+| 9-17 | `position` | three `i24`, metres x 512, rounded |
+| 18-23 | `velocity` | three `i16`, metres per second x 128, rounded |
+| 24-29 | `orientation` | 48 bits: bits 45-46 the index of the largest component, then the other three in index order, 15 bits each (bits 30-44, 15-29, 0-14), `(c / 0.70711 + 1) x 16383` rounded (0 to 32766, so a component of 0 is code 16383); the largest component is taken positive and rebuilt as `sqrt(1 - sum of squares)`; bit 47 must be 0 |
+| 30-32 | `spin` | three `i8`, radians per second x 8, rounded, clamped |
+| 33 | `steer` | `i8`, x 127, clamped to -1..1 |
+| 34, 35 | `throttle`, `brake` | `u8`, x 255, clamped to 0..1 |
+| 36-37 | `rpm` | `u16`, rpm / 2, rounded |
+| 38-39 | `speed` | `i16`, metres per second x 128, rounded |
+
+Rounding is half away from zero. The worst errors are 1 mm in a position (an axis), 4 mm/s in a velocity and under 0.01
+degrees in a turn, the same at every frame rate (the receiver interpolates the same samples at its own frame times).
+Spin is carried for tools; the game draws nothing from it. A pose outside the compact ranges (`PackedPose::fits`: 16 km,
+255 m/s, gears -1 to 14) goes out as the full pose, on both ways. `PackedPose` serialises as exactly 40 bytes with no
+length (a tuple of `u8`). Validation: a pose that does not unpack (see the table) or whose unpacked values fail the full
+pose's rules is refused like any malformed datagram.
+
+`DatagramUp::PoseQ(PackedPose)` is one pose, as `DatagramUp::Pose` is, under the same rate limit and the same bandwidth
+allowance (counted at its smaller size); a server takes both from any player. `DatagramDown::PoseBatch(PoseBatch)` is 1
+to 10 cars, each a player number (varint) and a compact pose, in the order the server made them, within `MAX_DATAGRAM`;
+it goes only to a player whose join took the bit.
+
+A batch never makes a car in sight late. The pose of a car of the same room, or of one within 1 km in the world, leaves in
+the server step that made it; only while more messages are already queued at the server may it share a datagram with
+theirs, for at most 2 ms. The one-a-second poses of the world's cars past 1 km wait for company for at most
+`--pose-batch-ms` (default 20, 0 to 200) and leave with the next near one. What a player sees with full and with compact poses is measured
+by `cargo run --release -p ob-server --example efficiency -- 16 64 256 --seen`.
 
 ## The join code's lockout
 
@@ -1183,3 +1238,12 @@ Version 6 (chat reports, #761), after the challenges' vectors:
 | `down-hello-report` | 9 | `0006c096b1021e8202` |
 | `up-chat-report` | 3 | `25ac02` |
 | `up-chat-report-zero` | 2 | `2500` |
+
+Compact poses (0.17, #795), a block of their own; the pose is the `dg-up-pose` one with a spin of 1 rad/s about Z and a position of 1, 2, -3:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `down-hello-compact` | 9 | `0006c096b1021e8204` |
+| `dg-up-pose-q` | 41 | `032c0140420f0001010300020000040000faff40000000c0ffffbfffdfff6f000008c0ff00c4090006` |
+| `dg-down-pose-batch-one` | 43 | `0301022c0140420f0001010300020000040000faff40000000c0ffffbfffdfff6f000008c0ff00c4090006` |
+| `dg-down-pose-batch-two` | 85 | `0302022c0140420f0001010300020000040000faff40000000c0ffffbfffdfff6f000008c0ff00c4090006ac022c0140420f0001010300020000040000faff40000000c0ffffbfffdfff6f000008c0ff00c4090006` |

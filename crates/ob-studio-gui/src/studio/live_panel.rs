@@ -84,8 +84,9 @@ pub fn scope_name(s: Scope) -> &'static str {
 pub struct Panel {
     pub kind: Kind,
     pub who: Who,
-    /// Index into [`Category::ALL`].
-    pub category: usize,
+    /// Index into [`Category::ALL`]; None until the operator picks one: a ready category and sentence would be sent, and
+    /// kept in the player's case, without anybody having said so.
+    pub category: Option<usize>,
     pub reason: String,
     /// The reason was typed by the operator: another category then leaves it alone.
     pub typed: bool,
@@ -99,12 +100,11 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(kind: Kind, who: Who, case: Option<u32>) -> Panel {
-        let category = 0;
         Panel {
             kind,
             who,
-            category,
-            reason: Category::ALL[category].default_reason().to_string(),
+            category: None,
+            reason: String::new(),
             typed: false,
             // The middle choice of a ban (7 days) and the shortest of a mute: the lighter one first.
             dur: if kind == Kind::Ban { 1 } else { 0 },
@@ -113,21 +113,21 @@ impl Panel {
         }
     }
 
-    pub fn category(&self) -> Category {
-        Category::ALL[self.category.min(Category::ALL.len() - 1)]
+    pub fn category(&self) -> Option<Category> {
+        self.category.map(|i| Category::ALL[i.min(Category::ALL.len() - 1)])
     }
 
     /// Takes category `i`; the reason follows it while the operator has not typed their own.
     pub fn set_category(&mut self, i: usize) {
-        self.category = i.min(Category::ALL.len() - 1);
+        self.category = Some(i.min(Category::ALL.len() - 1));
         if !self.typed {
-            self.reason = self.category().default_reason().to_string();
+            self.reason = self.category().map(|c| c.default_reason().to_string()).unwrap_or_default();
         }
     }
 
     pub fn set_reason(&mut self, text: &str) {
         self.reason = text.trim().to_string();
-        self.typed = true;
+        self.typed = !self.reason.is_empty();
     }
 
     /// The durations the kind offers a role, in seconds (None: permanent, the owner's).
@@ -166,10 +166,11 @@ impl Panel {
 
     /// The reason as the server takes it, or why not yet (the words for the line under the panel).
     pub fn reason_checked(&self) -> Result<Reason, &'static str> {
+        let Some(category) = self.category() else { return Err(words::t(words::LIVE_PICK_WHY)) };
         if self.reason.trim().chars().count() > limits::REASON_CHARS {
             return Err(words::t(words::LIVE_REASON_TOO_LONG));
         }
-        Reason::new(self.category(), &self.reason).map_err(|e| {
+        Reason::new(category, &self.reason).map_err(|e| {
             if self.reason.trim().chars().count() > limits::REASON_CHARS {
                 words::t(words::LIVE_REASON_TOO_LONG)
             } else if self.reason.trim().chars().count() < limits::REASON_MIN_CHARS {
@@ -231,18 +232,23 @@ mod tests {
     #[test]
     fn the_reason_follows_the_category_until_the_operator_types_one() {
         let mut p = Panel::new(Kind::Ban, who(), None);
-        assert_eq!(p.reason, Category::Cheating.default_reason());
+        assert_eq!((p.category(), p.reason.as_str()), (None, ""), "nothing is said for the operator");
         p.set_category(2);
         assert_eq!(p.reason, Category::Griefing.default_reason());
         p.set_reason("  three reports, one impossible lap ");
         p.set_category(1);
         assert_eq!(p.reason, "three reports, one impossible lap", "a typed reason stays");
-        assert_eq!(p.category(), Category::Abuse);
+        assert_eq!(p.category(), Some(Category::Abuse));
     }
 
     #[test]
     fn a_short_reason_says_why_apply_waits() {
         let mut p = Panel::new(Kind::Kick, who(), None);
+        assert_eq!(p.request(Role::Moderate, false).unwrap_err(), words::LIVE_PICK_WHY);
+        p.set_reason("three reports");
+        assert_eq!(p.request(Role::Moderate, false).unwrap_err(), words::LIVE_PICK_WHY, "a typed reason has no category");
+        p.set_reason("");
+        p.set_category(0);
         assert!(p.request(Role::Moderate, false).is_ok(), "the category's sentence is enough: no typing");
         p.set_reason("ab");
         assert_eq!(p.request(Role::Moderate, false).unwrap_err(), words::LIVE_REASON_NEEDED);
@@ -263,7 +269,12 @@ mod tests {
 
     #[test]
     fn apply_asks_the_server_for_what_the_chips_say() {
-        let mut p = Panel::new(Kind::Ban, who(), None);
+        let new = |kind| {
+            let mut p = Panel::new(kind, who(), None);
+            p.set_category(0);
+            p
+        };
+        let mut p = new(Kind::Ban);
         p.dur = 2;
         p.scope = 1;
         match p.request(Role::Moderate, false).unwrap() {
@@ -275,16 +286,16 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // The default ban is 7 days on the whole server.
-        let d = Panel::new(Kind::Ban, who(), None);
+        let d = new(Kind::Ban);
         assert!(matches!(
             d.request(Role::Moderate, true).unwrap(),
             AdminUp::Ban { scope: Scope::Server, for_secs: Some(604_800), .. }
         ));
-        let mut m = Panel::new(Kind::Mute, who(), None);
+        let mut m = new(Kind::Mute);
         m.dur = 1;
         assert!(matches!(m.request(Role::Watch, false).unwrap(), AdminUp::Mute { for_secs: 3600, .. }));
         assert!(matches!(
-            Panel::new(Kind::Unmute, who(), None).request(Role::Moderate, false).unwrap(),
+            new(Kind::Unmute).request(Role::Moderate, false).unwrap(),
             AdminUp::Unmute { .. }
         ));
     }

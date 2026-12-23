@@ -191,6 +191,7 @@ is one of these:
 | The game's text file is missing | The copy has no text file Overbright can show: no `LANGUAGES/English.bin` and no file of another supported language (for example a copy with Korean text only). The game reads its menus and text from such a file and does not start without one. | Choose a copy that has one. |
 | Some game files are missing | Files the game needs are not in the folder (an install or a copy stopped early). | Reinstall or copy the whole folder again, then Check again. |
 | No game here | The folder is not the game's. | Choose the folder with GLOBAL, FRONTEND and TRACKS in it. |
+| There is no folder at this path | The path has a typing mistake, or its drive is unplugged. | Check the path or choose the folder; plug the drive in, then Check again. |
 | This is Overbright's folder | Overbright's own folder was chosen. | Choose the folder the game was installed to. |
 | Overbright can't open this folder | Your account cannot read the folder. | Choose a folder you can open, or copy the game to one. |
 
@@ -200,7 +201,12 @@ The **Details** button lists the missing and changed files by name and the movie
 ## What players see when a start fails
 
 - On Windows, the launcher and the game show a message box when they stop with an error and no terminal sees
-  their output; the launcher's names its log.
+  their output; the launcher's names its log. On Linux the launcher does the same with the desktop's own message
+  program (zenity, kdialog, xmessage or notify-send), when one is installed.
+- A start that crashes offers **Start with safe settings**: the original graphics, in a window, with "Use mods"
+  off. Turn "Use mods" on again on the Mods page and every mod is as it was.
+- When the game folder you chose is gone (an unplugged drive, a moved game), the launcher opens with "The game
+  folder is not there": plug the drive in and press Check again, or choose the folder's new place.
 - A game start that fails writes the reason to its log as an `[ERROR …]` line (no usable game folder, no
   window, an error that ended the game), and the launcher's failure screen shows the game's last output.
 

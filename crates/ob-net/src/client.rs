@@ -643,7 +643,10 @@ async fn run(
                     }
                 }
                 Some(Cmd::Pose(p)) => {
-                    if let Ok(b) = encode_datagram(&DatagramUp::Pose(p)) {
+                    // Compact when the server takes it (an older one does not offer the bit) and the pose fits.
+                    let compact = sh.features.load(Ordering::Relaxed) & features::COMPACT_POSE != 0 && PackedPose::fits(&p);
+                    let up = if compact { DatagramUp::PoseQ(PackedPose::pack(&p)) } else { DatagramUp::Pose(p) };
+                    if let Ok(b) = encode_datagram(&up) {
                         if conn.send_datagram(b.into()).is_ok() {
                             lock(&sh.stats).poses_sent += 1;
                         }
@@ -842,8 +845,19 @@ async fn run(
                     sh.rx_us.store(sh.origin.elapsed().as_micros() as u64, Ordering::Relaxed);
                     lock(&sh.stats).bytes_received += bytes.len() as u64;
                     match decode_datagram::<DatagramDown>(&bytes) {
+                        Ok(DatagramDown::PoseBatch(batch)) => {
+                            let local_us = sh.origin.elapsed().as_micros() as u64;
+                            for b in batch.0 {
+                                if let Some(pose) = b.pose.unpack() {
+                                    pose_dgrams += 1;
+                                    lock(&sh.stats).poses_received = pose_dgrams;
+                                    let _ = ev.send(ClientEvent::Pose { player: b.player, pose, local_us });
+                                }
+                            }
+                        }
                         Ok(DatagramDown::Pose { player, pose }) => {
-                            // Every pose is passed on, also one that overtook a newer one: the game orders by time.
+                            // The full pose: from a server without compact poses, or one that does not fit them. Every
+                            // pose is passed on, also one that overtook a newer one: the game orders by time.
                             {
                                 pose_dgrams += 1;
                                 lock(&sh.stats).poses_received = pose_dgrams;

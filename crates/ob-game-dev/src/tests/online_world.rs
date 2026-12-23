@@ -25,7 +25,7 @@ fn server(world: bool) -> (ob_server::ServerHandle, ServerLink) {
     server_with(world, ob_net_proto::TrafficMode::Shared)
 }
 
-fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::ServerHandle, ServerLink) {
+pub(super) fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::ServerHandle, ServerLink) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.world = world;
     s.config.hub = true;
@@ -42,17 +42,22 @@ fn server_with(world: bool, traffic: ob_net_proto::TrafficMode) -> (ob_server::S
 }
 
 fn game_on_server(tag: &str, link: &ServerLink) -> Game {
+    game_named(tag, link, "Ann")
+}
+
+/// A game on the server under `name` (a world takes no two players of one name into one instance).
+pub(super) fn game_named(tag: &str, link: &ServerLink, name: &str) -> Game {
     let d = std::env::temp_dir().join(format!("ob-online-world-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let mut game = Game::new().unwrap();
-    let p = OnlinePrefs { on: true, name: "Ann".into(), address: "127.0.0.1".into(), ..Default::default() };
+    let p = OnlinePrefs { on: true, name: name.into(), address: "127.0.0.1".into(), ..Default::default() };
     game.online_play.settings = Some(p.settings(&identity_file(&d)));
     game.quick.car = Some("350Z".into());
     let state = OnlineMainState {
         server: link.addr.to_string(),
         players: None,
-        profile: "ANN".into(),
+        profile: name.to_uppercase(),
         connected: true,
         link: Some(link.clone()),
     };
@@ -70,6 +75,8 @@ struct Other {
     ids: Vec<(u32, String)>,
     /// Challenge events this client was sent.
     challenges: Vec<ob_net_proto::ChallengeEvent>,
+    /// Each world player's last activity the server told this client of, by name.
+    acts: Vec<(String, ob_net_proto::Activity)>,
 }
 
 impl Other {
@@ -84,6 +91,7 @@ impl Other {
             names: Vec::new(),
             ids: Vec::new(),
             challenges: Vec::new(),
+            acts: Vec::new(),
         }
     }
     /// The same player, taking player challenges.
@@ -98,6 +106,7 @@ impl Other {
             names: Vec::new(),
             ids: Vec::new(),
             challenges: Vec::new(),
+            acts: Vec::new(),
         }
     }
     fn pump(&mut self) {
@@ -106,6 +115,8 @@ impl Other {
                 ClientEvent::Msg(ServerMsg::Joined { player, .. }) => self.me = Some(player),
                 ClientEvent::Msg(ServerMsg::World(u)) => {
                     for p in u.players {
+                        self.acts.retain(|(n, _)| *n != p.profile.name);
+                        self.acts.push((p.profile.name.clone(), p.activity));
                         self.ids.push((p.id, p.profile.name.clone()));
                         self.names.push(p.profile.name);
                     }
@@ -198,6 +209,10 @@ fn enter_and_leave_the_shared_world_at_30_60_120_and_200_fps() {
         let mut g = game_on_server(&format!("leave-{hz}"), &link);
         let (entered, online) = enter(&mut g, hz, &mut other);
         assert_eq!(entered, online, "{hz} fps: free roam starts on the tick the server's yes is taken");
+        // One traffic for the world whichever way it was entered: the career free roam's level, not the player's Quick
+        // Race setting (1 on a new save), so the group's density does not depend on whose game runs it.
+        let level = g.sim.traffic.as_ref().map(|t| t.level);
+        assert_eq!(level, Some(ob_sim::ai::traffic::FREE_ROAM_LEVEL), "{hz} fps: the world's traffic level");
         drive_with(&mut g, hz, &mut other);
         // Quit to Main Menu, OK on its question (Cancel is focused).
         g.mode = g.icon_menu(MenuKind::ExplorePause);
@@ -639,5 +654,147 @@ fn a_challenge_in_the_shared_world_opens_the_popup_and_a_decline_goes_back() {
         "the challenger is told: {:?}",
         other.challenges
     );
+    h.stop();
+}
+
+/// A career right after the opening movie (the D-Day prologue: Rachel's car, no car of its own, DDAY_EVENT_A
+/// current), as Resume Career finds it.
+fn prologue_profile(g: &Game) -> Profile {
+    let mut p = Profile::new("Guest");
+    p.start_career(&g.game_data.career);
+    p.intro_played = true;
+    assert!(p.car.is_empty() && p.intro == Some(career::DDAY_EVENT_A));
+    p
+}
+
+/// What the player can do in the career's free roam just started: whether the World Map opens, and whether the car
+/// lot CC_CAR_LOT_1, driven into, can be engaged and entered (its drive-in scene played, the lot's screen open).
+fn car_lot_and_map(g: &mut Game, hz: u32, other: &mut Option<&mut Other>) -> (bool, bool, bool) {
+    let tick = |g: &mut Game, other: &mut Option<&mut Other>| {
+        if let Some(o) = other.as_deref_mut() {
+            o.pump();
+        }
+        frame(g, hz, &mut |_| {});
+    };
+    for _ in 0..hz {
+        tick(g, other);
+    }
+    assert!(matches!(g.mode, Mode::Explore), "{hz} fps: in free roam");
+    let map = match g.in_game_map() {
+        Some(m) => {
+            assert!(matches!(m, Mode::Menu(Menu::InGameMap(..))));
+            true
+        }
+        None => false,
+    };
+    let lot = g.game_data.career.shops.iter().position(|s| s.name == "CC_CAR_LOT_1").expect("the car lot");
+    let t = g.sim.route_triggers.find(g.game_data.career.shops[lot].trigger).expect("the lot's trigger");
+    let at = ((t.min + t.max) * 0.5).extend(t.position.z);
+    if let Some(d) = g.sim.drive.as_mut() {
+        d.state.position = at;
+        d.state.velocity = glam::Vec3::ZERO;
+    }
+    g.career_world.marker_trigger = None;
+    // A tenth of a second: a few simulation ticks at any frame rate (the trigger is found on a tick).
+    for _ in 0..(hz / 10).max(2) {
+        tick(g, other);
+    }
+    if !g.engage() {
+        return (map, false, false);
+    }
+    assert!(matches!(g.mode, Mode::Menu(Menu::ShopEngage(ref e)) if e.shop == lot), "{hz} fps: the car lot's dialog");
+    // Enter (Cancel is focused), the drive-in scene, the lot's first-visit movie skipped (scene05), the lot.
+    g.menu_key(Key::Left).unwrap();
+    g.menu_key(Key::Accept).unwrap();
+    let mut end = Wait::secs(60);
+    let mut in_movie = 0;
+    while !end.out() && !matches!(g.mode, Mode::Menu(Menu::CarLot(_))) {
+        if matches!(g.mode, Mode::Menu(Menu::Movie(_))) {
+            in_movie += 1;
+            if in_movie % hz == hz / 2 {
+                g.menu_key(Key::Accept).unwrap();
+            }
+        }
+        tick(g, other);
+    }
+    (map, true, matches!(g.mode, Mode::Menu(Menu::CarLot(_))))
+}
+
+/// The shared world's Career from the career's first free roam on: a career at the D-Day prologue (right after the
+/// opening movie) is offered Career, enters its own free roam (not Free Run), opens the World Map and enters the car
+/// lot exactly as the same career offline (Resume Career), at 30, 60, 120 and 200 frames a second; the lot runs on the
+/// player's own game while the other player sees it "In a shop". A career past D-Day does the same.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_prologue_career_enters_the_car_lot_and_the_world_map_in_shared_career_as_offline() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Offline, as Resume Career: the prologue's free roam goes on in the city (`career_intro`).
+    let offline = |past: bool| {
+        let mut g = Game::new().unwrap();
+        g.quick.car = None;
+        g.race_flow.game_mode = 1;
+        let mut p = if past { career_profile() } else { prologue_profile(&g) };
+        p.start_career(&g.game_data.career);
+        let intro = p.intro.is_some();
+        g.profile = Some(p);
+        if intro { g.career_intro().unwrap() } else { g.explore(None).unwrap() }
+        car_lot_and_map(&mut g, 60, &mut None)
+    };
+    let off_prologue = offline(false);
+    assert_eq!(off_prologue, (true, true, true), "offline at the prologue: World Map, the lot's dialog, the lot");
+    let off_past = offline(true);
+
+    let (h, link) = server(true);
+    let mut other = Other::enter(&link);
+    for (hz, past) in [(30u32, false), (60, false), (120, false), (200, false), (60, true)] {
+        let mut g = game_on_server(&format!("lot-{hz}-{past}"), &link);
+        g.quick.car = None;
+        g.profile = Some(if past { career_profile() } else { prologue_profile(&g) });
+        assert!(g.shared_world_career(), "{hz} fps: Career is offered");
+        assert_eq!(g.shared_world_default(), WorldKind::Career);
+        let Mode::Menu(Menu::Icons(m, MenuKind::OnlineMain)) = g.icon_menu(MenuKind::OnlineMain) else { unreachable!() };
+        assert!(m.options.iter().any(|o| o.action == Action::EnterWorld(true)), "{hz} fps: the strip's Career");
+        g.act(Action::EnterWorld(true), MenuKind::OnlineMain).unwrap();
+        let mut end = Wait::secs(20);
+        while !end.out() && !matches!(g.mode, Mode::Explore) {
+            other.pump();
+            frame(&mut g, hz, &mut |_| {});
+        }
+        assert!(matches!(g.mode, Mode::Explore), "{hz} fps: in free roam");
+        assert!(g.online_play.world.as_ref().is_some_and(|v| v.kind == WorldKind::Career), "{hz} fps: the visit is Career");
+        assert!(!g.race_flow.quick_free_run && g.race_flow.game_mode == 1, "{hz} fps: the career's free roam");
+        let online = car_lot_and_map(&mut g, hz, &mut Some(&mut other));
+        assert_eq!(online, if past { off_past } else { off_prologue }, "{hz} fps (past D-Day {past}): as offline");
+        assert!(g.online_play.net.is_some(), "{hz} fps: still connected in the lot");
+        // The others see the player in a shop.
+        let mut end = Wait::secs(10);
+        let shop = |o: &Other| o.acts.iter().any(|(n, a)| n.eq_ignore_ascii_case("ann") && *a == ob_net_proto::Activity::Shop);
+        while !end.out() && !shop(&other) {
+            other.pump();
+            frame(&mut g, hz, &mut |_| {});
+        }
+        assert!(shop(&other), "{hz} fps: the other player sees \"In a shop\": {:?}", other.acts);
+        drop(g);
+        let mut end = Wait::secs(10);
+        while !end.out() && h.players() != 1 {
+            other.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    // The same career in the shared world's Free Run (no career, game mode 8): no marker icon on the minimap (the
+    // original's marker walk 0x500EE0 yields none outside game mode 1), no World Map, no car lot.
+    let mut g = game_on_server("lot-free-run", &link);
+    g.profile = Some(prologue_profile(&g));
+    g.act(Action::EnterWorld(false), MenuKind::OnlineMain).unwrap();
+    let mut end = Wait::secs(20);
+    while !end.out() && !matches!(g.mode, Mode::Explore) {
+        other.pump();
+        frame(&mut g, 60, &mut |_| {});
+    }
+    assert!(g.race_flow.quick_free_run, "Free Run");
+    let markers: Vec<_> = g.world_entries().into_iter().filter(|e| e.3.is_some()).map(|e| e.0).collect();
+    assert!(markers.is_empty(), "Free Run shows no marker icon: {markers:?}");
+    assert_eq!(car_lot_and_map(&mut g, 60, &mut Some(&mut other)), (false, false, false), "Free Run: no map, no lot");
+    drop(g);
     h.stop();
 }

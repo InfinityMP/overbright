@@ -46,11 +46,12 @@ impl Server {
     /// How it is reached, as the header says it.
     pub fn way_words(&self) -> String {
         match &self.how {
-            How::Socket(_) => "this machine".into(),
+            How::Socket(p) if p.trim().is_empty() => "this machine".into(),
+            How::Socket(p) => format!("this machine, {}", p.trim()),
             How::Ssh { target, .. } => format!("through ssh {target}"),
-            How::Key { file, .. } => {
+            How::Key { address, file, .. } => {
                 let f = Path::new(file).file_name().map_or_else(|| file.clone(), |n| n.to_string_lossy().into_owned());
-                format!("with key {f}")
+                format!("{}, with key {f}", address.trim())
             }
         }
     }
@@ -58,7 +59,7 @@ impl Server {
     /// The client's way in, or why this one cannot connect yet.
     pub fn way(&self) -> Result<Way, String> {
         match &self.how {
-            How::Socket(p) => Ok(Way::Socket(if p.trim().is_empty() { default_socket() } else { PathBuf::from(p.trim()) })),
+            How::Socket(p) => if p.trim().is_empty() { ob_admin::find::socket(None).map(Way::Socket) } else { Ok(Way::Socket(PathBuf::from(p.trim()))) },
             How::Ssh { target, socket } => {
                 let mut w = ob_admin::ssh::SshWay::new(target.trim());
                 if !socket.trim().is_empty() {
@@ -71,17 +72,6 @@ impl Server {
                 Ok(Way::Remote(ob_admin::RemoteWay { addr: address.trim().to_string(), pin, key: PathBuf::from(file.trim()) }))
             }
         }
-    }
-}
-
-/// This machine's own admin socket: the user's runtime folder when a server runs from it, else the service's.
-pub fn default_socket() -> PathBuf {
-    let mine = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|v| !v.is_empty())
-        .map(|d| PathBuf::from(d).join("ob-server-27020").join("admin.sock"));
-    match mine {
-        Some(p) if p.exists() => p,
-        _ => PathBuf::from(ob_admin::ssh::DEFAULT_REMOTE_SOCKET),
     }
 }
 
@@ -298,7 +288,7 @@ mod tests {
 
     #[test]
     fn the_file_is_written_whole_and_read_again() {
-        let dir = std::env::temp_dir().join(format!("ob-live-servers-{}", std::process::id()));
+        let dir = ob_testkit::temp_dir(format!("ob-live-servers-{}", std::process::id()));
         let file = dir.join("sub").join(FILE);
         let mut s = Store::open(file.clone());
         assert!(s.servers.is_empty());

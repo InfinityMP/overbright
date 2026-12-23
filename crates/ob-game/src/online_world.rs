@@ -3,10 +3,11 @@
 //! and shared traffic (`online_traffic`, #864).
 //!
 //! - **The entry** ([`Game::enter_shared_world`], also the Server Lobby's Free roam, #773): with a profile whose career
-//!   is under way, the career's free roam ([`WorldKind::Career`], the strip's "Career"); else, or when the player picks
-//!   it, Quick Race's Free Run ([`WorldKind::FreeRun`], "Free Run", no career). The one online session is claimed and
-//!   the connection goes to the server the Servers screen entered, pinned by the key it proved, with the player's key
-//!   for that server (`Role::World`). A dialog says it is entering (Cancel goes back); free roam starts on the first
+//!   is under way (from its first free roam on, the D-Day prologue included), the career's free roam
+//!   ([`WorldKind::Career`], the strip's "Career"); else, or when the player picks it, Quick Race's Free Run
+//!   ([`WorldKind::FreeRun`], "Free Run", no career). The one online session is claimed and the connection goes to
+//!   the server the Servers screen entered, pinned by the key it proved, with the player's key for that server
+//!   (`Role::World`). A dialog says it is entering (Cancel goes back); free roam starts on the first
 //!   simulation tick after the server let the player in and answered the question asked after the join (so a banned
 //!   key's removal comes before the entry, as a refusal). A refusal (no world on the server, full, the name, the car or
 //!   the key not allowed) stops at the server's own words over the Online Main Menu, and nothing is loaded.
@@ -18,6 +19,8 @@
 //!   Online Main Menu is not shown again (its server is gone): Quit to Main Menu then goes to the main menu.
 //! - **The save**: nothing here writes the profile. Free roam is the career's own (its save points as offline); what
 //!   the connection brings (other players, traffic, the instance) is never in the career's state.
+//!
+//! - **The place** (`online_spawn`): the start of free roam; with other players in the world, a free place beside it.
 //!
 //! With online off none of this is reachable (the Online Main Menu is not), nothing here runs and no socket opens.
 //! **Inferred** (no original to observe: the original has no shared free roam): the entering dialog, the Quit's way
@@ -53,13 +56,19 @@ pub struct WorldVisit {
     pub(crate) asked: Instant,
     /// The simulation tick free roam started on (tests and logs).
     pub entered_tick: Option<u64>,
+    /// Where the car stood when free roam started, and since when: until the others' cars are known it may stand in one.
+    pub(crate) placed: Option<(Vec3, Instant)>,
 }
 
 impl Game {
-    /// The loaded profile's career is under way (past the D-Day intro, with a car of its own): the Online Main Menu
-    /// offers its free roam.
+    /// The loaded profile's career is under way, so the Online Main Menu offers its free roam: from the career's first
+    /// free roam on, the point where Resume Career offline goes to the city instead of the opening movie (the movie
+    /// played, career +0x873C, `intro_played`: the D-Day prologue in Rachel's car, the car lot to find), and any
+    /// career past the D-Day intro with a car of its own.
     pub fn shared_world_career(&self) -> bool {
-        self.profile.as_ref().is_some_and(|p| !p.car.is_empty() && p.won(&self.game_data.career, career::DDAY_EVENT_B))
+        self.profile.as_ref().is_some_and(|p| {
+            p.intro_played || (!p.car.is_empty() && p.won(&self.game_data.career, career::DDAY_EVENT_B))
+        })
     }
 
     /// The free roam an entry with no choice takes (the Server Lobby's one Free roam button, #773): the career's when
@@ -112,7 +121,7 @@ impl Game {
         }
         log::info!("online: entering the shared world on {} ({kind:?})", home.server);
         self.online_play.world =
-            Some(WorldVisit { kind, home: home.clone(), entered: false, asked: Instant::now(), entered_tick: None });
+            Some(WorldVisit { kind, home: home.clone(), entered: false, asked: Instant::now(), entered_tick: None, placed: None });
         let text = tx::fill("world.entering", &[("server", &home.server)]);
         let package = screens::dialog_package(&self.game_data.assets, &text);
         let mut d = Dialog::new(package, &text, &[tx::get("world.cancel")], self.now());
@@ -154,36 +163,52 @@ impl Game {
             self.online_world_end();
             self.race_flow.game_mode = 8;
             self.mode = self.online_main_enter(home);
+            return;
         }
+        self.online_world_unstack();
     }
 
     /// The server let the player in: free roam, the career's or Free Run's, on this tick.
     fn online_world_begin(&mut self) {
         let Some(v) = self.online_play.world.as_mut() else { return };
         v.entered = true;
+        // The status is news again on the road, not only under the loading screen.
+        self.online_play.status_seen = None;
         v.entered_tick = Some(self.pacing.clocks.tick);
         let kind = v.kind;
         // The Online Main Menu is left: its state goes with the visit and comes back on leaving.
         self.fe.online_main = None;
-        match kind {
+        let started = match kind {
             // As Resume Career (0x495A30, `act_profile`): game mode 1, no Quick Race car, the profile Choose profile
-            // loaded (#768, its save upgraded there) with its career started.
+            // loaded (#768, its save upgraded there) with its career started. A career still in the D-Day intro goes
+            // on in the city as Resume's does (`career_intro`: career +0x8744 set, DDAY_EVENT_A's hints, the city):
+            // its car lot and garage are shops as offline.
             WorldKind::Career => {
                 self.race_flow.game_mode = 1;
                 self.quick.car = None;
                 self.quick.parts = None;
                 self.race_flow.quick_free_run = false;
-                if let Some(p) = self.profile.as_mut() {
+                let intro = self.profile.as_mut().is_some_and(|p| {
                     p.start_career(&self.game_data.career);
-                }
+                    p.intro.is_some()
+                });
+                if intro { self.career_intro() } else { self.explore(None) }
             }
             // Quick Race's Free Run: no career (the profile's car when no Quick Race car was picked).
-            WorldKind::FreeRun => self.race_flow.quick_free_run = true,
-        }
-        if let Err(e) = self.explore(None) {
+            WorldKind::FreeRun => {
+                self.race_flow.quick_free_run = true;
+                self.explore(None)
+            }
+        };
+        if let Err(e) = started {
             log::error!("online: free roam did not start: {e:#}");
             self.online_world_failed(format!("{e}"));
             return;
+        }
+        self.online_world_spread();
+        let at = self.sim.drive.as_ref().map(|d| (d.state.position, Instant::now()));
+        if let Some(v) = self.online_play.world.as_mut() {
+            v.placed = at;
         }
         log::info!("online: in the shared world ({kind:?})");
     }
@@ -212,6 +237,7 @@ impl Game {
         log::warn!("online: the shared world's server was lost ({why}); driving on offline");
         self.online_world_end();
         self.online_play.note(tx::fill("world.lost", &[("server", &server)]));
+        self.online_play.offline = true;
         true
     }
 

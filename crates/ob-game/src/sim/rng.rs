@@ -99,6 +99,10 @@ impl Game {
     /// SfxCtlEngine's draws and the placed traffic cars' render infos again
     /// ([`Game::traffic_models_draws`]).
     pub fn world_build(&mut self) -> ob_core::game_rng::GameRng {
+        // The player's sound context is made anew with the world (0x481720).
+        if let Some(a) = self.audio.as_mut() {
+            a.car_sfx.new_context();
+        }
         let mut world = ob_sim::rng_sites::world_seed(&mut self.rng);
         ob_sim::rng_sites::model_slots(&mut self.rng, Some(&mut world), &self.sim.traffic_paints);
         if let Some(d) = self.sim.drive.as_mut() {

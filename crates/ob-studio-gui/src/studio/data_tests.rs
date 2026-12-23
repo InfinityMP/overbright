@@ -30,7 +30,7 @@ fn put(maps: &Path, folder: &str, m: &MapMod) {
 }
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-data-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-data-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let race = |id: &str, name: &str, track: u16, kind: RaceKind, laps: u32| {
         let mut r = CustomRace::new(id, track, kind);
@@ -1032,5 +1032,46 @@ fn experimental_career_columns_are_labelled_and_the_traced_ones_are_not() {
         );
         assert!(drawn >= 12, "{kind}: {drawn}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn dbl(s: &mut Studio, size: (u32, u32), at: egui::Pos2) {
+    let ev = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    s.frame(raw_input(size, 1.0, 0, vec![egui::Event::PointerMoved(at)]));
+    for _ in 0..2 {
+        s.frame(raw_input(size, 1.0, 0, vec![ev(true)]));
+        s.frame(raw_input(size, 1.0, 0, vec![ev(false)]));
+    }
+}
+
+/// A double click opens a cell as Enter does; a refused value stays in it, in the error colour; a click elsewhere
+/// keeps what was typed.
+#[test]
+fn a_double_click_edits_and_typed_text_is_never_lost() {
+    let size = (1600, 900);
+    let (dir, mut s) = races_open("dbl");
+    let g = s.data.grid.as_ref().unwrap();
+    let laps = g.columns.iter().position(|c| c.field == "laps").unwrap();
+    // The circuit (a sprint has one lap, whatever is typed).
+    let key = "b".to_string();
+    let row = (0..g.counts().1).find(|&i| g.cell(i, 0).unwrap().text == "Bravo").unwrap();
+    let before = laps_in_file(&dir, &key);
+    s.data.row = Some(row);
+    s.data.col = laps;
+    frames(&mut s, size, 1.0, 1);
+    let at = s.data.last.focus.expect("the cell is drawn").center();
+    let other = at + egui::vec2(0.0, 28.0);
+    dbl(&mut s, size, at);
+    assert_eq!(s.data.editing.as_deref(), Some(before.to_string().as_str()), "the double click opened it");
+    // A word is no number: refused, the text still in the open cell.
+    s.data.editing = Some("many".into());
+    press(&mut s, size, egui::Key::Enter);
+    assert_eq!(s.data.editing.as_deref(), Some("many"));
+    assert!(s.data.refused(), "{:?}", s.data.note);
+    assert_eq!(laps_in_file(&dir, &key), before);
+    // A good value, then a click on another row: kept.
+    s.data.editing = Some("7".into());
+    dbl(&mut s, size, other);
+    assert_eq!(laps_in_file(&dir, &key), 7);
     let _ = std::fs::remove_dir_all(&dir);
 }

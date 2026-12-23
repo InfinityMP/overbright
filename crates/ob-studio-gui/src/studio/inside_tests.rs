@@ -15,7 +15,7 @@ use super::workspace::Workspace;
 use ob_map::tools::map::store;
 
 fn maps(name: &str, mods: &[(&str, &str)]) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-inside-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-inside-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     for (folder, title) in mods {
         std::fs::create_dir_all(d.join(folder)).unwrap();

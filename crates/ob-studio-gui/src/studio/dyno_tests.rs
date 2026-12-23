@@ -18,7 +18,7 @@ use super::super::matrix;
 use super::State;
 
 fn mod_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-dyno-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-dyno-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let dir = d.join("m1");
     std::fs::create_dir_all(&dir).unwrap();

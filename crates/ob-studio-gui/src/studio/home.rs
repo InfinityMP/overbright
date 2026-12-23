@@ -39,25 +39,36 @@ pub struct ModSummary {
     pub added: usize,
     pub hidden: usize,
     pub races: usize,
+    /// What it changes beyond props and races: (one, many, how many), only the kinds it has.
+    pub more: Vec<(&'static str, &'static str, usize)>,
     /// It is on in the player's game (`enabled.txt`).
     pub in_game: bool,
     pub saved: Saved,
     /// Another program has it open for writing (that program's name): Studio shows it read-only.
     pub read_only_by: Option<String>,
-    /// The last kept step's words ("Move Dome roof").
-    pub last_step: Option<String>,
+    /// The step Ctrl+Z takes back and the one Ctrl+Y makes again.
+    pub ends: super::changes::Ends,
     /// The map file does not read and has a safe repair (Home's and the Mod page's Repair button).
     pub repairable: bool,
 }
 
 impl ModSummary {
-    /// The number of changes (props and races).
+    /// The number of changes, of every kind.
     pub fn changes(&self) -> usize {
-        self.moved + self.added + self.hidden + self.races
+        self.moved + self.added + self.hidden + self.races + self.more.iter().map(|m| m.2).sum::<usize>()
+    }
+
+    /// Its files do not read: what it changes is not known.
+    pub fn unreadable(&self) -> Option<&str> {
+        if let Saved::Error(why) = &self.saved { Some(why) } else { None }
     }
 
     /// The row under its name: "2 races · 9 prop edits · on in your game".
     pub fn line(&self) -> String {
+        let state = if self.in_game { "on in your game" } else { "off" };
+        if self.unreadable().is_some() {
+            return format!("{} · {state}", words::does_not_read());
+        }
         let props = self.moved + self.added + self.hidden;
         let mut parts = vec![];
         if self.races > 0 {
@@ -66,15 +77,19 @@ impl ModSummary {
         if props > 0 {
             parts.push(plural(props, "prop edit", "prop edits"));
         }
+        parts.extend(self.more.iter().map(|&(one, many, n)| plural(n, one, many)));
         if parts.is_empty() {
             parts.push("nothing changed yet".into());
         }
-        parts.push(if self.in_game { "on in your game".into() } else { "off".into() });
+        parts.push(state.into());
         parts.join(" · ")
     }
 
     /// Home's "Changes" row.
     pub fn changes_text(&self) -> String {
+        if self.unreadable().is_some() {
+            return words::t(words::CHANGES_NOT_KNOWN).into();
+        }
         if self.changes() == 0 {
             return words::t(words::NONE_YET_THE_ORIGINAL_EVERYWHERE).into();
         }
@@ -89,6 +104,7 @@ impl ModSummary {
                 parts.push(format!("{n} {}", if n == 1 { one } else { many }));
             }
         }
+        parts.extend(self.more.iter().map(|&(one, many, n)| plural(n, one, many)));
         parts.join(" · ")
     }
 }
@@ -98,15 +114,51 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What a mod changes beyond its props and races, counted as its pages list it: map edits of the other kinds, painted
+/// textures, added cars, edited records, texts; any other document of its history counts as one.
+fn more_changes(m: &MapMod, h: &History, docs: &[String]) -> Vec<(&'static str, &'static str, usize)> {
+    let mut texts = 0;
+    let (mut textures, mut cars, mut records, mut others) = (0, 0, 0, 0);
+    for d in docs {
+        let Some(text) = h.doc(d).filter(|t| !t.trim().is_empty()) else { continue };
+        if d == store::FILE {
+        } else if d == ob_studio::looks::FILE {
+            textures = ob_studio::looks::Looks::parse(text).map_or(0, |l| l.entries.len());
+        } else if d == ob_studio::cars::FILE {
+            cars = ob_studio::cars::read(Some(text)).map_or(0, |a| a.cars.len());
+        } else if let Some(i) = ob_studio::records::FILES.iter().position(|f| f == d) {
+            let Ok(f) = ob_studio::records::read(ob_studio::records::KINDS[i], text) else { continue };
+            records += f.entries.iter().map(|e| e.record.as_str()).collect::<std::collections::BTreeSet<_>>().len();
+        } else if ob_studio::strings::language_of_file(d).is_some() {
+            texts += ob_studio::strings::read(text).map_or(0, |t| t.entries.len());
+        } else {
+            others += 1;
+        }
+    }
+    let all = [
+        ("road edit", "road edits", m.roads.len()),
+        ("lamp", "lamps", m.lamps.len()),
+        ("collision edit", "collision edits", m.collision.len()),
+        ("prop look", "prop looks", m.looks.len()),
+        ("texture", "textures", textures),
+        ("car", "cars", cars),
+        ("data edit", "data edits", records),
+        ("text", "texts", texts),
+        ("other file", "other files", others),
+    ];
+    all.into_iter().filter(|a| a.2 > 0).collect()
+}
+
 /// Read one mod's summary (`maps`: the mods' folder).
 pub fn summary(maps: &Path, folder: &str) -> Result<ModSummary> {
     let dir = maps.join(folder);
     let edir = store::editor_dir(maps, folder);
-    let h = History::open_read(&dir, &edir, &ob_studio::mod_docs(&dir), Arc::new(history::disk::Real))
+    let docs = ob_studio::mod_docs(&dir);
+    let h = History::open_read(&dir, &edir, &docs, Arc::new(history::disk::Real))
         .with_context(|| format!("reading the history of {folder}"))?;
     let in_game = store::enabled(maps).iter().any(|f| f == folder);
     let read_only_by = h.read_only_by().flatten().map(|o| o.program.clone());
-    let last_step = h.steps().last().map(|s| s.label.clone());
+    let ends = super::changes::Ends::of(&h);
     let saved_state = if h.pending().is_some() { Saved::Behind } else { Saved::Saved };
     let text = h.doc(store::FILE).unwrap_or_default();
     let mut s = ModSummary {
@@ -117,10 +169,11 @@ pub fn summary(maps: &Path, folder: &str) -> Result<ModSummary> {
         added: 0,
         hidden: 0,
         races: 0,
+        more: vec![],
         in_game,
         saved: saved_state,
         read_only_by,
-        last_step,
+        ends,
         repairable: false,
     };
     match MapMod::parse(text) {
@@ -136,6 +189,7 @@ pub fn summary(maps: &Path, folder: &str) -> Result<ModSummary> {
                 }
             }
             s.races = m.races.len();
+            s.more = more_changes(&m, &h, &docs);
         }
         Err(e) => {
             let mut why = format!("{} does not read: {e}", store::FILE);
@@ -199,7 +253,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ob-studio-home-{name}-{}", std::process::id()));
+        let d = ob_testkit::temp_dir(format!("ob-studio-home-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

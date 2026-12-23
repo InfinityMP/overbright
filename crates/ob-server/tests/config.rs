@@ -75,6 +75,35 @@ fn mistakes_are_plain_errors() {
 }
 
 /// The smoke case: a server started from a config file answers the server-info query with what the file says.
+/// A wrong value names the setting, the value and what it takes, in one line; it used to print the whole help.
+#[test]
+fn a_wrong_value_is_named_in_one_line() {
+    let f = dir("value").join("lobby.conf");
+    for (line, want) in [
+        ("max-players = abc", "line 2: max-players: 'abc' is not a value it takes: a whole number"),
+        ("admin-undo-minutes = 0", "line 2: admin-undo-minutes: '0' is not a value it takes: minutes, 1 to 1440"),
+        ("traffic = \"some\"", "line 2: traffic: 'some' is not a value it takes: shared, ghost or local"),
+    ] {
+        std::fs::write(&f, format!("# a server\n{line}\n")).unwrap();
+        let out = bin().args(["--config", f.to_str().unwrap(), "--check-config"]).output().unwrap();
+        let e = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{e}");
+        assert!(e.contains(want) && e.contains(f.to_str().unwrap()) && e.lines().count() == 1, "{line}: {e}");
+    }
+    for (args, want) in [
+        (&["--port", "x"][..], "ob-server: port: 'x' is not a value it takes: a port number"),
+        (&["--max-channels"][..], "--max-channels needs a value"),
+        (&["--bogus"][..], "unknown option --bogus"),
+    ] {
+        let out = bin().args(args).output().unwrap();
+        let e = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{e}");
+        assert!(e.contains(want) && e.lines().count() == 1, "{args:?}: {e}");
+    }
+    let help = bin().arg("--help").output().unwrap();
+    assert!(String::from_utf8_lossy(&help.stderr).contains("--max-players"));
+}
+
 #[test]
 fn a_server_started_from_a_file_answers_with_its_settings() {
     let d = dir("smoke");

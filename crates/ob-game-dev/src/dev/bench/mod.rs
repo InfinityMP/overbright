@@ -422,6 +422,12 @@ fn load_scenario(game: &mut Game, what: &str, env: &BenchEnv) -> Result<()> {
             // NFSU2_QR_TRAFFIC=0..3: the mode record's Difficulty, Catch Up
             // and Traffic Level rows.
             let ty = ob_menus::frontend::quick_race::race_type(mode);
+            // NFSU2_QR_TRACK_INDEX=n (#1084): the mode's n-th listed track (0: the first, the default) instead of the
+            // first, for the rate gate's second case of a mode.
+            if let Some(n) = std::env::var("NFSU2_QR_TRACK_INDEX").ok().and_then(|v| v.parse::<usize>().ok()) {
+                let t = game.quick.tracks.as_ref().and_then(|q| q.tracks.get(n)).map(|t| t.number);
+                game.settings.qr[ty].track = t.with_context(|| format!("NFSU2_QR_TRACK_INDEX={n}: the mode lists no such track"))?;
+            }
             let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u8>().ok());
             if let Some(d) = num("NFSU2_QR_DIFFICULTY") {
                 game.settings.qr[ty].difficulty = d.min(2);

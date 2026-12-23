@@ -41,12 +41,14 @@ pub mod session;
 pub mod portmap;
 pub mod status;
 pub mod verified;
+pub mod address;
 pub mod admin_remote;
 mod plain_socket;
 pub mod stats;
 mod tls;
 
 pub use client::{Client, ClientEvent, ClientOptions, GameAsk, HandoverState, JoinRequest, Meet, WorldJoin};
+pub use address::{AddrError, meeting_server_full, meeting_server_problem, display_server_addr, parse_server_addr};
 pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
 pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;
@@ -122,6 +124,8 @@ pub enum NetError {
     Io(std::io::Error),
     Tls(String),
     Connect(String),
+    /// The server showed another certificate than the pinned one (the operator key way); the words name both.
+    WrongPin(String),
     Code(code::CodeError),
 }
 
@@ -131,6 +135,7 @@ impl std::fmt::Display for NetError {
             NetError::Io(e) => write!(f, "network error: {e}"),
             NetError::Tls(e) => write!(f, "certificate error: {e}"),
             NetError::Connect(e) => write!(f, "could not connect: {e}"),
+            NetError::WrongPin(e) => write!(f, "{e}"),
             NetError::Code(e) => write!(f, "{e}"),
         }
     }
@@ -344,6 +349,15 @@ pub fn listen_meeting_q(
 /// process's patience is not dropped back to [`IDLE_TIMEOUT`] here).
 pub fn answer_verified_too(ep: &quinn::Endpoint, identity: &ServerIdentity) -> Result<(), NetError> {
     ep.set_server_config(Some(server_config(identity, tls::Service::GameWith { verified: true, admin: false }, idle_now())?));
+    Ok(())
+}
+
+/// Tests only: gives the connections `ep` (a plain game server's endpoint) accepts from now on `idle` as their QUIC idle
+/// time, whatever the process's own is ([`set_test_idle`]). QUIC takes the shorter of the two ends' times, so a test of a
+/// lost or stalled peer gets the product's [`IDLE_TIMEOUT`] for its own server and leaves every other test's
+/// connections their patience.
+pub fn set_endpoint_idle(ep: &quinn::Endpoint, identity: &ServerIdentity, idle: Duration) -> Result<(), NetError> {
+    ep.set_server_config(Some(server_config(identity, tls::Service::Game, idle)?));
     Ok(())
 }
 

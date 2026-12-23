@@ -1,4 +1,4 @@
-//! Overbright's online wire protocol, version 6 (0.15: career events, tuned cars, player challenges; 0.14: game rooms, the
+//! Overbright's online wire protocol, version 6 (0.17: compact poses, by a feature bit; 0.15: career events, tuned cars, player challenges; 0.14: game rooms, the
 //! shared world, shared traffic, the Server Lobby; 0.13: the lobby; 0.12's race and handover messages, 0.11's race
 //! messages, and the room code's join exchange before them, see ob-net's `pake`). The spec, with a vector for every
 //! message: docs/developing/room-protocol.md (`tests/room_spec.rs` checks it).
@@ -27,12 +27,14 @@ pub mod admin;
 pub mod codec;
 pub mod game_code;
 mod msg;
+pub mod packed;
 pub mod query;
 mod validate;
 pub mod verified;
 
 pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;
+pub use packed::{BatchedPose, MAX_POSE_BATCH, PACKED_LEN, PackedPose, PoseBatch};
 pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph};
 
 /// The protocol version both sides must speak. The server refuses another one in the first message (the room code's
@@ -57,7 +59,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// race, #787: `PickCareerRace` up, `RaceEvent::CareerEvent` down; tuned cars, #791, behind [`features::CAR_LOOK`]:
 /// `SetLook` up, `Look` down; player challenges, #778, behind [`features::CHALLENGES`]: `Challenge`, `ChallengeAnswer`,
 /// `ChallengeWithdraw` up, `Challenge(ChallengeEvent)` down; chat reports, #761, behind [`features::REPORT`]: `ChatReport` up,
-/// never answered). Every version 4 and 5 message keeps its bytes.
+/// never answered). Every version 4 and 5 message keeps its bytes. 0.17 still speaks 6: compact poses (#795) are behind
+/// [`features::COMPACT_POSE`], so 0.15 and 0.16 games and servers play with it as before.
 pub const PROTOCOL_VERSION: u16 = 6;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -90,11 +93,16 @@ pub mod features {
     /// Chat reports (version 6, #761): the server's operator takes reports ([`crate::ClientMsg::ChatReport`]), so a
     /// game shows Report. A server offers it only when its operator named a place for reports.
     pub const REPORT: u32 = 1 << 8;
+    /// Compact poses (version 6, since 0.17, #795): the game may send [`crate::DatagramUp::PoseQ`] and the server sends it
+    /// [`crate::DatagramDown::PoseBatch`]. Without the bit on both sides poses travel as [`crate::DatagramUp::Pose`] and
+    /// [`crate::DatagramDown::Pose`], as in 0.15 and 0.16; players with and without it share a room.
+    pub const COMPACT_POSE: u32 = 1 << 9;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES | REPORT;
+    pub const DEFINED: u32 =
+        SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES | REPORT | COMPACT_POSE;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built). A game takes
     /// [`CHAT`], [`TRAFFIC`] and [`CHALLENGES`] only when it asks for them (`ob_net::ClientOptions`).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES | REPORT;
+    pub const THIS_BUILD: u32 = DEFINED;
 }
 
 /// Which side of a version refusal is older.

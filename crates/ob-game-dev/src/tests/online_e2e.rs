@@ -592,6 +592,46 @@ enum Hub {
     Quick,
 }
 
+/// How a wait of [`race_start_impl`] went so far.
+#[derive(Clone, Copy, Default)]
+struct Waited {
+    looks: u32,
+    real: Duration,
+    /// What [`Wait`] counted of it.
+    counted: Duration,
+    /// The longest time between two looks: a stop of the test process, or a slow step.
+    longest: Duration,
+}
+
+/// Where the host's game and its guest stand, for a wait that ran out.
+fn start_words(game: &Game, bot: &Bot, w: Waited) -> String {
+    let link = |n: &Net| {
+        format!(
+            "{:?}, me {:?}, host {}, players {}, server silent for {:?}, room race {:?}",
+            n.link,
+            n.me,
+            n.is_host(),
+            n.player_count(),
+            n.client().silent_for(),
+            n.room.as_ref().map(|r| r.race)
+        )
+    };
+    format!(
+        "waited {:.1} s ({:.1} s counted, {} looks, longest gap {:.2} s); the game: {}, {:?}, stage {:?}, notice {:?}, net {}; the guest: {}, last events {:?}",
+        w.real.as_secs_f32(),
+        w.counted.as_secs_f32(),
+        w.looks,
+        w.longest.as_secs_f32(),
+        game.input_tag(),
+        game.online_doing(),
+        game.online_play.stage,
+        game.online_play.notice(),
+        game.online_play.net.as_ref().map_or("none".into(), link),
+        link(&bot.net),
+        &bot.events[bot.events.len().saturating_sub(12)..],
+    )
+}
+
 fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: Hub, challenge: bool) -> StartAt {
     let dir = std::env::temp_dir().join(format!(
         "ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub:?}-{challenge}",
@@ -689,9 +729,21 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         results_tick: Option<u64>,
     }
     let mut seen = Seen::default();
+    let waited = std::cell::Cell::new(Waited::default());
+    // What a wait that ran out found.
+    let words = |g: &Game, b: &Bot| format!("{mode:?} at {fps} fps, stall {stall_ms} ms: {}", start_words(g, b, waited.get()));
     let mut play = |game: &mut Game, bot: &mut Bot, secs: f32, done: &mut dyn FnMut(&Game, &Bot, &Seen) -> bool| {
         let mut end = Wait::secs_f(f64::from(secs));
+        let (began, mut looked) = (Instant::now(), Instant::now());
+        waited.set(Waited::default());
         while !end.out() {
+            let mut w = waited.get();
+            w.looks += 1;
+            w.real = began.elapsed();
+            w.counted = Duration::from_secs_f32(secs).saturating_sub(end.left());
+            w.longest = w.longest.max(looked.elapsed());
+            looked = Instant::now();
+            waited.set(w);
             if let Some(w) = (last + frame).checked_duration_since(Instant::now()) {
                 std::thread::sleep(w);
             }
@@ -747,7 +799,7 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
     // In the front end the host has no car on the road for the guest to draw.
     assert!(play(&mut game, &mut bot, 30.0, &mut |g, b, _| g.online.active()
         && g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)
-        && (lobby || b.players.drawn().count() == 1)));
+        && (lobby || b.players.drawn().count() == 1)), "the guest is in the room: {}", words(&game, &bot));
     let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
     let kind = crate::online_race::race_mode(mode).unwrap();
     let setup = RaceSetup { mode: kind, track: u32::from(track), laps: if kind.lapped() { 2 } else { 1 }, options: 0 };
@@ -763,10 +815,10 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         game.online_play.net.as_ref().unwrap().pick_race(setup);
     }
     assert!(play(&mut game, &mut bot, 40.0, &mut |g, b, _| matches!(g.mode, Mode::Race(_))
-        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))), "both load the race: {}", words(&game, &bot));
     bot.net.race_ready();
     std::thread::sleep(Duration::from_millis(stall_ms));
-    assert!(play(&mut game, &mut bot, 60.0, &mut |_, _, s| s.after.is_some()), "the race started at {fps} fps");
+    assert!(play(&mut game, &mut bot, 60.0, &mut |_, _, s| s.after.is_some()), "the race started: {}", words(&game, &bot));
     if lobby {
         assert!(game.online_play.from_lobby, "the race came from the lobby");
     }
@@ -774,14 +826,14 @@ fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, 
         // Both end the race (a believable finish needs the whole route): the results come, taken on a tick.
         game.online_report_did_not_finish();
         bot.net.did_not_finish();
-        assert!(play(&mut game, &mut bot, 20.0, &mut |g, _, s| s.results_tick.is_some() && g.online_play.results.is_some()));
+        assert!(play(&mut game, &mut bot, 20.0, &mut |g, _, s| s.results_tick.is_some() && g.online_play.results.is_some()), "the results came: {}", words(&game, &bot));
     }
     if challenge {
         // Back in free roam, and the server's verdict on the challenge reaches both (nobody finished: not counted).
         assert!(matches!(game.mode, Mode::Explore), "the challenge race returns to free roam");
         let verdict = |e: &NetEvent| matches!(e, NetEvent::Challenge(ob_net_proto::ChallengeEvent::Result { .. }));
         assert!(play(&mut game, &mut bot, 10.0, &mut |g, b, _| b.events.iter().any(verdict)
-            && g.online_play.challenges.racing.is_none()), "the verdict came");
+            && g.online_play.challenges.racing.is_none()), "the verdict came: {}", words(&game, &bot));
         assert!(game.online_play.notice().is_some_and(|t| t.starts_with("Challenge not counted")), "{:?}", game.online_play.notice());
     }
     let (green_err_ms, clock_at_green) = seen.green.unwrap();
@@ -1567,7 +1619,6 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     s.config.countdown_us = 600_000;
     // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
     s.discovery = Some(0);
-    s.config.load_timeout_us = 3_000_000;
     s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
@@ -1817,7 +1868,6 @@ fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
     let bob_id = b.net.me.unwrap();
     host.net.test_take_server().unwrap().crash();
     drop(host);
-    let t0 = Instant::now();
     assert!(
         run(&mut [&mut a, &mut b], 10, |x| {
             x.iter().all(|k| k.net.link == Link::Online && k.net.player_count() == 2)
@@ -1829,7 +1879,6 @@ fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
         a.events,
         b.events
     );
-    assert!(t0.elapsed() < Duration::from_secs(10), "back after {:?}", t0.elapsed());
     assert_eq!((a.net.me, b.net.me), (Some(ann_id), Some(bob_id)), "the same numbers");
     let names_of = |n: &Net| {
         let mut v: Vec<String> = n.room.as_ref().unwrap().players.iter().map(|p| p.profile.name.clone()).collect();
@@ -1892,16 +1941,14 @@ fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
     assert!(a.net.client().handover_state().race.is_some(), "the successor was told the race");
     host.net.test_take_server().unwrap().crash();
     drop(host);
-    let t0 = Instant::now();
     assert!(
-        run(&mut [&mut a, &mut b], 12, |x| {
+        run(&mut [&mut a, &mut b], 10, |x| {
             x.iter().all(|k| k.net.link == Link::Online && k.net.player_count() == 2) && x[0].net.is_host()
         }),
         "back in the room: ann {:?} bob {:?}",
         a.events,
         b.events
     );
-    assert!(t0.elapsed() < Duration::from_secs(10), "back after {:?}", t0.elapsed());
     // Ann drives on and finishes on the new host's clock, which goes on from the old one's.
     assert!(run(&mut [&mut a, &mut b], 20, |x| x[0].net.server_time_us() >= go + 7_000_000));
     let ann_ms = ((a.net.server_time_us() - go) / 1000) as u32;

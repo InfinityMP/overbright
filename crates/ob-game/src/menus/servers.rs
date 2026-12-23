@@ -45,7 +45,7 @@ pub struct RefreshRun {
 fn ask(addr: &str) -> Answered {
     let mut a = Answered { addr: addr.to_string(), name: None, players: None, ping_ms: None, mark: Mark::Unknown };
     let Ok(sa) = addr.parse::<std::net::SocketAddr>() else {
-        a.mark = Mark::NoAnswer(format!("{addr} is not an address."));
+        a.mark = Mark::NoAnswer(format!("{} is not an address.", ob_net::display_server_addr(addr)));
         return a;
     };
     match ob_net::query::ask(sa, ASK_WAIT) {
@@ -60,15 +60,15 @@ fn ask(addr: &str) -> Answered {
             };
         }
         Err(ob_net::query::QueryFailure::NoAnswer) => {
-            a.mark = Mark::NoAnswer(format!("No answer from {addr}."));
+            a.mark = Mark::NoAnswer(format!("No answer from {}.", ob_net::display_server_addr(addr)));
         }
-        Err(e) => a.mark = Mark::NoAnswer(format!("Could not ask {addr}: {e}.")),
+        Err(e) => a.mark = Mark::NoAnswer(format!("Could not ask {}: {e}.", ob_net::display_server_addr(addr))),
     }
     a
 }
 
 /// A name from a server's answer (untrusted): native glyphs only, one line, capped.
-fn clean_name(n: &str) -> String {
+pub(crate) fn clean_name(n: &str) -> String {
     n.chars().filter(|&c| ob_net_proto::native_glyph(c)).take(24).collect::<String>().trim().to_string()
 }
 
@@ -110,6 +110,7 @@ impl Game {
             .into_iter()
             .map(|s| {
                 let mut r = old.iter().find(|r| r.addr == s.addr).cloned().unwrap_or_else(|| ServerRow::new(s.addr.clone()));
+                r.shown = ob_net::display_server_addr(&s.addr);
                 r.cert = s.cert;
                 r
             })
@@ -201,12 +202,12 @@ impl Game {
     fn servers_connect(&mut self, i: usize, s: Servers) {
         let Some(row) = s.rows.get(i).cloned() else { return };
         if let Mark::Other(w) = &row.mark {
-            let why = tx::fill("servers.other_version", &[("addr", &row.addr), ("why", w)]);
+            let why = tx::fill("servers.other_version", &[("addr", &ob_net::display_server_addr(&row.addr)), ("why", w)]);
             self.servers_say(&why, s);
             return;
         }
         let Ok(addr) = row.addr.parse() else {
-            let why = tx::fill("servers.connect_bad", &[("addr", &row.addr)]);
+            let why = tx::fill("servers.connect_bad", &[("addr", &ob_net::display_server_addr(&row.addr))]);
             self.servers_say(&why, s);
             return;
         };
@@ -225,15 +226,21 @@ impl Game {
             }
             return;
         }
+        if let Some(s) = self.servers_mut() {
+            s.asking();
+        }
         let (tx_, rx) = mpsc::channel();
         let mut left = 0;
         for a in addrs {
-            let tx_ = tx_.clone();
+            let (tx_, failed) = (tx_.clone(), (tx_.clone(), a.clone()));
             let spawned = std::thread::Builder::new().name("servers-refresh".into()).spawn(move || {
                 let _ = tx_.send(ask(&a));
             });
-            if spawned.is_ok() {
-                left += 1;
+            left += 1;
+            if let Err(e) = spawned {
+                let (tx_, addr) = failed;
+                let mark = Mark::NoAnswer(format!("Could not ask {addr}: {e}."));
+                let _ = tx_.send(Answered { addr, name: None, players: None, ping_ms: None, mark });
             }
         }
         self.online_play.servers_refresh = Some(RefreshRun { rx, left });
@@ -244,6 +251,10 @@ impl Game {
 
     /// Once per front-end tick: the answers that came in fill their rows.
     pub(crate) fn servers_poll(&mut self) {
+        // Under a dialog the list waits as the dialog's way back: the answers wait with it.
+        if self.servers_mut().is_none() {
+            return;
+        }
         let Some(run) = &mut self.online_play.servers_refresh else { return };
         let mut got = Vec::new();
         while let Ok(a) = run.rx.try_recv() {
@@ -318,7 +329,7 @@ impl Game {
     /// The question's words over Remove.
     pub(crate) fn servers_remove_text(&self, l: &LanOnline) -> String {
         let addr = l.servers.as_ref().and_then(|s| s.current()).map(|r| r.addr.clone()).unwrap_or_default();
-        tx::fill("servers.removed_q", &[("addr", &addr)])
+        tx::fill("servers.removed_q", &[("addr", &ob_net::display_server_addr(&addr))])
     }
 
     /// Keys on the address box and on Remove's question (called by the LAN dialog's key handler).

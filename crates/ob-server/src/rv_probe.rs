@@ -130,7 +130,7 @@ fn seed_board(store: &str, trial: &str, rows: &[&str]) {
 }
 
 fn host(rv: &str, port: &str, secs: &str, wish: Option<&str>, relay: bool) {
-    let rv: SocketAddr = rv.parse().unwrap_or_else(|_| die("bad meeting server address"));
+    let rv: SocketAddr = ob_net::parse_server_addr(&rv).unwrap_or_else(|_| die("bad meeting server address (an IP address, the port optional)"));
     let port: u16 = port.parse().unwrap_or_else(|_| die("bad port"));
     let secs: u64 = secs.parse().unwrap_or_else(|_| die("bad seconds"));
     let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port));
@@ -217,7 +217,7 @@ fn hold(jc: &str, build: &str, secs: &str) {
 }
 
 fn lookup(rv: &str, room: ob_net::RoomId) -> Option<ob_net::rendezvous::Found> {
-    let rv: SocketAddr = rv.parse().unwrap_or_else(|_| die("bad meeting server address"));
+    let rv: SocketAddr = ob_net::parse_server_addr(&rv).unwrap_or_else(|_| die("bad meeting server address (an IP address, the port optional)"));
     match ob_net::rendezvous::lookup_blocking(rv, room, Duration::from_secs(8)) {
         Ok(f) => f,
         Err(e) => {
@@ -258,7 +258,7 @@ fn join(rv: &str, code: &str) {
 
 fn flood(rv: &str, code: &str, n: &str) {
     let JoinTarget::Room(c) = parse_room(code) else { die("not a room code") };
-    let rv: SocketAddr = rv.parse().unwrap_or_else(|_| die("bad meeting server address"));
+    let rv: SocketAddr = ob_net::parse_server_addr(&rv).unwrap_or_else(|_| die("bad meeting server address (an IP address, the port optional)"));
     let n: u32 = n.parse().unwrap_or_else(|_| die("bad count"));
     let (mut answered, mut limited, mut other) = (0, 0, 0);
     for _ in 0..n {
@@ -393,6 +393,7 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
         let start = Instant::now();
         let end = start + Duration::from_secs(secs);
         let mut pose_hz = 30u64;
+        let mut compact = false;
         let mut joined = false;
         let mut ended = String::from("stayed");
         let mut got: std::collections::BTreeMap<u32, u64> = Default::default();
@@ -425,7 +426,8 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
                     let t = start.elapsed().as_secs_f32();
                     let p = Pose { seq, sent_us: start.elapsed().as_micros() as u32, position: [60.0 * t, 0.0, 0.0], velocity: [60.0, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], speed: 60.0, ..Pose::default() };
                     seq = seq.wrapping_add(1);
-                    if let Ok(b) = encode_datagram(&DatagramUp::Pose(p)) {
+                    let up = if compact { DatagramUp::PoseQ(PackedPose::pack(&p)) } else { DatagramUp::Pose(p) };
+                    if let Ok(b) = encode_datagram(&up) {
                         let _ = conn.send_datagram(b.into());
                         sent += 1;
                     }
@@ -468,7 +470,10 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
                         frames.push(&buf[..n]);
                         while let Ok(Some(f)) = frames.next_frame() {
                             match decode_control::<ServerMsg>(&f) {
-                                Ok(ServerMsg::Hello { pose_hz: hz, .. }) => pose_hz = u64::from(hz.max(1)),
+                                Ok(ServerMsg::Hello { pose_hz: hz, features: offered, .. }) => {
+                                    pose_hz = u64::from(hz.max(1));
+                                    compact = offered & features::COMPACT_POSE != 0;
+                                }
                                 Ok(ServerMsg::Joined { player, .. }) => {
                                     joined = true;
                                     println!("JOINED player={player}");
@@ -503,8 +508,14 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
                 },
                 d = conn.read_datagram() => match d {
                     Ok(b) => {
-                        if let Ok(DatagramDown::Pose { player, .. }) = decode_datagram::<DatagramDown>(&b) {
-                            *got.entry(player).or_default() += 1;
+                        match decode_datagram::<DatagramDown>(&b) {
+                            Ok(DatagramDown::Pose { player, .. }) => *got.entry(player).or_default() += 1,
+                            Ok(DatagramDown::PoseBatch(batch)) => {
+                                for c in batch.0 {
+                                    *got.entry(c.player).or_default() += 1;
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     Err(_) => {

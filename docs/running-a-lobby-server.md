@@ -3,7 +3,7 @@
 For anyone who wants a server for lobby games, a shared free roam or both: a friend group, a community, a club. The
 server keeps rooms in memory, relays the players' traffic, keeps the clock the race times come from and checks what
 players report. It is optional: the project **runs no server and endorses none**, the game ships no server address and
-no list, and players type the address of the server they want.
+no list, and players type the address of the server they want: the IP alone when the server uses the default port 27020 (the start log's "players type this" line shows exactly what to type), `IP:PORT` for another port.
 
 **You run it, so what it holds is yours.** Overbright supplies the program and this guide and cannot see your server.
 Tell your players what you keep (below: almost nothing) and keep the server up to date. Time trials, a daily run and
@@ -22,8 +22,9 @@ a lobby or world server offers none, and the Online tab tells the player so.
 - A Linux machine you control (a small VPS is enough: one core and 512 MB of memory carry a few rooms; the shared world's
   size is yours to judge, see [the measure](developing/online-test-network.md#the-shared-world-measure-759)) with **one
   UDP port** open. The server speaks QUIC, which is UDP only.
-- The `ob-server` program of the same Overbright version your players run (`cargo build --release -p ob-server`, or a
-  release's Linux program).
+- The `ob-server` program of the same Overbright version your players run. The release packages hold the game, not the
+  server: build it from the source of that version (`cargo build --release --locked -p ob-server` at its tag, which makes
+  `target/release/ob-server`), or run the [container](#set-up-in-a-container) image, which builds it for you.
 - Optionally **your own copy of Need for Speed Underground 2** (version 1.2) on that machine, for the track checks
   (`game-dir`: a time shorter than the track can be driven is refused). Nothing of it is sent to players. Without it the
   server still works and says so at its start ([the server's game data](developing/operator-data.md)).
@@ -68,6 +69,7 @@ config: ok
 | `name` | none | The name the players' Servers screen shows (up to 24 characters). Nothing else about you is told. |
 | `game-rooms`, `max-games`, `rooms-per-address` | off, 16, 2 | Lobby games that hosts create here, each with a join code the server makes; the most rooms at once, the most one address may hold. |
 | `world`, `world-capacity`, `world-instances`, `world-pose-cap`, `traffic` | off, 64, 4, 240, shared | The shared free roam, its players per instance, its instances, the most poses a second one player is sent (nearest players first; 0 for no cap), and how traffic cars are shared: `shared` (the same cars for all), `ghost` (shared, but cars go through each other) or `local` (each player its own, as offline). |
+| `pose-batch-ms` | 20 | How long the position of a car more than 1 km away in the world may wait to leave together with others for the same player (0 to 200). Nearer cars and races are never held. Raise it to send fewer datagrams on a crowded server, 0 to send each at once. |
 | `hub` | off | The Server Lobby: players see who is on the server and what each is doing (in the lobby, in a game, racing, in the world), the lobby games pushed to them, and invites into lobby games. |
 | `max-players`, `room-capacity`, `countdown` | 64 plus the world's seats, 8, 14 | The players at once (rooms and world together), the players in a room (8 is the most), seconds from "everyone ready" to the green. Without `max-players` the world's seats (`world-capacity` times `world-instances`) are added to the 64; a value you give is kept, and the server warns at its start when it is below the world's seats. |
 | `no-chat`, `chat-burst`, `chat-window-secs` | off, 4, 8 | Typed chat off; lines one player may send per window. |
@@ -292,10 +294,10 @@ The server writes its log to its standard error (the journal; `podman logs`). At
 - `challenge N: verdict` when a player challenge's race ends (numbers only: no name, no address);
 - chat: `player N chats as FINGERPRINT`, a muted key coming back, a banned key's try, a failed key proof: the **key
   fingerprint** (what you ban by), **never the text of a line**;
-- the admin side ([Admin access](#admin-access)): `admin: ban FINGERPRINT by operator key FINGERPRINT (audit #N)` or by
+- the admin side ([Admin access](#admin-access)): `admin: ban FINGERPRINT by operator key ed25519:XXXXXXXX… (audit #N)` or by
   a user name and id for each action (the act, the target's fingerprint and who: no reason, no address), `admin audit head N HASH`
   lines that anchor the audit log, and a line when the admin socket refuses a local user or the key way locks an address
-  out (without the address).
+  out (with the start of the key it last tried, without the address).
 
 What it keeps: nothing on disk except what you configure (the identity file and its `.secret`, your ban list and config)
 and, once you use the admin side, its two files: `moderation.json` (the bans, mutes and cases the admin made) and the
@@ -399,7 +401,8 @@ sudo -u ob-server ob-server admin status
 ```
 
 (Or `sudo ob-server admin status`, as root.) The command looks for the socket in `$XDG_RUNTIME_DIR/ob-server-PORT/` first
-(`--port N` names the port, 27020 by default) and then in `/run/ob-server/admin.sock`; `--socket PATH` names it. When
+(`--port N` names the port; without it 27020's, else the one other server that runs under your user) and then in
+`/run/ob-server/admin.sock`; `--socket PATH` names it. Studio's *This machine* looks in the same places. When
 you run the server by hand, with no systemd folder, the default is `$XDG_RUNTIME_DIR/ob-server-PORT/admin.sock`; with
 neither the socket is off and the start says so. Settings (all optional):
 
@@ -554,8 +557,10 @@ most 4 remote sessions are open at once. The players' connections on the same po
 
 A mute lasts 30 days at most, for every role. Every action needs a category (`cheating`, `abuse`, `griefing`, `spam`, `name` or
 `other`) and a reason of 3 to 200 characters. A kicked player sees fixed words for the category ("Removed by the server's
-operator: cheating"), never the moderator's own text. A ban or mute that comes from your own files (`ban-file`, `chat-ban-file`, the A kick of a player with a key also keeps that key out of the server for 10 minutes (the audit line says `kick 10 min`); a player without a key can rejoin at once.
-command line) cannot be lifted through the admin side: the answer names the file and the line, and you remove it there.
+operator: cheating"), never the moderator's own text. A kick of a player with a key also keeps that
+key out of the server for 10 minutes (the audit line says `kick 10 min`); a player without a key can rejoin at once.
+A ban or mute that comes from your own files (`ban-file`, `chat-ban-file`, the command line) cannot be lifted through the
+admin side: the answer names the file and the line, and you remove it there.
 Every action takes effect at once and can be undone exactly for `admin-undo-minutes`; after that a moderator lifts it with the
 opposite action (`unban`, `unmute`) and the owner may still `undo` it.
 
@@ -564,12 +569,13 @@ opposite action (`unban`, `unmute`) and the owner may still `undo` it.
 `ob-server admin --help` lists everything. One of three ways in, then a command:
 
 ```
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]] [--json] COMMAND
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST[:PORT] --pin CODE [--key FILE]] [--json] COMMAND
 ```
 
 ```
 ob-server admin status                          # health numbers and warnings
 ob-server admin players --find Racer            # who is online; 'sessions' lists rooms, games and the world
+ob-server admin players --in "Room 1"           # the rooms are called what Studio calls them
 ob-server admin player 0123-4567-89ab-cdef      # one key: its actions, reports and case
 ob-server admin kick 0123-4567-89ab-cdef --why griefing --reason "rammed the room's lobby after the start"
 ob-server admin mute conn:12 --for 1h --why spam --reason "same line ten times"
@@ -583,8 +589,9 @@ ob-server admin --ssh moderator@server.example ban KEY64HEX --for 7d --why spam 
 ob-server admin --remote server.example.org:27020 --pin 386e-6d27-26e9-d013-bdd8-6101-f6ba-f9f3 --json players
 ```
 
-A target is a full key (64 hex digits), a fingerprint (`0123-4567-89ab-cdef`) or `conn:N` for a player without a key. A
-fingerprint has to name exactly one key the server knows (online, banned, muted or in a case): for a player who is
+A target is a full key (64 hex digits), a fingerprint (`0123-4567-89ab-cdef`), `conn:N` for a player without a key, or the
+name of a player who is on the server, when exactly one has it (`kick "Ghost Rider"`; with two, the answer lists both and you
+name one by `conn:N`). A fingerprint has to name exactly one key the server knows (online, banned, muted or in a case): for a player who is
 offline, give the full key from the audit log or a report. `--scope` is `server` (the default; removes a proven key from
 rooms, games and the world), `chat` or `rankings` (the verified-play store's ban list). Durations are `90s`, `10m`, `1h`,
 `7d`, `2w`; the shortest is 60 seconds, a mute is at most 30 days and a ban at most 366 days. A length or value the server does not accept is refused with words (exit 2) and the session stays open. Exit codes: 0 done, 2 refused (the words on standard error), 1 could not connect.
@@ -641,7 +648,8 @@ with words that say which side is older and to update it, never a crash. Overbri
 version 5 (game rooms, the shared world and the Server Lobby), which a 0.13 game cannot join: with `game-rooms`, `world` or `hub` on, update the
 server when the release your players use comes out, and tell them which version they need. 0.15 speaks version 6
 (player challenges, tuned cars, and career events in a race's pick), which a 0.14 game cannot join: a server on 0.15 and
-players on 0.14, or the other way round, are refused with words that say which side to update. To move:
+players on 0.14, or the other way round, are refused with words that say which side to update. 0.16 and 0.17 speak version 6
+too, so games and servers of 0.15, 0.16 and 0.17 work together in any mix. To move:
 
 1. Read the release notes for new settings; put the new program beside the old (`ob-server.new`).
 2. `ob-server.new --config /etc/ob-server/ob-server.conf --check-config` (a setting that is gone or changed is an error here, not
@@ -658,7 +666,7 @@ With the admin side in use, also copy `moderation.json` and the `admin-audit-*.j
 and reasons), and keep a copy of the journal's `admin audit head` lines, which let you check the audit log later. Nothing else needs a backup.
 
 **Firewall and port.** One UDP port (`port`, 27020 unless you change it) in; nothing else. QUIC is UDP: a firewall or a
-provider rule that opens TCP only does nothing. The server-info question comes in on the same port. The server also
+provider rule that opens TCP only does nothing. The server-info question comes in on the same port. The server
 also answers local-network discovery questions on UDP 27021, only from private addresses; no internet player needs it, so leave it closed.
 `sudo ufw allow 27020/udp` is the whole firewall change on a plain Ubuntu or Debian VPS; in a provider's panel add the
 same rule to the machine's security group. Do not put the port behind a TCP proxy or a UDP forwarder that hides the

@@ -216,10 +216,13 @@ scripts/checks/online_off.sh OUTDIR GAME [BASE_GAME]   # in fast and full (check
 
 The default must stay exactly the original's, so every online slice runs this. With online play off, the game
 runs the shots `explore` (the play), `lan` and `lan_list` (the LAN tab searching and finished) and `online` (the Online
-tab) under gdb with catchpoints on the `socket` and `socketpair` system calls (`socktrace.gdb`; no strace, no root).
+tab) under the socket tracer `socktrace.py`: a seccomp filter hands every `socket` and `socketpair` system call of the
+game, its threads and its children to the tracer before it runs (a seccomp user notification; no strace, no ptrace, no
+root). It replaced gdb catchpoints, which under load could lose a many-threaded game's exit ("Couldn't get registers:
+No such process") and so failed a run that had finished.
 The check passes when:
 
-- every traced run reached its end and made **no socket call**, and the player's folders stayed untouched (home mask);
+- every traced run reached its end (the tracer's `SOCKTRACE: exited normally`) and made **no socket call**, and the player's folders stayed untouched (home mask);
 - the tracer is not blind (three witnesses): a planted socket and a planted socketpair are both seen, and the game
   with online **on** (a host under `--flow online`) shows a network socket;
 - with a BASE_GAME (the gate gives it its master build, `a/game`, and its own, `b/game`): the same on the base, and each
@@ -228,7 +231,7 @@ The check passes when:
 A failing line names its file. The runs' asset caches are removed at the end (`ONLINE_OFF_KEEP_CACHE=1` keeps them). The
 gate prints `gate: online_off: PASS|FAIL` and counts it in its verdict; checks.sh prints an `online_off` line. It
 took 25 s for four shots on each of two builds plus the witnesses (a quiet machine, the cache cold).
-The socket-trace case of `online_two_hosts.sh` uses the same `socktrace.gdb`.
+The socket-trace case of `online_two_hosts.sh` uses the same `socktrace.py`.
 
 ## A shot never draws a substitute screen
 
@@ -239,6 +242,29 @@ the `finished_career_`, `_kit`, `_audio`, `_spin`, `_cust` and `_dday` variants 
 locked vinyl group) fails with the reason instead of drawing another list. The shot table's unit test
 (`shot_table_names`) checks that every listed name is accepted and that unknown names and unlisted pages are
 refused. A check that needs a different path than the player's says so (docs/developing/evidence.md, test rule 1).
+
+## Coverage of modes, screens and rates (#1084)
+
+| What | Check | Where |
+|---|---|---|
+| Sprint, drift, Street X, URL, Lap Knockout across 30/60/120/200 fps and a jittered schedule | rate gate flows `racing-sprint`, `racing-drift`, `racing-streetx`, `racing-url`, `racing-lapko` | gate (`perf.sh parity`), full |
+| Drag (Quick Race), a second URL and Lap KO track, the career-event sprint (`--bench drive`), rain at two amounts | `racing-drag`, `racing-url2`, `racing-lapko2`, `drive`, `explore-rain`, `explore-drizzle` | full (nightly) |
+| Every event kind of the career flow and the World Map jump: one state table at every rate | `sim_career_rates` in `perf.sh`: the four `hash-career-<hz>.tsv` of NEW must be byte-identical (the segment's own base-vs-new compare did not look across rates) | gate |
+| Garage and customize pages, car lot, shop entry, SMS, magazines, DVDs, dyno, sponsors, drag and outrun HUDs, replay at every size and aspect | the resolution matrix's screens (`resolutions.py` SCREENS, docs/notes/graphics/resolutions.md) | full (nightly), family set |
+| Night | shot `explore_night` | gate (fast shot set) and full |
+
+Audio against the original (the parity harness, docs/developing/parity-harness.md "Audio") is a developer tool, not a
+gate step: it needs the original under Wine, a private prefix copy and the maintainer's saves, and `audiomix.py`
+prints windows to read, not a verdict. Scenarios: `audio_freeroam*`, `audio_race`, and since #1084 `audio_drag`
+(STAGE_1_DRAG_1 from the countdown, fixed up-shifts) and `audio_drift` (STAGE_1_DRIFT_1, handbrake slides), written
+from the verified `drag_s1` / `drift_s1` start and input lists but **not yet run against the original**. Cost per
+mode: one `parity.py run` is 1-3 minutes (boot to the main menu, load, the run's seconds, the WAV). To do, in this
+order: run both and read `audiomix.py` for the engine, tyre and music windows (as `audio_race` was); then sprint,
+Street X, URL and outrun (one scenario file each from `sprint_s1`, `streetx_s4`, `url_qr`, `outrun_*`); then the menus,
+pause and post-race (no scenario start kind exists for them: a `[start] kind = "menu"` would be the harness work). Career
+races started from the World Map have no scenario for the same reason (`[start] kind = "world_map"`: the original is
+driven to the map by keys, as the Quick Race start is); the clone's side of that path is the career flow's World Map jump,
+run at every rate by `sim_career`.
 
 ## Studio checks
 
@@ -261,6 +287,7 @@ The web build is part of `crate_layers.sh`: the packages on the `wasm` line must
 |---|---|---|
 | `lapko` | Quick Race circuit with Lap KO (`settings.qr[0].lap_ko`, 3 laps, 3 opponents; `race.knockout`, 0x89E7B0 = 3), full throttle to 3 s after the green | yes |
 | `explore_rain` | free roam in the shower: the world clock at 162 s as `NFSU2_RAIN_CLOCK=162` (the bench's rain scene), through a shot-only static (`SHOT_RAIN_CLOCK`; the variable still wins) | yes |
+| `explore_night` | free roam at night, dry: the world clock at 100 s (outside the shower, night from about 61 s on) through the same static (#1084) | yes |
 | `photo` | photo mode as `--photo` opens it in free roam: the still with the help bar and Aperture f/2.8 (`photo_check(…, Some(out))` stops there) | yes |
 | `options_texture_pack` | Image group, World Texture Pack selected, greyed ("Not Generated") | yes |
 | `options_texture_pack_ready` | the same with an (empty) generated-pack manifest written into the shot's own data folder: the row enabled (refuses to run with `NFSU2_SHOT_REAL_SAVE` / `NFSU2_SHOT_DATA`) | yes |
@@ -1116,7 +1143,12 @@ Circuit, track, the car lot stepped three times, into the race),
 `garage` (body-shop parts list stepped, Hydraulics with a level-2 part
 pumping, Customize categories), `scenes` (the career's start scene, the dyno's
 DynoEnter, stage 0's race start), `outrun` (the explore outrun flow),
-benches `racing explore replay` (`RATE_SECS`, default 10 s of ticks at
+the racing bench on each Quick Race mode (#1084: `racing-sprint`, `racing-drift`, `racing-streetx`, `racing-url`,
+`racing-lapko`: `NFSU2_QR_MODE`, Lap KO with `NFSU2_QR_KO`; each about 17 s at five schedules plus the control; in the
+gate), and in the full set (the nightly: `RATE_SET=full`, set by `checks.sh full`) also `racing-drag`,
+`racing-url2` and `racing-lapko2` (the mode's second listed track, `NFSU2_QR_TRACK_INDEX=1`), `drive` (the career's
+first sprint) and `explore-rain` / `explore-drizzle` (the explore bench with `NFSU2_RAIN_CLOCK` 162 / 150: a full shower
+and one arriving; the rain's drops, splats and wind are in the `fx` column), benches `racing explore replay` (`RATE_SECS`, default 10 s of ticks at
 every schedule: `NFSU2_RATE_TICKS`, the frame that would pass the last tick
 cut to end on it; replay after 600 race frames). Each runs at every schedule plus a second run at the reference
 (`ctl`): a column that differs run to run is marked `nd`.
@@ -1153,7 +1185,7 @@ among them, step both ticks in one frame), each AE 0, and `taa` (Extreme with TA
 default 2.5; p99.9 is not measured, pixdiff gives no histogram, the max
 channel diff is reported). `images@CLASS fail` in `rate-columns.txt` makes a
 difference (for `taa`: one over its bound) a hard failure of the rate gate;
-all five count. **Audio**: each run's offline mix (`NFSU2_AUDIO_WAV`,
+all five count. Byte-identical frames are identical without decoding; only pairs whose files differ go to pixdiff, and a tick pixdiff calls different is decoded once more by `rateimg.py` itself: when that decode finds the pixels the same, the tick still counts, but the line says "decoders disagree" (a tool or machine fault, not a rate difference) and the evidence line gives the files' hashes from before pixdiff and after. **Audio**: each run's offline mix (`NFSU2_AUDIO_WAV`,
 rendered per tick after the tick's sounds: each tick its real-time
 length, 800 frames a RACE tick and 1600 a SCENE tick at 48 kHz, flows and
 benches alike, docs/original/uncapped-fps.md "Audio on ticks"; before: pumped per world update; the bench pumps 800 / 1600 samples per tick in a rate

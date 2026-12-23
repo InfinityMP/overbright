@@ -300,7 +300,7 @@ fn csv_reads_quotes_and_line_endings() {
 fn a_file_is_written_where_chosen_and_never_in_the_game_folder() {
     let s = session();
     let g = races(&s);
-    let d = std::env::temp_dir().join(format!("ob-data-csv-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-data-csv-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let file = d.join("out").join("races.csv");
     export_file(&g, &file, Some(&d.join("game"))).unwrap();

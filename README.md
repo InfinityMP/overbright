@@ -31,7 +31,8 @@ No game files are included: you need your own PC copy of the game.
 - **Opt-in VR.** Play in an OpenXR headset: stereo races, the HUD on a panel, recentring. Off until you turn it on
   in Settings › Advanced ([docs/playing/vr.md](docs/playing/vr.md)). The VR support was contributed by
   [i2ichardt](https://github.com/i2ichardt).
-- **Experimental online play.** Drive free roam and race (Sprint, Circuit, URL, Street X) with friends, hosted from your own game. Off by
+- **Experimental online play.** Drive free roam and race (Sprint, Circuit, URL, Street X, Drag, Drift) with friends, hosted from
+  your own game or on a server one of you runs. Off by
   default, and with it off the game opens no network connection ([docs/playing/online.md](docs/playing/online.md)).
 - **Linux and Windows**, with ready-made builds for both.
 
@@ -81,7 +82,7 @@ More about starting:
 
 | | Linux | Windows |
 |---|---|---|
-| System | 64-bit x86 (x86-64), glibc 2.28 or newer, X11 or Wayland | Windows 10 or 11, 64-bit. Experimental: tested under Wine, not yet on real hardware (#419) |
+| System | 64-bit x86 (x86-64), glibc 2.28 or newer, X11 or Wayland | Windows 10 or 11, 64-bit. |
 | Graphics | The Vulkan loader and a Vulkan driver: Mesa 22 or newer for AMD and Intel graphics, or NVIDIA's own driver | A Vulkan driver (Direct3D 12 is a fallback, untested) |
 | Sound | PipeWire, PulseAudio or ALSA | Built in |
 
@@ -130,7 +131,8 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 
 **Platforms and setup**
 
-- **Windows was tested only under Wine on Linux**, never on a Windows PC. On Windows, Vulkan is used first;
+- **The Windows version is checked under Wine before each release**, not on a Windows PC of the project's own;
+  players run it on theirs. On Windows, Vulkan is used first;
   Direct3D 12 is tried only when no Vulkan driver opens, and it is untested: under Wine it opens but draws
   nothing (Wine's shader compiler rejects the shaders). If the game shows no picture on Windows, update the
   graphics driver so that Vulkan is available.
@@ -162,7 +164,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 - **The original's Online and LAN modes:** the menus are there, as in the original. Online shows the original's
   offline message; LAN's "Looking for LAN servers" search finds no games. (Split screen has no menu entry in the
   original PC game either.) Overbright has its own experimental online play instead, off by default: free roam
-  together and races (Sprint, Circuit, URL, Street X), one player hosts ([docs/playing/online.md](docs/playing/online.md)).
+  together and races (Sprint, Circuit, URL, Street X, Drag, Drift), hosted by one player or on a server you run ([docs/playing/online.md](docs/playing/online.md)).
 
 **Deliberate changes you will notice**
 
@@ -213,7 +215,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
   board edits events and checks that each one can be reached ([docs/modding/career.md](docs/modding/career.md)).
 - **Importers** bring in a car, a sound pack or a script from the community's formats, from the Import dialog
   ([docs/modding/community-formats.md](docs/modding/community-formats.md)).
-- Tested on Linux; on Windows only under Wine.
+- Tested on Linux, and on Windows under Wine.
 
 **Map editor** (in preview)
 
@@ -222,7 +224,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 - Moved or deleted scenery takes its collision and floors with it; an added solid gets the collision the original
   gives the same solid; knock-over props behave normally.
 - Studio's window is read by screen readers (Orca, NVDA) and has UI size, high contrast and reduced motion in Settings; the map editor is part of that window (World and Races). Copy and paste in text fields use the system's clipboard tools (`wl-copy`, `xclip`, `xsel`, `clip`) and work inside the window without them.
-- Tested on Linux; on Windows only under Wine.
+- Tested on Linux, and on Windows under Wine.
 
 A difference from the original that is not listed here or in docs/playing/native-deviations.md is a bug: please
 report it.

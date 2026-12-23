@@ -78,8 +78,12 @@ pub fn ui_scale_with(w: u32, h: u32, chosen: Option<f32>) -> f32 {
         1000.. => 1.25,
         _ => 1.0,
     });
-    let fits = (w as f32 / WINDOW_MIN.0).min(h as f32 / WINDOW_MIN.1);
-    by_height.min(fits).max(1.0)
+    by_height.min(room(w as f32, h as f32)).max(1.0)
+}
+
+/// The largest UI scale a window of `w` × `h` physical pixels at the system's scale 1 has room for.
+pub fn room(w: f32, h: f32) -> f32 {
+    (w / WINDOW_MIN.0).min(h / WINDOW_MIN.1).max(1.0)
 }
 
 /// A side panel's or the bottom dock's state.
@@ -466,6 +470,15 @@ pub fn rail_slots(rail: Rect, names: bool) -> (Vec<(Workspace, Rect)>, Vec<(&'st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window has room for a UI size up to where the smallest window's points still fit; the Settings page says so.
+    #[test]
+    fn a_window_says_how_much_ui_size_it_has_room_for() {
+        assert_eq!(room(WINDOW_MIN.0, WINDOW_MIN.1), 1.0);
+        assert_eq!(room(WINDOW_MIN.0 * 2.0, WINDOW_MIN.1 * 1.5), 1.5);
+        assert!(room(1600.0, 900.0) < 2.0, "200 % does not fit a 1600x900 window");
+        assert!(room(3840.0, 2160.0) >= 2.0);
+    }
 
     /// Every common window size (the resolution matrix of the launcher's and the editor's shot checks) and the
     /// display scales of high-density screens.

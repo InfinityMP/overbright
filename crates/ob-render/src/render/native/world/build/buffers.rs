@@ -13,6 +13,7 @@ pub(in crate::render) struct Buffers {
     pub(in crate::render) pool_indices: wgpu::Buffer,
     pub(in crate::render) pool_instances: wgpu::Buffer,
     pub(in crate::render) particle_vertices: wgpu::Buffer,
+    pub(in crate::render) skid_vertices: wgpu::Buffer,
     pub(in crate::render) glow_vertices: wgpu::Buffer,
     pub(in crate::render) reflection_glow_vertices: wgpu::Buffer,
     pub(in crate::render) reflection_glow_indices: wgpu::Buffer,
@@ -50,6 +51,14 @@ pub(in crate::render) fn make_buffers(device: &wgpu::Device, geometry: (ob_core:
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
+    // The skid marks' segments (`skids`): every strip of the pool at its
+    // most (0x5D30E0 draws count − 1 quads a strip).
+    let skid_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("skid vertices"),
+        size: (MAX_SKID_QUADS * 4 * std::mem::size_of::<Vertex>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
     let glow_vertices = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("glow vertices"),
         size: (MAX_PARTICLE_QUADS * 4 * std::mem::size_of::<Vertex>()) as u64,
@@ -81,6 +90,7 @@ pub(in crate::render) fn make_buffers(device: &wgpu::Device, geometry: (ob_core:
         pool_indices,
         pool_instances,
         particle_vertices,
+        skid_vertices,
         glow_vertices,
         reflection_glow_vertices,
         reflection_glow_indices,
@@ -216,7 +226,9 @@ pub(in crate::render) fn make_pipelines(
     // Only reflection pipelines need the planar clipping entry points;
     // ordinary/native fragments retain their original early-depth behavior.
     let mut reflection_keys = all.clone();
-    reflection_keys.extend(all.iter().filter(|k| k.effect == Effect::NoFog).map(|k| PipelineKey { effect: Effect::PlanarNoFog, ..*k }));
+    for effect in [Effect::PlanarNoFog, Effect::PlanarUpright] {
+        reflection_keys.extend(all.iter().filter(|k| k.effect == Effect::NoFog).map(|k| PipelineKey { effect, ..*k }));
+    }
     let glow_keys: Vec<PipelineKey> = glow_textures.values().map(|&(_, k)| k).collect();
     let pipelines_for = |format, mask, keys: &[PipelineKey]| shared.pipelines(device, arrays, format, mask, keys);
     let ((pipelines, reflection_pipelines), (glow_pipelines, glow_streak_pipelines)) = rayon::join(

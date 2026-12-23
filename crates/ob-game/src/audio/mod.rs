@@ -85,7 +85,7 @@ pub struct Audio {
     speech_levels: Option<[i32; 2]>,
     /// The AI racers' and traffic cars' slots this frame (mix map
     /// sections 2 and 3, one per copy).
-    ai_levels: Vec<ob_audio::audio::mixmap::Levels>,
+    pub ai_levels: Vec<ob_audio::audio::mixmap::Levels>,
     traffic_levels: Vec<ob_audio::audio::mixmap::Levels>,
     /// The fountains', planes' and trains' slots (mix map sections 4, 7
     /// and 8, one per state).

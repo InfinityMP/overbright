@@ -21,6 +21,7 @@ wide-screen rules: docs/formats.md "Display modes and aspect".
 | HUD | Side elements anchored to a centred **16:9 safe area** by default; Enhancements row **HUD Layout: Centered / Full Width** sends them to the screen edges | `display::SAFE_SPREAD`, `UiFrame::hud_reach`, `Place::hud`, `frontend::element_place`, `qol::Enhancements::hud_full_width` (`enh.hud_full_width`) | new |
 | Front end | Menus a centred 4:3 box; side elements (help-bar name / buttons, `Chyron_FE`) at the 16:9 safe area's edges (were at the screen / 2.4:1 edges); fills (dims, fades, letterbox, help-bar strip) still reach the screen edges; the 3D garage behind is Hor+ | `UiFrame::reach` | changed |
 | Loading screens, movies | 4:3 picture pillarboxed (black flat quad under it) | `screens::Loading`, movie object | existed; checked |
+| Loading Screen: Wide Fill (Enhancements row, opt-in, `enh.loading_fill`, off = the row above) | The picture keeps its shape and place. Beside it (above and below on a tall screen) its own edge columns / rows carry on, each strip one texel line of the picture's edge at the edge's texture coordinate (nothing stretched or cropped, no repeated face or car), fading to black over 80 canvas pixels (cubic ramp in 30 steps, darkest outermost), so there is no seam at the box. Beyond the fade the screen stays black. At 4:3 and with Aspect Ratio Stretched the strips are off screen. The same on PC_Loading at the game start (`--shot boot_loading`). Layout, text, timing and animation unchanged | `screens::Loading::fill_strips`, `Place::bleed` (a quad drawn outside the canvas, not scissored to it, no half-texel inset), `ui_frame::set_loading_fill` | new |
 | NIS (in-engine scenes) | Hor+ only adds picture at the sides; the authored 4:3 centre and vertical framing are kept (no crop); letterbox bars span the width | event / track cameras via `game_fov` | existed; checked |
 | Front-end 3D scenes capped at 21:9 (the menus capped at 21:9 on wider screens) | The garage behind the menus (main, career, profile, Customize, car lot, parts / paint / perf shops) and the Showcase and shop-entry (`ShopEngage`) menus over the world show at most a centred 2.4 : 1 region; beyond it black bars, fading to clear over 4 % of the height at their inner edge, drawn under every 2D quad. Hor+ keeps the vertical angle, so the open region is exactly the 21:9 projection's picture (only post-pass taps at the bar edge see the hidden sides). 2.4 so 2560 × 1080 (2.37) and 3440 × 1440 (2.39) are uncapped; 3840 × 1080 bars 624 px (fade 43), 5120 × 1440 832 px (fade 58). 2D menus stay in the 16:9 safe area, inside the open region. Driving, free roam, races, NIS, shop drive-in scenes and replays stay full width. | `display::SCENE_CAP`, `scene_bars`, `set_scene_capped` (set per frame by `fe_scene_capped` in `bin/game.rs`), bars in `render::ui::record` | new |
 | Mouse | Hit-testing inverts the same per-place reach (`frame.reach_x(place)`): `frontend::mouse::canvas_point`, `Game::mouse_point`, the `mouse_main` flow | | changed with the reach |
@@ -56,6 +57,11 @@ width when the screen is within 1 % of 16:9 (1366 × 768). So 4:3, 5:4,
   5120 × 1440 (the 3840 × 1080 and 5120 × 1440 sheets re-shot with the
   scene cap). `mouse_main`, `mouse_options`, `mouse_map`, `mouse_carlot`
   pass at 1920 × 1080, 3440 × 1440, 3840 × 1080.
+
+Loading Screen: Wide Fill is clone design, not native (the original shows only the 4:3 picture; nothing was traced
+for it). The loading screens are in the resolution matrix (`loading`, `boot_loading`, each at Stretched, Wide and
+Wide + Wide Fill; docs/notes/graphics/resolutions.md): the fill must continue the picture's edge without a seam,
+fade outward, be black beyond the fade and leave the picture inside the box pixel-identical to Wide.
 
 ## Open
 * The FE scene cap is per screen kind (garage drawn, Showcase,

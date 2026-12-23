@@ -185,7 +185,7 @@ fn state_fields_are_named_with_their_part_of_the_world() {
 
 #[test]
 fn a_file_that_is_no_state_file_is_refused_in_words() {
-    let dir = std::env::temp_dir().join(format!("ob-diff-{}", std::process::id()));
+    let dir = ob_testkit::temp_dir(format!("ob-diff-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("x.state");
     std::fs::write(&f, b"not a state").unwrap();

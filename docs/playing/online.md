@@ -9,12 +9,13 @@ writes no online files and the game plays exactly as without this feature. It is
 
 ## What you get
 
-- The other players' cars in your free roam, with their name above the car, their lights and engine sound, and
+- The other players' cars in your free roam, with their name above the car, their lights, engine and tyre sound, their tyre smoke, and
   a dot on the minimap. They pass through your car: there are no collisions between players.
 - What the others are doing, in a small tag under their name: **Career race** or **Paused** over their car; **In a
   shop** or **In a scene** where they went in, with no car there (a player in a shop, the garage, a car lot or a scene
   is not drawn, and has no lights, sound or minimap dot). When a player jumps (the World Map, Jump to Garage, a
-  restart), their car appears at the new place at once instead of sliding across the map.
+  restart), their car appears at the new place at once instead of sliding across the map. When the connection stands
+  still for a moment, their car drives the missed road a little faster instead of jumping.
 - Your own career races look and sound as offline: while you race one, the other players, their names and their
   minimap dots are not shown. They are back as soon as you are in free roam again.
 - Your own career, in the shared free roam: your save, money, cars and progress stay on your computer and the
@@ -22,8 +23,9 @@ writes no online files and the game plays exactly as without this feature. It is
   ([Your career online](#your-career-online)).
 - Your tuned car as you built it, seen by the others ([What others can see](#what-others-can-see)).
 - A **challenge** to one other player, from the pause menu in free roam ([Challenge a player](#challenge-a-player-from-the-pause-menu)).
-- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
-  picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
+- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race, a Drag race or a
+  Drift race ([by score](#drift-online)). The host
+  picks the mode, the track and, where the race has them, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
   rivals, no traffic); the others show as cars on the track, and the cars line up on the track's own grid slots,
   one each, in the order the server lists the players (the host first).
@@ -37,7 +39,8 @@ writes no online files and the game plays exactly as without this feature. It is
 
 ## Before you start
 
-- Every player needs Overbright of the same release and their own copy of the game.
+- Every player needs their own copy of the game and an Overbright with the same online version. 0.15, 0.16 and 0.17 share
+  one and play together; the newest release for everybody is still the best choice.
 - Pick one player as the **host**. The host's computer runs the game's server inside the game. If the host leaves,
   the session can go on with another player ([When the host leaves](#when-the-host-leaves)), but only when the
   others could reach that player.
@@ -151,7 +154,8 @@ and the other players know your name, your car and its look, and what you are do
    only a host asks; with Online play off nothing is sent. Some routers switch UPnP off; then forward the port by
    hand as below.
 6. Optional, for the internet without a forwarded port: type the **Meeting server** your group runs
-   (`IP:PORT`, for example `203.0.113.5:27030`). The field is empty by default and Overbright knows no server of its
+   (`IP`, for example `203.0.113.5`, or `IP:PORT` when it uses another port than 27020, for example
+   `203.0.113.5:27030`). The field is empty by default and Overbright knows no server of its
    own. With it set you do not need an address: skip the next step. **Relay as a last resort** (on by default) lets
    the meeting server's relay carry the game when neither a direct nor a punched connection works; switch it off if
    you do not want your game to go through a server, and players behind routers that cannot be punched then fail to
@@ -171,6 +175,8 @@ and the other players know your name, your car and its look, and what you are do
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
    mode (Sprint, Circuit, Street X, URL, Drag or Drift), then the track; for a lapped mode (Drift too, on its laps
    tracks) or a track that runs both ways a last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
+   Known problem in 0.17: the others race and you, the host, stay in free roam. A race from a server's Server Lobby
+   starts with everybody.
     With a career loaded, the strip has one more entry, **Career**: the events that are open in your own career
    (the stage's World Map list), of the modes that race online. Sprint, Circuit, URL, Street X, Drag and Drift events are listed; a stage's final
    event, the last race, tournaments and scripted events stay solo and never appear. The
@@ -265,19 +271,20 @@ the LAN tab is the original's, and the game opens no connection.
 3. The buttons along the top: **Create Game** sets up a game and hosts it, then shows the code to give out. Its screens
    are the original game's own: the **Game name** box (it starts with the name you go by online; type another if you
    like), **Race Mode Select** (Circuit, Sprint, Drag, Drift, Street X or URL, in the original's order), **Track Select** (only the tracks your game has that
-   run that mode, as in Quick Race) and **Race Mode Options**: **Access** (Open, or Join Code: the list shows a lock and
-   players need your join code), Track Direction and Laps where the race has them, and **Maximum Players** (2 to 8, 4 at
+   run that mode, as in Quick Race) and **Race Mode Options**: **Access** (**Open, with Code** or **Join Code**; players need your code either way, Join Code
+   also shows a lock in the list and keeps Quick match away), Track Direction and Laps where the race has them, and **Maximum Players** (2 to 8, 4 at
    first). **Continue** hosts the game; something your game cannot run (a track it lacks, a track that does not run the
    mode) is refused with a message saying why, and nothing starts. **Back** goes one screen back each time, from the
    name box to the lobby. A Drag game has no laps, and a Drift game is ranked by score (results are marked "score not
    checked", as in a Drift race from free roam). The track, laps and direction you pick are kept as your Quick Race choices for that mode.
    **Join Game** (or **Select** on a game in the list) asks for that game's join code: type or paste it (with Settings →
    Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a pad's Select for the
-   on-screen keys; off, typing only, as in the profile name box), then **Join**. **Join code** asks for a code without
+   on-screen keys; off, typing only, as in the profile name box), then press Enter (or **Join**). A code that does not work stays in the
+   box under the reason, to be put right. **Join code** asks for a code without
    a game picked: a room code finds its host on your network, a code with an address goes straight to it.
 4. The first time a profile hosts or joins, a note says what others can see first; **Continue** goes on, **Back**
    returns to the lobby (or the code) with nothing started.
-5. Hosting or joining opens the **Game Room** (below). Back in the lobby, a game you are still in shows in a dialog
+5. Hosting or joining opens the **Game Room** (below); its host sees the **Join code** there to give to the others. Back in the lobby, a game you are still in shows in a dialog
    with **Leave Game**.
 
 The arrow keys, the d-pad and the mouse move between the buttons and the list (Down goes into the list, Up from its top
@@ -338,21 +345,25 @@ or the game's LAN tab; with it off none of this exists and the game's Online tab
 step has its own section below.
 
 1. **Online** in the main menu shows "Initializing network ..." (the original's screen), then **Servers**, your own list.
-   The game ships no server: **Add server**, type the address (`IP:PORT`) and press Accept; **Refresh** asks each listed
+   The game ships no server: **Add server**, type the address (`IP`, or `IP:PORT` for a port other than 27020) and press Accept; **Refresh** asks each listed
    server once (name, players, whether it speaks this version); **Connect** goes on ([The Servers screen](#the-servers-screen)).
 2. The game asks the server for its key. The first time it is pinned; another key than the pinned one stops at a question
    with **Back** focused ([Connecting to a server](#connecting-to-a-server-from-the-online-tab-its-key-and-your-profile)).
 3. **Choose profile** (skipped with one profile, or when the profile you brought last time is there) brings your name, car and
    colour. Your money and cars stay on your computer.
-4. The **Online Main Menu** names the server and its player count ([The Online tab and its main menu](#the-online-tab-and-its-main-menu)).
+4. The **Online Main Menu** names the server (by the name it gives itself, else its address) and its player count ([The Online tab and its main menu](#the-online-tab-and-its-main-menu)).
    **Server Lobby** shows who is there and the lobby games (create one, join one, race it: [The Server Lobby](#the-server-lobby)).
    **Free Run** (and **Career**, when your career is under way), or the lobby's **Free roam**, enters the server's **shared world**: "Entering the
    shared world on ..." shows while the server answers, then you are in free roam with the other players' cars and their
    names ([The shared world](#the-shared-world)). A refusal shows the server's own words over the Online Main Menu and loads nothing.
+   **Free Run** with other players already in the world puts your car on a free spot beside the usual start, so nobody stands
+   inside another car; **Career** goes on where you left it, and moves aside only when a car stands there.
 5. **Quit to Main Menu** in the pause menu comes back to the Online Main Menu of the same server (the server lets you go at
    once). **Back** there, or **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing
    Online?" (No selected); Yes is the main menu and nothing of the session stays.
-6. If the server goes away while you are in the world, you keep driving where you are, offline, with a note, and nothing
+6. If the server stops answering while you are in the world, the status line says so after two seconds. If it does not
+   come back you keep driving where you are, offline: a note says so, **Offline** stays at the top left until you leave
+   free roam (Quit to Main Menu, then Online, goes back on), and nothing
    of the server's stays in your save.
 
 Text boxes (the server address, names and chat lines) take the keyboard, a paste with Ctrl+V, and the on-screen keys for a
@@ -370,7 +381,7 @@ screens are in the resolution matrix at every size, and with Online play off a t
 
 With **Online play** off (the default) the game's Online tab is the original's: "Initializing network ...", the EA login screens and the message that the connection to the EA server was lost. Nothing else happens and no connection is made.
 
-With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: the **Server Lobby**, the shared world's **Free Run** (and **Career**), and **Options**, which opens the game's Options and comes back here. The status line under the title names the server (its address) and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server.
+With Online play on, the tab opens your list of servers, then (after the server's key check and Choose profile) to the **Online Main Menu**, the original's own frame (the title, the icon strip, the help bar with Back, Continue and Logoff). It holds only items that work: the **Server Lobby**, the shared world's **Free Run** (and **Career**), and **Options**, which opens the game's Options and comes back here. The status line under the title names the server and, once the server tells, how many players it holds. **Back**, or a click on **Logoff** in the help bar, asks "Are you sure you wish to disconnect and stop playing Online?" (No is selected); Yes returns to the main menu (**traced** for the EA login's Back, whose Yes goes to the main menu; **inferred** that the Online Main Menu's Back and Logoff do the same). If the connection to the server is lost, the game leaves this screen for your list of servers with a message that names the server.
 
 ### The Server Lobby
 
@@ -401,11 +412,16 @@ the page says so in the server's words when it does not.
 
 The Online Main Menu also takes you into the server's **shared world**: a free roam with no host that the server
 keeps running, with the other players' cars and, when the server shares it, the same traffic.
+Traffic cars do not turn off before a road that a career's barriers close. What happens at the barrier depends on the
+game that runs the car: one in its career lets it drive on through, one in Free Run stops it there, as the original's
+career and Quick Race's Free Run do (**observed** under Wine).
 
 - **Free Run** (Quick Race's own item) drives the free roam without a career, in the car you last picked for Quick
   Race (else your profile's car).
-- **Career** (the main menu's own item) is there when your profile's career is under way (past the opening
-  garage): your career's free roam, your car, your place and your events, as Resume Career has it. Your save stays
+  Its traffic has the level of the career's free roam, not Quick Race's Traffic setting: everybody in the world shares it.
+- **Career** (the main menu's own item) is there when your profile's career is under way (from its first free roam
+  on, right after the opening movie: the car lot to find in Rachel's car): your career's free roam, your car, your
+  place, your events, the shops, the car lot, the garage and the World Map, as Resume Career has it. Your save stays
   yours: the save points work as offline, and nothing the server sends (other players, the traffic, the world) is
   ever written into it.
 
@@ -414,7 +430,9 @@ no shared world, it is full, your name or car is not allowed there, or your key 
 the Online Main Menu and nothing is loaded. **Quit to Main Menu** from the pause menu takes you back to the Online
 Main Menu of the same server.
 
-**Chat in the shared world.** When the server offers chat, a note says "Press G to chat with the players here." The
+**Chat in the shared world.** When the server offers chat, a note says "Press G to chat with the players here." (it
+stands under the lines too, until you have opened the typing line once). The lines also say who joined and who left the
+world, unless more than 16 players are in it. The
 players' lines show under the online text at the top left and fade 15 seconds after the last one. **G** opens the
 typing line ("Say:"): every key is then a letter and your car's keys are let go (the car rolls on with no input),
 **Enter** sends, **Esc** closes the line (the text stays), **Backspace** erases, **Page Up / Page Down** scroll. A pad
@@ -524,7 +542,8 @@ row as a stock car; it never writes your career save.
 
 ## The connection status
 
-The page's **Connection** line and the game's status line (top left in free roam) say how this game is connected,
+The page's **Connection** line and the game's status line (top left in free roam and races; shown for a few seconds when something changes, and as long as the
+connection is not working) say how this game is connected,
 in the same words:
 
 - **Starting the game server**: the game that hosts is starting, or asking the meeting server to take its room.
@@ -646,7 +665,7 @@ not offer long codes and takes no new player with one. The dedicated server stil
 
 The host's game runs the room, so the room has to survive the host's game. While everybody is connected, the room
 prepares for it, and when the host quits, or its game does not answer for about two seconds (a crash, a pulled
-cable), another player's game takes over. Nobody has to do anything.
+cable), another player's game can take over by itself. This does not always work: see **Limits** below.
 
 **Who becomes the host.** The first player, in the order the players joined, that the others could reach. A player who
 joined through a meeting server counts as reachable. On a local network a player is reached at its address there. A
@@ -674,7 +693,7 @@ changes:
 - A racer that does not come back to the new host within 30 seconds is out of the race (**left**); the race waits
   for it until then.
 - The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
-- Players removed for flagged results by the old host are not barred any more at the new one.
+- Players removed by the old host stay out at the new one.
 - A race that counts for your career still counts: the new host's results go through your career as any other
   results do. One exception: if your game is the one that took over and nobody else came back to it (the old host
   only went quiet, which looks the same as your own connection failing), the results are of a room of your own and
@@ -689,6 +708,13 @@ network. If the room cannot carry on, the status line says why and you play on o
 
 **Limits.**
 
+- If the host closes the game (the window, or **Quit Game**) while hosting on their own PC, the game can end for
+  everyone, even though another player could take it over. The others then see that the connection was lost, that the
+  server stopped or, after up to about 12 seconds, that nobody took the game over in time. If you host, finish the race
+  first, then leave the online game before you close the game: **Back** in the Game Room, or on the main menu **LAN**,
+  **Create Game**, **Leave Game**. **Quit to Main Menu** alone does not leave it. Leaving first makes it more likely that the
+  others can play on, but it is not certain. If it has happened, make a new game to play on. Games on a lobby server are
+  not affected.
 - The room must be ready: the host's game gives the others a moment (under a second) to confirm the successor when it
   quits. A player who joined only a moment before the host left may not have the successor's key yet; if the
   room has no successor, the session ends for everybody as before and the status line says **Failed: ...** with the
@@ -722,14 +748,19 @@ Each game drives its own car on its own lane, with no rival and no traffic; the 
 With Online play on, **Online** in the main menu opens **Servers**, your own list of servers, in the list look of the
 game's lobby. The game ships no server and no list. The list is the one the launcher keeps ([Verified play](#verified-play-servers-and-your-key)).
 
-- **Add server** opens a box for the address (`IP:PORT`; typing, paste with Ctrl+V and the on-screen keys). A usable address is
-  kept in one form; a name, a missing or zero port, an address already listed and a seventh server are refused with the
-  reason. Adding never connects, and a list from a server or a file is never taken in silently.
+- **Add server** opens a box for the address (`IP` or `IP:PORT`; typing, paste with Ctrl+V and the on-screen keys). Leave
+  the port out and the game's default, 27020, is meant: `203.0.113.5` is `203.0.113.5:27020`. An IPv6 address may be
+  written `[2001:db8::1]`, `[2001:db8::1]:27040` or, without brackets, `2001:db8::1` (a bare IPv6 address is always read
+  as an address with the default port, never as address and port). A usable address is kept in one form (`IP:PORT`
+  in the file, so a server saved as `203.0.113.5:27020` and one typed as `203.0.113.5` are the same entry) and shown
+  without `:27020` in the list and in messages; another port is shown. A name, a zero port, an address already
+  listed and a seventh server are refused with the reason. Adding never connects, and a list from a server or a file is never taken in silently.
 - **Remove** asks first, then forgets the address and its pin.
 - **Refresh** asks every listed server once: whether it is there, its name, how many players it has, how long it took and
-  whether it speaks this game's online version (**OK**, **Other version**, or **-** when it did not answer). Nothing else asks a listed server anything.
+  whether it speaks this game's online version (**OK** or **Other version**). While a server is asked its row says **Asking ...**; one that does not answer says
+  **No answer**, and **-** is a server you have not asked yet. Nothing else asks a listed server anything.
 - **Connect** (or Accept on a row) goes on to the server's key check and Choose profile. A server that Refresh found on another
-  version says which side needs the update instead. The server you connected to last is preselected when the list opens, and
+  version says which side needs the update instead; one you did not ask is asked its version by Connect itself. The server you connected to last is preselected when the list opens, and
   Back from the connect steps returns to the list.
 - With Online play off the Online tab is the original's connect and account-login screens.
 
@@ -739,9 +770,10 @@ The launcher's Online tab › **Servers & keys: Time Trials** (the **Verified pl
 checks them. It is off by default. With it off (or Online play off) the launcher makes no key, reads no key file and
 opens no connection, and the game is told no server.
 
-- **Add a server** by its address (`IP:PORT`, for example `203.0.113.5:27040`). The game holds no server address of its
-  own: only the ones you list are used (up to six). Adding opens no connection. An address is an IP address and a
-  port; names are not taken (a name would need a lookup). The same server written two ways (for example an IPv4
+- **Add a server** by its address (`IP` for the default port 27020, or `IP:PORT`, for example `203.0.113.5:27040`; the
+  same forms as the game's Add server). The game holds no server address of its
+  own: only the ones you list are used (up to six). Adding opens no connection. An address is an IP address with an
+  optional port; names are not taken (a name would need a lookup). The same server written two ways (for example an IPv4
   address carried in IPv6) is kept once, port 0, "all addresses", broadcast and multicast addresses are refused, and
   the list is kept as plain `server` lines in `online.txt`. A list entry that cannot be used is skipped when the file is
   read; the rest stays.
@@ -806,6 +838,8 @@ that ran out says so; you stay in the Server Lobby. With Online play off none of
 The first time you open **Time Trials** the game shows two dialogs before it connects to anything: what it sends (your
 display name, the key it made on your PC for that server, the runs you submit and, while you drive a trial, its
 controls as you drive; no e-mail, no account, no game files) and what a server keeps (your key, name and runs; the operator can also see your address while you connect).
+From the Online Main Menu the game first asks the server you are on whether it has challenges at all (nothing of yours is
+sent for that) and shows the two dialogs only when it has.
 **Continue** shows the second dialog and **I agree** goes on to the list; **Not now** on either goes back and asks again next time. Your answer is kept in a small file
 (`online-notice-2`; a notice whose meaning changed asks again) in Overbright's own folder; delete it to see the notice again. With Online or verified play off,
 none of this appears and nothing is read or sent.
@@ -914,7 +948,7 @@ game; how it works is in [Running ob-server, Trust model](../developing/ob-serve
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol (0.15 speaks version 6, 0.14 spoke 5, 0.13 spoke 4); a game
+- All players need a release with the same online protocol (0.15, 0.16 and 0.17 speak version 6, 0.14 spoke 5, 0.13 spoke 4); a game
   with another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
@@ -977,26 +1011,29 @@ A **Drag** career event is one run ranked by time, like the other timed events.
   open in the host's firewall, and, over the internet, that the router forwards it and the code was made with
   the public address.
 - **Failed: the meeting server did not answer**: the address in **Meeting server** is wrong, the server is down or a
-  firewall blocks UDP to it. Ask whoever runs it, and check that the address has a port.
+  firewall blocks UDP to it. Ask whoever runs it, and check the address (a missing port means 27020; use `IP:PORT` when the server listens elsewhere).
 - **Failed: the meeting server knows no such room**: the host has not started its game yet, has left, or used another
   meeting server. The host gives a new room code every game.
 - **Failed: the host could not be reached directly or by punching, and no relay is set**: your routers could not be
   punched and the relay switch is off, or the meeting server has no relay. Switch **Relay as a last resort** on, or
   ask the host to forward a port.
-- **The meeting server is an IP address and a port**: the field takes `IP:PORT`; host names are not accepted.
+- **The meeting server is an IP address**: the field takes `IP` (port 27020) or `IP:PORT`; host names are not accepted.
 - **"the join code has a typo"**: copy the code again; it is checked for typing errors.
 - **"the code is wrong"**: the secret was wrong (a typo the check did not catch), the host started a new game since,
   or somebody tried too many wrong codes and the host's game made a new one. Ask the host for the current code.
 - **"the host is not taking tries from here right now"**: three wrong codes came from your address; the message says
   how long to wait (ten minutes after the last wrong try). Then use the host's current code.
 - **"This game is older than the host"** or **"The host is older than this game"** (from 0.13 on; older releases
-  say "the host runs another Overbright version"): both players need the same release; the older side updates.
+  say "the host runs another Overbright version"): the two releases speak different online versions; the older side updates.
 - **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
   not running yet. Use the code with the address.
 - **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
 - **Failed: nobody took the game over in time** or **the host left and no other player could take the game over**:
   the host left and the room could not move to another game (see [Limits](#when-the-host-leaves) above). Join a
   new game with the new host's code.
+- **"The connection has been lost"** or, in free roam, **"the server stopped"**: the host may have closed the game while
+  hosting, which can end it for everyone. Make a new game to play on. How the host leaves without this is under
+  [Limits](#when-the-host-leaves) above.
 - **The status line says "The host left. Carrying on without them..." and stays there**: the takeover is tried
   for 12 seconds; then the line says who hosts now or that it failed.
 - **A result is marked "(flagged)"**: the server doubts it. After a handover that is the old host's finish, which
@@ -1017,7 +1054,8 @@ A **Drag** career event is one run ranked by time, like the other timed events.
   sprint race flow; a library the hosting game runs in-process, and the `ob-server` program, see
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `crates/ob-game/src/online_net.rs` (the adapter between the transport and the game),
-  `online_presence.rs` (the other players' cars, render-only), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
+  `online_presence.rs` (the other players' cars, render-only), `online_tyres.rs` (what their tyres do, worked out from
+  their poses: nothing of it is sent), `online_spawn.rs` (the free spots beside the shared world's start), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
 - What others see (#785): each pose carries its sender's activity (`Pose::activity`, handed to `ob_presence` as
   `PoseSample::activity` with the pose, so a drawn pose always has the activity of its own epoch). `online_presence`'s
   `seen_as` turns it into the tag and the hidden car; `RemoteCars::step_at` shows nobody during the local player's own
@@ -1040,7 +1078,7 @@ A **Drag** career event is one run ranked by time, like the other timed events.
   `an_unknown_or_add_on_part_falls_back_to_the_stock_part` and `the_car_built_from_a_look_is_the_car_built_locally`.
   Shot and image check: `online_look` and `scripts/checks/online_look_shot.sh` (the same tuned car drawn from the wire,
   from a local build and as a stock car; the first two must be the same picture).
-- Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
+- Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled; the launcher writes the full form, the game also takes `IP`),
   `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
   `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,
   port mapped, registered, reason, ping, players, room code) in that file; the launcher, the game's status line and the

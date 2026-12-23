@@ -31,6 +31,7 @@ pub mod layout;
 pub mod legends;
 pub mod localtime;
 pub mod model;
+pub mod notice;
 pub mod online;
 pub mod servers;
 pub mod pad_filter;

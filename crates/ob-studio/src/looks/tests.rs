@@ -35,7 +35,7 @@ fn png(c: u8) -> Vec<u8> {
 
 /// A mod folder with an empty map (`<tmp>/<tag>/docks`).
 fn mod_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ob-looks-{tag}-{}", std::process::id())).join("docks");
+    let dir = ob_testkit::temp_dir(format!("ob-looks-{tag}-{}", std::process::id())).join("docks");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(ob_map::tools::map::store::FILE), "").unwrap();
@@ -407,7 +407,8 @@ fn open_in_paint_program_writes_the_work_file_hands_it_over_and_watches_each_sav
     while b.state().error.is_none() && t0.elapsed() < std::time::Duration::from_secs(120) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert!(b.state().error.is_some_and(|e| e.contains("world:0x1A2B3C4D")));
+    let why = b.state().error.unwrap();
+    assert!(why.starts_with(&format!("{}: ", o.name)) && !why.contains("0x"), "by its name: {why}");
     drop(b);
     // Nothing outside the mod's folder was written.
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
@@ -440,7 +441,7 @@ fn blank_from_the_window_is_marked_blank() {
 
 /// A game folder with two car texture files: one car's own and the shared one.
 fn car_game(tag: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("ob-looks-cars-{tag}-{}", std::process::id()));
+    let root = ob_testkit::temp_dir(format!("ob-looks-cars-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("CARS/TESTCAR")).unwrap();
     std::fs::write(

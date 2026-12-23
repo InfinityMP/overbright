@@ -4,6 +4,7 @@
 //! - **Showing.** The session's chat (`GameChat`, the same box the Game Room keeps, #757) gives the strip its newest
 //!   [`ROWS`] rows. It shows while there are lines and fades out [`SHOWN`] after the last one; it stays while typing.
 //!   The words go through the same cleaning as the room's and the player's own word filter (`chat_filtered`).
+//! - **Coming and going.** "Name joined" and "Name left" are lines of the strip (not in a crowd, `Net::on_world`).
 //! - **Typing.** `G` (a key no control row uses by default; if the player bound it to a control it stays that
 //!   control's and the strip opens with nothing) opens the typing line. While it is open every key is text: the car's
 //!   held keys are let go, so the car rolls on with no input; Enter sends (or closes when nothing is typed), Esc closes
@@ -42,9 +43,15 @@ impl Game {
         self.world_chat_on() && self.online_play.chat.chat.focused
     }
 
+    /// The strip's key opens it: the player bound it to no control.
+    fn world_chat_key_free(&self) -> bool {
+        let bound = crate::input::key_name(CHAT_KEY);
+        !bound.is_some_and(|n| self.settings.keys.iter().any(|r| r.iter().any(|k| k == n)))
+    }
+
     /// Once per simulation tick in the world: the "press G" hint the first time chat is there.
     pub(crate) fn world_chat_tick(&mut self) {
-        if self.world_chat_on() && !self.online_play.chat.hinted {
+        if self.world_chat_on() && !self.online_play.chat.hinted && self.world_chat_key_free() {
             self.online_play.chat.hinted = true;
             self.online_play.note(tx::get("world.chat_hint"));
         }
@@ -60,10 +67,10 @@ impl Game {
             return false;
         }
         if !self.online_play.chat.chat.focused {
-            let bound = crate::input::key_name(code).is_some_and(|n| self.settings.keys.iter().any(|r| r.iter().any(|k| k == n)));
-            if code == CHAT_KEY && !repeat && !bound {
+            if code == CHAT_KEY && !repeat && self.world_chat_key_free() {
                 self.release_all_keys();
                 self.online_play.chat.chat.focused = true;
+                self.online_play.chat.opened = true;
                 self.online_play.chat.chat.scroll = 0;
                 return true;
             }
@@ -109,6 +116,7 @@ impl Game {
         const MINE: [f32; 4] = [0.95, 0.8, 0.2, 0.95];
         const TEXT: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
         const NOTE: [f32; 4] = [1.0, 0.55, 0.3, 0.95];
+        const HINT: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
         let mut rows: Vec<(String, [f32; 4])> = Vec::new();
         for l in &g.chat.lines {
             let (text, colour) = match l.kind {
@@ -129,6 +137,9 @@ impl Game {
             let n = typed.chars().count();
             let shown: String = typed.chars().skip(n.saturating_sub(ROW_CHARS + 8)).collect();
             out.push((shown, NAME));
+        } else if !g.opened && self.world_chat_key_free() {
+            // Until the player has used it once, the strip says how to answer.
+            out.push((tx::get("world.chat_hint").to_string(), HINT));
         }
         out
     }

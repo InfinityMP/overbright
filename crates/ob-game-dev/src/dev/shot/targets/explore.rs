@@ -168,6 +168,32 @@ pub(super) fn sms(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     })
 }
 
+/// NFSU2_SHOT_CHALLENGE=1: a stage-3 career with two normal wins and three outrun wins, so a magazine show's challenge
+/// (STAGE_3_SHOW_1) and an outrun prize's (STAGE_3_PERF_1) are on offer (their messages are not sent: they would open
+/// the SMS screens), and the car 60 m from the prize's start marker, or from the show's with NFSU2_SHOT_CHALLENGE=2
+/// (the minimap shows it). Called once free roam is set up.
+fn offer_shot_challenge(game: &mut Game) -> Result<()> {
+    let by = match std::env::var("NFSU2_SHOT_CHALLENGE").as_deref() {
+        Ok("1") => "STAGE_3_PERF_1",
+        Ok("2") => "STAGE_3_SHOW_1",
+        _ => return Ok(()),
+    };
+    let name = ob_formats::formats::hash::bin_hash(by);
+    let data = &game.game_data.career;
+    let marker = data.mag_triggers.iter().find(|t| t.name == name).context("the challenge")?.marker;
+    let wins: Vec<usize> =
+        data.events.iter().filter(|e| e.stage == 3 && e.category == career::Category::Normal && !e.suv).take(2).map(|e| e.index).collect();
+    let p = game.profile.as_mut().context("a career")?;
+    p.stage = 3;
+    p.completed.extend(wins);
+    p.outrun_wins.insert(3, 3);
+    let at = game.sim.route_triggers.find(marker).context("the start marker's trigger")?.position;
+    if let Some(d) = game.sim.drive.as_mut() {
+        d.state.position = at + Vec3::new(60.0, 0.0, 0.0);
+    }
+    Ok(())
+}
+
 pub(super) fn pause(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let &ShotCtx { gpu, format, screen, env, .. } = cx;
     game.explore(None)?;
@@ -245,6 +271,7 @@ pub(super) fn pause(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         // picks the zoom record and NFSU2_MAP_SELECT steps the
         // selection right that many times.
         "ingamemap" => {
+            offer_shot_challenge(game)?;
             game.mode = Mode::Explore;
             let mut m = game.in_game_map().context("the in-game map (a career)")?;
             if let Mode::Menu(Menu::InGameMap(map)) = &mut m {
@@ -745,6 +772,7 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     }
     if screen != "race" {
         game.explore(None)?;
+        offer_shot_challenge(game)?;
         // NFSU2_SHOT_AT=x,y,z,deg (as the marker shot): start the
         // drive there (e.g. in a tunnel, for a reverb capture).
         if let Some(v) = env.at
@@ -1311,6 +1339,7 @@ pub(super) fn online_world_note(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let text = ob_menus::frontend::online_text::fill("world.lost", &[("server", "203.0.113.5:27040")]);
     // Stamped ahead of now: the shot's render may take longer than the note's six seconds on screen.
     game.online_play.note_for_shot(text);
+    game.online_play.offline = true;
     Ok(mode)
 }
 

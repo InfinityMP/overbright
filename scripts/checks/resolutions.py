@@ -50,6 +50,10 @@ FAMILY_SET = ["640x480", "1280x1024", "1680x1050", "1366x768", "2256x1504", "344
 # colour at the bottom). SPEED2.EXE has no mode narrower than 5:4; Wide is the layout for portrait.
 KNOWN = {
     ("1080x1920", "stretched", "freeroam_hud"): "flat",
+    ("1080x1920", "stretched", "shop_entry"): "flat",
+    ("1080x1920", "stretched", "sms"): "flat",
+    ("1080x1920", "stretched", "sms_read"): "flat",
+    ("1080x1920", "stretched", "drag_hud"): "flat",
     ("1080x1920", "stretched", "race_hud"): "flat",
     ("1080x1920", "stretched", "pause"): "flat",
     ("1080x1920", "stretched", "online_tags"): "flat",
@@ -189,16 +193,40 @@ SCREENS = {
     "online_world_chat": ("online_world_chat_typing", "game"),
     "online_results_career": ("online_results_career", "game"),
     "online_challenge": ("online_challenge", "game"),
-    "online_challenge_players": ("online_challenge_players", "fe"),
-    "online_report_players": ("online_report_players", "fe"),
+    # The two player lists of the pause menu are drawn on black: neither the garage nor the city is behind them.
+    "online_challenge_players": ("online_challenge_players", "fe2d"),
+    "online_report_players": ("online_report_players", "fe2d"),
     "online_report_ask": ("online_report_ask", "fe"),
     "pause": ("pause", "game"),
     "loading": ("loading", "pillar"),
+    "boot_loading": ("boot_loading", "pillar"),
     "dialog": ("dialog", "fe"),
     "movie": ("movie", "pillar"),
     "photo": ("photo", "game"),
     "post_race": ("results", "fe"),
     "race_start": ("qrstart", "nis"),
+    # #1084: the screens that were shot only at 1280x960: the garage and customize pages, car lot, a shop, SMS, magazines
+    # and DVDs, the dyno, sponsors, the drag and outrun HUDs and the replay.
+    "customize": ("customize", "fe"),
+    "garage_paint": ("paint", "fe"),
+    "garage_rims": ("rims", "fe"),
+    "garage_vinyls": ("vinyls", "fe"),
+    "garage_specialties": ("specialties", "fe"),
+    "garage_bodyshop": ("bodyshop", "fe"),
+    "garage_perf": ("perf", "fe"),
+    "car_lot": ("carlot", "fe"),
+    "shop_entry": ("shop", "game"),
+    "sms": ("sms", "game"),
+    "sms_read": ("smsread", "game"),
+    "magazines": ("magazines", "fe"),
+    "dvds": ("dvds", "fe"),
+    "dyno": ("dyno", "fe"),
+    "dyno_chart": ("dynochart", "fe"),
+    "sponsors": ("sponsor", "fe"),
+    "sponsors_signed": ("signedsponsors", "fe"),
+    "drag_hud": ("draghud", "game"),
+    "outrun_hud": ("outrun", "game"),
+    "replay": ("replay", "game"),
     "hdr_calibration": ("settings_display", "fe"),
     "hdr_calibration_pause": ("pause_settings_display", "game"),
 }
@@ -211,12 +239,15 @@ SCREEN_ENV = {
 }
 HDR_SCREENS = set(SCREEN_ENV)
 HDR_RE = re.compile(r"^hdr pattern: (none|px ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+))$", re.M)
-HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_world_chat", "online_results_career"}
+LOADFILL_SCREENS = {"loading", "boot_loading"}
+HUD_SCREENS = {"drag_hud", "outrun_hud", "replay", "race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags", "online_world_note", "online_world_chat", "online_results_career"}
 # Options the settings offer for the display: Aspect Ratio (Wide = the clone's default, Stretched = the
 # original's behaviour) and, for the HUD, HUD Layout Full Width (Enhancements).
 OPTIONS = {
     "stretched": {"NFSU2_ASPECT": "stretched"},
     "wide": {"NFSU2_ASPECT": "wide"},
+    # Loading Screen: Wide Fill (Enhancements, opt-in): the loading screens only (LOADFILL_SCREENS).
+    "wide_loadfill": {"NFSU2_ASPECT": "wide", "NFSU2_SHOT_ENH": "enh.loading_fill 1"},
     "wide_hudfull": {"NFSU2_ASPECT": "wide", "NFSU2_SHOT_ENH": "enh.hud_full_width 1",
                      "NFSU2_PHOTO_ENH": "enh.hud_full_width 1"},
 }
@@ -263,6 +294,8 @@ def plan(args):
             target = SCREENS[sc][0]
             for opt in OPTIONS:
                 if opt == "wide_hudfull" and sc not in HUD_SCREENS:
+                    continue
+                if opt == "wide_loadfill" and sc not in LOADFILL_SCREENS:
                     continue
                 env = dict(OPTIONS[opt])
                 env.update(SCREEN_ENV.get(sc, {}))
@@ -457,6 +490,8 @@ def judge(g, w, h, opt, screen, kind, fails, notes):
     for q in g["quads"]:
         if q["angle"] != 0:
             continue
+        if q["place"].get("bleed"):
+            continue  # Wide Fill's strips lie outside the canvas by design (checked on the image: loadfill_check)
         r = q["rect"]
         lo = (min(r[0], r[2]), min(r[1], r[3]))
         hi = (max(r[0], r[2]), max(r[1], r[3]))
@@ -535,7 +570,9 @@ def judge(g, w, h, opt, screen, kind, fails, notes):
     main = [p for p in projs if abs(p["aspect"] / asp - 1) < 1e-3]
     if kind in ("game", "nis") and not projs and screen not in ("pause", "world_map", "hdr_calibration_pause"):
         fails.append(("fov", "no 3D projection recorded"))
-    if projs and not main:
+    # "fe2d" draws no 3D view; a projection recorded there is only the skid marks' visibility test (4:3 until a view
+    # was drawn).
+    if projs and not main and kind != "fe2d":
         fails.append(("fov", f"no projection at the target's aspect {asp:.4f} (got {sorted({round(p['aspect'], 4) for p in projs})})"))
     gx, gy = g.get("fov_consts", [1.1, 1.265])
     for p in main:
@@ -555,6 +592,43 @@ def judge(g, w, h, opt, screen, kind, fails, notes):
             break
 
 
+LOADFILL_REACH = 80.0  # the fade length in canvas pixels (screens::Loading, FILL_REACH)
+
+
+def loadfill_check(lum, g, w, h):
+    """Loading Screen: Wide Fill on a picture shown in a canvas box: beside the box (above / below on a tall
+    screen) the picture's edge carries on without a seam (the first pixel outside is within 25 of the last inside,
+    row by row on average), fades outward (each band no brighter than the one inside it, up to noise), and is black
+    beyond the fade."""
+    fails = []
+    cx, cy, cw, ch = (int(v) for v in g["canvas"])
+    s = g["scale"][0]
+    fade = int(round(LOADFILL_REACH * s))
+    # [(outside strip lines, the outward direction)] as arrays of per-line mean luma, nearest to the box first.
+    sides = []
+    if cx >= 2:
+        sides.append(("left", lum[:, cx - 1::-1][:, :cx].mean(axis=0) if cx > 0 else None, lum[:, cx].mean()))
+        sides.append(("right", lum[:, cx + cw:].mean(axis=0), lum[:, cx + cw - 1].mean()))
+    if cy >= 2:
+        sides.append(("top", lum[cy - 1::-1, :][:cy].mean(axis=1), lum[cy].mean()))
+        sides.append(("bottom", lum[cy + ch:].mean(axis=1), lum[cy + ch - 1].mean()))
+    if not sides:
+        return fails
+    for name, prof, inner in sides:
+        if prof is None or len(prof) < 2:
+            continue
+        if abs(prof[0] - inner) > 25:
+            fails.append(("bars", f"fill {name}: seam (outside {prof[0]:.0f}, inside {inner:.0f})"))
+        n = max(1, min(len(prof), fade) // 4)
+        bands = [prof[i * n:(i + 1) * n].mean() for i in range(max(1, min(len(prof), fade) // n))]
+        if any(b > a + 3 for a, b in zip(bands, bands[1:])):
+            fails.append(("bars", f"fill {name}: not fading outward ({', '.join(f'{b:.0f}' for b in bands)})"))
+        far = prof[fade + 2:]
+        if far.size and far.max() > 6:
+            fails.append(("bars", f"fill {name}: not black beyond the fade (max {far.max():.0f})"))
+    return fails
+
+
 def bars_check(img, g, w, h, opt, kind):
     """Black bars exactly where the option puts them."""
     fails = []
@@ -562,7 +636,9 @@ def bars_check(img, g, w, h, opt, kind):
     cx, cy, cw, ch = g["canvas"]
     cx, cy, cw, ch = int(cx), int(cy), int(cw), int(ch)
     wide = opt != "stretched"
-    if kind == "pillar":
+    if kind == "pillar" and opt == "wide_loadfill":
+        fails += loadfill_check(lum, g, w, h)
+    elif kind == "pillar":
         if wide and cx >= 2:
             side = np.concatenate([lum[:, :cx - 1], lum[:, cx + cw + 1:]], axis=1)
             if side.size and side.max() > 6:
@@ -615,7 +691,17 @@ def check(outdir):
         png = os.path.join(d, "shot.png")
         if g is not None and os.path.exists(png):
             try:
-                fails += bars_check(load_rgb(png), g, w, h, opt, kind)
+                img = load_rgb(png)
+                fails += bars_check(img, g, w, h, opt, kind)
+                if opt == "wide_loadfill":
+                    # Inside the canvas box the picture is the Wide option's, pixel for pixel (the fill is only
+                    # outside it).
+                    ref = os.path.join(cells_dir, f"{s}__wide__{screen}", "shot.png")
+                    if os.path.exists(ref):
+                        cx, cy, cw, ch = (int(v) for v in g["canvas"])
+                        a, b = img[cy:cy + ch, cx:cx + cw], load_rgb(ref)[cy:cy + ch, cx:cx + cw]
+                        if np.abs(a.astype(np.int16) - b.astype(np.int16)).mean() > 1.0:
+                            fails.append(("bars", "fill changed the picture inside the canvas box"))
             except Exception as ex:  # noqa: BLE001
                 fails.append(("image", f"unreadable PNG ({ex})"))
             geoms[cell] = g
@@ -804,6 +890,7 @@ def selftest(outdir):
     wide_game = passing(lambda w, h, o, s_, k: o == "wide" and k == "game" and s_ == "freeroam_hud")
     tall_game = passing(lambda w, h, o, s_, k: o == "wide" and h > w and k == "game" and s_ == "freeroam_hud")
     pillar = passing(lambda w, h, o, s_, k: o == "wide" and w * 3 > h * 4 and k == "pillar")
+    loadfill = passing(lambda w, h, o, s_, k: o == "wide_loadfill" and w * 3 > h * 4 and k == "pillar")
     hdr_cell = passing(lambda w, h, o, s_, k: s_ in HDR_SCREENS)
     mouse_cell = wide_fe
 
@@ -879,6 +966,17 @@ def selftest(outdir):
     def black_side(img):
         img[:, :max(2, img.shape[1] // 50)] = 0
     expect("bars (3D side bar)", wide_game, lambda c: mut_img(c, black_side), "bars")
+
+    # Wide Fill: a bright band at the screen's edge (not fading), and a hard seam at the box.
+    def edge_band(img):
+        img[:, :6] = (200, 200, 200)
+    expect("bars (fill not fading to black)", loadfill, lambda c: mut_img(c, edge_band), "bars")
+
+    def seam(img):
+        cx = int(c_loadfill["g"]["canvas"][0])
+        img[:, max(0, cx - 12):cx] = 0
+    c_loadfill = loadfill
+    expect("bars (fill seam)", loadfill, lambda c: mut_img(c, seam), "bars")
 
     # hdr: the pattern moved onto a row's text, or gone.
     def hdr_onto_text(g):

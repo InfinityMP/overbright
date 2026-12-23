@@ -50,21 +50,27 @@ struct Other {
     c: Client,
     me: Option<u32>,
     heard: Vec<(u32, String)>,
+    /// The last thing the connection said that is neither (for a failure's words).
+    last: String,
 }
 
 impl Other {
     fn enter(link: &ServerLink) -> Other {
+        Other::enter_as(link, "Bo")
+    }
+
+    fn enter_as(link: &ServerLink, name: &str) -> Other {
         let code = ob_net::JoinCode { addr: link.addr, auth: ob_net::Auth::Fingerprint(link.pin()) };
         let opts = ClientOptions { build: "test".into(), chat: true, ..ClientOptions::default() };
-        let join = WorldJoin { profile: NetProfile { name: "Bo".into(), car: 0, color: 1 }, resume: None, instance: None };
-        Other { c: Client::connect_world(&code, join, opts).expect("client starts"), me: None, heard: Vec::new() }
+        let join = WorldJoin { profile: NetProfile { name: name.into(), car: 0, color: 1 }, resume: None, instance: None };
+        Other { c: Client::connect_world(&code, join, opts).expect("client starts"), me: None, heard: Vec::new(), last: String::new() }
     }
     fn pump(&mut self) {
         for e in self.c.poll_events() {
             match e {
                 ClientEvent::Msg(ServerMsg::Joined { player, .. }) => self.me = Some(player),
                 ClientEvent::Msg(ServerMsg::Chat { player, text }) => self.heard.push((player, text)),
-                _ => {}
+                e => self.last = format!("{e:?}").chars().take(200).collect(),
             }
         }
     }
@@ -131,7 +137,22 @@ fn the_world_chat_strip_at_30_60_120_and_200_fps() {
         let ann = g.online_play.net.as_ref().and_then(|n| n.me).unwrap();
         assert!(other.c.chat(&format!("hello Ann, you are rude {hz}")));
         until(&mut g, hz, &mut other, "Bo's line in the strip", |g, _| !strip(g).is_empty());
-        assert_eq!(strip(&g), [format!("Bo: hello Ann, you are **** {hz}")]);
+        assert_eq!(strip(&g), [format!("Bo: hello Ann, you are **** {hz}"), "Press G to chat with the players here.".into()]);
+        // Another player comes and goes: the strip says so (Bo, there before, was not said to come). At the slowest and
+        // the fastest rate only: the server takes a few connections in a row from one address, and this is all one.
+        if matches!(hz, 30 | 200) {
+            let mut cy = Other::enter_as(&link, "Cy");
+            let mut end = super::Wait::secs(20);
+            while !end.out() && !strip(&g).iter().any(|t| t == "Cy joined") {
+                other.pump();
+                cy.pump();
+                frame(&mut g, hz);
+            }
+            assert!(strip(&g).iter().any(|t| t == "Cy joined"), "{hz} fps: Cy's coming: {:?}, Cy {:?} {}", strip(&g), cy.me, cy.last);
+            drop(cy);
+            until(&mut g, hz, &mut other, "Cy's going", |g, _| strip(g).iter().any(|t| t == "Cy left"));
+            assert!(!strip(&g).iter().any(|t| t == "Bo joined"));
+        }
         // The throttle held, then G: the typing line opens and the car's keys are let go.
         g.hold_next(KeyCode::ArrowUp, true);
         tick(&mut g, hz);

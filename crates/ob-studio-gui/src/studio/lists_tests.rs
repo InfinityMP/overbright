@@ -29,7 +29,7 @@ const FOLDER: &str = "harbour-edits";
 const MAP: &str = "overbright-map 1\nname = Harbour\n\n[prop.add]\nid = a1\nregion = L4RA\nsolid = XO_CONE_01\nposition = 9 2 3\nrotation = 1 0 0 0 1 0 0 0 1\n";
 
 fn maps(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-lists-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-lists-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let dir = d.join(FOLDER);
     std::fs::create_dir_all(&dir).unwrap();
@@ -218,6 +218,63 @@ fn both_pages_are_drawn_inside_the_view_at_the_review_sizes() {
         assert!(drawn >= 12, "{which:?}: {drawn}");
         let _ = std::fs::remove_dir_all(&d);
     }
+}
+
+/// A page longer than its view: the answer has a strip of its own under the rows, and the wheel goes past the focused
+/// row (on every page of this kind, not only on Live).
+#[test]
+fn a_long_page_shows_its_answer_and_scrolls_past_the_focused_row() {
+    let d = maps("long");
+    let list: Vec<Conflict> = (0..20)
+        .map(|i| Conflict {
+            doc: store::FILE.into(),
+            item: format!("prop:add/b{i}"),
+            field: "position".into(),
+            base: None,
+            ours: Some("[9.0,2.0,3.0]".into()),
+            theirs: Some("[5.0,5.0,5.0]".into()),
+        })
+        .collect();
+    vcs_merge::add(&store::editor_dir(&d, FOLDER), &list).unwrap();
+    let mut s = studio(&d);
+    s.go(&Address::view(FOLDER, "@conflicts")).unwrap();
+    s.nav.area = Area::View;
+    let mut now = 1.0;
+    let mut step = |s: &mut Studio, events: Vec<egui::Event>| {
+        let mut raw = raw_input((1280, 800), 1.0, 0, events);
+        now += 1.0 / 60.0;
+        raw.time = Some(now);
+        s.frame(raw);
+    };
+    step(&mut s, vec![key(egui::Key::ArrowDown)]);
+    step(&mut s, vec![]);
+    assert!(s.conflicts.last.note.is_none());
+    s.conflicts.note = Some((ob_look::lamp::Mark::Ok, "Decided".into()));
+    step(&mut s, vec![]);
+    let (body, note) = (s.conflicts.last.body, s.conflicts.last.note.expect("a strip of its own"));
+    assert!(note.top() >= body.bottom());
+    assert!(s.conflicts.last.rows.iter().all(|r| r.bottom() <= note.top()));
+    let focus = s.conflicts.focus;
+    step(&mut s, vec![egui::Event::PointerMoved(body.center())]);
+    step(
+        &mut s,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -900.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Default::default(),
+        }],
+    );
+    for _ in 0..90 {
+        step(&mut s, vec![]);
+    }
+    assert!(s.conflicts.last.scroll > 500.0, "{}", s.conflicts.last.scroll);
+    assert_eq!(s.conflicts.focus, focus, "the wheel moves no focus");
+    step(&mut s, vec![key(egui::Key::ArrowRight)]);
+    step(&mut s, vec![]);
+    assert!(s.conflicts.last.scroll < 200.0, "a key shows the focused row again: {}", s.conflicts.last.scroll);
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 impl Workspace {

@@ -46,6 +46,9 @@ pub struct PadInfo {
     pub legacy_uuid: Option<[u8; 16]>,
     /// How the pad is read (the log's line for it).
     pub path: String,
+    /// Where its button and axis names come from (the log's device line):
+    /// the SDL mapping's name, the driver's, or none (gilrs's default).
+    pub mapping: String,
 }
 
 /// What the reader reports besides the inputs.
@@ -85,7 +88,15 @@ pub struct Reader {
     inputs: Arc<Mutex<Vec<(usize, PadInputs)>>>,
     /// The backend came up (None: not yet).
     pub started: Option<(bool, Duration)>,
+    /// When the thread was started, and whether a late start was logged.
+    spawned: Instant,
+    late_logged: bool,
 }
+
+/// A reader that has not come up after this long is logged as hanging
+/// (Windows.Gaming.Input or XInput not answering): without that line a log
+/// of such a session would say nothing about the controllers at all.
+pub const LATE_START: Duration = Duration::from_secs(5);
 
 impl std::fmt::Debug for Reader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -138,7 +149,7 @@ impl Reader {
         if let Err(e) = spawned {
             log::warn!("pads: the controllers' reader thread did not start: {e}");
         }
-        Reader { rx, cmds, inputs, started: None }
+        Reader { rx, cmds, inputs, started: None, spawned: Instant::now(), late_logged: false }
     }
 
     /// The notes since the last call (never waits).
@@ -148,7 +159,7 @@ impl Reader {
             match m {
                 Msg::Started { ok, took } => {
                     self.started = Some((ok, took));
-                    if took > Duration::from_millis(500) {
+                    if self.late_logged || took > Duration::from_millis(500) {
                         log::warn!(
                             "pads: the controllers' reader took {:.0} ms to start (the game did not wait for it)",
                             took.as_secs_f64() * 1e3
@@ -157,6 +168,13 @@ impl Reader {
                 }
                 Msg::Note(n) => out.push(n),
             }
+        }
+        if self.started.is_none() && !self.late_logged && self.spawned.elapsed() >= LATE_START {
+            self.late_logged = true;
+            log::warn!(
+                "pads: the controllers' reader has not started after {} s (the system's controller interfaces do not answer); no controller is read until it does",
+                LATE_START.as_secs()
+            );
         }
         out
     }
@@ -254,6 +272,12 @@ fn info(id: gilrs::GamepadId, p: &gilrs::Gamepad<'_>) -> PadInfo {
         ff,
         legacy_uuid: None,
         path: if cfg!(windows) { "Windows.Gaming.Input" } else { "evdev" }.to_string(),
+        mapping: match p.mapping_source() {
+            gilrs::MappingSource::SdlMappings => format!("SDL mapping {:?}", p.map_name().unwrap_or("")),
+            // gilrs says Driver for every pad without an SDL mapping (its
+            // default names: evdev's codes on Linux, gilrs's on Windows).
+            gilrs::MappingSource::Driver | gilrs::MappingSource::None => "no SDL mapping (default names)".into(),
+        },
     }
 }
 
@@ -269,7 +293,12 @@ pub fn platform() -> Option<Box<dyn Backend>> {
     #[cfg(windows)]
     {
         match super::xinput::dll::Dll::load() {
-            Some(d) => return Some(Box::new(super::xinput::Merged::new(g, Box::new(d)).with_hid(super::hid_rumble::system_opener()))),
+            Some(d) => {
+                let m = super::xinput::Merged::new(g, Box::new(d))
+                    .with_hid(super::hid_rumble::system_opener())
+                    .with_census(super::hid_rumble::system_census(), super::xinput::CENSUS_FIRST, super::xinput::CENSUS_EVERY);
+                return Some(Box::new(m));
+            }
             None => log::warn!("pads: XInput is not available; every pad is read through Windows.Gaming.Input"),
         }
     }

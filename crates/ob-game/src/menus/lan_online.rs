@@ -86,6 +86,11 @@ impl LanOnline {
     }
 }
 
+/// Why a typed join code did not work, as the box says it: a sentence, and for a typo what to do about it.
+fn code_problem(why: &str) -> String {
+    format!("{}.", ob_net::status::plain_reason(why).replace(" (its check failed)", ": compare it with the one the host sees"))
+}
+
 impl Game {
     /// Accept on the LAN tab with online play on: the actions, or the session already held.
     pub fn lan_online_open(&mut self, now: f32) -> Mode {
@@ -191,6 +196,17 @@ impl Game {
         Room::Join(typed)
     }
 
+    /// Join on the join code page: from the box, from the on-screen keys' Done or from the button. A game's join code
+    /// (ten characters, #762) goes to the lobby server (#764), any other to its host.
+    fn lan_code_join(&mut self, now: f32) {
+        if self.lan_game_code_typed(now) {
+            return;
+        }
+        let Some(l) = self.lan_online_mut() else { return };
+        let room = Self::lan_join_room(l);
+        self.lan_online_go(room);
+    }
+
     /// The dialog a page shows.
     pub fn lan_online_dialog(&self, l: &LanOnline, now: f32) -> Dialog {
         let (text, buttons): (String, Vec<&str>) = match l.page {
@@ -226,7 +242,9 @@ impl Game {
                     Some((_, name)) => tx::fill("dialog.code_for", &[("name", name), ("code", &code)]),
                     None => tx::fill("dialog.code", &[("code", &code)]),
                 };
-                (l.notice.clone().unwrap_or(text), vec![tx::get("dialog.join_button"), tx::get("dialog.back")])
+                // Why it did not work stands over the code, which stays in view to be put right.
+                let text = l.notice.as_ref().map_or(text.clone(), |why| format!("{}^{text}", code_problem(why)));
+                (text, vec![tx::get("dialog.join_button"), tx::get("dialog.back")])
             }
         };
         let mut d = Dialog::new(screens::dialog_package(&self.game_data.assets, &text), &text, &buttons, l.opened);
@@ -385,8 +403,13 @@ impl Game {
                         Key::Accept => {
                             if l.field.press_key() == Some(Pressed::Done) {
                                 l.field.keys = None;
-                                l.in_box = false;
-                                l.selected = 0;
+                                l.notice = None;
+                                if l.field.text.trim().is_empty() {
+                                    l.in_box = false;
+                                    l.selected = 0;
+                                } else {
+                                    self.lan_code_join(now);
+                                }
                             }
                         }
                         Key::Back => l.field.keys = None,
@@ -404,7 +427,9 @@ impl Game {
                         l.page = LanPage::Choose;
                         l.selected = 1;
                     }
-                    // In the box: Select shows the keys (the setting on), else goes on to the buttons.
+                    // In the box: Accept joins with what is typed, as the other boxes' does. With nothing typed it shows
+                    // the keys (the setting on), else goes on to the buttons.
+                    (true, Key::Accept) if !l.field.text.trim().is_empty() => self.lan_code_join(now),
                     (true, Key::Accept) if text_entry => l.field.toggle_keys(),
                     (true, Key::Accept | Key::Down | Key::Right) => {
                         l.in_box = false;
@@ -418,13 +443,7 @@ impl Game {
                         l.page = LanPage::Choose;
                         l.selected = 1;
                     }
-                    // A game's join code (ten characters, #762) goes to the lobby server (#764).
-                    (false, Key::Accept) if self.lan_game_code_typed(now) => {}
-                    (false, Key::Accept) => {
-                        let Some(l) = self.lan_online_mut() else { return Ok(()) };
-                        let room = Self::lan_join_room(l);
-                        self.lan_online_go(room);
-                    }
+                    (false, Key::Accept) => self.lan_code_join(now),
                     _ => {}
                 }
             }

@@ -1604,7 +1604,7 @@ Part of [docs/formats.md](../formats.md), the traced behaviour of `SPEED2.EXE`; 
   +0x14 the kind (1 visual, 2 performance, 4 the magazine shows; 3 none
   in the data), +0x15..+0x17 the part slots, +0x0C the goal: a shop's
   +0x38 (the unique parts: CC_BODYSHOP_1, CC_GRAPHICS, CC_PERF_SHOP) or a
-  milestone's +0x20 (the 18 SHOW_n_PICTURE magazines). `examples/
+  milestone's +0x20 (the 20 SHOW_n_PICTURE magazines). `examples/
   challenges.rs` lists them (e.g. STAGE_2_SHOW_1: 4 normal wins, 120 s,
   STAGE_2_SHOW_1_PICTURE; STAGE_2_VISUAL_1: 4 outrun wins, 60 s, Hoods).
   - **On offer** (0x527D40 → 0x527980, list career +0x7148, 32 slots,

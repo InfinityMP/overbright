@@ -43,6 +43,14 @@ pub mod place_probe {
     pub fn starts() -> (usize, usize) {
         STARTS.with(|x| x.get())
     }
+    /// Sets the last placement's outcome (the race gates' probe note).
+    pub fn note(w: &str) {
+        WHY.with(|x| {
+            let mut x = x.borrow_mut();
+            x.clear();
+            x.push_str(w);
+        });
+    }
     /// The last placement's outcome, taken.
     pub fn take() -> String {
         WHY.with(|w| std::mem::take(&mut *w.borrow_mut()))
@@ -809,16 +817,20 @@ impl TrafficLane {
         rng: &mut GameRng,
     ) -> Option<(TrafficLane, Vec3, f32)> {
         let flag = rng.unit(1.0) < 1.0 - with;
+        why("dnopoint");
         let (record, cp) = drag_point(f, Some(pos), coord, DRAG_REACH, flag)?;
         let flag = flag ^ (f.records[record].flags & 2 != 0);
         let s = |flag: bool| Step { record, cp, backward: !flag, lane: 0 };
+        why("dnolane");
         let (start, l) = drag_lane(f, s(flag), player_lane, true, rng)
             .map(|l| (s(flag), l))
             .or_else(|| drag_lane(f, s(!flag), player_lane, true, rng).map(|l| (s(!flag), l)))?;
         let c = &f.records[record].points[cp];
+        why("dgate");
         if !gate(c.position.truncate(), c.coord, coordinate_point(f, record, cp)) {
             return None;
         }
+        why("dok");
         let start = Step { lane: l, ..start };
         let mut t = TrafficLane {
             steps: VecDeque::from([start]),

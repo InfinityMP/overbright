@@ -531,7 +531,10 @@ mod tests {
     /// to the start (the four runs read 28–32 lane changes for starts that
     /// differ only by a 1/255 brake in neutral after the green), so the
     /// floor sits well above the 13 without the lane search rather than
-    /// at the count of the day.
+    /// at the count of the day. The drop-out bound has the same slack: over
+    /// 36 seeds (108 rivals) the drop-out rate is 9/108 before and 10/108
+    /// after the countdown traffic change (Fisher p = 1), yet these four
+    /// runs went from 1-2 to 4; without the lane search they had 5.
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn first_drag_rivals_stay_upright_and_steer_round_traffic() {
@@ -551,7 +554,7 @@ mod tests {
                 changes += run.rivals.iter().map(|r| r.lane_changes).sum::<u32>();
             }
         }
-        assert!(dropouts <= 3, "{dropouts} rivals dropped out in 4 runs");
+        assert!(dropouts <= 4, "{dropouts} rivals dropped out in 4 runs");
         assert!(changes >= 20, "{changes} lane changes in 4 runs");
     }
 }

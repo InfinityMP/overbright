@@ -341,10 +341,18 @@ impl Page {
             self.rows_for = None;
         }
         if self.rows_for.as_ref().is_none_or(|r| r.0 != sig || r.1 != text || r.2 != self.query) {
+            // The rows move when a texture is painted (it joins the painted ones at the top) or the game's list
+            // arrives: the focus stays on its texture, not on the row number. New words start at the top.
+            let same_words = self.rows_for.as_ref().is_none_or(|r| r.2 == self.query);
+            let on = self.focused().map(|r| r.id);
             self.looks = Looks::parse(&text).unwrap_or_default();
             self.rows = self.make_rows(src.cars);
             self.rows_for = Some((sig, text, self.query.clone()));
-            self.scroll = 0.0;
+            if !same_words {
+                (self.focus, self.scroll) = (0, 0.0);
+            } else if let Some(i) = on.and_then(|id| self.rows.iter().position(|r| r.id == id)) {
+                self.focus = i;
+            }
         }
         self.focus = self.focus.min(self.rows.len().saturating_sub(1));
     }
@@ -352,7 +360,10 @@ impl Page {
     fn make_rows(&self, cars: Option<&looks::cars::CarTextures>) -> Vec<Row> {
         let Some(idx) = self.index() else { return vec![] };
         let words: Vec<String> = self.query.split_whitespace().map(str::to_ascii_lowercase).collect();
-        let used = |hash: u32| words::models(idx.texture_of_hash(hash).map_or(0, |i| idx.textures[i].used_by.len()));
+        let used = |id: TextureId| match id.domain {
+            Domain::Car => words::t(words::CAR_TEXTURE).to_string(),
+            _ => words::models(idx.texture_of_hash(id.hash).map_or(0, |i| idx.textures[i].used_by.len())),
+        };
         let mut rows: Vec<Row> = self
             .looks
             .entries
@@ -366,7 +377,7 @@ impl Page {
                 name: e.name.clone(),
                 painted: Some(e.origin),
                 size: (e.width, e.height),
-                used: used(e.id.hash),
+                used: used(e.id),
             })
             .collect();
         if !self.query.trim().is_empty() {
@@ -382,7 +393,7 @@ impl Page {
                     name: t.name.clone(),
                     painted: None,
                     size: (t.width, t.height),
-                    used: used(t.hash),
+                    used: used(t.id()),
                 });
             }
         }
@@ -891,7 +902,7 @@ impl Page {
         let (mark, text) = match (&st, &self.note) {
             (Some(s), _) if s.error.is_some() => (Mark::Error, words::watch_error(s.error.as_deref().unwrap_or_default())),
             (Some(s), _) if s.running => {
-                let last = s.last.as_ref().map(|l| format!("{} {}", l.id, l.words));
+                let last = s.last.as_ref().map(|l| format!("{} {}", l.name, l.words));
                 (Mark::Ok, words::watching_line(last.as_deref()))
             }
             (Some(_), _) => (Mark::Warn, words::t(words::NOT_WATCHING).to_string()),

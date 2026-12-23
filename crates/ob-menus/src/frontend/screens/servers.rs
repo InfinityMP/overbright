@@ -3,7 +3,7 @@
 //! **Add server**, **Remove**, **Refresh** and **Connect**.
 //!
 //! The columns reuse the lobby's fields: NAME (the server's own name once it answered, else its address), Type
-//! (the version mark), Racers (players n/max), Course (the address) and Connection (the answer time). The package's
+//! (the version mark), Racers (players now), Course (the address) and Connection (the answer time). The package's
 //! header words are changed to match. **Inferred**: which field carries which column; the original has no server
 //! list of this kind (its account login points at a service that is gone).
 //!
@@ -18,6 +18,8 @@ use crate::frontend::online_text as tx;
 pub enum Mark {
     /// Not asked yet (Refresh was not pressed since the list was opened).
     Unknown,
+    /// Refresh asked it and its answer is still to come.
+    Asking,
     /// It speaks this game's online version.
     Fits,
     /// It answered and speaks another version; the words say which side needs the update.
@@ -31,6 +33,8 @@ pub enum Mark {
 pub struct ServerRow {
     /// `IP:PORT`, the stored form.
     pub addr: String,
+    /// The address as the row shows it: `addr` without the default port (the game sets it; `addr` stays the key).
+    pub shown: String,
     /// The operator's name for it, from its answer.
     pub name: Option<String>,
     /// Players now and most at once, from its answer.
@@ -44,7 +48,8 @@ pub struct ServerRow {
 
 impl ServerRow {
     pub fn new(addr: impl Into<String>) -> ServerRow {
-        ServerRow { addr: addr.into(), name: None, players: None, ping_ms: None, mark: Mark::Unknown, cert: None }
+        let addr = addr.into();
+        ServerRow { shown: addr.clone(), addr, name: None, players: None, ping_ms: None, mark: Mark::Unknown, cert: None }
     }
 }
 
@@ -99,6 +104,13 @@ impl Servers {
         }
     }
 
+    /// A Refresh begins: every row says it is being asked, what the last one found is taken back.
+    pub fn asking(&mut self) {
+        for r in &mut self.rows {
+            (r.players, r.ping_ms, r.mark) = (None, None, Mark::Asking);
+        }
+    }
+
     /// A Refresh answer for `addr`.
     pub fn answered(&mut self, addr: &str, name: Option<String>, players: Option<(u16, u16)>, ping_ms: Option<u32>, mark: Mark) {
         if let Some(r) = self.rows.iter_mut().find(|r| r.addr == addr) {
@@ -145,7 +157,9 @@ impl Servers {
     /// The version mark's short word (the long words come with a refused Connect).
     fn mark_word(m: &Mark) -> &'static str {
         match m {
-            Mark::Unknown | Mark::NoAnswer(_) => tx::get("servers.mark_none"),
+            Mark::Unknown => tx::get("servers.mark_none"),
+            Mark::Asking => tx::get("servers.mark_asking"),
+            Mark::NoAnswer(_) => tx::get("servers.mark_no_answer"),
             Mark::Fits => tx::get("servers.mark_ok"),
             Mark::Other(_) => tx::get("servers.mark_other"),
         }
@@ -162,11 +176,11 @@ impl Servers {
             .iter()
             .map(|r| PanelRow {
                 cells: [
-                    r.name.clone().unwrap_or_else(|| r.addr.clone()),
+                    r.name.clone().unwrap_or_else(|| r.shown.clone()),
                     Self::mark_word(&r.mark).to_string(),
-                    r.players.map_or_else(unknown, |(p, m)| format!("{p}/{m}")),
+                    r.players.map_or_else(unknown, players_word),
                     r.ping_ms.map_or_else(unknown, |ms| format!("{ms}ms")),
-                    if r.name.is_some() { r.addr.clone() } else { String::new() },
+                    if r.name.is_some() { r.shown.clone() } else { String::new() },
                 ],
                 lock: None,
             })
@@ -205,6 +219,12 @@ pub const HEADERS: &[(u32, &str)] = &[
     (0x17C1_230A, "servers.col_ping"),
     (0xC022_4764, "servers.listed"),
 ];
+
+/// The Players column: how many are on the server now. Its limit is no size of a game or of a world to join (a server
+/// counts the seats of all its worlds and games together), so it is named only once it is reached.
+fn players_word((now, most): (u16, u16)) -> String {
+    if now >= most { format!("{now} (full)") } else { now.to_string() }
+}
 
 #[cfg(test)]
 mod tests {
@@ -258,6 +278,26 @@ mod tests {
         s.set_rows(Vec::new());
         assert_eq!(s.panel.focus, ServersFocus::Button(0));
         assert!(!s.hover_row(0, 0.0));
+    }
+
+    /// The Version column tells the four apart: not asked, being asked, no answer, and the answer.
+    #[test]
+    fn a_row_says_that_it_is_asked_and_that_no_answer_came() {
+        let mut s = Servers::new(0.0, rows(2));
+        assert_eq!(Servers::mark_word(&s.rows[0].mark), "-");
+        s.answered("10.0.0.0:27040", None, Some((1, 8)), Some(4), Mark::Fits);
+        s.asking();
+        assert!(s.rows.iter().all(|r| r.mark == Mark::Asking && r.players.is_none() && r.ping_ms.is_none()));
+        assert_eq!(Servers::mark_word(&s.rows[0].mark), "Asking ...");
+        s.answered("10.0.0.1:27040", None, None, None, Mark::NoAnswer("No answer from 10.0.0.1:27040.".into()));
+        assert_eq!(Servers::mark_word(&s.rows[1].mark), "No answer");
+    }
+
+    #[test]
+    fn the_players_column_counts_players_and_names_only_a_full_server() {
+        assert_eq!(players_word((0, 320)), "0");
+        assert_eq!(players_word((12, 320)), "12");
+        assert_eq!(players_word((64, 64)), "64 (full)");
     }
 
     #[test]

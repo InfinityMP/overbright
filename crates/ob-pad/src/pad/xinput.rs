@@ -123,6 +123,7 @@ pub fn pad_info(slot: u8, ids: Option<(u16, u16)>) -> PadInfo {
         standard: !super::host::legacy_product(vid, pid),
         ff: FfKey::None,
         path: format!("XInput slot {slot} ({how})"),
+        mapping: "XInput".into(),
     }
 }
 
@@ -327,6 +328,73 @@ pub struct Merged {
     /// are plugged in anew).
     hid_failed: Vec<usize>,
     hid_sent: Instant,
+    /// When the device list is logged even if nothing is listed (once,
+    /// after the system's first hot-plug events have come; None: done).
+    list_due: Option<Instant>,
+    /// The Windows.Gaming.Input pads whose "left out" line was logged
+    /// (once while they stay left out).
+    left_logged: Vec<usize>,
+    /// The look at the system's HID game controllers ([`Census`]).
+    census: Option<CensusRun>,
+    #[cfg(test)]
+    said: Vec<String>,
+}
+
+/// The device list is logged this long after the reader starts, whatever
+/// it holds: one `pads: devices:` line in every log, "none" included.
+pub const SETTLE: Duration = Duration::from_secs(2);
+/// The first look at the system's HID game controllers, and the next ones.
+pub const CENSUS_FIRST: Duration = Duration::from_secs(3);
+pub const CENSUS_EVERY: Duration = Duration::from_secs(15);
+
+/// The periodic look at the system's HID game controllers, on a thread of
+/// its own: a PlayStation pad that is there but that Windows.Gaming.Input
+/// does not list (hidden by HidHide, held by another program) is logged
+/// with the reason, so a log of a pad "not seen at all" tells why.
+struct CensusRun {
+    run: super::hid_rumble::CensusFn,
+    rx: Option<std::sync::mpsc::Receiver<super::hid_rumble::Census>>,
+    next: Instant,
+    every: Duration,
+    /// The pads found unlisted by the census before (an opened pad is
+    /// logged when two censuses in a row find it unlisted).
+    before: Vec<(u16, u16)>,
+    /// The pads logged (once per pad and reason).
+    logged: Vec<(u16, u16, bool)>,
+    hider_logged: bool,
+}
+
+/// The HID game controllers of a census that neither Windows.Gaming.Input
+/// nor an XInput slot lists, by vendor and product id: of `n` such devices
+/// with `k` listed, the `n - k` that did not open (else the last) are.
+/// Xbox-class HID devices (045E, Steam's 28DE) are left aside: Windows
+/// gives them other ids on their HID side than in XInput.
+pub fn unlisted<'a>(census: &'a [super::hid_rumble::HidPad], listed: &[(u16, u16)]) -> Vec<&'a super::hid_rumble::HidPad> {
+    let mut out = Vec::new();
+    let mut seen: Vec<(u16, u16)> = Vec::new();
+    for c in census {
+        let ids = (c.vid, c.pid);
+        if seen.contains(&ids) || matches!(c.vid, 0x045E | 0x28DE) {
+            continue;
+        }
+        seen.push(ids);
+        let mut group: Vec<_> = census.iter().filter(|e| (e.vid, e.pid) == ids).collect();
+        group.sort_by_key(|e| e.open_error.is_none());
+        let k = listed.iter().filter(|l| **l == ids).count();
+        out.extend(group.into_iter().take(census.iter().filter(|e| (e.vid, e.pid) == ids).count().saturating_sub(k)));
+    }
+    out
+}
+
+/// The log's reason for an unlisted HID game controller.
+pub fn unlisted_reason(c: &super::hid_rumble::HidPad) -> String {
+    let bus = if c.bluetooth { "Bluetooth" } else { "USB" };
+    match c.open_error {
+        Some(e) => format!(
+            "Windows lists it as a HID game controller ({bus}), but it does not open for this game (Windows error {e}), so Windows.Gaming.Input does not list it: a program hides it from games, such as HidHide (installed with DS4Windows), or holds it for itself; see \"PlayStation pads on Windows\" in the controller guide"
+        ),
+        None => format!("it is a HID game controller ({bus}) that opens, but Windows.Gaming.Input does not list it"),
+    }
 }
 
 impl Merged {
@@ -343,6 +411,86 @@ impl Merged {
             hid: Vec::new(),
             hid_failed: Vec::new(),
             hid_sent: Instant::now(),
+            list_due: Some(Instant::now() + SETTLE),
+            left_logged: Vec::new(),
+            census: None,
+            #[cfg(test)]
+            said: Vec::new(),
+        }
+    }
+
+    /// Looks at the system's HID game controllers with `run`, first after
+    /// `first`, then every `every` ([`CensusRun`]).
+    pub fn with_census(mut self, run: Option<super::hid_rumble::CensusFn>, first: Duration, every: Duration) -> Merged {
+        self.census = run.map(|run| CensusRun {
+            run,
+            rx: None,
+            next: Instant::now() + first,
+            every,
+            before: Vec::new(),
+            logged: Vec::new(),
+            hider_logged: false,
+        });
+        self
+    }
+
+    fn say(&mut self, line: String) {
+        log::warn!("{line}");
+        #[cfg(test)]
+        self.said.push(line);
+    }
+
+    /// Starts a census when one is due; takes its answer when it has come.
+    fn census_step(&mut self, now: Instant) {
+        let Some(c) = self.census.as_mut() else { return };
+        let answer = match &c.rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(a) => Some(a),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+            },
+            None => {
+                if now >= c.next {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let run = c.run.clone();
+                    if std::thread::Builder::new().name("pads-census".into()).spawn(move || drop(tx.send(run()))).is_ok() {
+                        c.rx = Some(rx);
+                    } else {
+                        c.next = now + c.every;
+                    }
+                }
+                return;
+            }
+        };
+        c.rx = None;
+        c.next = now + c.every;
+        let Some(a) = answer else { return };
+        let mut lines = Vec::new();
+        if let Some(h) = a.hider.as_ref().filter(|_| !c.hider_logged) {
+            c.hider_logged = true;
+            lines.push(format!(
+                "pads: HidHide is installed ({h}): the controllers on its list are hidden from every program not on its allow list, also while DS4Windows is closed"
+            ));
+        }
+        let mut listed: Vec<(u16, u16)> = self.wgi_pads.iter().map(|p| (p.vid, p.pid)).collect();
+        listed.extend(self.reader.pads().map(|s| (s.info.vid, s.info.pid)));
+        let missing = unlisted(&a.pads, &listed);
+        let ids: Vec<(u16, u16)> = missing.iter().map(|m| (m.vid, m.pid)).collect();
+        for m in missing {
+            let key = (m.vid, m.pid, m.open_error.is_some());
+            // A pad that opens may only be on its way into the list: it is
+            // logged when the census before missed it too.
+            let sure = m.open_error.is_some() || c.before.contains(&(m.vid, m.pid));
+            if sure && !c.logged.contains(&key) {
+                c.logged.push(key);
+                lines.push(super::host::left_out_line("HID game controller", m.vid, m.pid, &unlisted_reason(m)));
+            }
+        }
+        // A pad listed again is logged anew if it goes missing later.
+        c.logged.retain(|l| ids.contains(&(l.0, l.1)));
+        c.before = ids;
+        for l in lines {
+            self.say(l);
         }
     }
 
@@ -452,14 +600,33 @@ impl Backend for Merged {
                 h.resend();
             }
         }
-        changed |= !self.reader.poll(Instant::now()).is_empty();
-        if changed {
+        let t = Instant::now();
+        changed |= !self.reader.poll(t).is_empty();
+        // The list is logged on every change, and once the first hot-plug
+        // events have come if nothing was logged by then ("none" included).
+        let due = self.list_due.is_some_and(|d| t >= d);
+        if changed || due {
             let list = self.list();
-            if list != self.listed {
-                log::warn!("pads: devices: {list}");
+            if due || list != self.listed {
+                self.say(format!("pads: devices: {list}"));
                 self.listed = list;
+                self.list_due = None;
             }
         }
+        let same = self.same();
+        for &(id, slot) in &same {
+            if !self.left_logged.contains(&id)
+                && let Some(p) = self.wgi_pads.iter().find(|p| p.id == id)
+            {
+                let s = self.reader.pads().find(|s| s.info.id == slot).map_or((0, 0), |s| (s.info.vid, s.info.pid));
+                let why = format!("the same controller as XInput slot {} ({:04x}:{:04x}), read there", slot - ID_BASE, s.0, s.1);
+                let line = super::host::left_out_line(&p.name, p.vid, p.pid, &why);
+                self.left_logged.push(id);
+                self.say(line);
+            }
+        }
+        self.left_logged.retain(|id| same.iter().any(|s| s.0 == *id));
+        self.census_step(t);
         let now = self.visible();
         for id in self.reported.clone() {
             if !now.iter().any(|p| p.id == id) {
@@ -615,6 +782,7 @@ mod tests {
             ff: FfKey::None,
             legacy_uuid: None,
             path: String::new(),
+            mapping: String::new(),
         }
     }
 
@@ -687,6 +855,7 @@ mod tests {
             standard: true,
             ff: FfKey::VidPid(vid, pid),
             path: "Windows.Gaming.Input".into(),
+            mapping: String::new(),
         }
     }
 
@@ -1071,5 +1240,179 @@ mod tests {
         }
         assert_eq!(h.devices.len(), 1);
         assert!(steer != 0.0, "the XInput pad's stick reaches the driving");
+    }
+
+    /// A DualSense as gilrs's Windows.Gaming.Input backend gives it: a
+    /// RawGameController (no Gamepad class), so its GUID is made of its ids
+    /// (bus 03, vendor, product), never the nil GUID of the Xbox class.
+    fn dualsense_info(id: usize) -> PadInfo {
+        let mut uuid = [0u8; 16];
+        uuid[0] = 0x03;
+        uuid[4..6].copy_from_slice(&0x054Cu16.to_le_bytes());
+        uuid[8..10].copy_from_slice(&0x0CE6u16.to_le_bytes());
+        PadInfo {
+            id,
+            uuid,
+            legacy_uuid: None,
+            name: "DualSense Wireless Controller".into(),
+            vid: 0x054C,
+            pid: 0x0CE6,
+            standard: true,
+            ff: FfKey::VidPid(0x054C, 0x0CE6),
+            path: "Windows.Gaming.Input".into(),
+            mapping: "SDL mapping \"PS5 Controller\"".into(),
+        }
+    }
+
+    /// A DualSense read through Windows.Gaming.Input (DS4Windows closed,
+    /// nothing in the XInput slots) attaches with the PlayStation layout and
+    /// button names, taken from its ids; on Bluetooth its rumble finds its
+    /// HID device by the same ids and writes the Bluetooth report.
+    #[test]
+    fn a_dualsense_through_wgi_attaches_with_the_playstation_layout() {
+        use crate::pad::host::{Host, Layout};
+        use ob_settings::pad::extras::Family;
+        let list = Arc::new(Mutex::new(vec![dualsense_info(0)]));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let (o2, w2) = (opened.clone(), written.clone());
+        let make: crate::pad::worker::Make = Box::new(move || {
+            let open: super::super::hid_rumble::Opener = Box::new(move |v, p, n| {
+                o2.lock().unwrap().push((v, p, n));
+                Some(Box::new(HidRec(78, w2.clone())))
+            });
+            let m = Merged::new(Some(Box::new(Wgi { pads: list, shown: Vec::new() })), Box::new(Fake::default())).with_hid(Some(open));
+            Some(Box::new(m) as Box<dyn Backend>)
+        });
+        let lookup: crate::pad::host::Lookup = Arc::new(|_| None);
+        let mut h = Host::with_backend(make, lookup, Duration::from_millis(10));
+        let t0 = Instant::now();
+        while h.devices.is_empty() && t0.elapsed() < Duration::from_secs(5) {
+            h.poll(t0.elapsed().as_secs_f32());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(h.devices.len(), 1, "the DualSense is attached");
+        let d = &h.devices[0];
+        assert_eq!((d.caps.vid, d.caps.pid, d.family, d.standard), (0x054C, 0x0CE6, Family::PlayStation, true));
+        assert_eq!(d.layout, Layout::Modern, "Controller Layout Auto: a standard pad gets the Modern layout");
+        assert_ne!(d.guid, crate::pad::host::modern_guid([0; 16]), "its profile GUID is its own, not the Xbox class's nil GUID");
+        // Controller Layout Original: DirectInput's Sony layout, by vendor id.
+        let mut o = h.options();
+        o.layout = ob_settings::pad::extras::LAYOUT_ORIGINAL;
+        h.set_options(o);
+        assert_eq!(h.devices[0].layout, Layout::Sony);
+        // Rumble (the Rumble extra on): its HID device (054c:0ce6, the
+        // first of that model).
+        let mut o = h.options();
+        o.rumble = 100;
+        h.set_options(o);
+        h.set_rumble(1.0, 1.0);
+        let t0 = Instant::now();
+        while written.lock().unwrap().is_empty() && t0.elapsed() < Duration::from_secs(5) {
+            h.poll(t0.elapsed().as_secs_f32());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(*opened.lock().unwrap(), [(0x054C, 0x0CE6, 0)]);
+        let w = written.lock().unwrap();
+        assert_eq!((w[0].len(), w[0][0]), (78, 0x31), "the DualSense's Bluetooth output report");
+    }
+
+    /// A Windows.Gaming.Input device left out (here the copy of an XInput
+    /// pad) is logged with the reason once, not on every step; the device
+    /// list is logged once the reader has settled, "none" included.
+    #[test]
+    fn a_left_out_device_is_logged_once() {
+        let slots = Fake::default();
+        slots.pads.lock().unwrap()[0] = Some((XPad::default(), Some((0x045E, 0x028E))));
+        let mut copy = wgi_pad(4, 0x045E, 0x028E);
+        copy.name = "Xbox 360 Controller for Windows".into();
+        let list = Arc::new(Mutex::new(vec![copy]));
+        let mut m = Merged::new(Some(Box::new(Wgi { pads: list.clone(), shown: Vec::new() })), Box::new(slots));
+        let mut notes = Vec::new();
+        for _ in 0..5 {
+            m.step(Duration::ZERO, &mut notes);
+        }
+        let left: Vec<_> = m.said.iter().filter(|l| l.starts_with("pads: left out")).collect();
+        assert_eq!(
+            left,
+            ["pads: left out \"Xbox 360 Controller for Windows\" (045e:028e): the same controller as XInput slot 0 (045e:028e), read there"]
+        );
+        // Unplugged and plugged in again: logged again, once.
+        list.lock().unwrap().clear();
+        m.step(Duration::ZERO, &mut notes);
+        list.lock().unwrap().push(wgi_pad(4, 0x045E, 0x028E));
+        for _ in 0..3 {
+            m.step(Duration::ZERO, &mut notes);
+        }
+        assert_eq!(m.said.iter().filter(|l| l.starts_with("pads: left out")).count(), 2);
+
+        // The settled list: logged once even when nothing is listed.
+        assert_eq!(m.list_due, None, "a list was logged: none more is due");
+        let mut empty = Merged::new(Some(Box::new(Wgi { pads: Arc::new(Mutex::new(Vec::new())), shown: Vec::new() })), Box::new(Fake::default()));
+        empty.step(Duration::ZERO, &mut notes);
+        assert!(empty.said.is_empty(), "nothing listed, nothing logged before the reader settles");
+        empty.list_due = Some(Instant::now());
+        for _ in 0..3 {
+            empty.step(Duration::ZERO, &mut notes);
+        }
+        assert_eq!(empty.said, ["pads: devices: none"]);
+    }
+
+    /// The HID census: a DualSense that Windows lists but that does not open
+    /// for the game (HidHide) is logged at once with the reason, HidHide's
+    /// driver once; a pad that opens but is not listed only when two
+    /// censuses in a row miss it; a listed pad never.
+    #[test]
+    fn a_pad_hidden_from_windows_gaming_input_is_logged_with_the_reason() {
+        use super::super::hid_rumble::{Census, HidPad};
+        let census = Census {
+            pads: vec![
+                HidPad { vid: 0x054C, pid: 0x0CE6, bluetooth: false, open_error: Some(5) },
+                HidPad { vid: 0x054C, pid: 0x09CC, bluetooth: true, open_error: None },
+                HidPad { vid: 0x0F0D, pid: 0x00C1, bluetooth: false, open_error: None },
+                HidPad { vid: 0x045E, pid: 0x02FF, bluetooth: false, open_error: None },
+            ],
+            hider: Some(r"C:\Windows\System32\drivers\HidHide.sys".into()),
+        };
+        let run: super::super::hid_rumble::CensusFn = Arc::new(move || census.clone());
+        // The Hori pad (0f0d:00c1) is listed; the DualShock 4 is not.
+        let list = Arc::new(Mutex::new(vec![wgi_pad(0, 0x0F0D, 0x00C1)]));
+        let mut m = Merged::new(Some(Box::new(Wgi { pads: list, shown: Vec::new() })), Box::new(Fake::default()))
+            .with_census(Some(run), Duration::ZERO, Duration::ZERO);
+        let mut notes = Vec::new();
+        let censuses = |m: &mut Merged, n: usize| {
+            for _ in 0..n {
+                // Started, then answered (its own thread).
+                let t0 = Instant::now();
+                m.step(Duration::ZERO, &mut Vec::new());
+                while m.census.as_ref().unwrap().rx.is_some() && t0.elapsed() < Duration::from_secs(5) {
+                    std::thread::sleep(Duration::from_millis(2));
+                    m.step(Duration::ZERO, &mut Vec::new());
+                }
+            }
+        };
+        m.step(Duration::ZERO, &mut notes);
+        censuses(&mut m, 1);
+        let left = |m: &Merged| m.said.iter().filter(|l| l.contains("left out")).cloned().collect::<Vec<_>>();
+        assert_eq!(left(&m).len(), 1, "{:?}", m.said);
+        assert!(left(&m)[0].starts_with("pads: left out \"HID game controller\" (054c:0ce6): Windows lists it as a HID game controller (USB), but it does not open for this game (Windows error 5)"));
+        assert!(left(&m)[0].contains("HidHide"));
+        assert_eq!(m.said.iter().filter(|l| l.starts_with("pads: HidHide is installed")).count(), 1);
+        censuses(&mut m, 3);
+        let l = left(&m);
+        assert_eq!(l.len(), 2, "{l:?}");
+        assert_eq!(l[1], "pads: left out \"HID game controller\" (054c:09cc): it is a HID game controller (Bluetooth) that opens, but Windows.Gaming.Input does not list it");
+        assert_eq!(m.said.iter().filter(|l| l.starts_with("pads: HidHide is installed")).count(), 1);
+    }
+
+    #[test]
+    fn unlisted_counts_identical_pads() {
+        use super::super::hid_rumble::HidPad;
+        let a = HidPad { vid: 0x054C, pid: 0x0CE6, bluetooth: false, open_error: None };
+        let b = HidPad { open_error: Some(5), ..a.clone() };
+        let both = [a.clone(), b.clone()];
+        assert_eq!(unlisted(&both, &[(0x054C, 0x0CE6)]), [&b], "of two identical pads, one listed: the one that does not open is missing");
+        assert!(unlisted(&both, &[(0x054C, 0x0CE6), (0x054C, 0x0CE6)]).is_empty());
+        assert_eq!(unlisted(&both, &[]).len(), 2);
     }
 }

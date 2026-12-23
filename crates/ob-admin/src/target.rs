@@ -1,8 +1,8 @@
 //! The command line's words for targets, durations and times (`ob-server admin kick FP|KEY|conn:N`, `--for 7d`).
 //!
 //! A target is the full key (64 hex digits, always unambiguous), a fingerprint (`0123-4567-89ab-cdef`, 64 bits: it
-//! may match more than one key, which is refused with the candidates) or `conn:N` (a connection without a key). A
-//! fingerprint and a connection are looked up in what the server lists ([`resolve`]): its players, bans, mutes and
+//! may match more than one key, which is refused with the candidates), `conn:N` (a connection without a key) or the
+//! name of a player who is on (exactly one must have it). A fingerprint, a connection and a name are looked up in what the server lists ([`resolve`]): its players, bans, mutes and
 //! cases.
 
 use ob_net_proto::admin::*;
@@ -13,9 +13,12 @@ pub enum Typed {
     Key([u8; 32]),
     Fp(String),
     Conn(u64),
+    /// A player's name.
+    Name(String),
 }
 
-/// Reads a target: `KEY` (64 hex digits, optionally `ed25519:`), `FP` (`0123-4567-89ab-cdef`, any case) or `conn:N`.
+/// Reads a target: `KEY` (64 hex digits, optionally `ed25519:`), `FP` (`0123-4567-89ab-cdef`, any case), `conn:N`, or a
+/// player's name (anything else that a name can be).
 pub fn parse_target(s: &str) -> Result<Typed, String> {
     let t = s.trim();
     if let Some(n) = t.strip_prefix("conn:") {
@@ -29,7 +32,14 @@ pub fn parse_target(s: &str) -> Result<Typed, String> {
     if fingerprint_ok(&lower) {
         return Ok(Typed::Fp(lower));
     }
-    Err(format!("'{s}' is not a key (64 hex digits), a fingerprint (0123-4567-89ab-cdef) or conn:N"))
+    // A key or a fingerprint with a digit missing is a slip, not somebody's name.
+    let digits = |s: &str| s.len() >= 12 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    if t.is_empty() || t.chars().count() > ob_net_proto::limits::NAME_CHARS || digits(hexkey) {
+        return Err(format!(
+            "'{s}' is not a key (64 hex digits), a fingerprint (0123-4567-89ab-cdef), conn:N or a player's name"
+        ));
+    }
+    Ok(Typed::Name(t.to_string()))
 }
 
 /// 64 hex digits as 32 bytes.
@@ -46,6 +56,12 @@ pub fn parse_hex32(s: &str) -> Option<[u8; 32]> {
 
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// An operator key as every log line and list writes it: `ed25519:` and the first eight digits, as its line in the keys
+/// file starts.
+pub fn key_words(key: &[u8; 32]) -> String {
+    format!("ed25519:{}…", hex(&key[..4]))
 }
 
 /// What the server knows of keys and connections, for [`resolve`].
@@ -77,6 +93,28 @@ pub fn resolve(t: &Typed, known: &Known) -> Result<Target, String> {
             .find(|p| p.conn == *c)
             .map(|p| Target::Conn { conn: p.conn, since_ms: p.since_ms })
             .ok_or_else(|| format!("no player on connection {c} (it may have left)")),
+        Typed::Name(n) => {
+            let of = |p: &PlayerRow| {
+                p.key.map_or(Target::Conn { conn: p.conn, since_ms: p.since_ms }, Target::Key)
+            };
+            let same: Vec<&PlayerRow> =
+                known.players.iter().filter(|p| p.name.to_lowercase() == n.to_lowercase()).collect();
+            match same.as_slice() {
+                [] => Err(format!(
+                    "no player named '{n}' is on the server; a player who has left is named by fingerprint or key"
+                )),
+                [one] => Ok(of(one)),
+                many if many.iter().all(|p| p.key.is_some() && p.key == many[0].key) => Ok(of(many[0])),
+                many => Err(format!(
+                    "{} players are named '{n}'; name the one you mean: {}",
+                    many.len(),
+                    many.iter()
+                        .map(|p| format!("conn:{} ({})", p.conn, p.fp.as_deref().unwrap_or("no key")))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            }
+        }
         Typed::Fp(fp) => {
             let mut keys: Vec<[u8; 32]> = Vec::new();
             for p in &known.players {
@@ -102,6 +140,27 @@ pub fn resolve(t: &Typed, known: &Known) -> Result<Target, String> {
                 )),
             }
         }
+    }
+}
+
+/// A plain room's number for people: rooms have no name that may be shown (the id is a hash), so they are counted in the
+/// order of their ids: "Room 1", "Room 2", the same in Studio and on the command line.
+pub fn room_number(ids: impl IntoIterator<Item = SessionId>, id: &SessionId) -> Option<usize> {
+    let SessionId::Room(n) = id else { return None };
+    let mut rooms: Vec<u32> =
+        ids.into_iter().filter_map(|r| if let SessionId::Room(n) = r { Some(n) } else { None }).collect();
+    rooms.sort_unstable();
+    rooms.dedup();
+    rooms.iter().position(|x| x == n).map(|i| i + 1)
+}
+
+/// A session's name for people, as Studio writes it: "Room 1", "Game 3", "World 1", "Server lobby".
+pub fn session_words(id: &SessionId, ids: impl IntoIterator<Item = SessionId>) -> String {
+    match id {
+        SessionId::Room(_) => room_number(ids, id).map_or("Room".into(), |k| format!("Room {k}")),
+        SessionId::Game(n) => format!("Game {n}"),
+        SessionId::World(n) => format!("World {n}"),
+        SessionId::Hub => "Server lobby".into(),
     }
 }
 
@@ -181,7 +240,8 @@ mod tests {
         assert_eq!(parse_target("0123-4567-89AB-cdef"), Ok(Typed::Fp("0123-4567-89ab-cdef".into())));
         assert_eq!(parse_target("conn:12"), Ok(Typed::Conn(12)));
         assert!(parse_target("conn:x").is_err());
-        assert!(parse_target("Racer").is_err());
+        assert_eq!(parse_target("Racer"), Ok(Typed::Name("Racer".into())));
+        assert!(parse_target("").is_err());
         assert!(parse_target("0123-4567-89ab").is_err());
     }
 
@@ -201,6 +261,37 @@ mod tests {
         let e = resolve(&Typed::Fp("0000-0000-0000-0001".into()), &known).unwrap_err();
         assert!(e.contains(&hex(&a)) && e.contains(&hex(&b)), "{e}");
         assert_eq!(resolve(&Typed::Key(b), &known), Ok(Target::Key(b)));
+    }
+
+    #[test]
+    fn a_name_must_be_one_players_who_is_on() {
+        let named = |mut r: PlayerRow, n: &str| {
+            r.name = n.into();
+            r
+        };
+        let known = Known {
+            players: vec![
+                named(row(5, Some([1; 32]), Some("0000-0000-0000-0001")), "Racer"),
+                named(row(6, None, None), "Lena"),
+                named(row(7, None, None), "lena"),
+                named(row(8, None, None), "Bob"),
+            ],
+            ..Known::default()
+        };
+        let of = |n: &str| resolve(&Typed::Name(n.into()), &known);
+        assert_eq!(of("racer"), Ok(Target::Key([1; 32])));
+        assert_eq!(of("Bob"), Ok(Target::Conn { conn: 8, since_ms: 1008 }));
+        let e = of("Lena").unwrap_err();
+        assert!(e.contains("conn:6") && e.contains("conn:7"), "{e}");
+        assert!(of("Moth").unwrap_err().contains("has left"));
+    }
+
+    #[test]
+    fn rooms_are_counted_in_the_order_of_their_ids() {
+        let ids = [SessionId::Room(900), SessionId::World(1), SessionId::Room(7)];
+        assert_eq!(session_words(&ids[0], ids), "Room 2");
+        assert_eq!(session_words(&ids[2], ids), "Room 1");
+        assert_eq!(session_words(&SessionId::Hub, ids), "Server lobby");
     }
 
     #[test]

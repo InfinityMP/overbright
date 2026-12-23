@@ -64,7 +64,13 @@ impl RouteFile {
             }
             0x34122 => {
                 let junction = |j: Reader<'_>| -> FormatResult<Junction> {
-                    Ok(Junction { target_point: [j.i16_at(4)?, j.i16_at(6)?], target_record: [j.i16_at(8)?, j.i16_at(0x0A)?], flags: j.u32_at(0x0C)? })
+                    Ok(Junction {
+                        key: j.f32_at(0)?,
+                        target_point: [j.i16_at(4)?, j.i16_at(6)?],
+                        target_record: [j.i16_at(8)?, j.i16_at(0x0A)?],
+                        flags: j.u32_at(0x0C)?,
+                        branches: [(j.i16_at(0x18)?, j.i16_at(0x1C)?), (j.i16_at(0x1A)?, j.i16_at(0x1E)?)],
+                    })
                 };
                 let mut b = Reader::new(c.body);
                 file.junctions = match b.skip(4) {

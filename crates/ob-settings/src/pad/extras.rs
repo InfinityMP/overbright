@@ -191,11 +191,17 @@ pub struct PadOptions {
     /// On-Screen Keys and Paste: text boxes take Ctrl+V and a pad can type with on-screen keys (the original's
     /// name box takes typed letters and digits only).
     pub text_entry: bool,
+    /// Right Stick in Menus: the right stick moves the menu selection as the left stick does (the original reads
+    /// the mapped steering and combined axes only). The left stick wins: with it off centre the right one is ignored,
+    /// so a direction is never stepped twice.
+    pub menu_right_stick: bool,
+    /// W A S D in Menus: W, A, S, D step the menus as the arrow keys do (never in a text box, never while driving).
+    pub menu_wasd: bool,
 }
 
 impl Default for PadOptions {
     fn default() -> PadOptions {
-        PadOptions { layout: LAYOUT_AUTO, deadzone: 0, trigger_deadzone: 0, saturation: 100, steer_curve: 100, rumble: 0, kb_steer: 0, pause_on_disconnect: false, safe_bind: false, sticks_quit: false, pause_controls: false, stick_shift: false, text_entry: false }
+        PadOptions { layout: LAYOUT_AUTO, deadzone: 0, trigger_deadzone: 0, saturation: 100, steer_curve: 100, rumble: 0, kb_steer: 0, pause_on_disconnect: false, safe_bind: false, sticks_quit: false, pause_controls: false, stick_shift: false, text_entry: false, menu_right_stick: false, menu_wasd: false }
     }
 }
 
@@ -283,6 +289,12 @@ impl PadOptions {
         if self.text_entry {
             v.push("on-screen keys and paste".into());
         }
+        if self.menu_right_stick {
+            v.push("right stick in menus".into());
+        }
+        if self.menu_wasd {
+            v.push("W A S D in menus".into());
+        }
     }
 
     pub fn write(&self, out: &mut String) {
@@ -326,6 +338,12 @@ impl PadOptions {
         if self.text_entry != d.text_entry {
             out.push_str("enh.pad_text_entry 1\n");
         }
+        if self.menu_right_stick != d.menu_right_stick {
+            out.push_str("enh.pad_menu_right_stick 1\n");
+        }
+        if self.menu_wasd != d.menu_wasd {
+            out.push_str("enh.menu_wasd 1\n");
+        }
     }
 
     pub fn parse(&mut self, key: &str, value: &str) -> bool {
@@ -343,6 +361,8 @@ impl PadOptions {
             "enh.pad_pause_controls" => self.pause_controls = value != "0",
             "enh.pad_stick_shift" => self.stick_shift = value != "0",
             "enh.pad_text_entry" => self.text_entry = value != "0",
+            "enh.pad_menu_right_stick" => self.menu_right_stick = value != "0",
+            "enh.menu_wasd" => self.menu_wasd = value != "0",
             _ => return false,
         }
         true
@@ -413,6 +433,13 @@ impl StickShift {
         };
         self.held
     }
+}
+
+/// The right stick's menu directions (Up, Down, Left, Right) from the sticks' values (right x, right y up +, as
+/// [`PadInputs::sticks`]): a direction past half the travel, like the original's FE rows (bytes below 0x40 / above 0xBF).
+pub fn right_stick_dirs(sticks: &[f32; 4]) -> [bool; 4] {
+    let (x, y) = (sticks[2], sticks[3]);
+    [y >= 0.5, y <= -0.5, x <= -0.5, x >= 0.5]
 }
 
 /// What the rumble model reads from the player's car each world tick.
@@ -601,7 +628,7 @@ mod tests {
         set_resolved_on_this_thread(false, false);
         assert!(PadOptions::default().modern_for(true, false) && !PadOptions::default().modern_for(false, false) && !PadOptions::default().modern_for(true, true));
         assert!(PadOptions { layout: LAYOUT_MODERN, ..d }.modern_for(false, true) && !PadOptions { layout: LAYOUT_ORIGINAL, ..d }.modern_for(true, false));
-        let e = PadOptions { layout: 1, deadzone: 10, trigger_deadzone: 5, saturation: 90, steer_curve: 150, rumble: 70, kb_steer: 2, pause_on_disconnect: true, safe_bind: true, sticks_quit: true, pause_controls: true, stick_shift: true, text_entry: true };
+        let e = PadOptions { layout: 1, deadzone: 10, trigger_deadzone: 5, saturation: 90, steer_curve: 150, rumble: 70, kb_steer: 2, pause_on_disconnect: true, safe_bind: true, sticks_quit: true, pause_controls: true, stick_shift: true, text_entry: true, menu_right_stick: true, menu_wasd: true };
         e.write(&mut out);
         let mut back = PadOptions::default();
         for l in out.lines() {
@@ -611,7 +638,7 @@ mod tests {
         assert_eq!(back, e);
         let mut v = Vec::new();
         e.deviations(&mut v);
-        assert_eq!(v.len(), 13);
+        assert_eq!(v.len(), 15);
         // Odd values snap to the steps.
         assert!(back.parse("enh.pad_deadzone", "12") && back.deadzone == 10);
         assert!(back.parse("enh.pad_saturation", "93") && back.saturation == 90);

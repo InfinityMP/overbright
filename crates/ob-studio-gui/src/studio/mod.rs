@@ -35,6 +35,7 @@ pub mod automation;
 pub mod browser;
 mod browser_views;
 pub mod changes;
+pub mod close_ask;
 pub mod data;
 pub mod dyno;
 pub mod draw;
@@ -76,6 +77,7 @@ pub mod shot;
 pub mod stack;
 pub mod media_form;
 pub mod strings_form;
+mod undo;
 pub mod windows;
 pub mod words;
 pub mod workspace;
@@ -87,6 +89,7 @@ pub use shell::Studio;
 mod access_tests;
 #[cfg(test)]
 mod keys_page_tests;
+#[cfg(test)]
 mod windows_tests;
 #[cfg(test)]
 mod agents_tests;
@@ -101,6 +104,10 @@ mod live_tests;
 #[cfg(test)]
 mod live_tabs_tests;
 #[cfg(test)]
+mod live_focus_tests;
+#[cfg(test)]
+mod live_link_tests;
+#[cfg(test)]
 mod live_e2e_tests;
 #[cfg(test)]
 mod saves_tests;
@@ -114,6 +121,10 @@ mod docs_tests;
 mod gaps_tests;
 #[cfg(test)]
 mod guide_tests;
+#[cfg(test)]
+mod guide_game_tests;
+#[cfg(test)]
+mod undo_tests;
 #[cfg(test)]
 mod inside_tests;
 #[cfg(test)]

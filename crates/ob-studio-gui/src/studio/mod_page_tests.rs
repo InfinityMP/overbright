@@ -46,7 +46,7 @@ fn put(maps: &Path, folder: &str, m: &MapMod) {
 
 /// Harbour edits (two moves, one of them also moved by Drift park above it; a texture from the game's pixels).
 fn maps(name: &str, derived: bool) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-modpage-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-modpage-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let harbour = MapMod {
         name: "Harbour edits".into(),

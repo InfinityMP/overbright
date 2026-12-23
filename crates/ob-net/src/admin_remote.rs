@@ -66,26 +66,28 @@ impl std::fmt::Debug for AdminLink {
 }
 
 /// Why [`AdminLink::connect`] failed, in words for a person.
-fn connect_words(e: &quinn::ConnectionError, pin: &[u8], seen: &tls::SeenCert) -> String {
+fn connect_error(e: &quinn::ConnectionError, pin: &[u8], seen: &tls::SeenCert) -> NetError {
     let not_pinned = || {
         let shown = seen.lock().unwrap_or_else(|e| e.into_inner());
-        match shown.as_ref() {
+        NetError::WrongPin(match shown.as_ref() {
             Some(h) => format!(
                 "the server's certificate is not the pinned one: pinned {}, the server showed {}",
                 tls::grouped_hex(pin),
                 tls::grouped_hex(&h[..pin.len().min(h.len())])
             ),
             None => format!("the server's certificate is not the pinned one (pinned {})", tls::grouped_hex(pin)),
-        }
+        })
     };
     const NO_APPLICATION_PROTOCOL: u8 = 120;
     match e {
         quinn::ConnectionError::ConnectionClosed(c)
             if c.error_code == quinn::TransportErrorCode::crypto(NO_APPLICATION_PROTOCOL) =>
         {
-            "the server does not take operator keys (its admin-remote is off, or this address is not in its admin-from, \
-             or it is locked for a minute after many failed sign-ins)"
-                .into()
+            NetError::Connect(
+                "the server does not take operator keys (its admin-remote is off, or this address is not in its \
+                 admin-from, or it is locked for a minute after many failed sign-ins)"
+                    .into(),
+            )
         }
         quinn::ConnectionError::TransportError(t) if t.code.to_string().contains("certificate") => {
             not_pinned()
@@ -95,7 +97,7 @@ fn connect_words(e: &quinn::ConnectionError, pin: &[u8], seen: &tls::SeenCert) -
             if w.to_ascii_lowercase().contains("certificate") {
                 not_pinned()
             } else {
-                w
+                NetError::Connect(w)
             }
         }
     }
@@ -127,7 +129,7 @@ impl AdminLink {
             let connecting = endpoint.connect(addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
             let conn = match tokio::time::timeout(wait, connecting).await {
                 Ok(Ok(c)) => c,
-                Ok(Err(e)) => return Err(NetError::Connect(connect_words(&e, &pin_owned, &seen))),
+                Ok(Err(e)) => return Err(connect_error(&e, &pin_owned, &seen)),
                 Err(_) => return Err(NetError::Connect("the server did not answer in time".into())),
             };
             let cert = crate::pake::peer_cert(&conn).ok_or_else(|| NetError::Tls("no certificate".into()))?;

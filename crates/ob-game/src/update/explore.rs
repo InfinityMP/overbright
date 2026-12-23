@@ -108,6 +108,13 @@ impl Game {
             // formats.md, Outrun).
             let line = p.hints.outrun_end(won, &mut |n| rng.below(n));
             let _ = p.commit();
+            // Outrun Autosave (`enh.outrun_autosave`, opt-in, #541): the save a save point's Autosave makes
+            // (`SpSave`: `Profile::save`, no prompt, no message). Natively the end (0x541330) writes no file.
+            if self.settings.enh.outrun_autosave
+                && let Err(e) = p.save()
+            {
+                eprintln!("outrun autosave {}: {e:#}", p.name);
+            }
             self.rachel_outrun(line);
             // Written into the encounters' result by the world's second
             // phase (`Session::step_roam`, before the car; the outrun

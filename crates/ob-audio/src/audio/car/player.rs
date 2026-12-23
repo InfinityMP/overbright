@@ -74,6 +74,8 @@ pub struct PlayerSfx {
     swtn_events: [Option<u32>; 2],
     sputter_event: Option<u32>,
     pub sputter_block: [i32; 11],
+    /// The player context's +0xF0 ([`PlayerSfx::note_backfire`]).
+    popped: bool,
     /// CAR_SWTN events started this frame (for the self-test).
     pub sweeteners: usize,
     /// The skid bank, its two FX_SKID events (0x4608D0) and the
@@ -205,6 +207,7 @@ impl PlayerSfx {
             swtn_events: [None; 2],
             sputter_event: None,
             sputter_block: [0; 11],
+            popped: false,
             sweeteners: 0,
             skid_bank: None,
             skid_events: [None; 2],
@@ -221,6 +224,19 @@ impl PlayerSfx {
             shifts: 0,
             blow_offs: 0,
         }
+    }
+
+    /// Message 9 from the player's car (0x469BC0 sets the player context's +0xF0), sent right after an exhaust flame
+    /// pop (car effect 10 from the shift pop 0x5EBE10 at 0x5EBF0E and the neutral rev pop at 0x5F6059; not the
+    /// nitrous flame); read by CAR_Sputter's p8. It is this player's alone: another game's pops never reach it.
+    pub fn note_backfire(&mut self) {
+        self.popped = true;
+    }
+
+    /// A world is built: the original makes a new player context with it, whose constructor (0x481720) clears +0xF0
+    /// (0x481747), so a pop of the drive before is never heard in the next.
+    pub fn new_context(&mut self) {
+        self.popped = false;
     }
 
     /// The nitrous (`CARSFX_Nitrous`): FX_NITROUS starts (0x472AF0 →
@@ -440,11 +456,11 @@ impl PlayerSfx {
             // first (ctx +0x50 = 1 / 2) after a flame pop's message 9 (ctx
             // +0xF0, 0x469BC0): 1 → 0, else the flag cleared and 1 — a pop
             // toggles p8 over one or two updates.
-            if BACKFIRE.load(std::sync::atomic::Ordering::Relaxed) && matches!(car.gear, 1 | 2) {
+            if self.popped && matches!(car.gear, 1 | 2) {
                 if blk[8] == 1 {
                     blk[8] = 0;
                 } else {
-                    BACKFIRE.store(false, std::sync::atomic::Ordering::Relaxed);
+                    self.popped = false;
                     blk[8] = 1;
                 }
             }

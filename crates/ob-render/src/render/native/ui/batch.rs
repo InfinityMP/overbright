@@ -350,7 +350,8 @@ fn quad_pieces(
         // u − du, v + dv; 2 (lower right) u − du, v − dv; 3 (lower
         // left) u + du, v − dv. It goes by vertex, so a mirrored UV
         // range is pushed outward, as in the game.
-        if let Some(t) = qt {
+        // A bleed quad (Wide Fill's strips) carries its own texel-centre coordinates: no inset.
+        if let Some(t) = qt.filter(|_| !q.place.bleed) {
             let d = glam::Vec2::new(0.5 / t.width.max(1) as f32, 0.5 / t.height.max(1) as f32);
             for ((_, uv), s) in corners.iter_mut().zip([[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]]) {
                 *uv += d * glam::Vec2::from(s);
@@ -406,7 +407,7 @@ fn quad_pieces(
             pieces[0] = corners;
             n = 1;
         }
-    (pieces, n, place, flat, spans)
+    (pieces, n, place, flat, spans || place.bleed)
 }
 
 /// A fill's continuations to the target's edges. -> (pieces, their count

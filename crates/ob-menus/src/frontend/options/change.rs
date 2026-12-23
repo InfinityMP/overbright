@@ -243,6 +243,8 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::PadPauseControls => s.enh.pad.pause_controls = !s.enh.pad.pause_controls,
         RowId::PadStickShift => s.enh.pad.stick_shift = !s.enh.pad.stick_shift,
         RowId::PadTextEntry => s.enh.pad.text_entry = !s.enh.pad.text_entry,
+        RowId::PadMenuRightStick => s.enh.pad.menu_right_stick = !s.enh.pad.menu_right_stick,
+        RowId::PadMenuWasd => s.enh.pad.menu_wasd = !s.enh.pad.menu_wasd,
         RowId::PerfOverlay => {
             s.overlay.layout = if right { (s.overlay.layout + 1) % 4 } else { (s.overlay.layout + 3) % 4 }
         }
@@ -257,7 +259,12 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::FreePurge => s.enh.free_purge = !s.enh.free_purge,
         RowId::HoodShiftVolume => s.enh.hood_shift_volume = !s.enh.hood_shift_volume,
         RowId::OutrunRoadGap => s.enh.outrun_road_gap = !s.enh.outrun_road_gap,
+        RowId::LoadingFill => s.enh.loading_fill = !s.enh.loading_fill,
         RowId::KeepViewAfterDrift => s.enh.keep_view_after_drift = !s.enh.keep_view_after_drift,
+        RowId::DriftStabilityOff => s.enh.drift_stability_off = !s.enh.drift_stability_off,
+        RowId::OutrunAutosave => s.enh.outrun_autosave = !s.enh.outrun_autosave,
+        RowId::OutrunPrizeSymbol => s.enh.outrun_prize_symbol = !s.enh.outrun_prize_symbol,
+        RowId::UrlRaceCount => s.enh.url_race_count = !s.enh.url_race_count,
         // The Graphics group rows: one tier left or right among the
         // offered ones, wrapping (`graphics_table::step`).
         RowId::RenderScale

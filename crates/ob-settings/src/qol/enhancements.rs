@@ -971,6 +971,60 @@ options! {
         dev [71 flag "keep view after drift"],
         apply none,
         parse bool;
+
+    /// Loading Screen (docs/playing/ultrawide.md, opt-in): on screens that are not 4:3 the loading screens' picture
+    /// (PC_load.tga) keeps its shape and place, and beside it (or above and below it on a tall screen) its edge
+    /// rows / columns carry on, fading to black, in place of the plain black of the native look. Off = the original's
+    /// loading screen (the picture alone, black around it). No effect at 4:3. Presets leave it alone.
+    loading_fill: bool = false,
+        key "enh.loading_fill", presets keep, write 80,
+        dev [73 flag "loading screen fill"],
+        apply [70 call ob_core::draw::ui_frame::set_loading_fill],
+        parse bool;
+
+    /// Drift Stability Off (docs/playing/native-deviations.md, opt-in): Stability Control (car +0x464, the
+    /// player's option 0x83AA7A) is Off for the length of a drift event whatever the player's own setting, and the
+    /// player's setting is in force again outside it. Natively the option stays as set in every event (a drift
+    /// event only drops the 0.85 grip factor, 0x5A4DA8). The saved option is never changed; the AI racers keep
+    /// taking the player's own byte (0x403C20). Off = native. Presets leave it alone.
+    drift_stability_off: bool = false,
+        key "enh.drift_stability_off", presets keep, write 79,
+        dev [72 flag "drift stability off"],
+        apply none,
+        parse bool;
+
+    /// Outrun Autosave (docs/playing/native-deviations.md, opt-in, issue #541): the career's profile is written to its
+    /// file when an outrun ends, win or loss, as a save point's Autosave writes it (`Profile::save`, no prompt, no
+    /// message). Natively the outrun's end (0x5F84A0 -> 0x541330) only updates the career in memory and no save runs
+    /// (observed under Wine with Autosave on, a won and a lost outrun left the profile file as it was). Off = native.
+    /// Presets leave it alone.
+    outrun_autosave: bool = false,
+        key "enh.outrun_autosave", presets keep, write 81,
+        dev [74 flag "outrun autosave"],
+        apply none,
+        parse bool;
+
+    /// Outrun Prize Symbol (docs/playing/native-deviations.md, opt-in, issue #542): the markers of the
+    /// world challenges offered for outrun wins (marker type 0xF, record condition 2: the 8 unique-part prizes) take
+    /// the game's own check mark texture (Minimap_Icon_Tick, 0x62BC0DFC) on the minimap and the World Map in place of
+    /// the yellow star (Minimap_Icon_Cop_star, SHOWCASEINDICATOR_n), which natively marks them, the magazine shows'
+    /// challenges and the photo shoots alike (0x4965F0 maps types 6, 8 and 0xF to the legend group 0xD). Legend
+    /// groups, hide flags and the GPS are unchanged. Off = native. Presets leave it alone.
+    outrun_prize_symbol: bool = false,
+        key "enh.outrun_prize_symbol", presets keep, write 82,
+        dev [75 flag "outrun prize symbol"],
+        apply none,
+        parse bool;
+
+    /// URL Race Count (docs/playing/native-deviations.md, opt-in, issue #545): the engage dialog of a U.R.L. event
+    /// with more than one race (a tournament, 19 events have 2 or 3) adds the number of its races to the race type
+    /// text, "U.R.L. - 3 Races". Natively UI_EngageRaceDialog (0x4B5390) sets only the subject, type, distance, purse,
+    /// message and sender, none of the event's race count. Off = native. Presets leave it alone.
+    url_race_count: bool = false,
+        key "enh.url_race_count", presets keep, write 83,
+        dev [76 flag "url race count"],
+        apply none,
+        parse bool;
 }
 
 impl Enhancements {
@@ -1152,7 +1206,7 @@ mod oracle;
 mod table_tests;
 
 /// The keys of the nested groups (`extras`, `pad`; their own code).
-pub const NESTED_KEYS: [&str; 23] = [
+pub const NESTED_KEYS: [&str; 25] = [
     "enh.low_latency",
     "enh.replay_cameras",
     "enh.hud_palette",
@@ -1176,4 +1230,6 @@ pub const NESTED_KEYS: [&str; 23] = [
     "enh.pad_pause_controls",
     "enh.pad_stick_shift",
     "enh.pad_text_entry",
+    "enh.pad_menu_right_stick",
+    "enh.menu_wasd",
 ];

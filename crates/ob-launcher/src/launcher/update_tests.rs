@@ -470,6 +470,25 @@ mod linux {
         assert_eq!(a.model.prefs.updates, Some(false));
         assert!(a.model.update.state == UpdateState::Idle);
         assert_eq!(http.calls(), 2);
+        // Every answer is said beside the setting; the main page stays quiet when there is nothing to do.
+        let text = |a: &App| a.ui.widgets.iter().flat_map(|w| w.texts.iter().map(|t| t.text.clone())).collect::<Vec<_>>().join(" ");
+        for (s, says) in [
+            (UpdateState::Checking, "Checking…"),
+            (UpdateState::UpToDate, "newest version"),
+            (UpdateState::CheckFailed, "Check the internet connection"),
+        ] {
+            a.model.update.state = s;
+            a.screen = Screen::Advanced;
+            a.rebuild(&fonts);
+            assert!(text(&a).contains(says), "{}", text(&a));
+            a.screen = Screen::Main;
+            a.rebuild(&fonts);
+            assert!(!text(&a).contains(says), "{}", text(&a));
+        }
+        // An older release only: this version is the newest.
+        let mut a = app_with(&env, &fonts, Some(true), &server("0.0.1", false), InstallKind::Portable, None);
+        wait_update(&mut a, &fonts);
+        assert_eq!(a.model.update.state, UpdateState::UpToDate);
     }
 
     #[test]

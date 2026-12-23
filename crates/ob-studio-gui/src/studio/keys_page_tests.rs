@@ -18,7 +18,7 @@ use super::workspace::Workspace;
 use crate::editor::theme::TEST_LOCK;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-studio-keys-{name}-{}", std::process::id()));
+    let d = ob_testkit::temp_dir(format!("ob-studio-keys-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

@@ -16,13 +16,15 @@ where they disagree this one holds.
 1. `--launcher` given (also the Steam launch option for "always show the launcher") → the main screen.
 2. Shift or Ctrl held, or a pad's View (Back / Select; LB where Steam takes View) held at start
    (`platform_deck::held_at_start`; `OB_HELD_AT_START=0/1` answers for the start tests) → the main screen.
-3. No usable game folder saved → the setup screens (Find your game).
+3. No game folder saved → the setup screens (Find your game). A saved one that is gone → the main screen with "The
+   game folder is not there" (Check again, Choose the game folder…); one that is no longer whole → its check
+   (`model::check_at_start`, `model::first_screen`).
 4. The last start did not finish: the start marker (`start-marker.txt` in Overbright's folder, `dirs::start_marker`)
    is written by `run::start` before the game runs and removed once the start is past (`run::START_SECS`) or the
    game ended under the launcher's eyes; one left over means the launcher and the game went down together during
    a start → the recovery screen ("The last start didn't finish": Start with safe settings, Start as usual,
-   Settings, Save support file…). Safe settings are the original graphics, a window, the HUD mod and texture
-   packs off; they stay until changed in Settings / Mods.
+   Settings, Save support file…). Safe settings are the original graphics, a window and "Use
+   mods" off (every kind of mod and the sound switches); they stay until changed in Settings / Mods.
 5. "When Overbright starts" is "Show this window" (the default, `launcher.skip` off) → the main screen.
 6. Otherwise the game starts at once and the launcher waits for it; a failed start opens the crash screen. A
    graphics check that fails shows up as the game's own `error.kind=gpu` line: the crash screen then shows
@@ -38,11 +40,11 @@ sits on one smoked slab; the footer has the version and the button legends of th
 - `settings`: Screen (hidden under gamescope), Resolution (read-only there), Graphics (the probe's choice tagged
   "suggested"), Intro movies, Title screen, When Overbright starts, Advanced settings ›, Back to defaults (Y / R; asks first,
   `settings-reset`); a description of the focused row at the right. Settings are saved when they change.
-- `settings-adv`: Text size (100 / 125 / 150 %: above 100 % the page keeps the larger text and
+- `settings-adv`: Game language (the installed languages), Text size (100 / 125 / 150 %: above 100 % the page keeps the larger text and
   scrolls), Motion (Full / Reduced), Launcher sounds (off by default: a soft tick on a focus move and a press,
-  synthesised, through cpal; never in tests or with `NFSU2_AUDIO_HOST=none`), VR headset (OpenXR) (off by default; only in a build with the `vr` feature, the released ones; kept in `launcher.txt` as `vr on`; Play and the direct start then pass `--vr` to the game; docs/playing/vr.md), Get shaders ready again,
+  synthesised, through cpal; never in tests or with `NFSU2_AUDIO_HOST=none`), New versions (the update check, with a note of what it found; "Updates" below), VR headset (OpenXR) (off by default; only in a build with the `vr` feature, the released ones; kept in `launcher.txt` as `vr on`; Play and the direct start then pass `--vr` to the game; docs/playing/vr.md), Get shaders ready,
   Game data › (your own copy: ready, not made yet, needs repair; "Game data" below), Storage › (below), Import saves (opens the Saves page), About Overbright (licence, notices, Make portable); This computer at the right.
-- `dev` (the fifth page; LB / RB, Q / E go round all five): Studio (the "Open Studio (preview)" button,
+- `dev` (the sixth page; LB / RB, Q / E go round all six): Studio (the "Open Studio (preview)" button,
   `screens::studio_button`: starts `overbright-studio` on its Home with the shown game folder as `NFSU2_ROOT`; the
   map editor is its World and Races workspaces; greyed when it is not beside the launcher, `dirs::studio_exe`,
   `OB_STUDIO_EXE` names another; while it is open the button is greyed, a failed start or a bad exit is an error
@@ -105,8 +107,8 @@ arguments (`Outcome::Restart`; the new one waits for the old one's lock)), then 
   `--mod <folder> --workspace world` and the shown game folder as `NFSU2_ROOT` (`Env::start_studio`); one at a
   time: the button is greyed while it is open and a line says Studio saves as you work; when it closes the
   map mods are read again (`App::poll_jobs`); a failed start or a bad exit is shown as an error line. Studio is not
-  the game: no start marker, no recovery screen. Use mods off sets every pack, the HUD mod and the map mods
-  off for the game and keeps what was on in `mods-paused.txt`; on gives it back. The page scrolls when the
+  the game: no start marker, no recovery screen. Use mods off sets every pack, the HUD mod, the map mods
+  and the two sound switches off for the game and keeps what was on in `mods-paused.txt`; on gives it back. The page scrolls when the
   list is long.
 - Setup: `first-run` / `first-none` / `first-several` (the copies found, or none with Choose the game folder…),
   `check` / `err-own` / `err-missing` and the game check's states `check-ok`, `check-movies-missing`,
@@ -126,7 +128,8 @@ the Settings note shows the held button's glyph; at the first start that found t
 says so, and Play keeps the folder. `--input pad|deck|ps|kbd|mouse` picks the legends of a render.
 
 **Look**: `draw::THEME_A` (the tokens are the shared look's, `crates/ob-look`, named `ob_look::theme`; Studio, with its map editor, and the game's free-camera panel wear them too, and the type, the lamps and the
-legends' glyph sets come from there as well; page #050605, ink #EEF0E8, secondary #C8CCC0, lime #C6F087 for titles and focus,
+legends' glyph sets come from there as well (their order is the same on every screen: Confirm, Change, the screen's own
+actions, Pages, Back; Back stays when not all fit; Remove shows only on a mod it removes); page #050605, ink #EEF0E8, secondary #C8CCC0, lime #C6F087 for titles and focus,
 Play #F2F4EC), Sofia Sans Semi Condensed (italic for titles, Play, labels and buttons; upright for reading),
 focus rings at least 3 px and never in the primary style. Sizes follow the mockups' unit (1 at 1366 × 768,
 `Builder::ua`); the frame's vertical margins press together on short windows (`Builder::ac`).
@@ -283,7 +286,8 @@ shows a busy line and greys the actions meanwhile; the page takes no input while
   is left out; the log names the path (`gamepad: … read through XInput
   slot N (Steam virtual pad)`).
 - Scale: unit u = min(w/960, h/720), at least 0.75 × the display scale
-  (body text ≥ 14 px at 100 %); content at most 1100 u wide, centred; a
+  (body text ≥ 14 px at 100 %; a window 456 to 480 logical px high, as 1080p
+  at 200 % leaves, takes it down to 0.71 so the footer stays); content at most 1100 u wide, centred; a
   screen that does not fit is rebuilt smaller down to that floor, then the
   page scrolls. Label/control rows stack when narrow.
 - `overbright --render <screen|state> --size WxH [--scale F] out.png`: a
@@ -320,7 +324,7 @@ device, no log file. `key=value` lines, unknown keys ignored, exit 0 (or 1
 with `error=` and `ok=0` without an adapter):
 ```
 probe=1
-version=Overbright 0.16.0 (commit unknown, linux-x86_64)
+version=Overbright 0.17.0 (commit unknown, linux-x86_64)
 adapter.name=…            adapter.backend=Vulkan   adapter.type=DiscreteGpu
 adapter.pci=1002:1234     adapter.driver=…         adapter.vram=<bytes, 0 unknown>
 gpu.class=high            (qol::classify_gpu: the presets' tiers)
@@ -583,7 +587,7 @@ ok=1
   ("Quit Overbright?", Stay focused).
 - One launcher at a time: `launcher.lock` in Overbright's folder, held with
   `File::try_lock` until the process ends (also after a crash); a second
-  start says "Overbright is already running." and exits.
+  start says "Overbright is already running", what to do about it, and exits.
 - Skip: with `launcher.skip` set and a usable game folder, the launcher
   starts the game at once and shows nothing, unless `--launcher`, a held
   Shift or Ctrl (Windows: GetAsyncKeyState; X11 / XWayland: XQueryKeymap through
@@ -621,8 +625,11 @@ ok=1
 - Every failure that ends the launcher (an error or a panic) is printed to
   stderr and, on Windows when no one sees stderr (a start from Explorer or
   a shortcut), shown in a message box: one plain line of what happened,
-  the log's path and where to report it. "Overbright is already running."
-  is shown the same way; the lock is taken before the log is opened, so a
+  the log's path and where to report it. On Linux, when stderr reaches no
+  one (a start from a desktop icon: `/dev/null`, the journal, the session
+  log) and there is a display, the first of zenity, kdialog, xmessage and
+  notify-send that works shows it (`launcher/notice.rs`). "Overbright is
+  already running" is shown the same way; the lock is taken before the log is opened, so a
   second start leaves the first one's log alone.
 - What a player attaches to a report: `launcher.log` (and
   `launcher.old.log` when the problem was the start before), and after a
@@ -1069,6 +1076,10 @@ the program). The game folder is only read.
   longer holds the same files, **Make a new copy**).
 - What the folder holds is read at the start (`game_data::status`: the record and every part at its size); **Check
   copy** reads every part back. The game itself chooses between the copy and the folder (not the launcher).
+- The copy does not replace the game folder. The game looks for the folder and checks its key files before it opens
+  the copy (`game_folder`, ob-game's `shell::first_run`): with a whole copy and the folder gone or empty it ends with
+  exit code 2 and the list of missing files. So the page never says the folder can go, `setup::find` does not count
+  a copy as a game folder, and a start with the folder gone shows "The game folder is not there".
 
 States for `--render`: `game-data-offer`, `-running`, `-checking`, `-stopped`, `-space`, `-done`, `-custom`,
 `-damaged`, `-failed`, at every size and at 1366 × 768 @150 %. Tests: `game_data::tests` (the lines, the folder),
@@ -1101,13 +1112,13 @@ programs keep settings, saves, caches, logs, crash reports, screenshots and mods
 
 The top-bar page **Online** (between Saves and Dev; screen name `online`, no row in Settings): its switch **Online play** is the first stop and the page's top; off, the page shows only the switch, the Experimental card and "While it is off" (no key file is read, no socket opened); on, the sections are Status (switch, Session and Connection lines), You, Play (Mode, host or join, and the lobby and meeting servers), Servers & keys: Time Trials (verified play), Privacy: what is sent and a Services note (none installed). Esc goes back to Game. Switch Online play on, type your name, then host a game (the page
 shows the join code and the room code with **Copy**) or join one (paste the host's code). Optional rows: **Open the
-port on my router automatically**, the **Meeting server** your group runs (empty by default, `IP:PORT`) and **Relay as a
+port on my router automatically**, the **Meeting server** your group runs (empty by default; `IP`, or `IP:PORT` for a port other than 27020) and **Relay as a
 last resort**; a **Connection** line says how the game is connected (local network, direct, punched through the routers or
 relayed). The choices are kept in `online.txt` in
 Overbright's own folder, written only when the page changes something; a hosted game's key is kept in
 `online-host.id`, made the first time Host is chosen. With Online play off (the default) the launcher passes the game
 nothing and the game opens no network connection. **Verified play** (off by default, below the connection line): a list of
-servers (add by `IP:PORT`, normalised and checked by `launcher/servers.rs`; Refresh asks each row once for its online version and nothing else asks; Test, Remove) with each server's pinned certificate fingerprint and the player's key for it (short
+servers (add by `IP` (the default port 27020) or `IP:PORT`, normalised to `IP:PORT` and checked by `launcher/servers.rs` through the one shared parser `ob_net::parse_server_addr`, shown without `:27020`; the Meeting server field takes the same forms; Refresh asks each row once for its online version and nothing else asks; Test, Remove) with each server's pinned certificate fingerprint and the player's key for it (short
 fingerprint, Export and Delete with a confirm); the game gets `OVERBRIGHT_ONLINE_VERIFIED` and `OVERBRIGHT_ONLINE_KEYS` only
 with it on and a server listed; the list is kept as `server` lines in `online.txt`, the keys in `online-keys/`; with it on the page says what a server gets and keeps (the game shows the same notice before its first connection, [playing/online.md](playing/online.md)). Player guide: [playing/online.md](playing/online.md). Headless
 states: `online-off`, `online-host`, `online-join`, `online-vp-empty`, `online-vp-servers`, `online-vp-export`, `online-vp-delete`.
@@ -1126,7 +1137,9 @@ the scripted window tests set it).
 **What is sent.** With the check on, once per start, in the background (the window never waits for it): one HTTPS GET of the
 public list of releases of `j0braun/overbright` on GitHub, `https://api.github.com/repos/j0braun/overbright/releases`, with
 the User-Agent `overbright-launcher/<version>` and the Accept header GitHub asks for. No cookies, no account, no identifier,
-no body; the timeout is 10 seconds; a failed check is only written to the launcher log. GitHub sees the address the request
+no body; the timeout is 10 seconds; what the check found (asking,
+newest version, a newer one, no answer) is a note under the **New versions** row; a failed check's reason is in the launcher
+log, and the main page says nothing of it. GitHub sees the address the request
 comes from, as for any web request. The newest release that is not a draft or a pre-release and has a newer version than the
 running one is shown on the main page: "Overbright X.Y.Z is available", with **Release notes** (opens the release page in the
 browser).

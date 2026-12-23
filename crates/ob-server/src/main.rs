@@ -81,8 +81,12 @@ fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<st
 const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
+    if let Some(why) = ob_server::option_words::problem() {
+        eprintln!("ob-server: {why}");
+        std::process::exit(2)
+    }
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server admin [--socket PATH | --ssh USER@HOST] [--json] COMMAND   (a running server's admin socket: ob-server admin --help)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--world-chat-rate N] [--report-log FILE] [--report-url URL] [--report-lines N] [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges] [--store FILE [verified-play options]]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server admin [--socket PATH | --ssh USER@HOST] [--json] COMMAND   (a running server's admin socket: ob-server admin --help)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--world-chat-rate N] [--report-log FILE] [--report-url URL] [--report-lines N] [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--pose-batch-ms N] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges] [--store FILE [verified-play options]]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -123,6 +127,7 @@ fn usage() -> ! {
          --world            run the shared world: free roam with no host, in instances\n  \
          --world-capacity N  with --world: most players in one world instance (default 64)\n  \
          --world-instances N  with --world: most instances; a full one sends new players to the next (default 4)\n  \
+         --pose-batch-ms N  how long a pose may wait to leave with others for the same player in one datagram (default 20, 0..200)\n  \
          --world-pose-cap N  with --world: most poses a second one player is sent, nearest players first (default 240, 0: no cap)\n  \
          --traffic MODE     free roam's traffic for nearby players: shared (default; the same cars for all), ghost\n                     (shared, but cars go through each other) or local (each player its own, as offline)\n  \
          --hub              the Server Lobby: who is on the server, the lobby games pushed to it, and invites\n  \
@@ -284,7 +289,8 @@ fn main() {
     let mut retain_days: Option<u32> = None;
     let mut trial_opts = TrialOpts::default();
     while let Some(a) = args.next() {
-        let mut val = || args.next().unwrap_or_else(|| usage());
+        ob_server::option_words::reading(&a);
+        let mut val = || ob_server::option_words::value(args.next()).unwrap_or_else(|| usage());
         match a.as_str() {
             "--port" => port = val().parse().unwrap_or_else(|_| usage()),
             "--bind" => bind = val().parse().unwrap_or_else(|_| usage()),
@@ -390,6 +396,7 @@ fn main() {
             "--world-capacity" => {
                 cfg.world_capacity = val().parse().ok().filter(|n| (1..=usize::from(u16::MAX)).contains(n)).unwrap_or_else(|| usage())
             }
+            "--pose-batch-ms" => cfg.pose_batch_us = val().parse::<u64>().ok().filter(|n| *n <= 200).unwrap_or_else(|| usage()) * 1000,
             "--world-pose-cap" => cfg.interest.max_per_s = val().parse().ok().unwrap_or_else(|| usage()),
             "--world-instances" => {
                 cfg.world_instances = val().parse().ok().filter(|n| (1..=usize::from(u16::MAX)).contains(n)).unwrap_or_else(|| usage())
@@ -503,6 +510,7 @@ fn main() {
             _ => usage(),
         }
     }
+    ob_server::option_words::read_all();
     if check_config && (verified || rendezvous || relay) {
         usage()
     }
@@ -717,6 +725,7 @@ fn main() {
     }
     let ip = advertise.unwrap_or(if bind.is_unspecified() { IpAddr::V4(Ipv4Addr::LOCALHOST) } else { bind });
     println!("ob-server listening on {}", handle.local_addr());
+    println!("{}", players_type_line(advertise, handle.local_addr()));
     println!("join code: {}", handle.join_code(ip).to_text());
     println!("room code (same network): {}", handle.room_code().to_text());
     println!("{}", ob_server::config::admin_pin_line(Some(&handle.fingerprint())));
@@ -818,6 +827,7 @@ fn run_rendezvous(bind: SocketAddr, identity: Option<std::path::PathBuf>, max_ro
     };
     println!("ob-server meeting server (rendezvous) listening on {}", handle.local_addr());
     println!("players enter this address in the game's rendezvous field; it never sees a room's secret");
+    println!("{}", players_type_line(None, handle.local_addr()).replace("players type this (the game's Servers screen)", "players type this (meeting server field)"));
     if relay.is_some() {
         println!("relay on: it forwards encrypted traffic on the same port for players who cannot reach their host directly");
     }
@@ -968,6 +978,19 @@ fn open_store(
     db
 }
 
+/// The line that says what players type: the address without the game's default port (`203.0.113.5`, or
+/// `203.0.113.5:27040` on another port). `ip` is the address players reach the server at when it is known; else the
+/// listening address's own, and a placeholder when that is a wildcard.
+fn players_type_line(ip: Option<IpAddr>, listening: std::net::SocketAddr) -> String {
+    let ip = ip.filter(|i| !i.is_unspecified()).or(Some(listening.ip()).filter(|i| !i.is_unspecified()));
+    let typed = match ip {
+        Some(ip) => ob_net::display_server_addr(&std::net::SocketAddr::new(ip, listening.port()).to_string()),
+        None if listening.port() == ob_net::DEFAULT_PORT => "YOUR_PUBLIC_IP".to_string(),
+        None => format!("YOUR_PUBLIC_IP:{}", listening.port()),
+    };
+    format!("players type this (the game's Servers screen): {typed}")
+}
+
 fn print_store(store: &std::path::Path, retain_days: u32) {
     println!("store: {} (players, runs and results; no addresses)", store.display());
     match retain_days {
@@ -1016,6 +1039,7 @@ fn run_verified(
         }
     };
     println!("ob-server verified-play server listening on {}", handle.local_addr());
+    println!("{}", players_type_line(None, handle.local_addr()));
     // In groups of four, as the launcher shows it, so a player can compare it by eye.
     println!("certificate fingerprint: {}", ob_net::grouped_hex(&handle.fingerprint()));
     print_store(store, vs_retain);

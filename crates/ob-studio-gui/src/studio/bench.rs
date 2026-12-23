@@ -855,7 +855,9 @@ impl Page {
         if c.width() < 60.0 || c.height() < 40.0 {
             return;
         }
-        let tmax = lo.samples.last().map_or(1.0, |s| s.t).max(lm.samples.last().map_or(1.0, |s| s.t)).max(1.0);
+        // The car's times, as the numbers under the chart have them.
+        let end = |l: &Launch| l.samples.last().map_or(1.0, |s| l.seconds(s.t, s.mph));
+        let tmax = end(lo).max(end(lm)).max(1.0);
         let tmax = (tmax / 2.0).ceil() * 2.0;
         let vmax = 140.0_f64;
         let px = |s: f64| c.left() + (s / tmax) as f32 * c.width();
@@ -897,14 +899,14 @@ impl Page {
             let n = shown(l);
             // The game's loop hands every second step of a gear change no push at all; the line joins the pushed steps.
             let pts: Vec<Pos2> =
-                l.samples[..n].iter().filter(|s| !s.shifting).map(|s| pos2(px(s.t), py(s.mph))).collect();
+                l.samples[..n].iter().filter(|s| !s.shifting).map(|s| pos2(px(l.seconds(s.t, s.mph)), py(s.mph))).collect();
             if pts.len() > 1 {
                 clip.add(Shape::line(pts, Stroke::new(w, col)));
             }
             // Where the gears change.
             for (_, at, mph) in l.shifts() {
                 if l.samples[..n].last().is_some_and(|s| s.t >= at) {
-                    clip.circle_filled(pos2(px(at), py(mph)), 2.5, col);
+                    clip.circle_filled(pos2(px(l.seconds(at, mph)), py(mph)), 2.5, col);
                 }
             }
         }
@@ -999,6 +1001,9 @@ impl Page {
         let mut editing = self.editing.take();
         let ask = self.dyno.draw(ui, r, focused && self.inside, &mut editing);
         self.editing = editing;
+        if let Some(e) = self.dyno.refused.take() {
+            self.note = Some(e);
+        }
         if self.dyno.car != before {
             self.car = self.dyno.car.clone();
         }

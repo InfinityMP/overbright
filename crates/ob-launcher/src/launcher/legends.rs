@@ -92,8 +92,17 @@ pub fn width(fonts: &Fonts, kind: InputKind, actions: &[Action], u: f32) -> f32 
     items + size::ITEM_GAP * u * actions.len().saturating_sub(1) as f32
 }
 
+/// The `n` items shown of `actions` when not all fit: the first ones and
+/// always the last, Back.
+pub fn kept(actions: &[Action], n: usize) -> Vec<Action> {
+    match actions {
+        [first @ .., last] if n > 0 && n < actions.len() => first[..n - 1].iter().chain([last]).cloned().collect(),
+        _ => actions[..n.min(actions.len())].to_vec(),
+    }
+}
+
 /// Fits the legends into `max` px: the unit to draw at and how many items
-/// (from the start; put the most important first) are shown.
+/// ([`kept`]) are shown.
 pub fn fit(fonts: &Fonts, kind: InputKind, actions: &[Action], max: f32, u: f32) -> (f32, usize) {
     let need = width(fonts, kind, actions, u);
     if need <= max {
@@ -105,7 +114,7 @@ pub fn fit(fonts: &Fonts, kind: InputKind, actions: &[Action], max: f32, u: f32)
     }
     let small = u * size::MIN_SHRINK;
     let mut n = actions.len();
-    while n > 0 && width(fonts, kind, &actions[..n], small) > max {
+    while n > 0 && width(fonts, kind, &kept(actions, n), small) > max {
         n -= 1;
     }
     (small, n)
@@ -114,7 +123,7 @@ pub fn fit(fonts: &Fonts, kind: InputKind, actions: &[Action], max: f32, u: f32)
 /// Where each shown item sits, and the unit they are drawn at.
 pub fn items(fonts: &Fonts, rect: Rect, kind: InputKind, actions: &[Action], u: f32) -> (f32, Vec<(Btn, Rect)>) {
     let (u, n) = fit(fonts, kind, actions, rect.w, u);
-    let shown = &actions[..n];
+    let shown = &kept(actions, n);
     let h = if chips(kind) { size::CHIP_H } else { size::DISC } * u;
     let mut x = rect.right() - width(fonts, kind, shown, u);
     let mut out = Vec::with_capacity(n);
@@ -131,7 +140,7 @@ pub fn draw(c: &mut Canvas, fonts: &Fonts, rect: Rect, kind: InputKind, actions:
     let set = GlyphSet::for_input(kind);
     let (u, placed) = items(fonts, rect, kind, actions, u);
     let cy = rect.cy();
-    for (a, (_, r)) in actions.iter().zip(&placed) {
+    for (a, (_, r)) in kept(actions, placed.len()).iter().zip(&placed) {
         let mut x = r.x;
         if chips(kind) {
             chip(c, *r, u, t);

@@ -31,7 +31,7 @@ Options per size (the display options the settings offer):
 | `wide` | Aspect Ratio = Wide — the clone's default | canvas = the largest centred 4:3 box (whole pixels); elements keep their 4:3 size, side elements move out by the reach (to the centred 16:9 safe area, `side_reach`), fills reach the edges; 3D: the vertical angle of 4:3 at **every** aspect (`view_aspect` = (0.75, (4/3)/aspect)): Hor+ wider than 4:3, native at 4:3, narrower (5:4, portrait) the 4:3 picture with its sides cropped (was the native Vert−); front-end 3D scenes capped at 2.4:1 (`scene_bars`) |
 | `wide_hudfull` | Wide + Enhancements HUD Layout = Full Width (HUD screens only) | as `wide`, the HUD's reach to the screen edges |
 
-Screens (the existing `--shot` targets; 17 screens):
+Screens (the existing `--shot` targets; 37 screens):
 
 | screen | target | kind |
 |---|---|---|
@@ -46,11 +46,19 @@ Screens (the existing `--shot` targets; 17 screens):
 | HUD in free roam | `explore` | 3D + HUD |
 | pause menu | `pause` | menu over the world |
 | loading screen | `loading` | 4:3 picture, pillarboxed |
+| the game start's loading screen | `boot_loading` | 4:3 picture, pillarboxed |
 | a dialog | `dialog` | front end |
 | a movie frame | `movie` | 4:3 picture, pillarboxed |
 | photo mode | `photo` (`NFSU2_PHOTO_SIZE`) | 3D (free camera) + help bar |
 | post-race | `results` | front end |
 | race-start scene | `qrstart` | 3D with cinematic bars |
+| customize, paint, rims, vinyls, specialties, body shop, performance (`customize`, `garage_paint`, `garage_rims`, `garage_vinyls`, `garage_specialties`, `garage_bodyshop`, `garage_perf`) | `customize`, `paint`, `rims`, `vinyls`, `specialties`, `bodyshop`, `perf` | front end over the garage |
+| car lot (`car_lot`) | `carlot` | front end |
+| a shop's entry, SMS, an opened message (`shop_entry`, `sms`, `sms_read`) | `shop`, `sms`, `smsread` | 3D + menu |
+| magazines, DVDs (`magazines`, `dvds`) | `magazines`, `dvds` | front end |
+| dyno, dyno chart (`dyno`, `dyno_chart`) | `dyno`, `dynochart` | front end |
+| sponsors, signed sponsors (`sponsors`, `sponsors_signed`) | `sponsor`, `signedsponsors` | front end |
+| drag HUD, outrun HUD, replay (`drag_hud`, `outrun_hud`, `replay`; also with HUD Layout Full Width) | `draghud`, `outrun`, `replay` | 3D + HUD |
 | HDR calibration (`hdr_calibration`) | `settings_display` with `NFSU2_HDR_FAKE=pq`, `enh.hdr_output 1` | front end + the HDR test pattern |
 | HDR calibration from the pause (`hdr_calibration_pause`) | `pause_settings_display`, the same HDR environment | menu over the world + the HDR test pattern |
 
@@ -83,6 +91,7 @@ vertices with its scissor, the mouse's rectangles of that layout with the game's
 | `fov` | no projection at the target's aspect, or m00 / m11 off the rule (Hor+ / Vert−); a free camera (photo) must keep its vertical angle |
 | `flat` | a 3D screen has a uniform non-black band (≥ 98 % of an edge strip within ±3 of its median, brighter than 20): the clear colour, nothing of the scene drawn there |
 | `bars` | movie / loading: the pillar / letterbox not black or the picture black; a 32:9 front-end scene: its cap bars not black; a 3D screen: a black bar at a side edge; the race start: the cinematic bar not across the top |
+| `bars` (Wide Fill) | the `wide_loadfill` option (Enhancements "Loading Screen: Wide Fill", loading screens only): a seam at the box edge (the first line outside more than 25 luma from the last inside), a band outside brighter than the one inside it, not black beyond the 80-canvas-pixel fade, or the picture inside the box differing from the Wide cell's (mean > 1). The strips (`place.bleed` in the dump) are left out of the `cut`, `outside` and `scale` checks. Self-tested by a bright edge band and a hard seam |
 | `flat` known | `KNOWN` in resolutions.py: Stretched at 1080×1920 (free roam, race, pause, the pause's HDR calibration) keeps the original's Vert− and its band (Results); reported `XFAIL`, not counted, as long as `flat` is the cell's only failure. `resind` known: the pause's HDR calibration at 1600×1200, whose help line quotes the HDR pass's cost at the shot's own size (text, not layout) |
 | `hdr` | the HDR calibration screens: no pattern logged (`hdr pattern: px …` in the shot's log) or no `<shot>.hdr-preview.png`; the pattern box outside the menu's canvas or under 8 px; a drawn quad (row text, arrow, scroll bar, help text…) partly under it (only quads that hold it whole, the panel and full-screen fills, may); the preview shows no black frame or no peak box at the logged box |
 | `resind` | the image differs from the same aspect's smallest matrix size by more than resolution: downscaled (box) to it, mean abs diff > 10 or > 3 % of pixels off by > 48 (calibrated: finer 3D detail at a higher size gives a mean up to ~6 with 1–2 % of edge pixels) |

@@ -73,6 +73,16 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
         row(RowId::FreePurge, FREE_PURGE, Kind::Cycle, on_off(e.free_purge)),
         row(RowId::HoodShiftVolume, HOOD_SHIFT_VOLUME, Kind::Cycle, on_off(e.hood_shift_volume)),
         row(RowId::KeepViewAfterDrift, KEEP_VIEW_AFTER_DRIFT, Kind::Cycle, on_off(e.keep_view_after_drift)),
+        row(
+            RowId::LoadingFill,
+            LOADING_FILL,
+            Kind::Cycle,
+            Some(Value::Label(if e.loading_fill { LOADING_WIDE_FILL } else { LOADING_ORIGINAL })),
+        ),
+        row(RowId::DriftStabilityOff, DRIFT_STABILITY_OFF, Kind::Cycle, on_off(e.drift_stability_off)),
+        row(RowId::OutrunAutosave, OUTRUN_AUTOSAVE, Kind::Cycle, on_off(e.outrun_autosave)),
+        row(RowId::OutrunPrizeSymbol, OUTRUN_PRIZE_SYMBOL, Kind::Cycle, on_off(e.outrun_prize_symbol)),
+        row(RowId::UrlRaceCount, URL_RACE_COUNT, Kind::Cycle, on_off(e.url_race_count)),
         row(RowId::PhotoMode, PHOTO_MODE_ROW, Kind::Cycle, on_off(e.photo_mode)),
         row(RowId::SkipMovies, SKIP_MOVIES, Kind::Cycle, on_off(e.skips_movies())),
         row(RowId::SkipTitle, SKIP_TITLE, Kind::Cycle, on_off(e.skips_title())),
@@ -199,6 +209,8 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
         row(RowId::PadPauseControls, PAD_PAUSE_CONTROLS, Kind::Cycle, on_off(e.pad.pause_controls)),
         row(RowId::PadStickShift, PAD_STICK_SHIFT, Kind::Cycle, on_off(e.pad.stick_shift)),
         row(RowId::PadTextEntry, PAD_TEXT_ENTRY, Kind::Cycle, on_off(e.pad.text_entry)),
+        row(RowId::PadMenuRightStick, PAD_MENU_RIGHT_STICK, Kind::Cycle, on_off(e.pad.menu_right_stick)),
+        row(RowId::PadMenuWasd, PAD_MENU_WASD, Kind::Cycle, on_off(e.pad.menu_wasd)),
     ]
 }
 
@@ -333,6 +345,21 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         RowId::KeepViewAfterDrift => {
             "After a drift race the camera goes back to the view you had before it. Off: the original, which always switches to the far view after a drift race."
         }
+        RowId::LoadingFill => {
+            "On screens wider or taller than 4:3 the loading screen's picture carries on beside it, fading to black. Original: the picture alone with black around it."
+        }
+        RowId::DriftStabilityOff => {
+            "Stability Control is switched off for the length of a drift event, and your own setting is back afterwards. Your saved setting never changes. Off: the original, which keeps your setting in drift events too."
+        }
+        RowId::OutrunAutosave => {
+            "The profile is saved as soon as an outrun ends, won or lost, the way Autosave saves at a save point. Off: the original, which does not save after an outrun."
+        }
+        RowId::OutrunPrizeSymbol => {
+            "The markers of the unique parts you earn with outrun wins show a check mark on the minimap and the World Map instead of the yellow star, so they differ from the magazine covers. Off: the original, which uses the star for both."
+        }
+        RowId::UrlRaceCount => {
+            "The invitation of a U.R.L. event with more than one race says how many races it has (for example U.R.L. - 3 Races) before you accept it. Off: the original, which does not say."
+        }
         RowId::PhotoMode => {
             "Adds Photo Mode to the pause menu: a free camera, focus, filters and high-resolution pictures."
         }
@@ -400,6 +427,12 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         }
         RowId::PadTextEntry => {
             "The profile name box takes Ctrl+V (or Shift+Insert) to paste, and shows on-screen keys for a pad or the mouse: Tab, a click or Select on the name opens them; the d-pad moves, Select types, the top button erases, Back hides them, Done accepts the name. Off: as the original (typed letters and digits only)."
+        }
+        RowId::PadMenuRightStick => {
+            "The right stick moves the menu selection as the left stick does (up, down, left, right, with the same repeat). Pushing the left stick as well makes the right one wait, so a step is never made twice. Off: as the original (the right stick does nothing in the menus)."
+        }
+        RowId::PadMenuWasd => {
+            "W, A, S and D step the menus as the arrow keys do, with the same repeat. They still type in the name, chat and join code boxes and still drive in a race; the arrow keys keep working. Off: as the original (arrow keys only)."
         }
         RowId::PerfOverlay => {
             "The performance overlay shown at start: Minimal (FPS and frame times), Standard (lows, frame-time graph, CPU, GPU, memory) or Full (cores, threads, I/O, pacing, GPU passes). F3 cycles the layouts at any time, Shift+F3 hides it. Off: hidden until F3."

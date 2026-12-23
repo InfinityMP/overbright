@@ -176,6 +176,10 @@ pub mod online_challenge;
 pub mod online_report;
 #[path = "online_traffic.rs"]
 pub mod online_traffic;
+#[path = "online_spawn.rs"]
+pub mod online_spawn;
+#[path = "online_tyres.rs"]
+pub mod online_tyres;
 #[path = "online_world.rs"]
 pub mod online_world;
 #[path = "online_world_chat.rs"]

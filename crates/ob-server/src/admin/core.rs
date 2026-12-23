@@ -1245,7 +1245,12 @@ impl Hub {
             fp: c.key.as_ref().map(fp),
             session: self.session_of_conn(cid),
             activity,
-            rtt_ms: (c.link_us / 8 / 1000).min(u64::from(u16::MAX)) as u16,
+            rtt_ms: self
+                .admin
+                .rtts
+                .now(cid)
+                .map_or(c.link_us / 8 / 1000, |d| d.as_millis() as u64)
+                .min(u64::from(u16::MAX)) as u16,
             kbps_in: (c.traffic.bytes_in * 8 / 1000 / secs).min(u64::from(u32::MAX)) as u32,
             flags: flags.min(u32::from(u16::MAX)) as u16,
             strikes: c.strikes.min(u32::from(u16::MAX)) as u16,
@@ -1493,7 +1498,7 @@ fn room_number(room: &str) -> u32 {
 fn actor_words(a: &Actor) -> String {
     match a {
         Actor::Local { uid, user } => format!("{user} (uid {uid})"),
-        Actor::Key { key, .. } => format!("operator key {}", fp(key)),
+        Actor::Key { key, .. } => format!("operator key {}", ob_admin::target::key_words(key)),
         Actor::Server => "the server".into(),
     }
 }

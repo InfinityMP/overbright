@@ -227,16 +227,29 @@ fn replay_text(
         .env("NFSU2_AUDIO_HOST", "none")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     ob_core::cache::pass_to_child(&mut cmd);
-    let status = cmd.status();
+    let done = cmd.output();
     let replay = std::fs::read_to_string(&out).unwrap_or_default();
     let _ = std::fs::remove_file(&out);
-    match status {
+    match done {
         Err(e) => Err(format!("the game could not start ({}): {e}", exe.display())),
-        Ok(s) if !s.success() && replay.is_empty() => Err(format!("the game stopped at {fps} fps without a replay ({s})")),
+        Ok(d) if !d.status.success() && replay.is_empty() => {
+            Err(format!("the game stopped at {fps} fps without a replay ({}){}", d.status, stderr_tail(&d.stderr)))
+        }
         Ok(_) => Ok(replay),
     }
+}
+
+/// The last lines the game wrote to its error output (at most 6, newest last), as `: line | line`, or nothing: what a
+/// failed replay says about why.
+fn stderr_tail(err: &[u8]) -> String {
+    let text = String::from_utf8_lossy(err);
+    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(": {}", lines[lines.len().saturating_sub(6)..].join(" | "))
 }
 
 /// One replay of the run `run` (its text `text`) read as a recording; see [`check`] for the arguments.
@@ -302,6 +315,18 @@ mod tests {
         r.frames.retain(|f| f.tick < ticks);
         r.hashes = (0..ticks).map(|t| (t, if bad.is_some_and(|b| t >= b) { 7 } else { 1 })).collect();
         r
+    }
+
+    /// A replay the game ends without a file says what the game wrote last (a failure under load is then readable).
+    #[test]
+    fn a_failed_replay_says_the_games_last_error_lines() {
+        assert_eq!(stderr_tail(b""), "");
+        assert_eq!(stderr_tail(b"\n  \n"), "");
+        let err = (1..=9).map(|i| format!("line {i}\n")).collect::<String>() + "Error: --replay x: no car\n\n";
+        assert_eq!(
+            stderr_tail(err.as_bytes()),
+            ": line 5 | line 6 | line 7 | line 8 | line 9 | Error: --replay x: no car"
+        );
     }
 
     #[test]

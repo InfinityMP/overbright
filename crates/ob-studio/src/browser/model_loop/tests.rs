@@ -59,7 +59,7 @@ fn textures() -> HashMap<u32, Texture> {
 }
 
 fn mod_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ob-modelloop-{tag}-{}", ob_core::unique_tag())).join("docks");
+    let dir = ob_testkit::temp_dir(format!("ob-modelloop-{tag}-{}", ob_core::unique_tag())).join("docks");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(ob_map::tools::map::store::FILE), "").unwrap();

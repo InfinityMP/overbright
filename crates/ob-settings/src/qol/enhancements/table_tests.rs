@@ -139,7 +139,7 @@ fn read(text: &str, old: bool) -> (Enhancements, Vec<bool>) {
 
 #[test]
 fn the_table_is_well_formed() {
-    assert_eq!(OPTION_ROWS.len(), 77);
+    assert_eq!(OPTION_ROWS.len(), 82);
     let mut fields: Vec<_> = OPTION_ROWS.iter().map(|r| r.field).collect();
     fields.sort();
     fields.dedup();

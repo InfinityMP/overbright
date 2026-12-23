@@ -108,8 +108,9 @@ impl Screen {
     /// Mods, Saves, Online, Dev), if any.
     pub fn page(self) -> Option<usize> {
         match self {
-            Screen::Main | Screen::Prepare => Some(0),
+            Screen::Main => Some(0),
             Screen::Settings
+            | Screen::Prepare
             | Screen::Advanced
             | Screen::Storage
             | Screen::About
@@ -122,6 +123,11 @@ impl Screen {
             Screen::Dev => Some(5),
             _ => None,
         }
+    }
+
+    /// LB / RB go to the page before and after.
+    pub fn pages(self) -> bool {
+        self.page().is_some() && !self.document()
     }
 
     /// A long document: the page scrolls instead of shrinking.
@@ -175,7 +181,7 @@ pub const UNOFFICIAL: &str = "This is an unofficial build without a source link:
 ask whoever gave it to you for its source code.";
 /// The about screen's line under Make portable.
 pub const PORTABLE: &str = "Make portable keeps settings, saves, caches and logs in a folder named data beside \
-     Overbright, for a game carried on a portable drive. What is kept now stays where it is: copy it over to take it along.";
+Overbright, for a portable drive. It asks whether to take along what you have now; your files stay where they are too.";
 pub const FREE: &str = "Overbright is free software: you can share and change it under the terms of the GNU General \
 Public License, version 3 or (at your option) any later version. It comes with no warranty.";
 
@@ -344,10 +350,15 @@ fn crumb_target(dir: &str, id: &str) -> Option<PathBuf> {
     all.get(at).map(|(_, p)| PathBuf::from(p))
 }
 
+/// The page `screen` shows as open in the top bar: [`Screen::page`], but Game data opened from the Game page belongs there.
+fn page_shown(m: &Model, screen: Screen) -> Option<usize> {
+    if screen == Screen::GameData && !m.game_data.from_settings { Some(0) } else { screen.page() }
+}
+
 pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
     let setup = matches!(screen, Screen::FirstRun | Screen::Check)
         || (screen == Screen::Browse && m.browse.purpose == BrowseFor::Game && m.root.is_none());
-    match screen.page() {
+    match page_shown(m, screen) {
         Some(p) => b.top_bar(&PAGES, Some(p), screen == Screen::Main, None),
         None if setup => b.top_bar(&[], None, false, Some("Setup")),
         None => b.top_bar(&[], None, false, None),
@@ -367,15 +378,24 @@ pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
     }
     let version =
         format!("{}{}", m.version, portable_note(m));
-    b.footer_legends(&version, legends_for(m, screen));
+    // What the buttons do on the row with the focus.
+    let focus = b.st.focus.or(b.default_focus).and_then(|f| b.widgets.iter().find(|w| w.id == Some(f)));
+    let on = Focused {
+        switch: focus.is_some_and(|w| matches!(w.kind, super::ui::Kind::Toggle { .. } | super::ui::Kind::Checkbox { .. })),
+        removable: focus.is_some_and(|w| w.id.is_some_and(|f| PACK_IDS.contains(&f)))
+            && b.widgets.iter().any(|w| w.id == Some("remove") && w.enabled),
+        list: focus.is_some_and(|w| matches!(w.kind, super::ui::Kind::List { .. })),
+        keys: !super::legends::GlyphSet::for_input(b.st.input).is_pad(),
+    };
+    b.footer_legends(&version, legends_for(m, screen, on));
     match &m.ask {
         Some(Dialog::Quit) if matches!(screen, Screen::Main | Screen::FirstRun) => {
             b.dialog("Quit Overbright?", "The game will not start.", &[("stay", "Stay"), ("quit", words::QUIT)])
         }
         Some(Dialog::Reset) if screen == Screen::Settings => b.dialog(
             "Back to defaults?",
-            "Screen, resolution, graphics, intro movies and the start choice go back to what Overbright picked \
-             for this computer. Mods and the game folder stay as they are.",
+            "Screen, resolution, graphics, intro movies, the title screen and the start choice go back to what \
+             Overbright picked for this computer. Mods, language and the game folder stay as they are.",
             &[("keep_settings", "Keep my settings"), ("reset_yes", "Back to defaults")],
         ),
         Some(Dialog::UpdateCheck) if screen == Screen::Main => b.dialog(
@@ -504,7 +524,7 @@ pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
 
 /// A listed server's address and the short fingerprint of the player's key for it (for a dialog).
 fn vp_dialog_names(m: &Model, i: usize) -> (String, String) {
-    let addr = m.online.servers.get(i).map_or_else(String::new, |s| s.addr.clone());
+    let addr = m.online.servers.get(i).map_or_else(String::new, |s| ob_net::display_server_addr(&s.addr));
     let fp = match m.vp.keys.get(i) {
         Some(super::model::VpKey::Have(fp)) => fp.clone(),
         _ => String::new(),
@@ -540,55 +560,58 @@ pub const PAGES: [(&str, &str); 6] = [
     ("page:dev", "Dev"),
 ];
 
-/// The legends under a screen: what the buttons do there.
-pub fn legends_for(m: &Model, screen: Screen) -> Vec<super::legends::Action> {
+/// What the legends need to know of the row with the focus.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Focused {
+    /// A switch: Confirm turns it.
+    pub switch: bool,
+    /// A mod Remove works on now (a texture pack, no import running, mods in use).
+    pub removable: bool,
+    /// A list.
+    pub list: bool,
+    /// The legends show keys, not a pad's buttons.
+    pub keys: bool,
+}
+
+/// The legends of a screen, always in one order: Confirm, Change, the
+/// screen's own actions, the pages, Back.
+pub fn legends_for(m: &Model, screen: Screen, on: Focused) -> Vec<super::legends::Action> {
     use super::legends::{Btn, action};
     if m.ask.is_some() {
         return vec![action(Btn::Confirm, words::SELECT), action(Btn::Back, words::CANCEL)];
     }
     let mut v = vec![action(Btn::Confirm, words::SELECT)];
     match screen {
-        Screen::Main => {
-            v.push(action(Btn::Back, words::QUIT));
-            v.push(action(Btn::Pages, "Pages"));
-        }
         Screen::Settings => {
             v.push(action(Btn::Change, "Change"));
             v.push(action(Btn::Y, "Back to defaults"));
-            v.push(action(Btn::Back, words::BACK));
         }
-        Screen::Advanced => {
-            v.push(action(Btn::Change, "Change"));
-            v.push(action(Btn::Back, words::BACK));
-        }
-        Screen::Online => {
-            v.push(action(Btn::Change, "Change"));
-            v.push(action(Btn::Pages, "Pages"));
-            v.push(action(Btn::Back, words::BACK));
-        }
-        Screen::Dev => {
-            v.push(action(Btn::Pages, "Pages"));
-            v.push(action(Btn::Back, words::BACK));
-        }
+        Screen::Advanced | Screen::Online => v.push(action(Btn::Change, "Change")),
         Screen::Mods => {
-            v[0] = action(Btn::Confirm, "Turn on or off");
+            if on.switch {
+                v[0] = action(Btn::Confirm, "Turn on or off");
+            }
+            if on.removable {
+                v.push(action(Btn::X, "Remove"));
+            }
             v.push(action(Btn::Y, "Add a mod"));
-            v.push(action(Btn::X, "Remove"));
-            v.push(action(Btn::Back, words::BACK));
         }
         Screen::Saves => super::saves_page::legends(&mut v),
-        Screen::FirstRun => v.push(action(Btn::Back, words::QUIT)),
         // Details as a legend only while the screen offers it.
         Screen::Check if m.check.as_ref().is_some_and(|c| c.summary.is_some()) => {
             v.push(action(Btn::Y, if m.show_details { "Hide details" } else { "Details" }));
-            v.push(action(Btn::Back, words::BACK));
         }
-        Screen::Browse => {
-            v.push(action(Btn::X, "Use this folder"));
-            v.push(action(Btn::Back, words::BACK));
-        }
-        _ => v.push(action(Btn::Back, words::BACK)),
+        Screen::Browse => v.push(action(Btn::X, "Use this folder")),
+        _ => {}
     }
+    // The X action's key is Space, which presses or switches the focused row; only on a list it is free.
+    if on.keys && !on.list {
+        v.retain(|a| a.btn != Btn::X);
+    }
+    if screen.pages() {
+        v.push(action(Btn::Pages, "Pages"));
+    }
+    v.push(action(Btn::Back, if matches!(screen, Screen::Main | Screen::FirstRun) { words::QUIT } else { words::BACK }));
     v
 }
 
@@ -597,7 +620,7 @@ fn build_page(b: &mut Builder, m: &Model, screen: Screen) {
     match screen {
         Screen::Main => build_main(b, m),
         Screen::About => {
-            b.page_title("About Overbright", Some("Settings"));
+            b.page_title("About Overbright", Some("Advanced"));
             b.body(&m.build);
             b.gap(6.0);
             match &m.source {
@@ -631,6 +654,7 @@ fn build_page(b: &mut Builder, m: &Model, screen: Screen) {
             b.default_focus = Some("back");
         }
         Screen::Licence | Screen::Notices => {
+            b.page_title(if screen == Screen::Licence { "Licence" } else { "Third-party notices" }, Some("About"));
             b.buttons(Align::Left, vec![Ctrl::primary("back", words::BACK)]);
             b.gap(8.0);
             b.dim("Arrow keys, Page Up / Page Down or the mouse wheel scroll the text.");
@@ -838,6 +862,12 @@ pub fn problem_words(p: Problem) -> Words {
             sentence: "Choose the folder the game was installed to: it holds GLOBAL, FRONTEND and TRACKS.",
             fix: another,
         },
+        Problem::NotThere => Words {
+            title: "There is no folder at this path",
+            sentence: "Check the path for typing mistakes, or choose the folder. If it is on a drive that is \
+                       unplugged, plug it in and check again.",
+            fix: another,
+        },
         Problem::Missing(_) => Words {
             title: "Some game files are missing",
             sentence: "Install the game again from its discs, or copy the whole game folder again, then check again.",
@@ -855,6 +885,22 @@ pub fn problem_words(p: Problem) -> Words {
         },
     }
 }
+
+/// "How to install a driver" (README.txt is in every download).
+#[cfg(windows)]
+pub const DRIVER_HELP: &str = "Get the newest driver for your graphics card from the website of its maker (AMD, Intel or \
+NVIDIA), install it and restart the computer. README.txt in Overbright's folder says what else is needed.";
+#[cfg(not(windows))]
+pub const DRIVER_HELP: &str = "AMD and Intel cards: install your system's Mesa Vulkan driver (the package is called \
+mesa-vulkan-drivers or vulkan-radeon / vulkan-intel). NVIDIA cards: install NVIDIA's own driver. README.txt in \
+Overbright's folder has the commands.";
+/// "How to get patch 1.2".
+pub const PATCH_HELP: &str = "Patch 1.2 is EA's last official update for the PC game. Get the one for your copy's region \
+and language, run it on this game folder, then check again.";
+
+/// What to do after a failed start.
+const SAFE_HINT: &str = "Try again. If it happens again, start with safe settings: the original graphics, in a window, \
+without mods. If that fails too, send the log file when you ask for help.";
 
 /// The failure screen's words for how the game stopped.
 pub fn failure_words(k: ErrorKind, during_start: bool) -> Words {
@@ -879,7 +925,7 @@ pub fn failure_words(k: ErrorKind, during_start: bool) -> Words {
         },
         ErrorKind::Crash => Words {
             title: "The game stopped unexpectedly",
-            sentence: "Try again. If it happens again, send the log file when you ask for help.",
+            sentence: if during_start { SAFE_HINT } else { "Try again. If it happens again, send the log file when you ask for help." },
             fix: retry,
         },
         ErrorKind::NoProgram => Words {
@@ -890,8 +936,7 @@ pub fn failure_words(k: ErrorKind, during_start: bool) -> Words {
         },
         ErrorKind::Other if during_start => Words {
             title: "The game stopped during its start",
-            sentence: "Try again. If it happens again, set Display to Windowed or Graphics to Original, and send \
-                       the log file when you ask for help.",
+            sentence: SAFE_HINT,
             fix: retry,
         },
         ErrorKind::Other => Words {
@@ -1035,6 +1080,10 @@ fn build_main(b: &mut Builder, m: &Model) {
                 let mut c = e.chars();
                 c.next().map_or(e.clone(), |f| f.to_uppercase().chain(c).collect::<String>() + ".")
             }
+            // A player with an own copy may think it stands in for the folder.
+            (_, Issue::FolderGone { .. }) if matches!(m.game_data.status, super::game_data::Status::Ready { .. }) => {
+                format!("{} Your own copy is still there, but the game does not start without the folder.", w.text)
+            }
             _ => w.text.clone(),
         };
         b.message_with(i.mark(), &w.title, &text, issue_buttons(&w));
@@ -1063,7 +1112,8 @@ fn update_block(b: &mut Builder, m: &Model) {
     let u = &m.update;
     let mut buttons = Vec::new();
     match &u.state {
-        S::Idle | S::Checking => return,
+        // (Said beside the setting, not here: nothing for the player to do.)
+        S::Idle | S::Checking | S::UpToDate | S::CheckFailed => return,
         S::Available(r) | S::Failed(r, _) => {
             b.gap(10.0);
             match &u.state {
@@ -1197,7 +1247,7 @@ pub fn main_issue(m: &Model) -> Option<Issue> {
     let root = m.root.as_ref()?;
     if let Some(c) = m.check.as_ref().filter(|c| &c.root == root) {
         match c.verdict() {
-            Verdict::Refused(Problem::NoGame) if !root.is_dir() => {
+            Verdict::Refused(Problem::NotThere) => {
                 return Some(Issue::FolderGone { path: root.clone() });
             }
             Verdict::Refused(p) => return Some(c.issue().unwrap_or(Issue::of_problem(p))),
@@ -1212,7 +1262,7 @@ pub fn main_issue(m: &Model) -> Option<Issue> {
 }
 
 /// The status line under the game's name.
-fn main_status(m: &Model, issue: Option<&Issue>) -> (Mark, String) {
+pub(super) fn main_status(m: &Model, issue: Option<&Issue>) -> (Mark, String) {
     if m.root.is_none() {
         return (Mark::Warn, "No game folder chosen".into());
     }
@@ -1226,10 +1276,28 @@ fn main_status(m: &Model, issue: Option<&Issue>) -> (Mark, String) {
     }
     use super::check::CheckState;
     match m.check.as_ref().filter(|c| Some(&c.root) == m.root.as_ref()).map(|c| c.state()) {
-        Some(CheckState::Changed) => (Mark::Ok, "Ready · version 1.2 · some game files are not the original ones".into()),
-        Some(CheckState::MoviesMissing) => (Mark::Ok, "Ready · version 1.2 · some movies will not play".into()),
-        Some(CheckState::UnknownEdition) => (Mark::Ok, "Ready · a copy Overbright doesn't recognise".into()),
-        _ => (Mark::Ok, "Ready · version 1.2 · English".into()),
+        Some(CheckState::Changed) => (Mark::Warn, "Ready · version 1.2 · some game files are not the original ones".into()),
+        Some(CheckState::MoviesMissing) => {
+            let s = m.check.as_ref().and_then(|c| c.summary.as_ref());
+            let mut v = Vec::new();
+            if s.is_none_or(|s| s.movies_missing() > 0) {
+                v.push("some movies will not play");
+            }
+            if s.is_some_and(|s| !s.menus_missing().is_empty()) {
+                v.push("some menu files are missing");
+            }
+            if s.is_some_and(|s| s.music.is_some()) {
+                v.push("no music");
+            }
+            if s.is_some_and(|s| s.speech.is_some()) {
+                v.push("no voices");
+            }
+            // The two that matter most; the check has the rest.
+            v.truncate(2);
+            (Mark::Warn, format!("Ready · version 1.2 · {}", v.join(" · ")))
+        }
+        Some(CheckState::UnknownEdition) => (Mark::Warn, "Ready · a copy Overbright doesn't recognise".into()),
+        _ => (Mark::Ok, format!("Ready · version 1.2 · {}", m.language_name())),
     }
 }
 
@@ -1473,7 +1541,7 @@ pub fn describe_setting(m: &Model, id: &str, input: super::platform_deck::InputK
     match id {
         "resolution" => (
             res_text(m, c.resolution),
-            "The size of the game's picture. \"your screen\" fills the screen at its own sharpness.".into(),
+            "The size of the game's picture. The one marked (monitor) is your screen's own size, the sharpest.".into(),
         ),
         "graphics" => {
             let sug = if suggested_graphics(m) == Some(c.graphics.clone()) {
@@ -1484,8 +1552,8 @@ pub fn describe_setting(m: &Model, id: &str, input: super::platform_deck::InputK
             (
                 c.graphics.label(),
                 format!(
-                    "{sug}• Original: exactly the 2004 game.\n• Enhanced: more detail and light; the same art and \\
-                     colours as the 2004 game.\nEach graphics row can be changed in the game: Options › Display › \\
+                    "{sug}• Original: exactly the 2004 game.\n• Enhanced: more detail and light; the same art and \
+                     colours as the 2004 game.\nEach graphics row can be changed in the game: Options › Display › \
                      Enhancements."
                 ),
             )
@@ -1499,21 +1567,21 @@ pub fn describe_setting(m: &Model, id: &str, input: super::platform_deck::InputK
         "skip" => (
             "When Overbright starts".into(),
             format!(
-                "Show this window: this page comes first, Play starts the game.\nStart the game directly: the game \\
+                "Show this window: this page comes first, Play starts the game.\nStart the game directly: the game \
                  opens at once. {} Starting with --launcher works too.",
                 come_back(input)
             ),
         ),
         "advanced" => (
             "Advanced settings".into(),
-            "Text size, motion, launcher sounds, shaders, the support file, Storage (where files are kept), saves \
-             from the original game and About."
+            "Game language, text size, motion, launcher sounds, new versions, shaders, game data, saves from the \
+             original game, Storage (where files are kept, the logs too) and About. The support file is on the Dev page."
                 .into(),
         ),
         "reset" => (
             "Back to defaults".into(),
-            "Puts screen, resolution, graphics, intro movies and the start choice back to what Overbright picked \\
-             for this computer."
+            "Puts screen, resolution, graphics, intro movies, the title screen and the start choice back to what \
+             Overbright picked for this computer."
                 .into(),
         ),
         _ => (
@@ -1588,6 +1656,9 @@ fn build_advanced(b: &mut Builder, m: &Model) {
     {
         use super::update_check::words as w;
         b.value_row("updates", w::ROW, if m.prefs.updates == Some(true) { w::ROW_ON } else { w::ROW_OFF }, &[w::ROW_OFF.into(), w::ROW_ON.into()], false, true);
+        if let Some(t) = w::row_state(&m.update.state) {
+            b.row_note(&t);
+        }
     }
     if super::window::VR_BUILD {
         b.value_row(
@@ -1598,10 +1669,10 @@ fn build_advanced(b: &mut Builder, m: &Model) {
             false,
             true,
         );
-        b.row_note("Needs an OpenXR runtime (SteamVR, Monado, WMR) and a headset. See docs/playing/vr.md.");
+        b.row_note("Needs an OpenXR runtime (SteamVR, Monado, WMR) and a headset. The VR guide is on Overbright's project page (docs/playing/vr.md).");
     }
     if m.root.is_some() {
-        b.sum_row("prepare", "Get shaders ready again", "");
+        b.sum_row("prepare", "Get shaders ready", "");
         b.sum_row("game_data", "Game data", &m.game_data.row_words());
     }
     b.sum_row("import", "Import saves", "from the original game");
@@ -1805,6 +1876,14 @@ pub const LOC_IDS: [(&str, &str, &str); 7] = [
     ("loc_maps_change", "loc_maps_open", "loc_maps_reset"),
 ];
 
+/// The folder a Storage row shows and opens. The saved games are in their own folder inside the place chosen for
+/// them.
+pub fn shown_folder(l: &super::model::LocRow) -> Option<PathBuf> {
+    use ob_core::platform::dirs::{Location, PROFILES_FOLDER};
+    let p = l.path.as_ref()?;
+    Some(if l.loc == Location::Saves { p.join(PROFILES_FOLDER) } else { p.clone() })
+}
+
 /// A folder's name on the Storage page.
 pub fn loc_name(l: ob_core::platform::dirs::Location) -> &'static str {
     use ob_core::platform::dirs::Location as L;
@@ -1895,7 +1974,7 @@ fn build_storage(b: &mut Builder, m: &Model) {
             }
         }
         let (c, o, r) = LOC_IDS[i];
-        let path = l.path.as_ref().map_or("None (no place for it)".to_string(), |p| p.display().to_string());
+        let path = shown_folder(l).map_or("None (no place for it)".to_string(), |p| p.display().to_string());
         let label = if l.custom { format!("{} · chosen by you", loc_name(l.loc)) } else { loc_name(l.loc).to_string() };
         row(
             b,
@@ -1958,13 +2037,19 @@ fn build_crash(b: &mut Builder, m: &Model) {
         }
         None => {
             let w = failure_words(kind, during);
-            (w.title.to_string(), w.sentence.to_string(), vec![Ctrl::primary(w.fix.0, w.fix.1)], w.fix.0)
+            let mut c = vec![Ctrl::primary(w.fix.0, w.fix.1)];
+            if during && matches!(kind, ErrorKind::Crash | ErrorKind::Other) {
+                c.push(Ctrl::button("safe", "Start with safe settings"));
+            }
+            (w.title.to_string(), w.sentence.to_string(), c, w.fix.0)
         }
     };
     if !ctrls.iter().any(|c| matches!(c, Ctrl::Button { id: "support", .. })) {
         ctrls.push(Ctrl::button("support", "Save support file…"));
     }
-    ctrls.push(Ctrl::button("settings", "Settings"));
+    if !ctrls.iter().any(|c| matches!(c, Ctrl::Button { id: "settings", .. })) {
+        ctrls.push(Ctrl::button("settings", "Settings"));
+    }
     b.page_title("Need for Speed Underground 2", None);
     b.message_with(Mark::Error, &title, &text, ctrls);
     b.default_focus = Some(first);
@@ -2072,7 +2157,7 @@ fn support_line(b: &mut Builder, m: &Model) {
 
 /// The main screen's Mods line: what is on.
 /// The prepare step's lines.
-pub const PREPARE_WHY: &str = "Overbright can build its shader programs and read your game's city once now, \
+pub const PREPARE_WHY: &str = "Overbright can prepare its shaders for your graphics card and read your game's city once now, \
 so the first drive starts without a loading screen. It takes from a few seconds to about a minute. \
 You can skip it: the game then does the same work during its first loads.";
 
@@ -2081,7 +2166,7 @@ You can skip it: the game then does the same work during its first loads.";
 /// runs, Continue after.
 fn build_prepare(b: &mut Builder, m: &Model) {
     use super::prepare::State;
-    b.page_title("Get shaders ready", Some("Settings"));
+    b.page_title("Get shaders ready", Some("Advanced"));
     b.body(PREPARE_WHY);
     b.gap(12.0);
     let state = &m.prepare.state;
@@ -2120,6 +2205,7 @@ fn build_prepare(b: &mut Builder, m: &Model) {
 }
 
 pub fn mods_summary(m: &Model) -> String {
+    // (Every kind of mod the Mods page switches.)
     if m.mods.paused {
         return "Off: the game's own textures".into();
     }
@@ -2136,7 +2222,22 @@ pub fn mods_summary(m: &Model) -> String {
     if maps > 0 {
         parts.push(format!("{maps} map {}", if maps == 1 { "mod" } else { "mods" }));
     }
+    let mod_packs = m.mods.packs.iter().filter(|r| r.on && r.refused.is_none()).count();
+    if mod_packs > 0 {
+        parts.push(format!("{mod_packs} mod {}", if mod_packs == 1 { "pack" } else { "packs" }));
+    }
+    if m.choices.car_sound_tuner && tuner_there(m) {
+        parts.push("car sounds".into());
+    }
+    if m.choices.own_music {
+        parts.push("own music".into());
+    }
     if parts.is_empty() { "None: the game's own textures".into() } else { parts.join(" · ") }
+}
+
+/// An NFSU2 Car Sound Tuner install is in the game folder.
+fn tuner_there(m: &Model) -> bool {
+    m.root.as_deref().is_some_and(|r| ob_core::game_fs::find_in(r, "scripts", "NFSU2CarSoundTuner.asi").is_some())
 }
 
 /// The Mods page's one sentence on what can be added.
@@ -2244,7 +2345,7 @@ fn hud_words(m: &Model) -> Option<(Mark, String)> {
             }
             (Mark::Warn, t + ". The game shows its own HUD until it is complete.")
         }
-        Some(_) => (Mark::Error, "not a HUD mod folder (no hd-ui-pack.list)".into()),
+        Some(_) => (Mark::Error, "not a HUD mod folder: choose the one Add HUD mod… made, or add the downloads again".into()),
         None => (Mark::Info, dir.to_string()),
     })
 }
@@ -2339,7 +2440,7 @@ pub fn mod_lines(m: &Model) -> Vec<ModLine> {
     }
     // An NFSU2 Car Sound Tuner install in the game folder (an engine sound pack's car sound settings): opt-in
     // (`enh.car_sound_tuner`), shown when one is there or the setting is on.
-    let tuner = m.root.as_deref().is_some_and(|r| ob_core::game_fs::find_in(r, "scripts", "NFSU2CarSoundTuner.asi").is_some());
+    let tuner = tuner_there(m);
     if tuner || m.choices.car_sound_tuner {
         let words = if tuner {
             "in the game folder (scripts\\CarSoundData). Off: the 2004 car sounds"
@@ -2542,7 +2643,15 @@ fn build_mods(b: &mut Builder, m: &Model) {
     let kind = chosen.map(|l| l.kind);
     b.section_a("Chosen mod");
     match chosen {
-        Some(l) => b.dim(&format!("{} · {}", l.name, l.kind.one())),
+        Some(l) => {
+            b.dim(&format!("{} · {}", l.name, l.kind.one()));
+            // Remove takes texture packs only: what to do with the other kinds.
+            match l.kind {
+                ListKind::Pack => b.dim("Remove is for texture packs. Turn a mod pack off here, or delete it from the mods folder."),
+                ListKind::Map => b.dim("Remove is for texture packs. Turn a map mod off here, or delete it from the Map mods folder."),
+                ListKind::Texture | ListKind::Hud | ListKind::Sound => {}
+            }
+        }
         None => b.dim("Choose a mod in the list to move it, look inside it or open it."),
     }
     b.gap(6.0);
@@ -2847,11 +2956,18 @@ impl<'e> App<'e> {
         }
         let changed = self.model.prepare.prepared_graphics.as_ref().is_some_and(|g| *g != self.model.saved.graphics);
         let unprepared = prepared == Some(false) || (prepared == Some(true) && changed);
-        if unprepared && !self.model.prepare.offered && self.screen == Screen::Main && self.model.root.is_some() {
+        let folder = self.model.root.is_some() && !self.folder_refused();
+        if unprepared && !self.model.prepare.offered && self.screen == Screen::Main && folder {
             self.start_prepare_background();
             return true;
         }
         false
+    }
+
+    /// The folder in use was checked and cannot be played from now (gone, or no longer whole).
+    fn folder_refused(&self) -> bool {
+        let m = &self.model;
+        m.check.as_ref().is_some_and(|c| Some(&c.root) == m.root.as_ref() && !c.usable)
     }
 
     /// The own copy offered as the next step: after the game check of a first run, or at a start without a
@@ -2859,7 +2975,7 @@ impl<'e> App<'e> {
     pub fn offer_game_data(&mut self) -> bool {
         use super::game_data::Status;
         let g = &self.model.game_data;
-        if self.model.root.is_none() || g.running() || matches!(g.status, Status::Ready { .. } | Status::Damaged(_)) {
+        if self.model.root.is_none() || self.folder_refused() || g.running() || matches!(g.status, Status::Ready { .. } | Status::Damaged(_)) {
             return false;
         }
         self.open_game_data(false);
@@ -2978,7 +3094,7 @@ impl<'e> App<'e> {
     }
 
     pub fn go(&mut self, s: Screen) {
-        if let (Some(a), Some(b)) = (self.screen.page(), s.page())
+        if let (Some(a), Some(b)) = (page_shown(&self.model, self.screen), page_shown(&self.model, s))
             && a != b
         {
             self.motion.page_changed(if b > a { 1 } else { -1 });
@@ -3052,6 +3168,10 @@ impl<'e> App<'e> {
             },
             _ => input.clone(),
         };
+        // Space on a list is the pad's X, as the legends say (`legends_for`).
+        let on_list = || self.ui.focused(&self.st).and_then(|f| self.ui.get(f)).is_some_and(|w| matches!(w.kind, super::ui::Kind::List { .. }));
+        let space = *input == Input::Key(Key::Space) && matches!(self.screen, Screen::Browse | Screen::Saves) && on_list();
+        let input = if space { &Input::Key(Key::ActionX) } else { input };
         if self.screen == Screen::Saves
             && let Input::Key(k) = input
             && let Some(o) = self.saves_key(*k)
@@ -3166,11 +3286,11 @@ impl<'e> App<'e> {
         if self.model.ask.is_some() {
             return Outcome::Stay;
         }
-        match (k, self.screen.page()) {
-            (Key::PagePrev, Some(p)) if !matches!(self.screen, Screen::Licence | Screen::Notices) => {
+        match (k, page_shown(&self.model, self.screen)) {
+            (Key::PagePrev, Some(p)) if self.screen.pages() => {
                 self.go_page((p + PAGES.len() - 1) % PAGES.len())
             }
-            (Key::PageNext, Some(p)) if !matches!(self.screen, Screen::Licence | Screen::Notices) => {
+            (Key::PageNext, Some(p)) if self.screen.pages() => {
                 self.go_page((p + 1) % PAGES.len())
             }
             (Key::ActionY, _) if self.screen == Screen::Settings => self.model.ask = Some(Dialog::Reset),
@@ -3183,6 +3303,10 @@ impl<'e> App<'e> {
                 if self.screen == Screen::Mods
                     && self.ui.focused(&self.st).is_some_and(|f| PACK_IDS.contains(&f)) =>
             {
+                // (Greyed while an import runs or mods are not in use.)
+                if !self.ui.get("remove").is_some_and(|w| w.enabled) {
+                    return Outcome::Stay;
+                }
                 let f = self.ui.focused(&self.st).unwrap_or("pk0");
                 self.model.mods.sel = PACK_IDS.iter().position(|p| *p == f).unwrap_or(0);
                 return self.event(&Event::Activate("remove"));
@@ -3644,6 +3768,11 @@ impl<'e> App<'e> {
                 packages: m.mods.list.iter().map(|(e, _)| (e.id.clone(), e.on)).collect(),
                 maps: m.mods.maps.iter().filter(|r| r.on).map(|r| r.folder.clone()).collect(),
                 packs: m.mods.packs.iter().filter(|r| r.on).map(|r| r.id.clone()).collect(),
+                sounds: [("car_sounds", m.choices.car_sound_tuner), ("own_music", m.choices.own_music)]
+                    .into_iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(id, _)| id.to_string())
+                    .collect(),
                 hud: m.choices.hud_mod,
             };
             if let Err(e) = self.env.set_paused(Some(&p)) {
@@ -3654,6 +3783,8 @@ impl<'e> App<'e> {
             m.mods.own.iter_mut().for_each(|o| o.on = false);
             m.mods.list.iter_mut().for_each(|(e, _)| e.on = false);
             m.choices.hud_mod = false;
+            m.choices.car_sound_tuner = false;
+            m.choices.own_music = false;
             m.mods.paused = true;
             for r in m.mods.maps.iter_mut().filter(|r| r.on) {
                 r.on = false;
@@ -3669,6 +3800,8 @@ impl<'e> App<'e> {
             m.mods.own.iter_mut().for_each(|o| o.on = was(&p.own, &o.id) && o.refused.is_none());
             m.mods.list.iter_mut().for_each(|(e, _)| e.on = was(&p.packages, &e.id));
             m.choices.hud_mod = p.hud;
+            m.choices.car_sound_tuner |= p.sounds.iter().any(|s| s == "car_sounds");
+            m.choices.own_music |= p.sounds.iter().any(|s| s == "own_music");
             for r in m.mods.maps.iter_mut() {
                 r.on = p.maps.contains(&r.folder);
                 if r.on {
@@ -3948,11 +4081,8 @@ impl<'e> App<'e> {
                 self.st.focus = Some(if self.model.gamescope { "resolution" } else { "display" });
             }
             (Screen::Main, Event::Activate("another" | "recheck")) => self.go_folder_fix(e),
-            (Screen::Main, Event::Activate("driver_help" | "patch_help")) => {
-                self.model.message = Some((
-                    Mark::Info,
-                    "See docs/launcher.md in Overbright's folder (\"When the game does not start\").".into(),
-                ))
+            (Screen::Main | Screen::Check, Event::Activate(id @ ("driver_help" | "patch_help"))) => {
+                self.model.message = Some((Mark::Info, if *id == "patch_help" { PATCH_HELP } else { DRIVER_HELP }.into()))
             }
             (Screen::Mods, Event::Toggle("use_mods")) => self.toggle_mods_in_use(),
             (Screen::Mods, Event::Activate(id)) if id.starts_with("kf_") => {
@@ -4127,8 +4257,9 @@ impl<'e> App<'e> {
                         let start = row.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
                         self.choose_folder(BrowseFor::Location, start);
                     } else if *id == o {
-                        if let Some(p) = &row.path {
-                            self.open_folder(p);
+                        if let (Some(p), Some(parent)) = (shown_folder(&row), &row.path) {
+                            // (No profile yet: the place it will be in.)
+                            self.open_folder(if p.is_dir() { &p } else { parent });
                         }
                     } else {
                         let r = self.env.set_location(row.loc, None);
@@ -4398,15 +4529,23 @@ impl<'e> App<'e> {
         let root = self.model.root.clone();
         if *e == Event::Activate("recheck") {
             if let Some(r) = root {
-                self.model.check = Some(self.env.check(&r));
+                let was_gone = self.folder_refused();
+                let c = self.env.check(&r);
+                if was_gone && c.usable {
+                    // Back again: what a start with it reads, and this computer's check with the folder.
+                    self.model.languages = self.env.languages(&r);
+                    self.model.probe = ProbeState::Pending;
+                    self.model.probe_again = true;
+                }
+                self.model.check = Some(c);
             }
         } else {
             self.choose_folder(BrowseFor::Game, root.and_then(|r| r.parent().map(Path::to_path_buf)));
         }
     }
 
-    /// The safe start: the original graphics, in a window, without the HUD
-    /// mod or texture packs.
+    /// The safe start: the original graphics, in a window, "Use mods" off
+    /// (every mod set aside, given back when it is turned on again).
     fn safe_settings(&mut self) {
         let m = &mut self.model;
         m.choices.graphics = Graphics::Original;
@@ -4414,21 +4553,23 @@ impl<'e> App<'e> {
             m.choices.fullscreen = false;
             m.choices.resolution = ob_render::render::display::fit_mode(&m.modes(), m.choices.resolution);
         }
-        m.choices.hud_mod = false;
-        let list = self.env.mods();
-        if list.iter().any(|(e, _)| e.on) {
-            let off: Vec<_> = list
-                .into_iter()
-                .map(|(mut e, i)| {
-                    e.on = false;
-                    (e, i)
-                })
-                .collect();
-            let entries: Vec<_> = off.iter().map(|(e, _)| e.clone()).collect();
-            if let Err(err) = self.env.save_mods(&entries) {
-                log::warn!("texture packs not turned off for the safe start: {err}");
+        if self.model.mods.paused {
+            return;
+        }
+        self.refresh_mods();
+        let (m, c) = (&self.model.mods, &self.model.choices);
+        let any = c.hud_mod
+            || c.car_sound_tuner
+            || c.own_music
+            || m.list.iter().any(|(e, _)| e.on)
+            || m.own.iter().any(|o| o.on)
+            || m.maps.iter().any(|r| r.on)
+            || m.packs.iter().any(|r| r.on);
+        if any {
+            self.toggle_mods_in_use();
+            if !self.model.mods.paused {
+                log::warn!("mods not turned off for the safe start: {:?}", self.model.mods.results);
             }
-            self.model.mods.list = off;
         }
     }
 
@@ -4445,6 +4586,7 @@ impl<'e> App<'e> {
             m.choices.resolution = d;
         }
         m.choices.skip_movies = false;
+        m.choices.skip_title = false;
         m.choices.skip = false;
         self.save();
     }
@@ -4721,7 +4863,7 @@ impl<'e> App<'e> {
                 let m = &mut self.model;
                 let typed = m.path_input.trim();
                 let dir = if !typed.is_empty() {
-                    Some(PathBuf::from(typed))
+                    Some(super::model::typed_path(typed, self.env.home().as_deref()))
                 } else {
                     m.found.get(m.found_sel).map(|f| f.path.clone())
                 };
@@ -5050,7 +5192,7 @@ impl<'e> App<'e> {
             (Screen::Browse, Event::Activate("browse_path")) => {
                 let t = self.model.browse.input.trim().to_string();
                 if !t.is_empty() {
-                    self.open_dir(PathBuf::from(t));
+                    self.open_dir(super::model::typed_path(&t, self.env.home().as_deref()));
                     if self.model.browse.error.is_none() {
                         self.model.browse.input.clear();
                     }
@@ -5088,7 +5230,8 @@ impl<'e> App<'e> {
             (Screen::Prepare, Event::Activate("skip" | "continue") | Event::Back) => {
                 self.model.prepare.stop = true;
                 self.model.prepare.wanted = false;
-                self.go(Screen::Main);
+                self.go(Screen::Advanced);
+                self.st.focus = Some("prepare");
             }
             (Screen::GameData, Event::Activate("import")) => self.game_data_run(super::game_data::Kind::Import),
             (Screen::GameData, Event::Activate("import_again")) => {
@@ -5226,7 +5369,14 @@ impl<'e> App<'e> {
             if let Some(h) = self.env.update_http() {
                 self.start_update_check(h);
             }
-        } else if matches!(self.model.update.state, UpdateState::Available(_) | UpdateState::Checking) {
+        } else if matches!(
+            self.model.update.state,
+            UpdateState::Available(_)
+                | UpdateState::Checking
+                | UpdateState::UpToDate
+                | UpdateState::CheckFailed
+                | UpdateState::NoRoots
+        ) {
             self.model.update.state = UpdateState::Idle;
         }
     }
@@ -5250,6 +5400,10 @@ impl<'e> App<'e> {
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.update_rx = None;
+                if self.model.update.state == S::Checking {
+                    self.model.update.state = S::CheckFailed;
+                    return true;
+                }
                 return false;
             }
         };
@@ -5257,11 +5411,13 @@ impl<'e> App<'e> {
         let state = std::mem::take(&mut self.model.update.state);
         self.model.update.state = match (msg, state) {
             (UpdateMsg::Checked(Ok(Found::Newer(r))), _) if self.model.prefs.updates == Some(true) => S::Available(r),
-            (UpdateMsg::Checked(Ok(_)), _) => S::Idle,
+            // Turned off while it was asked.
+            (UpdateMsg::Checked(_), _) if self.model.prefs.updates != Some(true) => S::Idle,
+            (UpdateMsg::Checked(Ok(_)), _) => S::UpToDate,
             (UpdateMsg::Checked(Err(e)), _) if e == super::update_check::NO_ROOTS => S::NoRoots,
             (UpdateMsg::Checked(Err(e)), _) => {
                 log::info!("update check: {e}");
-                S::Idle
+                S::CheckFailed
             }
             (UpdateMsg::Staged(Ok(s)), _) => S::Installed(s),
             (UpdateMsg::Staged(Err(e)), S::Installing(r)) => {
@@ -5343,8 +5499,9 @@ fn build_online(b: &mut Builder, m: &Model) {
     b.message(
         Mark::Warn,
         "Experimental",
-        "Online play is new and unfinished: free roam with other players and races between you (Sprint, Circuit, URL, Street X). Off by default; \
-         with it off the game never touches the network.",
+        "Online play is new and still changing: free roam with other players, races between you (Sprint, Circuit, URL, Street X, \
+         Drag and Drift) and time trials on servers that check your runs. Off by default; with it off the game never touches \
+         the network.",
     );
     if !o.on {
         b.section_a("While it is off");
@@ -5394,7 +5551,8 @@ fn build_online(b: &mut Builder, m: &Model) {
     b.toggle("online_career", "Online races count for my career", o.career);
     b.row_note(
         "Off by default. With it on, a career event the host picks that is open in your own career is marked \
-         \"Counts for your career\" while it loads; any other race is a plain online race. An online race does not change your save yet.",
+         \"Counts for your career\" while it loads; any other race is a plain online race and does not change your save. A counted race pays and saves \
+         as the same race does offline.",
     );
     b.section_a("Play");
     b.value_row(
@@ -5477,6 +5635,12 @@ fn build_online(b: &mut Builder, m: &Model) {
         }
     }
     if let Some(p) = o.problem() {
+        // A meeting server's own words are at its field.
+        let p = if o.rendezvous_problem().as_ref() == Some(&p) {
+            "The meeting server's address (near the end of this page) can't be used: correct it or empty the field.".into()
+        } else {
+            p
+        };
         let p = if o.plays_trials() { format!("{p} Time trials work without it.") } else { p };
         b.status(Mark::Info, &p);
     }
@@ -5504,8 +5668,11 @@ fn build_online(b: &mut Builder, m: &Model) {
     b.section_a("Where games are found: meeting server (optional)");
     b.buttons(
         Align::Left,
-        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5:27030".into() }],
+        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5 or 203.0.113.5:27030".into() }],
     );
+    if let Some(why) = o.rendezvous_problem() {
+        b.message(Mark::Warn, "Meeting server", &why);
+    }
     if o.uses_rendezvous() {
         b.toggle("online_relay", "Relay as a last resort", o.relay);
         b.row_note(
@@ -5558,11 +5725,11 @@ fn build_verified(b: &mut Builder, m: &Model) {
          them the fingerprint of your key. The game shows the same notice before its first connection.",
     );
     b.section_a("Add a server");
-    b.row_note("The game asks no listed server anything until you press Refresh; then it asks each one once, only whether it is there and which online version it speaks.");
+    b.row_note("The game asks no listed server anything until you press Refresh; then it asks each one once, only whether it is there and which online version it speaks. Type the IP address; add :PORT only when the server does not use port 27020.");
     b.buttons(
         Align::Left,
         vec![
-            Ctrl::Field { id: "vp_add", text: m.vp.add.clone(), placeholder: "For example 203.0.113.5:27040".into() },
+            Ctrl::Field { id: "vp_add", text: m.vp.add.clone(), placeholder: "For example 203.0.113.5".into() },
             Ctrl::Button { id: "vp_add_btn", text: "Add".into(), primary: false, enabled: o.servers.len() < MAX_SERVERS },
         ],
     );
@@ -5577,7 +5744,7 @@ fn build_verified(b: &mut Builder, m: &Model) {
         b.buttons(Align::Left, vec![Ctrl::Button { id: "vp_refresh", text: "Refresh".into(), primary: false, enabled: !m.vp.refreshing && !busy }]);
     }
     for (i, s) in o.servers.iter().enumerate().take(MAX_SERVERS) {
-        b.section_a(&format!("Server {}: {}", i + 1, s.addr));
+        b.section_a(&format!("Server {}: {}", i + 1, ob_net::display_server_addr(&s.addr)));
         use super::servers::Refreshed;
         match m.vp.refreshed(&s.addr) {
             Some(Refreshed::Fits) => b.status(Mark::Ok, "Refresh: it answered and speaks your game's online version."),

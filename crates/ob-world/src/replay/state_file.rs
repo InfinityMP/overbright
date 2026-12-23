@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 pub const MAGIC: [u8; 8] = *b"OBSTATE\0";
 /// The format version this build writes and the only one it reads. Bump it with every change to a type the snapshot
 /// holds (the field list in docs/developing/state-file-fields.txt changes with it).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 5;
 /// The state file's usual name.
 pub const FILE_NAME: &str = "ob.state";
 /// The header: magic (8), version (u32), body length (u64), body checksum (xxh3-64, u64).

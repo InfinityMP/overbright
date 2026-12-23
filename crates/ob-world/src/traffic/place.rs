@@ -336,6 +336,10 @@ pub fn drag_gate(
             let d = road.difference(c, o);
             if traffic { d.abs() < gap } else { d > 0.0 && d < gap }
         });
+        #[cfg(feature = "dev-harness")]
+        if near_player || near_car {
+            ob_sim::ai::traffic::place_probe::note(if near_player { "dg_player" } else { "dg_car" });
+        }
         !near_player && !near_car
     } else {
         let near_player = racing && at.distance(me) < DESPAWN;

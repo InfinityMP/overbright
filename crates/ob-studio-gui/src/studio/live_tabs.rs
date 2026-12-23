@@ -8,6 +8,7 @@
 
 use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 use ob_admin::Error;
 use ob_admin::client::CaseDetail;
@@ -15,9 +16,12 @@ use ob_look::lamp::Mark;
 use ob_net_proto::admin::{AdminDown, AdminUp, AuditRow, Category, FOREVER, PlayerRow, Reason, Role, Target};
 
 use super::lists::{Cell, Item, Line};
-use super::live::{Act, Applied, Id, Pending, State, Tab};
+use super::live::{Act, Applied, Id, Pending, PlayerId, State, Tab};
 use super::live_panel::{Kind, Panel, Who, category_name, scope_name};
 use super::words;
+
+/// An action's answer that takes this long: the page says what it waits for.
+const SLOW_ANSWER: Duration = Duration::from_secs(5);
 
 /// What a player's chip does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +120,82 @@ impl State {
             .collect()
     }
 
+    fn player(&self, id: PlayerId) -> Option<&PlayerRow> {
+        self.snap.as_ref()?.players.iter().find(|p| PlayerId::of(p) == id)
+    }
+
+    /// The row of the `n`th player listed (pictures and tests).
+    pub fn nth_player(&self, n: usize) -> Option<Id> {
+        self.players().get(n).map(|p| Id::Player(PlayerId::of(p)))
+    }
+
+    /// The row of the `n`th case listed (pictures and tests).
+    pub fn nth_case(&self, n: usize) -> Option<Id> {
+        self.cases().get(n).map(|c| Id::Case(c.case))
+    }
+
+    /// The audit line `seq` among the newest ones.
+    pub(super) fn audit_row(&self, seq: u64) -> Option<&AuditRow> {
+        self.snap.as_ref()?.recent.iter().find(|r| r.seq == seq)
+    }
+
+    /// The row the keys are on now (the page says so each frame).
+    pub fn set_at(&mut self, id: Option<Id>) {
+        self.at = id;
+        if let Some(Id::Player(p)) = id
+            && let Some(name) = self.player(p).map(|r| r.name.clone())
+        {
+            self.at_name = name;
+        }
+    }
+
+    /// Why the focused row is no longer there, when it was a player's who left.
+    pub fn gone_words(&self, id: Id) -> Option<String> {
+        match id {
+            Id::Player(p) if self.player(p).is_none() => Some(words::live_left(&self.at_name)),
+            _ => None,
+        }
+    }
+
+    /// Whether the player `who` names is on the server now.
+    fn is_here(&self, who: &Who) -> bool {
+        self.snap.as_ref().is_some_and(|s| {
+            s.players.iter().any(|p| Self::is_who(p, who))
+        })
+    }
+
+    /// Whether a row is the player `who` names: their key, or that one connection (whose key may have come since).
+    fn is_who(p: &PlayerRow, who: &Who) -> bool {
+        match who.target {
+            Target::Key(k) => p.key == Some(k),
+            Target::Conn { conn, since_ms } => PlayerId::of(p) == PlayerId { conn, since_ms },
+        }
+    }
+
+    /// Remembers where the panel's player stands in the list.
+    pub(super) fn place_panel(&mut self) {
+        let Some(p) = &self.panel else { return };
+        if let Some(i) = self.players().iter().position(|r| Self::is_who(r, &p.who)) {
+            self.panel_row = i;
+        }
+    }
+
+    /// Why the open panel cannot be applied to its player any more.
+    fn panel_block(&self) -> Option<String> {
+        let p = self.panel.as_ref()?;
+        let needs_them = p.kind == Kind::Kick || matches!(p.who.target, Target::Conn { .. });
+        (needs_them && !self.is_here(&p.who)).then(|| words::live_left_nothing(&p.who.name))
+    }
+
+    /// What a kick does beyond the removal (the server's rule, docs/running-a-lobby-server.md, Roles).
+    fn kick_words(&self) -> Option<&'static str> {
+        let p = self.panel.as_ref().filter(|p| p.kind == Kind::Kick)?;
+        Some(words::t(match p.who.target {
+            Target::Key(_) => words::LIVE_KICK_BARS,
+            Target::Conn { .. } => words::LIVE_KICK_NO_KEY,
+        }))
+    }
+
     fn muted(&self, p: &PlayerRow) -> bool {
         p.muted_until.is_some_and(|u| u == FOREVER || u > self.now_ms())
     }
@@ -176,13 +256,27 @@ impl State {
     }
 
     fn visible_done(&self) -> Vec<usize> {
-        let now = self.now_ms();
-        (0..self.done.len()).filter(|i| self.done[*i].until_ms > now).collect()
+        (0..self.done.len()).filter(|i| self.still_undoable(&self.done[*i]).is_some()).collect()
     }
 
-    pub(super) fn done_left(&self, k: usize) -> Option<u64> {
-        let i = *self.visible_done().get(k)?;
-        Some(self.done[i].until_ms - self.now_ms())
+    /// Until when an action done here may be undone, while it may. The audit log knows more than this window: another
+    /// operator may have undone it, or the server may give it less time.
+    fn still_undoable(&self, d: &Applied) -> Option<u64> {
+        let recent = self.snap.as_ref().map_or(&[][..], |s| &s.recent);
+        if recent.iter().any(|r| r.undo_of == Some(d.action)) {
+            return None;
+        }
+        let until = match recent.iter().find(|r| r.seq == d.action) {
+            Some(r) if r.undone_by.is_some() => return None,
+            Some(r) => d.until_ms.min(r.undo_until_ms?),
+            None => d.until_ms,
+        };
+        (until > self.now_ms()).then_some(until)
+    }
+
+    pub(super) fn done_left(&self, action: u64) -> Option<u64> {
+        let i = self.visible_done().into_iter().find(|i| self.done[*i].action == action)?;
+        Some(self.still_undoable(&self.done[i])?.saturating_sub(self.now_ms()))
     }
 
     // --- chips -------------------------------------------------------------------------------------------------------
@@ -195,7 +289,7 @@ impl State {
         let t = words::t;
         match id {
             Id::Done(k) => self.done_left(k).map(words::live_undo_chip).into_iter().collect(),
-            Id::Player(i) => match self.players().get(i) {
+            Id::Player(i) => match self.player(i) {
                 Some(p) => self
                     .player_acts(p)
                     .into_iter()
@@ -243,9 +337,27 @@ impl State {
         }
     }
 
-    /// Apply looks unavailable while the reason is short.
+    /// The chip sends something to the server: it is off while the link is down.
+    pub(super) fn asks_server(&self, id: Id, k: usize) -> bool {
+        match id {
+            // The Case chip only shows the case.
+            Id::Player(p) => {
+                self.player(p).is_some_and(|r| self.player_acts(r).get(k).is_some_and(|a| *a != PAct::Case))
+            }
+            Id::Done(_) | Id::Action(_) | Id::CaseAct | Id::Chain => true,
+            Id::PanelGo => k == 0,
+            _ => false,
+        }
+    }
+
+    /// Apply looks unavailable while the reason is short or the player it needs has left.
     pub fn chip_off(&self, id: Id, k: usize) -> bool {
-        id == Id::PanelGo && k == 0 && self.panel.as_ref().is_some_and(|p| p.reason_checked().is_err())
+        if self.asks_server(id, k) && self.stale().is_some() {
+            return true;
+        }
+        id == Id::PanelGo
+            && k == 0
+            && self.panel.as_ref().is_some_and(|p| p.reason_checked().is_err() || self.panel_block().is_some())
     }
 
     /// The chip of the row's own action that opened the panel, when this row is the panel's.
@@ -253,8 +365,8 @@ impl State {
         let p = self.panel.as_ref()?;
         match id {
             Id::Player(i) => {
-                let r = self.players().get(i).copied()?;
-                if Self::who_of(r).target != p.who.target {
+                let r = self.player(i)?;
+                if !Self::is_who(r, &p.who) {
                     return None;
                 }
             }
@@ -264,13 +376,14 @@ impl State {
         self.chip_labels(id).iter().position(|n| n == p.kind.name())
     }
 
-    pub(super) fn panel_choice(&self, id: Id) -> usize {
-        let Some(p) = &self.panel else { return 0 };
+    /// The chip of a panel row that is chosen (None: the category is not picked yet).
+    pub(super) fn panel_choice(&self, id: Id) -> Option<usize> {
+        let p = self.panel.as_ref()?;
         match id {
             Id::PanelWhy => p.category,
-            Id::PanelFor => p.dur,
-            Id::PanelWhere => p.scope,
-            _ => 0,
+            Id::PanelFor => Some(p.dur),
+            Id::PanelWhere => Some(p.scope),
+            _ => None,
         }
     }
 
@@ -297,17 +410,18 @@ impl State {
         if !vis.is_empty() {
             items.push(Item::Head(words::t(words::LIVE_JUST_DONE).into()));
         }
-        for (k, i) in vis.iter().enumerate() {
+        for i in &vis {
             let d = &self.done[*i];
-            ids.push(Id::Done(k));
+            let id = Id::Done(d.action);
+            ids.push(id);
             items.push(Item::Row {
-                line: Some(Line::Live(Id::Done(k))),
+                line: Some(Line::Live(id)),
                 mark: Mark::Warn,
                 name: d.result.clone(),
                 value: d.who.clone(),
                 tag: None,
             });
-            items.push(Item::Chips(Line::Live(Id::Done(k))));
+            items.push(Item::Chips(Line::Live(id)));
         }
         let players = self.players();
         if players.is_empty() {
@@ -317,30 +431,38 @@ impl State {
             items.push(Item::Cells { line: None, mark: Mark::Info, head: true, cells: Self::heads() });
         }
         let panel_at =
-            self.panel.as_ref().and_then(|p| players.iter().position(|r| Self::who_of(r).target == p.who.target));
-        // A panel whose player has left stays where it was opened: above the list.
-        if self.panel.is_some() && panel_at.is_none() {
-            let (pi, pit) = self.panel_body();
-            ids.extend(pi);
-            items.extend(pit);
-        }
+            self.panel.as_ref().and_then(|p| players.iter().position(|r| Self::is_who(r, &p.who)));
+        // A panel whose player has left stays where it stood and says so.
+        let orphan = (self.panel.as_ref().is_some_and(|p| p.case.is_none()) && panel_at.is_none())
+            .then_some(self.panel_row.min(players.len()));
         for (i, p) in players.iter().enumerate() {
-            ids.push(Id::Player(i));
+            if orphan == Some(i) {
+                let (pi, pit) = self.panel_body();
+                ids.extend(pi);
+                items.extend(pit);
+            }
+            let id = Id::Player(PlayerId::of(p));
+            ids.push(id);
             let muted = self.muted(p);
             items.push(Item::Cells {
-                line: Some(Line::Live(Id::Player(i))),
+                line: Some(Line::Live(id)),
                 mark: if p.strikes > 0 { Mark::Warn } else { Mark::Info },
                 head: false,
                 cells: Self::cells(p, muted, p.session.map(|x| self.session_label(&x, "")).unwrap_or_default()),
             });
-            if self.at == Some(Id::Player(i)) || panel_at == Some(i) {
-                items.push(Item::Chips(Line::Live(Id::Player(i))));
+            if self.at == Some(id) || panel_at == Some(i) {
+                items.push(Item::Chips(Line::Live(id)));
             }
             if panel_at == Some(i) {
                 let (pi, pit) = self.panel_body();
                 ids.extend(pi);
                 items.extend(pit);
             }
+        }
+        if orphan == Some(players.len()) {
+            let (pi, pit) = self.panel_body();
+            ids.extend(pi);
+            items.extend(pit);
         }
         (ids, items)
     }
@@ -410,8 +532,25 @@ impl State {
         }
         ids.push(Id::PanelGo);
         items.push(Item::Pick { line: Line::Live(Id::PanelGo), label: String::new() });
+        if self.stale().is_some() {
+            let text = t(words::LIVE_OLD_NO_ACTIONS).into();
+            items.push(Item::Text { text, dim: false, mark: Some(Mark::Warn) });
+            return (ids, items);
+        }
+        if let Some(why) = self.panel_block() {
+            items.push(Item::Text { text: why, dim: false, mark: Some(Mark::Warn) });
+            return (ids, items);
+        }
+        if p.case.is_none() && !self.is_here(&p.who) {
+            let text = words::live_left_key(&p.who.name);
+            items.push(Item::Text { text, dim: false, mark: Some(Mark::Warn) });
+        }
         match p.reason_checked() {
-            Ok(_) => items.push(Item::Text { text: words::live_panel_effect(self.undo_secs()), dim: true, mark: None }),
+            Ok(_) => items.push(Item::Text {
+                text: words::live_panel_effect(self.undo_secs(), self.kick_words()),
+                dim: true,
+                mark: None,
+            }),
             Err(why) => items.push(Item::Text { text: t(why).into(), dim: false, mark: Some(Mark::Warn) }),
         }
         (ids, items)
@@ -429,12 +568,12 @@ impl State {
             items.push(Item::Text { text: words::t(none).into(), dim: true, mark: None });
         }
         let now = self.now_ms();
-        for (i, c) in cases.iter().enumerate() {
+        for c in &cases {
             let open = c.state == ob_net_proto::admin::CaseState::Open;
             let name = if c.last_name.is_empty() { c.fp.clone() } else { c.last_name.clone() };
-            ids.push(Id::Case(i));
+            ids.push(Id::Case(c.case));
             items.push(Item::Row {
-                line: Some(Line::Live(Id::Case(i))),
+                line: Some(Line::Live(Id::Case(c.case))),
                 mark: if open { Mark::Warn } else { Mark::Info },
                 name,
                 value: words::live_case_value(&c.fp, c.reports, c.actions, &words::live_clock(c.updated_ms, now)),
@@ -555,7 +694,7 @@ impl State {
             items.push(Item::Text { text: words::t(words::LIVE_NO_LINES).into(), dim: true, mark: None });
         }
         for i in rows {
-            let (aid, ait) = self.action_items(i, &s.recent[i], now);
+            let (aid, ait) = self.action_items(&s.recent[i], now);
             ids.push(aid);
             items.extend(ait);
         }
@@ -563,20 +702,20 @@ impl State {
     }
 
     /// An audit line as the Overview and the Audit tab show it: a row, and the Undo chip while its window is open.
-    pub(super) fn action_items(&self, i: usize, r: &AuditRow, now: u64) -> (Id, Vec<Item>) {
+    pub(super) fn action_items(&self, r: &AuditRow, now: u64) -> (Id, Vec<Item>) {
         let name = format!("{} {}", words::live_clock(r.time_ms, now), words::live_act(r.act.word(), r.for_secs));
         let why = r.reason.as_ref().map(|x| (x.category.word(), x.text.as_str()));
         let mut v = vec![Item::Row {
-            line: Some(Line::Live(Id::Action(i))),
+            line: Some(Line::Live(Id::Action(r.seq))),
             mark: Self::act_mark(r.act),
             name,
             value: words::live_action_value(&Self::who(r), why, &Self::actor_words(&r.actor), r.undone_by.is_some()),
             tag: None,
         }];
-        if self.undo_left(i).is_some() {
-            v.push(Item::Chips(Line::Live(Id::Action(i))));
+        if self.undo_left(r.seq).is_some() {
+            v.push(Item::Chips(Line::Live(Id::Action(r.seq))));
         }
-        (Id::Action(i), v)
+        (Id::Action(r.seq), v)
     }
 
     // --- taking a row ------------------------------------------------------------------------------------------------
@@ -584,13 +723,13 @@ impl State {
     pub(super) fn activate_tab(&mut self, id: Id, chip: usize) -> Act {
         match id {
             Id::Find => Act::Text(self.find[self.tab_find()].clone()),
-            Id::Done(k) => {
-                let Some(i) = self.visible_done().get(k).copied() else { return Act::Note(None) };
-                let (action, who) = (self.done[i].action, self.done[i].who.clone());
+            Id::Done(action) => {
+                let Some(d) = self.done.iter().find(|d| d.action == action) else { return Act::Note(None) };
+                let who = d.who.clone();
                 Act::Note(self.send_undo(action, who))
             }
             Id::Player(i) => {
-                let acts = self.players().get(i).map(|p| (self.player_acts(p), Self::who_of(p), p.key));
+                let acts = self.player(i).map(|p| (self.player_acts(p), Self::who_of(p), p.key));
                 let Some((acts, who, key)) = acts else { return Act::Note(None) };
                 match acts.get(chip) {
                     Some(PAct::Kick) => self.open_panel(Kind::Kick, who, None),
@@ -626,8 +765,7 @@ impl State {
                 self.close_panel();
                 Act::Note(None)
             }
-            Id::Case(i) => {
-                let Some(case) = self.cases().get(i).map(|c| c.case) else { return Act::Note(None) };
+            Id::Case(case) => {
                 if self.open_case == Some(case) {
                     self.open_case = None;
                     self.panel = None;
@@ -694,6 +832,7 @@ impl State {
                     who: who.words(),
                     case: Some(d.row.case),
                     undoable: false,
+                    since: Instant::now(),
                 });
                 self.note_text.clear();
             }
@@ -720,6 +859,7 @@ impl State {
 
     fn open_panel(&mut self, kind: Kind, who: Who, case: Option<u32>) {
         self.panel = Some(Panel::new(kind, who, case));
+        self.place_panel();
         self.want = Some(Id::PanelWhy);
     }
 
@@ -728,9 +868,13 @@ impl State {
         if !self.can_act() {
             return;
         }
+        if self.stale().is_some() {
+            self.said = Some((Mark::Warn, words::t(words::LIVE_OLD_NO_ACTIONS).into()));
+            return;
+        }
         match id {
             Id::Player(i) => {
-                let Some(p) = self.players().get(i).copied() else { return };
+                let Some(p) = self.player(i) else { return };
                 let acts = self.player_acts(p);
                 let who = Self::who_of(p);
                 let kind = match acts.get(choice).or(acts.first()) {
@@ -762,13 +906,19 @@ impl State {
         self.want = if p.case.is_some() {
             Some(Id::CaseAct)
         } else {
-            self.players().iter().position(|r| Self::who_of(r).target == p.who.target).map(Id::Player)
+            self.players()
+                .into_iter()
+                .find(|r| Self::is_who(r, &p.who))
+                .map(|r| Id::Player(PlayerId::of(r)))
         };
     }
 
     /// Apply: asks the server; the answer comes in [`State::poll_pending`].
     fn apply(&mut self) -> Option<(Mark, String)> {
         let (p, role) = (self.panel.clone()?, self.role()?);
+        if let Some(why) = self.panel_block() {
+            return Some((Mark::Warn, why));
+        }
         if self.pending.iter().any(|x| matches!(x, Pending::Act { .. })) {
             return Some((Mark::Info, words::t(words::LIVE_SENDING).into()));
         }
@@ -783,7 +933,7 @@ impl State {
         let result = words::live_result(p.kind.act_word(), p.for_secs(role));
         // The panel stays until the server has answered: a refusal says why in its own words and the panel is still
         // there to change the duration or the reason.
-        self.pending.push(Pending::Act { rx, result, who: p.who.words(), case: p.case, undoable: true });
+        self.pending.push(Pending::Act { rx, result, who: p.who.words(), case: p.case, undoable: true, since: Instant::now() });
         Some((Mark::Busy, words::t(words::LIVE_SENDING).into()))
     }
 
@@ -793,6 +943,9 @@ impl State {
         let Some(c) = self.current() else { return Err((Mark::Warn, words::t(words::LIVE_NOT_CONNECTED).into())) };
         if !c.live.answers_requests() {
             return Err((Mark::Info, words::t(words::LIVE_NO_REQUESTS).into()));
+        }
+        if self.stale().is_some() {
+            return Err((Mark::Warn, words::t(words::LIVE_OLD_NO_ACTIONS).into()));
         }
         Ok(c.live.request(up))
     }
@@ -807,44 +960,45 @@ impl State {
         }
         match self.try_send(AdminUp::Undo { id: 0, action, reason: Self::undo_reason() }) {
             Ok(rx) => {
-                self.pending.push(Pending::UndoOf { rx, action, who });
+                self.pending.push(Pending::UndoOf { rx, action, who, since: Instant::now() });
                 None
             }
             Err(n) => Some(n),
         }
     }
 
-    /// Undo of line `i` of the audit lines (the Overview's and the Audit tab's chip).
-    pub(super) fn undo_action(&mut self, i: usize) -> Option<(Mark, String)> {
-        self.undo_left(i)?;
-        let r = self.snap.as_ref()?.recent.get(i)?.clone();
-        self.send_undo(r.seq, Self::who(&r))
+    /// Undo of the audit line `seq` (the Overview's and the Audit tab's chip).
+    pub(super) fn undo_action(&mut self, seq: u64) -> Option<(Mark, String)> {
+        self.undo_left(seq)?;
+        let who = Self::who(self.audit_row(seq)?);
+        self.send_undo(seq, who)
     }
 
     /// Ⓨ: the newest action still inside its undo window.
     pub fn undo_newest(&mut self) -> Option<(Mark, String)> {
         let now = self.now_ms();
-        if let Some(i) = self.done.iter().position(|d| d.until_ms > now) {
+        if let Some(i) = self.visible_done().first().copied() {
             let (a, w) = (self.done[i].action, self.done[i].who.clone());
             return self.send_undo(a, w);
         }
-        let i = self
+        let seq = self
             .snap
             .as_ref()?
             .recent
             .iter()
-            .position(|r| r.undone_by.is_none() && r.undo_until_ms.is_some_and(|u| u > now))?;
-        self.undo_action(i)
+            .find(|r| r.undone_by.is_none() && r.undo_until_ms.is_some_and(|u| u > now))?
+            .seq;
+        self.undo_action(seq)
     }
 
     /// The status bar's "last step to undo", while an action's window is open.
     pub fn undo_status(&self) -> Option<String> {
-        if !self.can_act() {
+        if !self.can_act() || self.stale().is_some() {
             return None;
         }
         let now = self.now_ms();
-        if let Some(d) = self.done.iter().find(|d| d.until_ms > now) {
-            return Some(words::live_status_undo(&d.result, &d.who, d.until_ms - now));
+        if let Some((d, until)) = self.done.iter().find_map(|d| Some((d, self.still_undoable(d)?))) {
+            return Some(words::live_status_undo(&d.result, &d.who, until.saturating_sub(now)));
         }
         let r = self
             .snap
@@ -900,6 +1054,15 @@ impl State {
                 | Pending::Verify { rx } => peek(rx),
             };
             let Some(answer) = answer else {
+                // The server answers once the action is in its audit log on disk; a busy disk can take long.
+                if let Pending::Act { since, .. } | Pending::UndoOf { since, .. } = &p
+                    && since.elapsed() >= SLOW_ANSWER
+                    && self.waited != since.elapsed().as_secs()
+                {
+                    self.waited = since.elapsed().as_secs();
+                    self.said = Some((Mark::Busy, words::live_waiting_disk(self.waited)));
+                    changed = true;
+                }
                 self.pending.push(p);
                 continue;
             };
@@ -910,7 +1073,12 @@ impl State {
                     Ok(AdminDown::Done { action, undo_until_ms, affected, .. }),
                 ) => {
                     if undoable {
+                        let gone = self.panel.as_ref().is_some_and(|p| matches!(p.kind, Kind::Kick | Kind::Ban));
                         self.close_panel();
+                        // Their row is about to leave, and the keys must not leave with a word about it.
+                        if gone && case.is_none() {
+                            self.want = Some(Id::Tab);
+                        }
                         self.done.insert(
                             0,
                             Applied { action, result: result.clone(), who: who.clone(), until_ms: undo_until_ms },
@@ -966,10 +1134,12 @@ impl State {
                 self.last_key_file = Some(file.display().to_string());
                 self.said = Some((
                     Mark::Ok,
+                    // The line the owner needs stands alone, and what to do with it above.
                     format!(
-                        "{} {} {line}",
+                        "{}\n{}\n{line}\n{}",
                         words::live_key_made_at(&file.display().to_string()),
-                        words::t(words::LIVE_KEY_PASTE)
+                        words::t(words::LIVE_KEY_PASTE),
+                        words::t(words::LIVE_KEY_PIN_NEXT)
                     ),
                 ));
                 Act::Copy(line)

@@ -84,27 +84,15 @@ fn the_list_is_capped_with_a_count() {
     assert!(c.last().unwrap().text.starts_with("5 more"));
 }
 
+/// A model placed nowhere near the prop is no finding: the game keeps every model of the region loaded.
 #[test]
-fn an_added_model_no_drawn_section_has_is_named() {
-    let p = prop(101, Vec3::new(50.0, 50.0, 0.0), None, true);
-    // The model is placed in section 102 (drawn with 101 from 101 and 103, not from 102).
-    let have: Models = [(1, 102)].into();
-    let c = models(&[p.clone()], &vis(), &have);
-    assert_eq!(c.len(), 0, "102 draws only 102, so 102's list holds the model but not 101: 101's roads with 102 see it");
-    // Placed nowhere near: error, every road that draws 101 lacks it.
-    let c = models(&[p.clone()], &vis(), &Models::new());
-    assert_eq!(c.len(), 1);
-    assert_eq!(c[0].level, Level::Error);
-    // Placed in 101 itself: loaded everywhere 101 draws.
-    assert!(models(&[p.clone()], &vis(), &[(1, 101)].into()).is_empty());
-    // A moved original is never judged (its model came with it).
-    let moved = Prop { added: false, ..p };
-    assert!(models(&[moved], &vis(), &Models::new()).is_empty());
+fn an_added_model_from_far_away_is_no_finding() {
+    assert!(models(&[prop(101, Vec3::new(50.0, 50.0, 0.0), None, true)]).is_empty());
 }
 
 #[test]
 fn an_added_prop_without_a_mesh_is_an_error() {
     let p = Prop { empty: true, ..prop(101, Vec3::ZERO, None, true) };
-    let c = models(&[p], &vis(), &Models::new());
+    let c = models(&[p]);
     assert_eq!((c.len(), c[0].level), (1, Level::Error));
 }

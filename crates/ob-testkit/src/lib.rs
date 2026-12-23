@@ -302,6 +302,17 @@ impl Drop for Scratch {
     }
 }
 
+/// A path `name` for one test, in a folder of the test's own under the temp folder: that folder is there, `name` in it
+/// is not made. All of it is removed when the test's thread ends, also after a failure, with what the program under
+/// test wrote beside `name` too. For a helper that hands out a plain path; the same name gives one test the same path
+/// again. Not for a folder several tests share, and not on a thread that ends before the test does.
+pub fn temp_dir(name: impl AsRef<Path>) -> PathBuf {
+    thread_local!(static OWN: Scratch = Scratch::new("own"));
+    let name = name.as_ref();
+    assert!(name.components().count() == 1 && name.file_name().is_some(), "one plain name: {}", name.display());
+    OWN.with(|own| own.path().join(name))
+}
+
 /// Writes `body` as an executable script at `path`, ready to be started at
 /// once. A test binary runs tests on many threads: a fork on another thread
 /// copies every descriptor this process has open, and a script file that a
@@ -491,6 +502,30 @@ mod script_tests {
             stop.store(true, Ordering::Relaxed);
         });
         failed
+    }
+
+    /// A test's folder goes with its thread, also when the test fails, and with it what was written beside the path.
+    #[test]
+    fn a_temp_dir_goes_with_its_test() {
+        for fails in [false, true] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ended = std::thread::spawn(move || {
+                let d = temp_dir("maps");
+                assert_eq!(d, temp_dir("maps"));
+                std::fs::create_dir_all(d.join("sub")).unwrap();
+                std::fs::write(d.parent().unwrap().join("beside.txt"), "x").unwrap();
+                tx.send(d).unwrap();
+                // As a failing test ends, without its message in the log.
+                if fails {
+                    std::panic::resume_unwind(Box::new("fails"));
+                }
+            })
+            .join();
+            assert_eq!(ended.is_err(), fails);
+            let own = rx.recv().unwrap().parent().unwrap().to_path_buf();
+            assert!(own.starts_with(std::env::temp_dir()) && own != std::env::temp_dir());
+            assert!(!own.exists(), "left behind: {}", own.display());
+        }
     }
 
     #[test]

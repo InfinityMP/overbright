@@ -58,7 +58,7 @@ Where Overbright keeps its files
 NFSU2_DATA_DIR=<folder> everything is kept in that one folder.)
 @@windows
 Requirements: Windows 10 or 11 (64-bit), a graphics card with a Vulkan driver (Direct3D 12 is a
-fallback and untested). This Windows build was tested only under Wine on Linux.
+fallback and untested). This Windows build is checked under Wine before each release.
 
 Starting
 --------

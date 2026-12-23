@@ -206,6 +206,56 @@ impl Drop for HidRumble {
 #[cfg(windows)]
 pub mod win;
 
+/// A HID game controller as the system lists it, for the reader's check of
+/// the pads Windows.Gaming.Input does not list ([`super::xinput::Merged`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HidPad {
+    pub vid: u16,
+    pub pid: u16,
+    pub bluetooth: bool,
+    /// None: it opened (for a query, no reading); else the error the
+    /// system gave (Win32 code), as for a pad another program hides.
+    pub open_error: Option<u32>,
+}
+
+/// What a look at the system's HID devices found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Census {
+    /// The game controllers (gamepad or joystick collections that open,
+    /// and the PlayStation pads that do not open).
+    pub pads: Vec<HidPad>,
+    /// A program that hides HID devices from games is installed (its
+    /// driver's path): HidHide.
+    pub hider: Option<String>,
+}
+
+/// Runs a census (off the reader's thread: it opens every HID device).
+pub type CensusFn = std::sync::Arc<dyn Fn() -> Census + Send + Sync>;
+
+/// The system's census (Windows); None elsewhere.
+pub fn system_census() -> Option<CensusFn> {
+    #[cfg(windows)]
+    return Some(std::sync::Arc::new(win::census));
+    #[cfg(not(windows))]
+    None
+}
+
+/// A HID device path's vendor and product id and whether it is a Bluetooth
+/// device: USB paths carry `VID_054C&PID_0CE6`, Bluetooth ones the HID
+/// service's GUID and `_VID&0002054C_PID&0CE6`.
+pub fn ids_from_path(path: &str) -> Option<(u16, u16, bool)> {
+    let p = path.to_ascii_lowercase();
+    let hex = |at: usize, n: usize| p.get(at..at + n).and_then(|h| u16::from_str_radix(h, 16).ok());
+    let bluetooth = p.contains("00001124-0000-1000-8000-00805f9b34fb") || p.contains("bthledevice") || p.contains("_vid&0002");
+    if let (Some(v), Some(q)) = (p.find("vid_"), p.find("pid_")) {
+        return Some((hex(v + 4, 4)?, hex(q + 4, 4)?, bluetooth));
+    }
+    let v = p.find("_vid&")?;
+    let q = p.find("_pid&")?;
+    // `_VID&` is followed by a 4-hex-digit source (0002: USB-IF ids) and the id.
+    Some((hex(v + 9, 4)?, hex(q + 5, 4)?, bluetooth))
+}
+
 /// The system's HID opener (Windows); None elsewhere (Linux's kernel
 /// drivers give these pads an evdev force-feedback node).
 pub fn system_opener() -> Option<Opener> {
@@ -234,6 +284,16 @@ mod tests {
     fn pad(len: usize, family: Family) -> (HidRumble, Arc<Mutex<Vec<Vec<u8>>>>) {
         let log = Arc::new(Mutex::new(Vec::new()));
         (HidRumble::new(Box::new(Rec(len, log.clone())), family).unwrap(), log)
+    }
+
+    #[test]
+    fn ids_from_usb_and_bluetooth_paths() {
+        assert_eq!(ids_from_path(r"\\?\hid#vid_054c&pid_0ce6&mi_03#8&2a1f&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"), Some((0x054C, 0x0CE6, false)));
+        assert_eq!(
+            ids_from_path(r"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6#9&1b2&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            Some((0x054C, 0x0CE6, true))
+        );
+        assert_eq!(ids_from_path(r"\\?\hid#acpi0c50&col01#3&1&0#{x}"), None);
     }
 
     #[test]

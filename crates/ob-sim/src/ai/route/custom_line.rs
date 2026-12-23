@@ -97,6 +97,7 @@ fn put(file: &mut RouteFile, line: &[Vec2], loops: bool, road: bool) {
             target_point: [0, last as i16],
             target_record: [id as i16, id as i16],
             flags: LINK_FLAGS,
+            ..Default::default()
         });
     }
     let total = cps.last().map_or(0.0, |c| c.coord + c.length);

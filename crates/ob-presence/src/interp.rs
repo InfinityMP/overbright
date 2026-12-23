@@ -5,8 +5,10 @@
 //! (Hermite curve on the positions and velocities, so the speed is continuous), with a small *adaptive* delay: it
 //! follows the measured spacing and jitter of the updates and slews slowly, so a better network gives a shorter
 //! delay and a bad one a longer one without the car stretching visibly. Only when no newer update has come does it
-//! extrapolate, and only for [`EXTRAPOLATE_MAX_S`], easing to a stop. A teleport, a reset or a change of the
-//! sender's epoch is a *snap*: the old updates are dropped and the car is shown at the new place at once.
+//! extrapolate, and only for [`EXTRAPOLATE_MAX_S`], easing to a stop. When the updates go on after such a stall the car
+//! drives the road it missed, faster than it was driven by at most [`CATCH_UP_MAX`], until it is where it belongs; it
+//! neither rushes there in a few frames nor jumps. A teleport, a reset or a change of the sender's epoch, and a stall of
+//! more than [`LAG_MAX_S`], is a *snap*: the car is shown at the new place at once.
 //!
 //! Pure data in, data out: no clock of its own (the caller passes seconds on any steady clock), no game types.
 //! It never touches the local car or the simulation; only what a car is *drawn* as passes through it.
@@ -14,8 +16,18 @@
 use crate::PoseSample;
 use std::collections::VecDeque;
 
-/// Extrapolation stops after this long past the newest update (the car eases to a halt over it).
-pub const EXTRAPOLATE_MAX_S: f32 = 0.1;
+/// Extrapolation stops after this long past the newest update (the car eases to a halt over it, so it goes on for half
+/// as long at its speed).
+pub const EXTRAPOLATE_MAX_S: f32 = 0.3;
+/// After a stall the drawn time runs up to this much faster than the clock (a share of it), slower the closer it comes.
+pub const CATCH_UP_MAX: f64 = 0.8;
+const CATCH_UP_MIN: f64 = 0.15;
+/// The share per second of lag.
+const CATCH_UP_GAIN: f64 = 1.5;
+/// How much the drawn time may differ from the clock's pace on a steady link (the delay's and the offset's slewing).
+const SLEW: f64 = DELAY_RISE_RATE + OFFSET_RATE + 0.01;
+/// Farther behind than this the missed road is not driven any more.
+pub const LAG_MAX_S: f64 = 2.0;
 /// The shortest and longest delay the car is shown behind its newest update.
 pub const DELAY_MIN_S: f64 = 0.07;
 pub const DELAY_MAX_S: f64 = 0.35;
@@ -33,8 +45,8 @@ const BLEND_MAX_M: f32 = 8.0;
 const BLEND_TAU_S: f32 = 0.08;
 /// A sender clock that goes back by more than this has restarted (seconds).
 const CLOCK_RESTART_S: f64 = 5.0;
-/// Updates kept, and the window of arrivals the offset estimate looks at.
-const KEEP: usize = 32;
+/// Updates kept (enough for the road missed in a stall), and the window of arrivals the offset estimate looks at.
+const KEEP: usize = 160;
 const WINDOW: usize = 64;
 /// Beyond this gap two updates are joined by a straight line, not the curve (it could overshoot).
 const CURVE_GAP_MAX_S: f64 = 0.3;
@@ -71,6 +83,8 @@ pub struct Interpolator {
     delay: f64,
     last_now: Option<f64>,
     last_push: Option<f64>,
+    /// The sender time drawn last: the wanted one (now, less the delay) on a steady link, behind it after a stall.
+    shown: Option<f64>,
     /// The position drawn last, and the continuity correction's state.
     out: Option<[f32; 3]>,
     snap_pending: bool,
@@ -186,7 +200,8 @@ impl Interpolator {
     /// The pose to draw at `now` (the caller's clock), None before the first update.
     pub fn sample(&mut self, now: f64) -> Option<Sampled> {
         let newest = *self.buf.back()?;
-        let dt = self.last_now.map_or(0.0, |l| (now - l).clamp(0.0, 0.25));
+        let passed = self.last_now.map_or(0.0, |l| (now - l).max(0.0));
+        let dt = passed.min(0.25);
         self.last_now = Some(now);
         // Adapt the delay and the clock offset, slowly.
         let want = (self.interval * 1.5 + self.jitter * 2.0).clamp(DELAY_MIN_S, DELAY_MAX_S);
@@ -198,7 +213,20 @@ impl Interpolator {
             *off += (min - *off).clamp(-s, s);
         }
         let offset = self.offset.unwrap_or(0.0);
-        let ts = now - offset - self.delay;
+        let want = now - offset - self.delay;
+        let was = self.shown.filter(|_| !self.snap_pending);
+        let ts = match was {
+            // Farther behind than a stall is made up for: at once.
+            Some(w) if want - w > LAG_MAX_S + passed && want <= newest.t => {
+                self.snap_pending = true;
+                want
+            }
+            Some(w) => advance(w, want, passed, newest.t),
+            None => want,
+        };
+        self.shown = Some(ts);
+        // How far the drawn time moved: what a car at its speed moves in this frame.
+        let moved = was.map_or(dt, |w| ts - w) as f32;
         // Updates older than the drawn time, keeping the one just before it.
         while self.buf.len() > 2 && self.buf[1].t <= ts {
             self.buf.pop_front();
@@ -207,7 +235,7 @@ impl Interpolator {
         let (mut pose, extrapolated) = if ts <= oldest.t {
             (oldest.pose, false)
         } else if ts >= newest.t {
-            (extrapolate(&newest.pose, (ts - newest.t) as f32), true)
+            (extrapolate(&newest.pose, ts - newest.t), true)
         } else {
             let i = self.buf.iter().rposition(|s| s.t <= ts).unwrap_or(0);
             let (a, b) = (self.buf[i], self.buf[i + 1]);
@@ -219,11 +247,9 @@ impl Interpolator {
         let blended = match (self.out, self.snap_pending) {
             (Some(prev), false) => {
                 let k = (-(dt as f32) / BLEND_TAU_S).exp();
-                let expected = [
-                    prev[0] + pose.velocity[0] * dt as f32,
-                    prev[1] + pose.velocity[1] * dt as f32,
-                    prev[2] + pose.velocity[2] * dt as f32,
-                ];
+                // (Past the newest update the drawn time itself slows down, so the speed is the update's.)
+                let v = if extrapolated { newest.pose.velocity } else { pose.velocity };
+                let expected = [prev[0] + v[0] * moved, prev[1] + v[1] * moved, prev[2] + v[2] * moved];
                 let err = [expected[0] - target[0], expected[1] - target[1], expected[2] - target[2]];
                 let e = (err[0] * err[0] + err[1] * err[1] + err[2] * err[2]).sqrt();
                 if e > BLEND_MAX_M {
@@ -245,16 +271,49 @@ impl Interpolator {
     }
 }
 
-/// A pose `e` seconds past its update: along its velocity, easing to a stop at [`EXTRAPOLATE_MAX_S`].
-fn extrapolate(p: &PoseSample, e: f32) -> PoseSample {
-    let cap = EXTRAPOLATE_MAX_S;
+/// How far past the newest update the drawn time is `e` seconds after it ran out: at the clock's pace first, easing to
+/// a stop at [`EXTRAPOLATE_MAX_S`].
+fn eased(e: f64) -> f64 {
+    let cap = f64::from(EXTRAPOLATE_MAX_S);
     let e = e.clamp(0.0, cap);
-    let along = e - e * e / (2.0 * cap);
+    e - e * e / (2.0 * cap)
+}
+
+/// [`eased`]'s inverse: how long ago the updates ran out for the drawn time to be `x` past the newest.
+fn uneased(x: f64) -> f64 {
+    let cap = f64::from(EXTRAPOLATE_MAX_S);
+    cap * (1.0 - (1.0 - 2.0 * x / cap).max(0.0).sqrt())
+}
+
+/// The next drawn time after `was`, `passed` seconds later: `want` on a steady link, and behind it as long as the updates
+/// have run out (`newest`) or the road missed in a stall is still being driven.
+fn advance(was: f64, want: f64, passed: f64, newest: f64) -> f64 {
+    let lag = want - (was + passed);
+    let slew = SLEW * passed + 1e-6;
+    let t = if lag.abs() <= slew {
+        want
+    } else if lag > 0.0 {
+        let share = (lag * CATCH_UP_GAIN).clamp(CATCH_UP_MIN, CATCH_UP_MAX);
+        (was + passed * (1.0 + share)).min(want)
+    } else {
+        // Ahead (the sender's clock was judged anew): slower, never back.
+        (was + passed * (1.0 - CATCH_UP_MIN)).max(want).max(was)
+    };
+    if t <= newest {
+        return t;
+    }
+    // The updates run out within this step, or have before it: the rest of it is eased.
+    let since = if was > newest { uneased(was - newest) + passed } else { t - newest };
+    (newest + eased(since)).max(was)
+}
+
+/// A pose whose drawn time is `x` seconds past its update: along its velocity.
+fn extrapolate(p: &PoseSample, x: f64) -> PoseSample {
     let mut q = *p;
     for i in 0..3 {
-        q.position[i] += p.velocity[i] * along;
+        q.position[i] += p.velocity[i] * x as f32;
     }
-    let slow = 1.0 - e / cap;
+    let slow = 1.0 - uneased(x) as f32 / EXTRAPOLATE_MAX_S;
     q.velocity = p.velocity.map(|v| v * slow);
     q
 }
@@ -432,6 +491,81 @@ mod tests {
         assert!((DELAY_MIN_S..=DELAY_MAX_S).contains(&last), "delay {last}");
         // Extrapolation is rare and short: at most 0.1 s of it before the car stops.
         assert!((r.extrapolated as f64) < r.frames as f64 * 0.1, "{} of {} frames extrapolated", r.extrapolated, r.frames);
+    }
+
+    /// The updates of a link that stands still for `stall` seconds from second 6: the ones sent meanwhile are lost, or
+    /// (`burst`) come together at its end.
+    fn stalled(stall: f64, burst: bool) -> Vec<(f64, PoseSample)> {
+        let mut rng = Rng(11);
+        let mut d = deliveries(14.0, 0.04, 0.004, 0.0, &mut rng);
+        for (at, _) in d.iter_mut().filter(|d| d.0 >= 6.0 && d.0 < 6.0 + stall) {
+            *at = if burst { 6.0 + stall } else { f64::INFINITY };
+        }
+        d.retain(|d| d.0.is_finite());
+        d
+    }
+
+    /// The largest step of a frame over the speed it should have (1 = the car's own), the frames it stood nearly still, the
+    /// snaps, and how far it is from where it belongs two seconds after its end.
+    fn after_stall(stall: f64, burst: bool, fps: f64) -> (f32, f32, usize, usize, f32) {
+        let d = stalled(stall, burst);
+        let (mut it, mut next) = (Interpolator::new(), 0);
+        let (mut prev, mut now): (Option<[f32; 3]>, f64) = (None, 0.0);
+        let (mut most, mut share, mut still, mut snaps, mut off) = (0.0f32, 0.0f32, 0, 0, 0.0);
+        while now < 6.0 + stall + 2.0 {
+            while next < d.len() && d[next].0 <= now {
+                it.push(d[next].0, d[next].1);
+                next += 1;
+            }
+            let Some(s) = it.sample(now) else {
+                now += 1.0 / fps;
+                continue;
+            };
+            if let Some(p) = prev.filter(|_| now > 5.0) {
+                let step = dist(p, s.pose.position);
+                // The car's own speed where it is drawn.
+                let own = truth(now - 0.04 - it.delay()).1;
+                let own = (own[0] * own[0] + own[1] * own[1]).sqrt();
+                most = most.max(step);
+                share = share.max(step * fps as f32 / own);
+                still += usize::from(step * (fps as f32) < 6.0);
+                snaps += usize::from(s.snapped);
+            }
+            prev = Some(s.pose.position);
+            // Where it belongs: the true place, as far back as the delay is now.
+            off = dist(s.pose.position, truth(now - it.offset.unwrap_or(0.0) - it.delay() - 1.0).0);
+            now += 1.0 / fps;
+        }
+        (most, share, still, snaps, off)
+    }
+
+    /// After a stall the car makes up the road it missed at no more than [`CATCH_UP_MAX`] over its speed: no rush, no
+    /// jump, at any frame rate, and two seconds later it is where it belongs.
+    #[test]
+    fn a_stall_is_driven_out_not_jumped() {
+        for stall in [0.1, 0.25, 0.5, 1.0] {
+            for burst in [false, true] {
+                for fps in [30.0, 60.0, 144.0] {
+                    let (most, share, still, snaps, off) = after_stall(stall, burst, fps);
+                    eprintln!(
+                        "stall {:4.0} ms {} {fps:3} fps: largest step {most:.2} m ({share:.2} x), {:.0} ms still, {snaps} snaps, {off:.2} m off after 2 s",
+                        stall * 1000.0,
+                        if burst { "late" } else { "lost" },
+                        still as f64 * 1000.0 / fps
+                    );
+                    assert_eq!(snaps, 0, "{stall} s, {fps} fps");
+                    assert!(share < 1.0 + CATCH_UP_MAX as f32 + 0.35, "{stall} s, {fps} fps: {share} times the speed");
+                    assert!(off < if stall < 1.0 { 0.5 } else { 3.0 }, "{stall} s, {fps} fps: {off} m off");
+                }
+            }
+        }
+    }
+
+    /// A car that stood in for longer than [`LAG_MAX_S`] is shown where it is at once.
+    #[test]
+    fn a_long_silence_snaps() {
+        let (.., snaps, off) = after_stall(3.0, true, 60.0);
+        assert!(snaps >= 1 && off < 0.5, "{snaps} snaps, {off} m off");
     }
 
     #[test]

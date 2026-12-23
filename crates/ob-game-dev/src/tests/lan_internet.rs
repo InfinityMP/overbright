@@ -18,6 +18,12 @@ use std::time::{Duration, Instant};
 
 /// A lobby server with game rooms on loopback, with every track `game` has; its join code (address and certificate).
 fn server(game: &Game) -> (ob_server::ServerHandle, String) {
+    server_as(game, false)
+}
+
+/// [`server`]; with `real_hello` it closes a connection that joins no room after the product's own time (5 s). Its
+/// connections keep the tests' patience: a stopped test process must not lose the host's room.
+fn server_as(game: &Game, real_hello: bool) -> (ob_server::ServerHandle, String) {
     let mut s = ob_server::Server::new("127.0.0.1:0".parse().unwrap());
     s.discovery = None;
     // Every game here is one address: the server's per-address cap (8) is for real players' separate addresses.
@@ -32,6 +38,9 @@ fn server(game: &Game) -> (ob_server::ServerHandle, String) {
         ..ob_server::ServerConfig::default()
     };
     s.config = ob_online::test_net::patient_cfg(std::mem::take(&mut s.config));
+    if real_hello {
+        s.config.hello_timeout_us = ob_server::ServerConfig::default().hello_timeout_us;
+    }
     let h = s.start().expect("the server starts");
     let text = ob_net::JoinCode::new(h.local_addr(), h.fingerprint()).to_text();
     (h, text)
@@ -205,27 +214,25 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
     assert!(lobby(&guest).rows[0].locked, "its lock, not its code");
     // A typo is caught before anything goes to the server.
     let typo = { let mut t: Vec<char> = shown.chars().collect(); t.swap(0, 1); if t[0] == t[1] { t.swap(1, 2); } t.into_iter().collect::<String>() };
-    let tries_before = ob_net::network_attempts();
+    let tries_before = ob_net::network_attempts_here();
     key(&mut guest, Key::Up);
     key(&mut guest, Key::Up);
     for _ in 0..3 { key(&mut guest, Key::Right); }
     key(&mut guest, Key::Accept); // Join code
     assert_eq!(page(&guest), Some(LanPage::Code));
     guest.key_down(KeyCode::KeyA, Some(&typo), false);
-    key(&mut guest, Key::Accept);
     key(&mut guest, Key::Accept); // Join
     assert_eq!(page(&guest), Some(LanPage::Code), "still on the box");
     match &guest.mode {
         Mode::Menu(Menu::LanOnline(o)) => assert!(o.notice.as_deref().is_some_and(|n| n.contains("typo")), "{:?}", o.notice),
         _ => unreachable!(),
     }
-    assert_eq!(ob_net::network_attempts(), tries_before, "nothing was sent for a typo");
+    assert_eq!(ob_net::network_attempts_here(), tries_before, "nothing was sent for a typo");
     // A code nobody has: the server's words over the lobby, no room.
     let nobody = GameCode::new(0x1234_5678).unwrap().text();
     key(&mut guest, Key::Up); // back into the box
     for _ in 0..40 { guest.key_down(KeyCode::Backspace, None, false); }
     guest.key_down(KeyCode::KeyA, Some(&nobody), false);
-    key(&mut guest, Key::Accept);
     key(&mut guest, Key::Accept); // Join
     until(&mut guest, "the refusal", |g| matches!(g.mode, Mode::Menu(Menu::Dialog(..))));
     match &guest.mode {
@@ -239,8 +246,7 @@ fn a_game_is_created_on_the_server_listed_and_joined_from_the_list_and_by_code()
     for _ in 0..3 { key(&mut guest, Key::Right); }
     key(&mut guest, Key::Accept);
     guest.key_down(KeyCode::KeyA, Some(&shown.to_lowercase().replace('-', "")), false);
-    key(&mut guest, Key::Accept);
-    key(&mut guest, Key::Accept);
+    key(&mut guest, Key::Accept); // Join
     until(&mut guest, "the room", in_room);
     until(&mut host, "the guest", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2));
 
@@ -316,11 +322,10 @@ fn create_with_no_wait(game: &mut Game) {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_lobby_browsing_for_over_thirty_seconds_keeps_listing() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // The server's own hello timeout is what the test looks at.
-    let _real = ob_online::test_net::real_timing();
     let (dh, dg) = (dir("srv-long-host"), dir("srv-long-guest"));
     let probe = Game::new().unwrap();
-    let (_server, code) = server(&probe);
+    // The server's own hello timeout is what the test looks at.
+    let (_server, code) = server_as(&probe, true);
     drop(probe);
     let mut host = in_lobby(&dh, "Ann", &code);
     create_on_server(&mut host, "Long game", false);

@@ -442,6 +442,7 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     if cx.screen != "servers_empty" && cx.screen != "servers_add" && cx.screen != "servers_add_keys" && cx.screen != "servers_add_refused" {
         let row = |a: &str, name: Option<&str>, players: Option<(u16, u16)>, ping: Option<u32>, mark: Mark| ServerRow {
             addr: a.into(),
+            shown: ob_net::display_server_addr(a),
             name: name.map(Into::into),
             players,
             ping_ms: ping,

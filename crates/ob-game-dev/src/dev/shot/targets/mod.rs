@@ -73,7 +73,7 @@ pub(crate) const GROUPS: &[(&str, &[Target])] = &[
 /// Targets `fn shot` handles before the setup and the table: `photo`
 /// (photo mode's first frame) and `explore_rain` (`explore` in the
 /// shower), with the group they are listed in.
-pub(crate) const EARLY: &[(&str, &str)] = &[("photo", "explore"), ("explore_rain", "explore")];
+pub(crate) const EARLY: &[(&str, &str)] = &[("photo", "explore"), ("explore_rain", "explore"), ("explore_night", "explore")];
 
 /// Variants the checks run that are not entries of their own: a table
 /// entry with a prefix or suffix `fn shot` takes off first (`finished_career_`:
@@ -125,7 +125,7 @@ fn base_screen(screen: &str) -> &str {
     let s = s.strip_suffix("_dday").unwrap_or(s);
     match s {
         "crib_parts" => "parts",
-        "explore_rain" => "explore",
+        "explore_rain" | "explore_night" => "explore",
         _ => s,
     }
 }

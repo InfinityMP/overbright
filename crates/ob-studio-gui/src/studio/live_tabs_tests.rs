@@ -11,7 +11,7 @@ use super::live::{Id, State, Tab};
 use super::live_tests::{fixture_path, lakeside};
 
 fn temp(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("ob-live-tabs-{name}-{}", std::process::id()))
+    ob_testkit::temp_dir(format!("ob-live-tabs-{name}-{}", std::process::id()))
 }
 
 /// The page on the fixture, as a moderator (or another role), on a tab.
@@ -64,9 +64,9 @@ fn the_players_tab_lists_each_player_with_the_chips_their_state_allows() {
     let ids = s.lines();
     assert_eq!(ids.iter().filter(|i| matches!(i, Id::Player(_))).count(), 6);
     // A keyed player: Kick, Mute, Ban, Case. No key: no Ban and no Case. A muted one offers Unmute.
-    assert_eq!(s.chip_labels(Id::Player(0)), vec!["Kick", "Mute", "Ban", "Case"]);
-    assert_eq!(s.chip_labels(Id::Player(4)), vec!["Kick", "Mute"]);
-    assert_eq!(s.chip_labels(Id::Player(5)), vec!["Kick", "Unmute", "Ban", "Case"]);
+    assert_eq!(s.chip_labels(s.nth_player(0).unwrap()), vec!["Kick", "Mute", "Ban", "Case"]);
+    assert_eq!(s.chip_labels(s.nth_player(4).unwrap()), vec!["Kick", "Mute"]);
+    assert_eq!(s.chip_labels(s.nth_player(5).unwrap()), vec!["Kick", "Unmute", "Ban", "Case"]);
     // The Find field sits beside the tabs when wide; below that it is a row of its own, first.
     assert_eq!(s.chips(Id::Tab).len(), 5);
     assert_eq!(s.chip_labels(Id::Tab).last().unwrap(), "Find…");
@@ -86,27 +86,31 @@ fn the_players_tab_lists_each_player_with_the_chips_their_state_allows() {
 #[test]
 fn a_watcher_sees_everything_and_is_offered_no_action() {
     let s = page(Role::Watch, Tab::Players, true);
-    assert_eq!(s.chip_labels(Id::Player(0)), vec!["Case"], "only the look at the case");
-    assert!(s.chip_labels(Id::Player(4)).is_empty());
+    assert_eq!(s.chip_labels(s.nth_player(0).unwrap()), vec!["Case"], "only the look at the case");
+    assert!(s.chip_labels(s.nth_player(4).unwrap()).is_empty());
     // The Overview's newest action is inside its window, yet a watcher has no Undo.
     let o = page(Role::Watch, Tab::Overview, true);
-    assert!(o.chip_labels(Id::Action(2)).is_empty());
+    assert!(o.chip_labels(Id::Action(41)).is_empty());
     assert!(o.undo_status().is_none());
 }
 
 #[test]
 fn the_panel_opens_under_the_row_and_apply_waits_for_a_reason() {
     let mut s = page(Role::Moderate, Tab::Players, true);
-    let _ = s.activate(Id::Player(0), 2);
+    let _ = s.activate(s.nth_player(0).unwrap(), 2);
     assert_eq!(s.want, Some(Id::PanelWhy));
     let ids = s.lines();
-    let at = ids.iter().position(|i| *i == Id::Player(0)).unwrap();
+    let at = ids.iter().position(|i| *i == s.nth_player(0).unwrap()).unwrap();
     assert_eq!(&ids[at + 1..at + 6], &[Id::PanelWhy, Id::PanelReason, Id::PanelFor, Id::PanelWhere, Id::PanelGo]);
     // The chip that opened the panel is the chosen one; no other row's chips are.
-    assert!(s.chip_main(Id::Player(0), 2) && !s.chip_main(Id::Player(0), 0));
-    assert!(!s.chip_main(Id::Player(1), 2));
+    assert!(s.chip_main(s.nth_player(0).unwrap(), 2) && !s.chip_main(s.nth_player(0).unwrap(), 0));
+    assert!(!s.chip_main(s.nth_player(1).unwrap(), 2));
     let t = text(&s);
     assert!(t.contains("Ban | Racer (1f26"), "{t}");
+    assert!(t.contains("Pick why first") && !t.contains("an impossible "), "nothing is picked for the operator: {t}");
+    assert!(s.chip_off(Id::PanelGo, 0) && (0..6).all(|k| !s.chip_main(Id::PanelWhy, k)));
+    let _ = s.activate(Id::PanelWhy, 0);
+    let t = text(&s);
     assert!(t.contains("Reason | an impossible "), "the category's sentence fills the reason: {t}");
     assert!(t.contains("you can undo it for 10 minutes"), "{t}");
     assert_eq!(s.chip_labels(Id::PanelWhy), vec!["Cheating", "Abuse", "Griefing", "Spam", "Name", "Other"]);
@@ -124,15 +128,16 @@ fn the_panel_opens_under_the_row_and_apply_waits_for_a_reason() {
     assert!(s.panel.is_some(), "Apply did nothing");
     // Cancel (and Esc) close it and the keys go back to the player.
     let _ = s.activate(Id::PanelGo, 1);
-    assert!(s.panel.is_none() && s.want == Some(Id::Player(0)));
-    let _ = s.activate(Id::Player(0), 1);
+    assert!(s.panel.is_none() && s.want == s.nth_player(0));
+    let _ = s.activate(s.nth_player(0).unwrap(), 1);
     assert!(s.back() && s.panel.is_none());
 }
 
 #[test]
 fn a_recorded_set_takes_no_action_and_says_so() {
     let mut s = page(Role::Moderate, Tab::Players, true);
-    let _ = s.activate(Id::Player(0), 0);
+    let _ = s.activate(s.nth_player(0).unwrap(), 0);
+    let _ = s.activate(Id::PanelWhy, 0);
     let super::live::Act::Note(Some((_, said))) = s.activate(Id::PanelGo, 0) else { panic!("a note") };
     assert!(said.contains("recorded set"), "{said}");
     assert!(s.panel.is_some(), "the panel stays for another try");
@@ -141,7 +146,7 @@ fn a_recorded_set_takes_no_action_and_says_so() {
 #[test]
 fn the_owner_is_offered_permanent_and_the_chain_check() {
     let mut s = page(Role::Owner, Tab::Players, true);
-    let _ = s.activate(Id::Player(0), 2);
+    let _ = s.activate(s.nth_player(0).unwrap(), 2);
     assert_eq!(s.chip_labels(Id::PanelFor), vec!["1 day", "7 days", "30 days", "Permanent"]);
     let a = page(Role::Owner, Tab::Audit, true);
     assert_eq!(a.chip_labels(Id::Chain), vec!["Check the chain"]);
@@ -156,7 +161,7 @@ fn the_owner_is_offered_permanent_and_the_chain_check() {
 fn the_audit_tab_lists_newest_first_and_filters_by_target_or_actor() {
     let mut s = page(Role::Moderate, Tab::Audit, true);
     let t = text(&s);
-    assert!(t.find("14:02 ban 7 days").unwrap() < t.find("13:39 mute 1 h").unwrap(), "{t}");
+    assert!(t.find("14:02 UTC ban 7 days").unwrap() < t.find("13:39 UTC mute 1 h").unwrap(), "{t}");
     assert_eq!(
         s.lines().iter().filter(|i| matches!(i, Id::Action(_))).count(),
         8,
@@ -170,7 +175,7 @@ fn the_audit_tab_lists_newest_first_and_filters_by_target_or_actor() {
     assert_eq!(s.lines().iter().filter(|i| matches!(i, Id::Action(_))).count(), 1);
     // The newest line is inside its undo window, here too.
     s.commit_text(Id::Find, "");
-    assert_eq!(s.chip_labels(Id::Action(2)), vec!["Undo 2:50"]);
+    assert_eq!(s.chip_labels(Id::Action(41)), vec!["Undo 2:50"]);
     let st = s.undo_status().unwrap();
     assert!(st.starts_with("Undo: Banned for 7 days, Racer (") && st.ends_with("(2:50)"), "{st}");
 }
@@ -204,7 +209,7 @@ fn the_cases_tab_opens_a_case_with_its_reports_actions_and_a_note() {
     assert!(t.contains("Lena"), "{t}");
     let first_closed = t.find("Lena").unwrap();
     assert!(t.find("xX_Gr1ef").unwrap() < first_closed, "open cases come first: {t}");
-    let _ = s.activate(Id::Case(0), 0);
+    let _ = s.activate(Id::Case(7), 0);
     let t = text(&s);
     assert!(t.contains("gg ez, nobody beats that lap"), "the report's lines: {t}");
     assert!(t.contains("ban 7 days") && t.contains("by laptop"), "the actions: {t}");
@@ -216,23 +221,23 @@ fn the_cases_tab_opens_a_case_with_its_reports_actions_and_a_note() {
     assert!(s.back());
     let super::live::Act::Note(Some((_, said))) = s.activate(Id::CaseAct, 3) else { panic!() };
     assert!(said.contains("note first"), "{said}");
-    let _ = s.activate(Id::Case(0), 0);
+    let _ = s.activate(Id::Case(7), 0);
     assert!(!text(&s).contains("gg ez"), "Enter again folds it");
     // A watcher reads the case and has no chips.
     let mut w = page(Role::Watch, Tab::Cases, true);
-    let _ = w.activate(Id::Case(0), 0);
+    let _ = w.activate(Id::Case(7), 0);
     assert!(w.chip_labels(Id::CaseAct).is_empty() && !w.lines().contains(&Id::CaseNote));
 }
 
 #[test]
 fn the_case_chip_of_a_player_opens_that_players_case() {
     let mut s = page(Role::Moderate, Tab::Players, true);
-    let _ = s.activate(Id::Player(0), 3);
+    let _ = s.activate(s.nth_player(0).unwrap(), 3);
     assert_eq!(s.tab_now(), Tab::Cases);
     assert!(text(&s).contains("gg ez"));
     // Lena (a closed case) has one too; Drift_kid has none and says so.
     let mut s = page(Role::Moderate, Tab::Players, true);
-    let super::live::Act::Note(Some((_, said))) = s.activate(Id::Player(3), 3) else { panic!() };
+    let super::live::Act::Note(Some((_, said))) = s.activate(s.nth_player(3).unwrap(), 3) else { panic!() };
     assert!(said.contains("No case exists"), "{said}");
 }
 
@@ -301,7 +306,7 @@ fn every_tab_and_the_open_panel_are_drawn_inside_the_view_at_the_review_sizes() 
                 if panel {
                     s.live.live.wide = true;
                     s.live.live.poll();
-                    let _ = s.live.live.activate(Id::Player(0), 2);
+                    let _ = s.live.live.activate(s.live.live.nth_player(0).unwrap(), 2);
                 }
                 s
             },
@@ -340,14 +345,14 @@ fn every_tab_and_the_open_panel_are_drawn_inside_the_view_at_ui_size_150() {
             s.nav.input = input;
             if tab == 2 {
                 s.live.live.poll();
-                let _ = s.live.live.activate(Id::Case(0), 0);
+                let _ = s.live.live.activate(Id::Case(7), 0);
             }
             if panel {
                 s.live.live.poll();
                 if tab == 2 {
                     s.live.live.open_panel_on(Id::CaseAct, 2);
                 } else {
-                    let _ = s.live.live.activate(Id::Player(0), 2);
+                    let _ = s.live.live.activate(s.live.live.nth_player(0).unwrap(), 2);
                 }
             }
             let sc = matrix::scale_with(size, UiSize::P150);
@@ -389,7 +394,7 @@ fn an_opened_panel_shows_apply_inside_the_view_at_960_by_600_and_ui_150() {
         let sc = matrix::scale_with(size, ui);
         let _ = frames(&mut s, (size.w, size.h), sc, 2);
         s.live.live.poll();
-        let _ = s.live.live.activate(Id::Player(0), 2);
+        let _ = s.live.live.activate(s.live.live.nth_player(0).unwrap(), 2);
         let (_, _) = frames(&mut s, (size.w, size.h), sc, 3);
         assert!(s.live.live.panel.is_some());
         s.live.live.want = Some(Id::PanelGo);

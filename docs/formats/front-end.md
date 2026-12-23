@@ -1062,7 +1062,14 @@ The menus are FEng packages: FRONTEND/FrontB.lzc (137), GLOBAL/GlobalB.lzc
   Drag"), distance = track +0x98 × 0.000625 miles, purse 0x500C30 (event
   +0x30, sponsor events from the sponsor table), message 0x512620:
   "ENGAGE_<event>" for stage-0 events, else a random
-  "ENGAGE_<TYPE>_RANDOM_n" (11–18 variants by set).
+  "ENGAGE_<TYPE>_RANDOM_n" (11–18 variants by set). The constructor sets
+  six texts (subject, race type, distance, purse, message, sender) and reads
+  nothing of the event's race list (+0x18, up to four races), so a U.R.L.
+  tournament's invitation does not say how many races it has (**traced**,
+  0x4B5390..0x4B56D7: the text calls are 0x537B90 and 0x4FFA50 / 0x4FFA80 / 0x500C30 / 0x512620 / 0x512820
+  feeding them; the rows' look seen under Wine with S2_URL_3, "From: Ali").
+  Opt-in `enh.url_race_count` (URL Race Count, #545) adds "- n Races" to the race type
+  text of a U.R.L. event with more than one race (the language's "Races", 0x51DF7921).
   The race's map (**verified**): the set-up 0x4B53C0 hides the map object
   0x0F365871 (0x4B5648 → 0x50CA00) and loads TRACKS\TRACKMAP<track>.bin
   (0x791864; event +0x18 the track; "TrackMapMemory" 0x5E8680, loader

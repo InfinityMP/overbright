@@ -46,19 +46,24 @@ impl WorldRenderer {
 pub const ROAD_PROFILE_AT: [f32; 12] = [0.0, 4.0, 8.0, 13.0, 19.0, 26.0, 34.0, 43.0, 53.0, 64.0, 76.0, 90.0];
 /// The steepest rise or fall between two samples a profile follows (as a grade); past it, it ends.
 const ROAD_PROFILE_GRADE: f32 = 0.3;
-/// A drop ahead smaller than this keeps the plane at the road under the player.
-const ROAD_PLANE_DROP: f32 = 0.25;
+/// A drop ahead smaller than this keeps the capture's clip at the road under the player
+/// (`planar_clip_height` in world_reflect_enh.wgsl has the same value).
+pub const ROAD_CLIP_DROP: f32 = 0.25;
+/// How far below the road ahead the capture's clip goes once that road has dropped (the same).
+pub const ROAD_CLIP_BELOW: f32 = 0.5;
 
 /// Enhanced Reflections' plane (clone deviation, docs/notes/graphics/reflections.md "Hills"): the
 /// capture's mirror height and the road's heights along the view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoadPlane {
-    /// The capture's mirror height: the road under the player, or the lowest road the profile reaches
-    /// ahead when that is lower. The capture clips what lies below it, so a road below it (down a hill,
-    /// over a crest) would see a window through the scenery standing on it.
+    /// The capture's mirror height: the road under the player, so the road around the car keeps the
+    /// capture's own pixel.
     pub height: f32,
     /// The road's heights ahead: the receivers' smooth slope (`road_profile` in
-    /// world_reflect_enh.wgsl). None: each receiver's own triangle.
+    /// world_reflect_enh.wgsl) and the capture's clip, which follows the road down a hill or over a
+    /// crest (`planar_clip_height`; at the plane alone, the scenery standing on a lower road ahead
+    /// would be cut away and its receivers would see through it). None: each receiver's own
+    /// triangle, the clip at the plane.
     pub profile: Option<RoadProfile>,
 }
 
@@ -108,14 +113,31 @@ impl RoadPlane {
         for i in count..heights.len() {
             heights[i] = heights[count - 1];
         }
-        let lowest = heights[..count].iter().copied().fold(ground, f32::min);
-        let height = if ground - lowest > ROAD_PLANE_DROP { lowest } else { ground };
         let profile = (count >= 2).then_some(RoadProfile { origin: origin.truncate(), angle: dir.y.atan2(dir.x), heights, count });
-        RoadPlane { height, profile }
+        RoadPlane { height: ground, profile }
+    }
+
+    /// The capture's clip height at `p` (`planar_clip_height` in world_reflect_enh.wgsl, for tests):
+    /// the plane, or down a hill a little below the profiled road at `p`'s distance along the view.
+    pub fn clip_height(&self, p: glam::Vec2) -> f32 {
+        let Some(profile) = self.profile else { return self.height };
+        let drop = self.height - profile.height_at(p);
+        self.height - (drop + ROAD_CLIP_BELOW).min(3.0 * (drop - ROAD_CLIP_DROP).max(0.0)).max(0.0)
     }
 }
 
 impl RoadProfile {
+    /// The profiled road's height at `p`'s distance along the view (linear between samples; the
+    /// player's road before the player, the last sample past the profile).
+    pub fn height_at(&self, p: glam::Vec2) -> f32 {
+        let dir = glam::Vec2::new(self.angle.cos(), self.angle.sin());
+        let s = (p - self.origin).dot(dir).max(0.0);
+        let last = self.count - 1;
+        let i = (0..last).rev().find(|&k| s >= ROAD_PROFILE_AT[k]).unwrap_or(0);
+        let t = ((s - ROAD_PROFILE_AT[i]) / (ROAD_PROFILE_AT[i + 1] - ROAD_PROFILE_AT[i])).min(1.0);
+        self.heights[i] + (self.heights[i + 1] - self.heights[i]) * t
+    }
+
     /// The main view's `Frame.road`: origin, angle, count; then the twelve heights.
     pub(in crate::render) fn uniform(&self) -> [[f32; 4]; 4] {
         let h = &self.heights;

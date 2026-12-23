@@ -532,8 +532,8 @@ impl WorldScene<'_, '_> {
             // Road Reflection Detail (custom value 7, 0x870CD4: 0x5CAB25 skips
             // view 4 at 0).
             road_reflections: game.settings.custom[7] != 0,
-            // Enhanced Reflections' plane: the road under the player, lowered to the lowest road
-            // ahead along the view, with the road's heights there (the receivers' slope).
+            // Enhanced Reflections' plane: the road under the player, with the road's heights
+            // ahead along the view (the receivers' slope, the capture's clip).
             road_reflection_plane: (game.settings.custom[7] != 0 && opts.enhanced_reflections)
                 .then(|| d.world.road_height_below(ps.position + Vec3::Z * 0.5))
                 .flatten()
@@ -635,6 +635,14 @@ impl WorldScene<'_, '_> {
             );
             drop(span);
             self.out.drawn = true;
+            // 0x5CB2B5 → 0x5D7E80: the skid marks after the scenery, in
+            // the main view only, before the motion blur and the cars.
+            v.skid_aspect = aspect;
+            let skid_view = ob_sim::skidmarks::View::new(cam.position, cam.forward(), cam.game_fov.unwrap_or(cam.fov_y), cam.view_projection(aspect));
+            let mut skid_quads = Vec::new();
+            v.skids.visit(&skid_view, |s, fade| skid_quads.extend(s.quads(fade)));
+            r.upload_skids(gpu, &skid_quads);
+            r.draw_skids(encoder, color, depth);
             // 0x5CB31F: motion blur after the world, before the cars.
             // The clone's Camera / Per-Object tiers replace it.
             let stepped = inp.stepped();

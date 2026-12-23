@@ -111,7 +111,7 @@ impl Drive {
         // The racer's settings stay: its transmission (racer +0x20, the
         // input's mode +0x2C0) and the race start's hold (+0x2B4) belong to
         // the driver, not the car's placement.
-        let (manual, held, stability_off) = (self.state.manual, self.state.held, self.state.stability_off);
+        let (manual, held, stability_off, drift_event) = (self.state.manual, self.state.held, self.state.stability_off, self.state.drift_event);
         // Set on its four wheels' ground as the racer set-up does
         // (0x604270 → 0x5F5020 → 0x5F4A00).
         self.state = CarState::placed(&self.car.car_type, &self.world, Vec3::new(at.x, at.y, road), heading);
@@ -119,6 +119,7 @@ impl Drive {
         self.state.manual = manual;
         self.state.held = held;
         self.state.stability_off = stability_off;
+        self.state.drift_event = drift_event;
         // A placement without the stamp flag clears +0x974 (0x5FBDF2).
         self.placed_stamp = None;
     }

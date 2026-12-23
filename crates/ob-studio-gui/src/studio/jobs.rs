@@ -65,27 +65,21 @@ impl Studio {
     /// The Problems tab's lines outside World and Races: the Mod page's ready list, what is not ready or warns.
     pub fn problem_lines(&self) -> Vec<(Mark, String)> {
         let Some(open) = self.open_mod() else { return vec![] };
-        let Some(d) = self.mod_page.data.as_ref().filter(|d| d.folder == open.folder) else { return vec![] };
-        let mut v: Vec<(Mark, String)> = d
-            .ready
-            .iter()
-            .filter(|p| !p.ok)
-            .map(|p| (if p.level == Level::Warning { Mark::Warn } else { Mark::Error }, p.text.clone()))
-            .collect();
-        if d.check_warnings > 0 {
-            v.push((Mark::Warn, home::plural(d.check_warnings, "map check warns", "map checks warn")));
+        if let Some(why) = open.unreadable() {
+            return vec![(Mark::Error, why.to_string())];
         }
-        v
+        if self.mod_page.data.as_ref().is_none_or(|d| d.folder != open.folder) {
+            return vec![];
+        }
+        let mark = |l| if l == Level::Warning { Mark::Warn } else { Mark::Error };
+        self.mod_page.problems().unwrap_or_default().into_iter().map(|(l, t)| (mark(l), t)).collect()
     }
 
     /// What the checks found on the open mod (None: no mod open, or not checked yet).
     pub fn counts(&self) -> Option<Counts> {
         let open = self.open_mod()?;
-        if self.editing()
-            && let Some(s) = self.editor.as_ref().and_then(|h| h.app.state.as_ref())
-        {
-            let n = |l| s.session.issues.iter().filter(|i| i.level == l).count();
-            return Some(Counts { problems: n(Level::Error), warnings: n(Level::Warning) });
+        if open.unreadable().is_some() {
+            return Some(Counts { problems: 1, warnings: 0 });
         }
         self.mod_page.data.as_ref().filter(|d| d.folder == open.folder)?;
         self.mod_page.counts().map(|(problems, warnings)| Counts { problems, warnings })

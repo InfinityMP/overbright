@@ -550,7 +550,8 @@ Studio's Live page use it. No window, no server code, no async runtime.
 - **Live, on a thread** (`ob_admin::live::Live`): for a window that must never wait. It subscribes to every topic,
   reads the lists once, keeps a `Snapshot` (link state, welcome, health, sessions, players, the newest 50 audit lines
   and reports) from the updates, reads the lists again on `Missed` and every 2 s (ping, traffic and age come by
-  polling), and opens a lost session again after 1, 2, 4 … 15 s (another version stops it). Requests go through
+  polling), and opens a lost session again after 1, 2, 4 … 15 s (another version, a refused key and a wrong pin
+  stop it, `Link::Stopped`; a lockout is waited out without a try, `Link::Waiting`). Requests go through
   `Live::request` and are answered on a channel.
 - **Windows**: the crate builds; the socket and the SSH way say they are not available there (the standard library
   has no Unix sockets on Windows). Windows reaches a server with an operator key (`Way::Remote`); an ssh forward to a
@@ -559,7 +560,7 @@ Studio's Live page use it. No window, no server code, no async runtime.
 ### `ob-server admin`
 
 ```
-ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST:PORT --pin CODE [--key FILE]]
+ob-server admin [--socket PATH | --ssh USER@HOST [--remote-socket PATH] | --remote HOST[:PORT] --pin CODE [--key FILE]]
                 [--json] COMMAND
 ```
 
@@ -571,7 +572,7 @@ watch|moderate] [--note TEXT]`, `state repair --state FILE [--audit FILE]`, `rec
 CATEGORY` (needed for kick, mute and ban; `other` by default for unmute, unban and undo) and `--reason TEXT` (always).
 `ob-server admin --help` lists them.
 
-- **The key way** (`--remote HOST:PORT --pin CODE [--key FILE]`): the server's game port (27020 when none is given);
+- **The key way** (`--remote HOST[:PORT] --pin CODE [--key FILE]`): the server's game port (27020 when none is given);
   `--pin` is its certificate fingerprint as the server shows it (the long code's 32 hex digits, groups joined by `-`
   allowed, or the certificate's whole 64); `--key` the operator key file, by default the only `*.key` in the default
   key folder. The key file is read before anything goes on the network.

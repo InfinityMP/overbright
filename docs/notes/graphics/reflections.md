@@ -95,12 +95,22 @@ or roof over it is not taken; a rise or fall over 30 % between two samples ends 
 the heights (`Frame.road`). A receiver within 1 m of the profile's height at its distance (fading out by 2 m: a
 bridge, a road below) takes the profile's slope instead of its triangle's: the slope of each stretch between two
 samples, taken at its middle and linear between middles, so it runs smoothly over the triangles' edges; the
-level tolerance (2.5–5 degrees) applies to it as before. The plane is the lowest height the profile reaches when
-that is more than 0.25 m below the road under the player (else that road, so a flat road keeps its own pixel);
-receivers above it march through the capture's depth as before. A receiver well above a lowered plane mirrors
-below the capture's lower edge; its ray now marches on until it comes onto the capture (toward its direction at
-infinity) instead of taking the edge's pixel at once, which drew a screen-straight dark band across the road; a
-ray that leaves the capture after being on it still takes the edge's pixel. Each frame takes the profile from that frame's
+level tolerance (2.5–5 degrees) applies to it as before. The mirror stays at the road under the player; the
+capture's clip follows the road down instead (`planar_clip_height`; `RoadPlane::clip_height`): where the profiled
+road at a point's distance along the view lies more than 0.25 m below the plane, the capture keeps what stands
+down to 0.5 m below that road (easing in up to 0.625 m of drop), so the walls, gates and posts on a lower road ahead
+stay in it; elsewhere the clip is the plane, as before. A receiver on the lower road mirrors above the plane and
+marches through the capture's depth. A receiver well above the plane (up a hill) mirrors below the capture's
+lower edge; its ray marches on until it comes onto the capture (toward its direction at infinity) instead of
+taking the edge's pixel at once, which drew a screen-straight dark band across the road; a ray that leaves the
+capture after being on it still takes the edge's pixel.
+
+0.16.0 lowered the plane itself to the lowest road ahead. That cut the window, but every receiver on the road
+around the car then lay metres above the plane: its mirrored start fell below the capture's lower edge and its ray
+came onto the capture only far out, so the near road showed distant lit scenery, smeared and stretched, and
+switched to and from it whenever the drop ahead crossed 0.25 m (a player's second video, #1076: driving down
+ramps in the city with Enhanced Reflections and Wet Roads on). With the mirror at the road under the player
+those receivers keep the capture's own pixel again. Each frame takes the profile from that frame's
 player and camera alone, so it behaves the same at any frame rate.
 
 Checked against the Ray Traced tier's picture of the same frames: up the hill the house lights' streaks now run
@@ -114,6 +124,25 @@ a small dip, a bridge over the road, an edge to a lower road, no direction or ro
 `reflection_tests::planar_lookup_runs_smoothly_over_a_hills_triangles` (GPU: a hill drawn in 4 m triangles,
 the capture encoding its own row; the triangles' own tilt makes the lookup jump at their edges, the profile's
 slope does not).
+
+### Walls
+The native road reflection leaves out every scenery instance with flag 0x0400 (0x5D6AE0). In Bayview those are
+2,941 of 48,349 placements, the road and terrain pieces (`TRN_…_ROADA_…`, `TRN_…_TERRAIN_…`), and the terrain
+pieces hold the retaining walls beside ramps and cuttings. The planar capture took the same rule, so a wall beside
+the road was not in it and the buildings behind the wall showed on the wet road through it: rows of lit windows
+starting at the wall's foot, sliding and stretching as the car climbed or went down the ramp (#1076, the second
+video; the ramp at `NFSU2_BENCH_AT=-948,408,9.8,135` up and `-1012,472,20.3,315` down). The Ray Traced tier, whose
+scene has those pieces, shows the wall there.
+
+The planar capture now draws them too, but only their upright faces (steeper than 45 degrees: `fs_planar_upright`,
+`Effect::PlanarUpright`). The ground in them must stay out: the mirrored eye is below the road, so any road or
+pavement above the plane would hide what the road reflects (drawing the pieces whole took the lamps' streaks off a
+flat road and a hill). The native capture and lookup (Enhanced Reflections off) are unchanged.
+
+Tests: `reflection_tests::planar_capture_keeps_the_walls_the_native_reflection_leaves_out` (the rule per view),
+`reflection_tests::planar_capture_draws_upright_faces_of_unreflected_pieces` (GPU: a flagged wall is in the planar
+capture, a flagged level slab is not, neither is in the native one), and in the world data
+`the_ramp_wall_is_in_the_planar_capture_only`.
 
 ## Wet Roads and Screen-Space Reflections
 

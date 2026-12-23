@@ -1852,7 +1852,12 @@ objdump on SPEED2.EXE), and the data checked on all eight regions; not observed 
   of the route trigger's box, ((+0x20 + +0x28) × 0.5, (+0x24 + +0x2C) × 0.5) (0x784260 = 0.5); the World Map item
   takes `<NAME>%d` from 0x7F4348 with a per-index counter (0x835F38) and swaps the texture to 0xB90F50BB
   (`MINIMAP_ICON_CROSS`) when the entry's event has +0x34 = 1 (a sponsor event; this is the **event's** +0x34,
-  not the route trigger's, which is the GPS point). 0x4EC8C0 adds an event entry only when 0x532C30 holds
+  not the route trigger's, which is the GPS point). A world challenge (type 15) and a photo shoot (6) both end on
+  SHOWCASEINDICATOR_n with MINIMAP_ICON_COP_STAR, the yellow star (Outrun Prize Symbol, opt-in
+  `enh.outrun_prize_symbol`, #542, swaps MINIMAP_ICON_TICK 0x62BC0DFC onto a type-15 item whose record has condition 2,
+  the outrun wins, the way the cross goes onto a sponsor event's; in the data these are the 8 unique-part challenges
+  (kinds 1 and 2), the 20 others are the magazine shows (condition 0, kind 4) and keep the star, as do the shoots; the
+  legend groups, hide flags and the GPS stay; the challenge's own message still says "star"). 0x4EC8C0 adds an event entry only when 0x532C30 holds
   (event +0x7F clear, open by 0x5007E0, and for an SUV event 0x5278A0).
 * **Which show** (**verified**, 0x4CA6D0 cases 5–18, 0x533120): in a career offline (0x500B60); while the D-Day
   script runs (0x502420) only a type-11 (CARLOT) item, and only when 0x5024D0; else with the GPS on (0x4AE930
@@ -1862,6 +1867,18 @@ objdump on SPEED2.EXE), and the data checked on all eight regions; not observed 
   set, then shop +0x9D ≤ stage, an announced shop found (0x5003B0 +4 = 1) and 0x512870 (0x838441 opens all); an
   event 0x532C30; a milestone 0x501150; a challenge 0x5135A0. The World Map list (0x4E0440) takes the entries
   that pass 0x533120 or while a challenge runs.
+* **Outside a career** (**verified** by trace, **observed** under Wine 2026-12-21): Quick Race's Free Run shows no
+  marker item and engages none. The free-roam walk of the marker table (0x4EC950 at 0x4ECB34..0x4ECB67, 0x85AD40)
+  goes through 0x500EE0, which returns nothing unless game mode 0x850078 is 1 (0x500EE0..0x500EEB); 0x4CA6D0's
+  marker test (0x4CA73C) also needs 0x500B60 (a career, not racing); the World Map key (0x602EF5) and the Engage
+  key's marker (0x5EB050) sit behind 0x500B60 as well. Seen under Wine: the career's prologue free roam (Rachel's
+  350Z, right after the opening movie) has 0x850078 = 1 and the car lot's item on the minimap's edge; Quick Race's
+  Free Run from the same start has 0x850078 = 2, the 64 entries of 0x85AD40 all zero and no marker item (the AI
+  cars' type-3 items stay). So an icon is on the minimap exactly when its trigger can be engaged. The clone: the
+  marker items, the Engage key's markers and the World Map need a career's free roam (a profile, not Free Run),
+  offline and in the shared world's Free Run alike (`Game::world_entries`, `in_game_map`, `update::explore`).
+  **Inferred**: that the edge item seen at the prologue is the car lot's (the only marker open there, 0x4CA6D0's
+  D-Day case; its texture was not matched).
 * **Prompt kind** (**verified**): shops 0x4ABFE0 (jump table 0x4AC01C): kind 0 → 0xC, 1 → 0xF, 2 → 0xD, 3 → 0xE,
   4 → 0xB, 5 → 0x10, other 1; events 0x4ABF70 (table 0x4ABFBC) by +0x0F: 0 → 1, 1 → 4, 2 → 5, 3 → 1, 4 → 2,
   5 → 3, other 5, then URL (+0x34 = 2) 7, else SUV (+0x0D = 1) 8. 0x4ABE50's texture hashes name `MODE_ICON_*`

@@ -52,7 +52,9 @@ struct Client {
 impl Client {
     fn connect(p: &Path) -> Client {
         let s = UnixStream::connect(p).expect("connects");
-        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        // Only ends a run that hangs: the welcome waits for the session's line in the audit log on disk, which a busy
+        // disk holds up for tens of seconds.
+        s.set_read_timeout(Some(Duration::from_secs(300))).unwrap();
         Client { s, frames: frame_reader(limits::MAX_FRAME) }
     }
 
@@ -256,10 +258,16 @@ fn a_slow_reader_does_not_stall_the_hub_or_other_sessions() {
     slow.s.set_nonblocking(true).unwrap();
     let mut sent = 0u32;
     let frame = encode(&AdminUp::Sessions { id: 2, from: 0, n: 100 }).unwrap();
+    // What the full socket did not take of a frame goes first next time, so the server only sees whole ones.
+    let mut rest = &frame[..];
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(1) {
-        match slow.s.write(&frame) {
-            Ok(_) => sent += 1,
+        match slow.s.write(rest) {
+            Ok(n) if n < rest.len() => rest = &rest[n..],
+            Ok(_) => {
+                sent += 1;
+                rest = &frame[..];
+            }
             Err(_) => std::thread::sleep(Duration::from_millis(5)),
         }
     }

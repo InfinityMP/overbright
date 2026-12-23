@@ -60,7 +60,7 @@ fn textures() -> HashMap<u32, Texture> {
 }
 
 fn dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ob-gltf-{tag}-{}", ob_core::unique_tag()));
+    let d = ob_testkit::temp_dir(format!("ob-gltf-{tag}-{}", ob_core::unique_tag()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

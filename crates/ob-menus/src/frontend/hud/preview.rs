@@ -186,10 +186,10 @@ mod tests {
                         for (n, a) in native.iter().zip(&anchored) {
                             assert_eq!(a.guid, n.guid);
                             assert_eq!(a.rect, n.rect, "an anchor moves no canvas coordinate");
-                            let place = Place { x: a.place.0, y: a.place.1, fill: false, stretch: false, hud: a.hud };
+                            let place = Place { x: a.place.0, y: a.place.1, fill: false, stretch: false, hud: a.hud, bleed: false };
                             assert_eq!(a.place, anchor, "{mode:?} {}: the anchor is the place", a.label);
                             let (lo, hi) = px(a, place);
-                            let (nlo, nhi) = px(n, Place { x: n.place.0, y: n.place.1, fill: false, stretch: false, hud: n.hud });
+                            let (nlo, nhi) = px(n, Place { x: n.place.0, y: n.place.1, fill: false, stretch: false, hud: n.hud, bleed: false });
                             let inside = |lo: Vec2, hi: Vec2| lo.x >= -1.5 && lo.y >= -1.5 && hi.x <= w as f32 + 1.5 && hi.y <= h as f32 + 1.5;
                             if inside(nlo, nhi) {
                                 assert!(inside(lo, hi), "{mode:?} {} at {w}x{h} (full {full}) leaves the screen: {lo} {hi}", a.label);

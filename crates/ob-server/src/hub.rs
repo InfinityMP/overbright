@@ -1,5 +1,6 @@
 //! The Hub: the server's rules as a state machine.
 
+use crate::outbox::{PoseRoute, Relay};
 use crate::race::ActiveRace;
 use ob_net_proto::*;
 use std::collections::{BTreeMap, HashMap};
@@ -270,7 +271,9 @@ pub struct ServerConfig {
     pub close_wait_us: u64,
     /// How long the server lets a closing connection's reader take what it was sent after the connection has
     /// acknowledged it, before it closes the connection (an acknowledged stream is lost when the close arrives before the
-    /// reader has taken it). 0 (the default): at once. Tests with both ends in one process give it a moment.
+    /// reader has taken it). Default 100 ms (measured in `refusal_delivered`: the refusal reaches a client that reads late, and the
+    /// server's stop and its refusals take that much longer at most); 0: at once. Tests with both ends in one process
+    /// give it more.
     pub close_linger_us: u64,
     /// Run the shared world (#759, [`features::WORLD`]): free roam with no host, in instances. A game that hosts has
     /// none (default off); `ob-server --world` runs one.
@@ -284,6 +287,13 @@ pub struct ServerConfig {
     pub world_instances: usize,
     /// Interest management in the shared world (#770): how often a player gets far players' poses and its cap.
     pub interest: crate::interest::InterestLimits,
+    /// How long a relayed pose may wait in the server's outbox to leave with others for the same player in one
+    /// datagram (#795), microseconds; 0: none waits. Only cars past the shared world's far radius wait
+    /// ([`crate::outbox::PoseRoute`]). `ob-server --pose-batch-ms`.
+    pub pose_batch_us: u64,
+    /// Offer compact poses ([`features::COMPACT_POSE`], #795). On; off it is a 0.16 server to every game (the tests' way
+    /// to stand one in).
+    pub compact_poses: bool,
     /// How rooms and world instances share their traffic (#864, [`features::TRAFFIC`]): `Shared` by default, `Ghost`
     /// (shared cars pass through the players that do not run them), or `Local` (every game its own traffic, as
     /// offline). `ob-server --traffic shared|ghost|local`.
@@ -381,6 +391,9 @@ impl ServerConfig {
     /// The features a server with this configuration offers: its hello and the server-info query's answer say them.
     pub fn offered_features(&self) -> u32 {
         let mut bits = features::THIS_BUILD;
+        if !self.compact_poses {
+            bits &= !features::COMPACT_POSE;
+        }
         if !self.chat {
             bits &= !features::CHAT;
         }
@@ -488,11 +501,13 @@ impl Default for ServerConfig {
             max_message: MAX_CONTROL,
             idle_timeout_us: 0,
             close_wait_us: 500_000,
-            close_linger_us: 0,
+            close_linger_us: 100_000,
             world: false,
             world_capacity: 64,
             world_instances: 4,
             interest: crate::interest::InterestLimits::default(),
+            pose_batch_us: 20_000,
+            compact_poses: true,
             traffic: TrafficMode::Shared,
             traffic_limits: crate::traffic::TrafficLimits::default(),
             hub: false,
@@ -551,6 +566,13 @@ impl Bucket {
         } else {
             false
         }
+    }
+}
+
+impl Player {
+    /// How a pose travels to this player: compact when its join took the bit and the server offers it.
+    pub(crate) fn pose_route(&self, can_wait: bool) -> PoseRoute {
+        PoseRoute { compact: self.features & features::COMPACT_POSE != 0, can_wait }
     }
 }
 
@@ -761,6 +783,8 @@ pub struct Hub {
     /// The admin's moderation state (#1079, `admin/`).
     pub(crate) admin: crate::admin::Admin,
     out: Vec<Out>,
+    /// Poses to pass on ([`Hub::take_relays`]).
+    relays: Vec<Relay>,
 }
 
 fn fresh_token() -> [u8; 16] {
@@ -798,6 +822,7 @@ impl Hub {
             challenges: crate::challenge::Challenges::default(),
             admin: crate::admin::Admin::default(),
             out: Vec::new(),
+            relays: Vec::new(),
         }
     }
 
@@ -807,7 +832,17 @@ impl Hub {
 
     /// What to send now; empties the queue.
     pub fn drain(&mut self) -> Vec<Out> {
-        std::mem::take(&mut self.out)
+        let mut out = std::mem::take(&mut self.out);
+        for r in self.relays.drain(..) {
+            out.extend(r.to.iter().map(|t| Out::Datagram(t.0, DatagramDown::Pose { player: r.player, pose: r.pose })));
+        }
+        out
+    }
+
+    /// The poses to pass on since the last call, one entry per pose with all its receivers, for the pose outbox
+    /// ([`crate::outbox::PoseOutbox`]). What is not taken here comes as single datagrams with [`Hub::drain`].
+    pub fn take_relays(&mut self) -> Vec<crate::outbox::Relay> {
+        std::mem::take(&mut self.relays)
     }
 
     pub fn player_count(&self) -> usize {
@@ -1102,7 +1137,17 @@ impl Hub {
             return;
         }
         let Some(conn) = self.conns.get_mut(&cid) else { return };
+        // A compact pose is the pose it stands for from here on: the checks, the interest management and
+        // the relay see what every receiver will see.
+        let msg = match msg {
+            DatagramUp::PoseQ(p) => match p.unpack() {
+                Some(pose) => DatagramUp::Pose(pose),
+                None => return,
+            },
+            m => m,
+        };
         match msg {
+            DatagramUp::PoseQ(_) => {}
             DatagramUp::ClockPing { id, client_us } => {
                 if ping_ok {
                     self.out.push(Out::Datagram(cid, DatagramDown::ClockPong { id, client_us, server_us: now }));
@@ -1142,19 +1187,13 @@ impl Hub {
                 let Some(r) = self.rooms.get(&room) else { return };
                 // A world instance passes poses on by distance, under a cap per receiver (#770, interest.rs).
                 if r.world.is_some() {
-                    for conn in self.world_pose_targets(pid, &room, &pose, now) {
-                        self.out.push(Out::Datagram(conn, DatagramDown::Pose { player: pid, pose }));
-                    }
+                    let to = self.world_pose_targets(pid, &room, &pose, now);
+                    self.relays.push(Relay { player: pid, pose, to });
                     return;
                 }
-                for &other in &r.players {
-                    if other == pid {
-                        continue;
-                    }
-                    if let Some(o) = self.players.get(&other) {
-                        self.out.push(Out::Datagram(o.conn, DatagramDown::Pose { player: pid, pose }));
-                    }
-                }
+                let others = r.players.iter().filter(|o| **o != pid).filter_map(|o| self.players.get(o));
+                let to = others.map(|o| (o.conn, o.pose_route(false))).collect();
+                self.relays.push(Relay { player: pid, pose, to });
             }
             DatagramUp::Traffic(batch) => {
                 let Stage::Joined(pid) = conn.stage else { return };

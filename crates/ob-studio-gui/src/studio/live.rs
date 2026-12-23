@@ -14,6 +14,7 @@
 use std::path::Path;
 
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use ob_admin::client::CaseDetail;
 use ob_admin::live::{Link, Live, Snapshot};
@@ -56,7 +57,22 @@ impl Tab {
     }
 }
 
-/// A row the keys can stand on.
+/// One connection of a player, as the server numbers it: a number is used again after a restart, so its start goes with
+/// it. A row is this connection's, wherever it stands in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerId {
+    pub conn: u64,
+    pub since_ms: u64,
+}
+
+impl PlayerId {
+    pub fn of(p: &ob_net_proto::admin::PlayerRow) -> PlayerId {
+        PlayerId { conn: p.conn, since_ms: p.since_ms }
+    }
+}
+
+/// A row the keys can stand on. A row that shows something of the server's is named by what it shows, never by its
+/// place: the lists change while the operator looks at them, and Enter must not reach another player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
     /// The server's header (chip: Servers).
@@ -65,27 +81,27 @@ pub enum Id {
     Tab,
     /// The Find field of Players, Cases or Audit, when it has a row of its own (a narrow window).
     Find,
-    /// An action done in this window, inside its undo window (chip: Undo).
-    Done(usize),
+    /// An action done in this window, inside its undo window (chip: Undo), by its number in the audit log.
+    Done(u64),
     /// A player (chips: Kick, Mute or Unmute, Ban, Case).
-    Player(usize),
+    Player(PlayerId),
     /// The action panel's rows: the category, the reason, the duration, the scope, Apply and Cancel.
     PanelWhy,
     PanelReason,
     PanelFor,
     PanelWhere,
     PanelGo,
-    /// A case (Enter opens or folds it).
-    Case(usize),
+    /// A case (Enter opens or folds it), by its number.
+    Case(u32),
     /// An open case's note field, and its chips (Kick, Mute, Ban, Add note, Close case).
     CaseNote,
     CaseAct,
     /// The Audit tab's chain row (chip: Check the chain, the owner's).
     Chain,
     /// A session of the Overview.
-    Session(usize),
-    /// One of the last actions.
-    Action(usize),
+    Session(SessionId),
+    /// One of the last actions, by its number in the audit log.
+    Action(u64),
     /// A way in (chips: Connect and Add a server… for this machine, Add a server… for the others).
     WayLocal,
     WaySsh,
@@ -135,8 +151,8 @@ pub struct Applied {
 
 /// A request waiting for its answer.
 pub(super) enum Pending {
-    Act { rx: Receiver<Result<AdminDown, Error>>, result: String, who: String, case: Option<u32>, undoable: bool },
-    UndoOf { rx: Receiver<Result<AdminDown, Error>>, action: u64, who: String },
+    Act { rx: Receiver<Result<AdminDown, Error>>, result: String, who: String, case: Option<u32>, undoable: bool, since: Instant },
+    UndoOf { rx: Receiver<Result<AdminDown, Error>>, action: u64, who: String, since: Instant },
     Detail { rx: Receiver<Result<AdminDown, Error>>, case: u32 },
     Verify { rx: Receiver<Result<AdminDown, Error>> },
 }
@@ -148,9 +164,15 @@ pub(super) struct Current {
     name: String,
     /// Its place in the saved list, when it is one of them.
     saved: Option<usize>,
+    /// Connected through *This machine*, without a place in the list.
+    here: bool,
 }
 
 impl State {
+    pub fn panel_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
     /// The session in use, for a request the page makes.
     pub(super) fn current(&self) -> Option<&Current> {
         self.current.as_ref()
@@ -174,6 +196,10 @@ pub struct State {
     loaded: bool,
     /// The open action panel.
     pub(super) panel: Option<Panel>,
+    /// The place in the players list where the panel stands: it stays there when its player leaves.
+    pub(super) panel_row: usize,
+    /// The name on the focused player's row, for the line that says they left.
+    pub(super) at_name: String,
     /// The Find texts of Players, Cases and Audit.
     pub(super) find: [String; 3],
     /// Actions done here whose undo window may still be open, newest first.
@@ -188,6 +214,8 @@ pub struct State {
     /// The audit chain's check run from this window.
     pub(super) check: Option<AuditCheck>,
     pub(super) pending: Vec<Pending>,
+    /// The seconds the page last said it has waited for an action's answer.
+    pub(super) waited: u64,
     /// The page is wide enough for the Find field to sit beside the tabs (set by the page each frame).
     pub wide: bool,
     /// The row the keys are on (set by the page each frame).
@@ -214,6 +242,8 @@ impl State {
             fixture_ms: None,
             loaded: false,
             panel: None,
+            panel_row: 0,
+            at_name: String::new(),
             find: Default::default(),
             done: Vec::new(),
             open_case: None,
@@ -222,6 +252,7 @@ impl State {
             note_text: String::new(),
             check: None,
             pending: Vec::new(),
+            waited: 0,
             wide: true,
             at: None,
             said: None,
@@ -254,7 +285,7 @@ impl State {
         self.snap = Some(snap.clone());
         let old = self.current.take();
         self.end(old);
-        self.current = Some(Current { live: Live::from_snapshot(snap), name: f.welcome.server_name.clone(), saved: None });
+        self.current = Some(Current { live: Live::from_snapshot(snap), name: f.welcome.server_name.clone(), saved: None, here: false });
         self.servers_open = false;
         Ok(())
     }
@@ -281,6 +312,7 @@ impl State {
         let seen = self.snap.as_ref().map_or(u64::MAX, |s| s.changes);
         if c.live.changed_since(seen) || self.snap.is_none() {
             self.snap = Some(c.live.snapshot());
+            self.place_panel();
             self.refresh_detail();
             return true;
         }
@@ -299,6 +331,45 @@ impl State {
         }
     }
 
+    /// Whether saved server `i` is the one in use (a session that has stopped for good can be connected again).
+    fn in_use(&self, i: usize) -> bool {
+        self.current.as_ref().is_some_and(|c| c.saved == Some(i)) && !self.stopped()
+    }
+
+    /// Whether *This machine* is the server in use.
+    fn here_in_use(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| c.here) && !self.stopped()
+    }
+
+    /// The server has answered with its lists at least once: before that the page has nothing to say about players.
+    pub(super) fn has_read(&self) -> bool {
+        self.snap.as_ref().is_some_and(|s| s.health.is_some())
+    }
+
+    /// When the server was last heard, when what is shown is old: the link is not up, or a connected server is silent
+    /// (stopped, or its network gone; the link itself notices only later). None: what is shown is live, or there is
+    /// nothing to show yet.
+    pub(super) fn stale(&self) -> Option<ob_admin::live::Heard> {
+        let s = self.snap.as_ref()?;
+        let h = s.heard?;
+        match s.link {
+            Link::Fixture => None,
+            Link::Connected => (h.at.elapsed() > ob_admin::live::SILENT).then_some(h),
+            _ => Some(h),
+        }
+    }
+
+    /// The items of the page before this one are Studio's own (the header, the link's state, the tabs): only what comes
+    /// from the server is drawn as old.
+    pub fn old_from(&self) -> Option<usize> {
+        (self.on_server() && self.stale().is_some()).then_some(3)
+    }
+
+    /// The session has given up: only Connect starts another.
+    fn stopped(&self) -> bool {
+        self.snap.as_ref().is_some_and(|s| matches!(s.link, Link::Stopped { .. }))
+    }
+
     fn begin(&mut self, w: ob_admin::Way, name: String, saved: Option<usize>) {
         let old = self.current.take();
         self.end(old);
@@ -306,7 +377,7 @@ impl State {
         self.fixture_ms = None;
         self.fixture_details.clear();
         self.reset_work();
-        self.current = Some(Current { live: Live::start(w, CLIENT), name, saved });
+        self.current = Some(Current { live: Live::start(w, CLIENT), name, saved, here: false });
         self.servers_open = false;
         self.tab = 0;
         self.reset = true;
@@ -319,8 +390,17 @@ impl State {
     }
 
     /// Connects to this machine's own socket, without saving it.
-    pub fn connect_here(&mut self) {
-        self.begin(ob_admin::Way::Socket(super::live_servers::default_socket()), words::t(words::LIVE_WAY_LOCAL).into(), None);
+    pub fn connect_here(&mut self) -> Option<(Mark, String)> {
+        match ob_admin::find::socket(None) {
+            Ok(p) => {
+                self.begin(ob_admin::Way::Socket(p), words::t(words::LIVE_WAY_LOCAL).into(), None);
+                if let Some(c) = &mut self.current {
+                    c.here = true;
+                }
+                None
+            }
+            Err(e) => Some((Mark::Warn, words::live_no_socket(&e))),
+        }
     }
 
     /// What belongs to one session ends with it.
@@ -352,10 +432,7 @@ impl State {
         if connect && let Some(i) = self.store.servers.iter().position(|x| x.name == name) {
             return self.connect(i).or(Some((Mark::Ok, words::live_connected_named(&name))));
         }
-        Some((Mark::Ok, match self.store.file() {
-            Some(f) => words::live_saved_at(&f.display().to_string()),
-            None => name,
-        }))
+        Some((Mark::Ok, words::live_saved_server(&name)))
     }
 
     /// The Overview's "Last actions": indexes into the snapshot's lines of the newest [`LAST_ACTIONS`] that an operator
@@ -371,17 +448,10 @@ impl State {
     /// A session's name for the lists. A plain room has no name the admin view may show (its id is a hash of the join
     /// code's room part), so it reads "Room 1", "Room 2" by the order of the ids in the snapshot.
     pub(super) fn session_label(&self, id: &SessionId, name: &str) -> String {
-        if let SessionId::Room(n) = id {
-            let mut rooms: Vec<u32> = self
-                .snap
-                .iter()
-                .flat_map(|s| s.sessions.iter())
-                .filter_map(|r| if let SessionId::Room(n) = r.id { Some(n) } else { None })
-                .collect();
-            rooms.sort_unstable();
-            rooms.dedup();
-            if let Some(k) = rooms.iter().position(|x| x == n) {
-                return format!("{} {}", words::t(words::LIVE_ROOM), k + 1);
+        if let SessionId::Room(_) = id {
+            let ids = self.snap.iter().flat_map(|s| s.sessions.iter()).map(|r| r.id);
+            if let Some(k) = ob_admin::target::room_number(ids, id) {
+                return format!("{} {k}", words::t(words::LIVE_ROOM));
             }
             return words::t(words::LIVE_ROOM).to_string();
         }
@@ -396,10 +466,13 @@ impl State {
     pub fn lines(&self) -> Vec<Id> {
         if self.on_server() {
             let mut v = vec![Id::Header, Id::Tab];
+            if !self.has_read() {
+                return v;
+            }
             match (&self.snap, self.tab_now()) {
                 (Some(s), Tab::Overview) => {
-                    v.extend((0..s.sessions.len()).map(Id::Session));
-                    v.extend(self.overview_actions().into_iter().map(Id::Action));
+                    v.extend(s.sessions.iter().map(|r| Id::Session(r.id)));
+                    v.extend(self.overview_actions().into_iter().map(|i| Id::Action(s.recent[i].seq)));
                 }
                 (Some(_), t) => v.extend(self.tab_body(t).0),
                 _ => {}
@@ -423,10 +496,10 @@ impl State {
             Id::Done(_) | Id::Player(_) | Id::PanelWhy | Id::PanelFor | Id::PanelWhere | Id::PanelGo | Id::CaseAct | Id::Chain => {
                 self.tab_chips(id)
             }
-            Id::WayLocal => vec![t(words::LIVE_CONNECT), t(words::LIVE_ADD_SERVER)],
+            Id::WayLocal => vec![if self.here_in_use() { t(words::LIVE_DISCONNECT) } else { t(words::LIVE_CONNECT) }, t(words::LIVE_ADD_SERVER)],
             Id::WaySsh | Id::WayKey => vec![t(words::LIVE_ADD_SERVER)],
             Id::Saved(i) => {
-                let here = self.current.as_ref().is_some_and(|c| c.saved == Some(i));
+                let here = self.in_use(i);
                 vec![if here { t(words::LIVE_DISCONNECT) } else { t(words::LIVE_CONNECT) }, t(words::REMOVE)]
             }
         }
@@ -455,12 +528,12 @@ impl State {
         }
     }
 
-    /// Milliseconds left of the undo window of action `i` of the Overview, when it has one open.
-    pub(super) fn undo_left(&self, i: usize) -> Option<u64> {
+    /// Milliseconds left of the undo window of the audit line `seq`, when it has one open.
+    pub(super) fn undo_left(&self, seq: u64) -> Option<u64> {
         if !self.can_act() {
             return None;
         }
-        let r = self.snap.as_ref()?.recent.get(i)?;
+        let r = self.audit_row(seq)?;
         let until = r.undo_until_ms?;
         (r.undone_by.is_none() && until > self.now_ms()).then(|| until - self.now_ms())
     }
@@ -477,7 +550,7 @@ impl State {
     pub fn chip_main(&self, id: Id, k: usize) -> bool {
         match id {
             Id::Tab => k == self.tab,
-            Id::PanelWhy | Id::PanelFor | Id::PanelWhere => self.panel_choice(id) == k,
+            Id::PanelWhy | Id::PanelFor | Id::PanelWhere => self.panel_choice(id) == Some(k),
             // The action whose panel is open on this row is the chosen chip (keyboard focus is the lime ring).
             Id::Player(_) | Id::CaseAct => self.panel_kind_chip(id) == Some(k),
             _ => k == 0,
@@ -487,7 +560,7 @@ impl State {
     pub fn default_chip(&self, id: Id) -> usize {
         match id {
             Id::Tab => self.tab,
-            Id::PanelWhy | Id::PanelFor | Id::PanelWhere => self.panel_choice(id),
+            Id::PanelWhy | Id::PanelFor | Id::PanelWhere => self.panel_choice(id).unwrap_or(0),
             _ => 0,
         }
     }
@@ -511,6 +584,9 @@ impl State {
     /// Enter / A on a row with chip `chip` chosen.
     pub fn activate(&mut self, id: Id, chip: usize) -> Act {
         let was = self.confirm.take();
+        if self.stale().is_some() && self.asks_server(id, chip) {
+            return Act::Note(Some((Mark::Warn, words::t(words::LIVE_OLD_NO_ACTIONS).into())));
+        }
         match id {
             Id::Header => {
                 self.servers_open = true;
@@ -525,7 +601,8 @@ impl State {
             Id::Action(i) => return Act::Note(self.undo_action(i)),
             Id::Find | Id::Done(_) | Id::Player(_) | Id::PanelWhy | Id::PanelReason | Id::PanelFor | Id::PanelWhere | Id::PanelGo
             | Id::Case(_) | Id::CaseNote | Id::CaseAct | Id::Chain => return self.activate_tab(id, chip),
-            Id::WayLocal if chip == 0 => self.connect_here(),
+            Id::WayLocal if chip == 0 && self.here_in_use() => self.disconnect(),
+            Id::WayLocal if chip == 0 => return Act::Note(self.connect_here()),
             Id::WayLocal => self.ask = Some(Ask::AddServer(WayKind::Local)),
             Id::WaySsh => self.ask = Some(Ask::AddServer(WayKind::Ssh)),
             Id::WayKey => self.ask = Some(Ask::AddServer(WayKind::Key)),
@@ -533,7 +610,7 @@ impl State {
             Id::Saved(i) => {
                 let here = self.current.as_ref().is_some_and(|c| c.saved == Some(i));
                 if chip == 0 {
-                    if here {
+                    if self.in_use(i) {
                         self.disconnect();
                     } else {
                         return Act::Note(self.connect(i));
@@ -578,7 +655,7 @@ impl State {
         match l {
             Link::Connected => Mark::Ok,
             Link::Fixture => Mark::Info,
-            Link::Connecting | Link::Reconnecting { .. } => Mark::Warn,
+            Link::Connecting | Link::Reconnecting { .. } | Link::Waiting { .. } => Mark::Warn,
             Link::Stopped { .. } => Mark::Error,
         }
     }
@@ -587,7 +664,7 @@ impl State {
         use ob_net_proto::admin::Actor;
         match a {
             Actor::Local { user, .. } => user.clone(),
-            Actor::Key { note, key } if note.is_empty() => ob_admin::target::hex(key).chars().take(8).collect(),
+            Actor::Key { note, key } if note.is_empty() => ob_admin::target::key_words(key),
             Actor::Key { note, .. } => note.clone(),
             Actor::Server => words::t(words::LIVE_THE_SERVER).to_lowercase(),
         }
@@ -639,7 +716,10 @@ impl State {
             (Id::WaySsh, words::LIVE_WAY_SSH, words::LIVE_WAY_SSH_WHAT),
             (Id::WayKey, words::LIVE_WAY_KEY, words::LIVE_WAY_KEY_WHAT),
         ] {
-            v.push(Item::Row { line: Some(Line::Live(id)), mark: Mark::Info, name: t(name).into(), value: String::new(), tag: None });
+            let used = id == Id::WayLocal && self.current.as_ref().is_some_and(|c| c.here);
+            let mark = if used { self.snap.as_ref().map_or(Mark::Warn, |s| Self::link_mark(&s.link)) } else { Mark::Info };
+            let value = if used { self.snap.as_ref().and_then(|s| s.welcome.as_ref()).map(|w| w.server_name.clone()).unwrap_or_default() } else { String::new() };
+            v.push(Item::Row { line: Some(Line::Live(id)), mark, name: t(name).into(), value, tag: None });
             v.push(Item::Text { text: t(what).into(), dim: true, mark: None });
             v.push(Item::Chips(Line::Live(id)));
         }
@@ -685,19 +765,43 @@ impl State {
             value: if role.is_empty() { way } else { words::live_header(&way, role) },
             button: Some(t(words::LIVE_SERVERS).into()),
         });
+        let old = self.stale();
+        let mut from = String::new();
+        if let Some(h) = old {
+            if let Some(Item::Bar { mark, .. }) = v.last_mut()
+                && link == Link::Connected
+            {
+                *mark = Mark::Warn;
+            }
+            from = format!(" {}", words::live_old(h.unix_ms));
+        }
         match &link {
+            Link::Connected if old.is_some() => {
+                let secs = old.map_or(0, |h| h.at.elapsed().as_secs());
+                v.push(Item::Text { text: words::live_silent(secs) + &from, dim: false, mark: Some(Mark::Warn) })
+            }
             Link::Connecting => v.push(Item::Text { text: t(words::LIVE_CONNECTING).into(), dim: false, mark: Some(Mark::Warn) }),
             Link::Reconnecting { why, attempt } => {
-                v.push(Item::Text { text: words::live_reconnecting(why, *attempt), dim: false, mark: Some(Mark::Warn) })
+                v.push(Item::Text { text: words::live_reconnecting(why, *attempt, self.has_read()) + &from, dim: false, mark: Some(Mark::Warn) })
             }
-            Link::Stopped { why } => v.push(Item::Text { text: words::live_stopped(why), dim: false, mark: Some(Mark::Error) }),
+            Link::Waiting { why, until_ms } => {
+                let left = until_ms.saturating_sub(self.now_ms());
+                v.push(Item::Text { text: words::live_waiting(why, left) + &from, dim: false, mark: Some(Mark::Warn) })
+            }
+            Link::Stopped { why } => v.push(Item::Text { text: words::live_stopped(why) + &from, dim: false, mark: Some(Mark::Error) }),
             Link::Fixture => v.push(Item::Text { text: t(words::LIVE_FIXTURE).into(), dim: true, mark: Some(Mark::Info) }),
             // The status line keeps its row when there is nothing to say, so the tabs below do not move (and the clicks
             // aimed at them do not miss) when the link comes up or drops.
             Link::Connected => v.push(Item::Text { text: " ".into(), dim: true, mark: None }),
         }
         v.push(Item::Chips(Line::Live(Id::Tab)));
-        let Some(s) = snap else { return v };
+        let Some(s) = snap.filter(|_| self.has_read()) else {
+            // Nothing was read yet: the line above says why, and an empty list would read as an empty server.
+            if matches!(link, Link::Connecting | Link::Connected) {
+                v.push(Item::Text { text: t(words::LIVE_WAITING).into(), dim: true, mark: None });
+            }
+            return v;
+        };
         if self.tab_now() != Tab::Overview {
             v.extend(self.tab_body(self.tab_now()).1);
             return v;
@@ -734,7 +838,7 @@ impl State {
         if s.sessions.is_empty() {
             v.push(Item::Text { text: t(words::LIVE_NO_SESSIONS).into(), dim: true, mark: None });
         }
-        for (i, r) in s.sessions.iter().enumerate() {
+        for r in &s.sessions {
             let st = match r.state {
                 SessionState::Lobby => 0,
                 SessionState::Countdown => 1,
@@ -744,7 +848,7 @@ impl State {
             };
             let mark = if matches!(r.state, SessionState::Racing | SessionState::Roaming) { Mark::Ok } else { Mark::Info };
             v.push(Item::Row {
-                line: Some(Line::Live(Id::Session(i))),
+                line: Some(Line::Live(Id::Session(r.id))),
                 mark,
                 name: self.session_label(&r.id, &r.name),
                 value: words::live_session_value(r.players, r.capacity, st, r.mode, r.track, r.age_s),
@@ -757,7 +861,7 @@ impl State {
         }
         let now = self.now_ms();
         for i in self.overview_actions() {
-            v.extend(self.action_items(i, &s.recent[i], now).1);
+            v.extend(self.action_items(&s.recent[i], now).1);
         }
         v
     }

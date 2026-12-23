@@ -9,6 +9,7 @@
 use glam::{Vec2, Vec3};
 
 use super::{AiRoutes, RacerRoute};
+use ob_formats::formats::road_data::RoadRoute;
 use ob_formats::formats::route_data::RouteFile;
 
 /// Control point flag bit 27: the human controller's road points (0x5E2E50
@@ -32,12 +33,36 @@ const REACH_TIME: f32 = 2.0;
 const WAY_MPH: f32 = 10.0;
 const WAY_TURN: f32 = -0.707;
 
+/// 0x418620's reach past a junction's key along the race road (0x7852A8).
+const BRANCH_REACH: f32 = 300.0;
+/// 0x418620's least forward speed, car +0x42C (0x784250).
+const BRANCH_SPEED: f32 = 1.0;
+/// 0x5E2E50 mode 1: a point at least this far ahead of the car along its
+/// tangent (0x784358).
+const BRANCH_AHEAD: f32 = 0.1;
+/// 0x418620's search radius for 0x5E2E50 (0x47C34F80).
+const BRANCH_RADIUS: f32 = 99999.0;
+/// 0x418620's height window (0x7843E8).
+const BRANCH_DZ: f32 = 5.0;
+
+/// What 0x418620 reads of a race: the player's race coordinate (car
+/// +0x8FC) and the race road 0x5D5CE0 measures it on (the route data
+/// 0x88F298). None outside a race: there every junction key and every
+/// car's +0x8FC is 0, so no junction lies ahead and 0x418620 never acts.
+#[derive(Clone, Copy, Debug)]
+pub struct RaceCoord<'a> {
+    pub road: &'a RoadRoute,
+    pub me: f32,
+}
+
 /// What one update did, for the entry counters (`n_node_update` 0x411490,
 /// `n_node_search` 0x40F180).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HumanStep {
     pub node_updates: u32,
     pub node_searches: u32,
+    /// 0x418620 moved the node to another branch.
+    pub branch_switches: u32,
 }
 
 /// The human controller's road state.
@@ -80,6 +105,35 @@ fn nearest_in(f: &RouteFile, record: usize, position: Vec3, radius: f32) -> Opti
         let d = pts[k].position.distance(position);
         if pts[k].flags & HUMAN_POINT != 0 && d <= radius && best.is_none_or(|b| d < b.1) {
             best = Some((k, d));
+        }
+        let skip = -2 - (d * -0.02) as i32;
+        k += 1 + skip.max(0) as usize;
+    }
+    best
+}
+
+/// 0x5E2E50 with mode 1 (0x418620's call): in one record, after its box
+/// grown by `radius` holds the car (0x43D410), the nearest point (3D) less
+/// than `radius` away that lies more than 0.1 m ahead of the car along its
+/// own tangent, whatever its flags; the scan skips as [`nearest_in`].
+fn nearest_ahead(f: &RouteFile, record: usize, position: Vec3, radius: f32) -> Option<usize> {
+    let r = &f.records[record];
+    let [x0, y0, x1, y1] = r.bounds;
+    if !(x0 - radius <= position.x
+        && position.x <= x1 + radius
+        && y0 - radius <= position.y
+        && position.y <= y1 + radius)
+    {
+        return None;
+    }
+    let (mut best, mut best_d, mut k) = (None, radius, 0usize);
+    while k < r.points.len() {
+        let p = &r.points[k];
+        let d = p.position.distance(position);
+        let ahead = (p.position.truncate() - position.truncate()).dot(p.tangent);
+        if ahead > BRANCH_AHEAD && d < best_d {
+            best_d = d;
+            best = Some(k);
         }
         let skip = -2 - (d * -0.02) as i32;
         k += 1 + skip.max(0) as usize;
@@ -136,8 +190,91 @@ impl HumanRoad {
         way.dot(car) < WAY_TURN
     }
 
+    /// 0x418620 (from 0x42CAA0, between 0x41D0E0 and 0x42A190; **traced**,
+    /// dis 0x418620..0x4188B1): the switch of the node to the branch the
+    /// car takes past a junction. Over the live junctions with both
+    /// branches (+0x18/+0x1C, +0x1A/+0x1E: record, point; 0x5D3FC0 /
+    /// 0x5D4000) whose key lies 0..300 m behind the car on the race road
+    /// (0x5D5CE0(car +0x8FC, key), negated when the race runs backward,
+    /// 0x89E7A4; both ends open), with the car behind both branch points
+    /// along their tangents (0x40CBC0(car, 0) < 0) and its forward speed
+    /// (+0x42C) above 1 m/s: the branch point whose tangent best meets the
+    /// car's 2D velocity (0x43CE50, (1, 0) for none) wins, first branch A
+    /// then B, each only above the best so far (which starts at 0). When the
+    /// winner's record is not the node's (none counts as another), the
+    /// winner's record offers its nearest point ahead ([`nearest_ahead`],
+    /// radius 99999); the car within that point's road across (0x40CD00 <
+    /// 0) and at most 5 m from its height makes it the node (vt+0x18 =
+    /// 0x40A1A0) and clears the walk and its 16 junction decisions
+    /// (0x411BE0, +0x14..). The way (+0x10) is kept. Returns whether it
+    /// switched. 0x40A1A0 also stores controller +0x54 = 0.1 and +0x5C =
+    /// car +0x430, which nothing on the human controller's path reads
+    /// (**inferred** from 0x42A190 / 0x411490; not ported).
+    pub fn switch_branch(
+        &mut self,
+        f: &RouteFile,
+        race: RaceCoord<'_>,
+        backward: bool,
+        position: Vec3,
+        velocity: Vec3,
+        forward_speed: f32,
+    ) -> bool {
+        let point = |(rec, cp): (i16, i16)| -> Option<(usize, usize)> {
+            if rec == -1 || cp == -1 {
+                return None;
+            }
+            let r = f.record(rec)?;
+            let cp = usize::try_from(cp).ok().filter(|&c| c < f.records[r].points.len())?;
+            Some((r, cp))
+        };
+        let along = |(r, cp): (usize, usize)| {
+            let c = &f.records[r].points[cp];
+            (position.truncate() - c.position.truncate()).dot(c.tangent)
+        };
+        let way = {
+            let v = velocity.truncate();
+            if v.length_squared() > 0.0 { v.normalize() } else { Vec2::X }
+        };
+        let (mut best, mut choice) = (0.0f32, None::<(usize, usize)>);
+        for jn in &f.junctions {
+            let (Some(a), Some(b)) = (point(jn.branches[0]), point(jn.branches[1])) else { continue };
+            let mut d = race.road.difference(race.me, jn.key);
+            if backward {
+                d = -d;
+            }
+            let near = d > 0.0 && d < BRANCH_REACH;
+            let behind = along(a) < 0.0 && along(b) < 0.0;
+            if !near || !behind || forward_speed <= BRANCH_SPEED {
+                continue;
+            }
+            let tangent = |(r, cp): (usize, usize)| f.records[r].points[cp].tangent;
+            let (sa, sb) = (way.dot(tangent(a)), way.dot(tangent(b)));
+            if sa > best {
+                best = sa;
+                choice = Some(a);
+            }
+            if sb > best {
+                best = sb;
+                choice = Some(b);
+            }
+        }
+        let Some((record, _)) = choice else { return false };
+        if self.node.is_some_and(|(r, _)| r == record) {
+            return false;
+        }
+        let Some(cp) = nearest_ahead(f, record, position, BRANCH_RADIUS) else { return false };
+        let (across, _) = outside(f, record, cp, position);
+        if across >= 0.0 || (f.records[record].points[cp].position.z - position.z).abs() > BRANCH_DZ {
+            return false;
+        }
+        self.node = Some((record, cp));
+        self.walk = None;
+        true
+    }
+
     /// One world update of 0x42CAA0's road part: the way check (a turn
-    /// clears the walk), then 0x42A190: the walk keeps the car when it has
+    /// clears the walk), in a race the branch switch
+    /// ([`Self::switch_branch`], 0x418620), then 0x42A190: the walk keeps the car when it has
     /// points, the car's distance along it (`locate_object`, 0x419B20) lies
     /// from 50 m before its first point up to its last, and the car is at
     /// most `half_width` (half the body's width, (+0xF4 − +0xE4) / 2 of
@@ -154,6 +291,7 @@ impl HumanRoad {
         forward: Vec3,
         speed: f32,
         half_width: f32,
+        branch: Option<(RaceCoord<'_>, f32)>,
     ) -> HumanStep {
         let f = &routes.file;
         let mut step = HumanStep::default();
@@ -165,6 +303,11 @@ impl HumanRoad {
         if self.way_turns(f, velocity, forward, speed) {
             self.backward = !self.backward;
             self.walk = None;
+        }
+        // 0x418620 in a race (`branch`: the race coordinate and car +0x42C).
+        if let Some((race, forward_speed)) = branch {
+            step.branch_switches =
+                u32::from(self.switch_branch(f, race, routes.backward, position, velocity, forward_speed));
         }
         let kept = self.walk.as_ref().and_then(|w| w.keeps_human(routes, position, half_width));
         match kept {
@@ -290,7 +433,7 @@ pub fn human_append(path: &mut Vec<Vec3>, q: Vec3, car: Vec3, velocity: Vec3, fo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::route_data::{ControlPoint, RouteRecord};
+    use ob_formats::formats::route_data::{ControlPoint, Junction, RouteRecord};
 
     fn point(x: f32, flags: u32) -> ControlPoint {
         ControlPoint {
@@ -372,5 +515,102 @@ mod tests {
         assert!(!road.way_turns(&f, Vec3::ZERO, Vec3::new(-0.7, 0.714, 0.0), 0.0));
         // Above 10 mph the velocity decides.
         assert!(!road.way_turns(&f, Vec3::new(10.0, 0.0, 0.0), back, 10.0));
+    }
+
+    /// A fork: record 1 along +x (points 0..70 m), record 2 going on along
+    /// +x from x = 80 and record 3 turning off at 45° from (80, 5); the
+    /// junction keyed at 50 m of the race road names both branches' second
+    /// points.
+    fn fork() -> (RouteFile, RoadRoute) {
+        let mut main = record(1, 0.0, true);
+        let mut on = record(2, 0.0, true);
+        for (k, p) in on.points.iter_mut().enumerate() {
+            p.position.x = 80.0 + 10.0 * k as f32;
+        }
+        let d = Vec2::new(1.0, 1.0).normalize();
+        let mut off = record(3, 0.0, true);
+        for (k, p) in off.points.iter_mut().enumerate() {
+            let q = Vec2::new(80.0, 5.0) + d * 10.0 * k as f32;
+            p.position = q.extend(0.0);
+            p.tangent = d;
+        }
+        for r in [&mut main, &mut on, &mut off] {
+            r.bounds = [-1000.0, -1000.0, 1000.0, 1000.0];
+        }
+        let jn = Junction { key: 50.0, flags: 4, branches: [(2, 1), (3, 1)], ..Default::default() };
+        let mut f = RouteFile { records: vec![main, on, off], junctions: vec![jn], ..RouteFile::default() };
+        f.by_id = f.records.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+        let road = RoadRoute::new((0..=100).map(|k| Vec2::new(10.0 * k as f32, 0.0)).collect(), false);
+        (f, road)
+    }
+
+    // 0x418620: past the junction, behind both branch points, the branch
+    // the velocity meets best becomes the node's record at once.
+    #[test]
+    fn the_node_switches_to_the_branch_the_car_takes() {
+        let (f, road) = fork();
+        let at = Vec3::new(78.0, 3.0, 0.0);
+        let race = RaceCoord { road: &road, me: 78.0 };
+        let turn = Vec3::new(10.0, 10.0, 0.0);
+        let mut h = HumanRoad { node: Some((0, 7)), backward: false, walk: None };
+        assert!(h.switch_branch(&f, race, false, at, turn, 14.0));
+        assert_eq!(h.node, Some((2, 0)), "record 3's nearest point ahead of the car");
+        // Already on that record: nothing more.
+        assert!(!h.switch_branch(&f, race, false, at, turn, 14.0));
+        // Straight on: record 2 wins; its first point (x = 80) lies ahead.
+        let mut h = HumanRoad { node: Some((0, 7)), backward: false, walk: None };
+        assert!(h.switch_branch(&f, race, false, Vec3::new(78.0, 0.0, 0.0), Vec3::new(14.0, 0.0, 0.0), 14.0));
+        assert_eq!(h.node, Some((1, 0)));
+    }
+
+    #[test]
+    fn the_switch_needs_the_junction_behind_the_car_and_speed() {
+        let (f, road) = fork();
+        let at = Vec3::new(78.0, 3.0, 0.0);
+        let turn = Vec3::new(10.0, 10.0, 0.0);
+        let node = HumanRoad { node: Some((0, 7)), backward: false, walk: None };
+        let tries = |me: f32, backward: bool, speed: f32| {
+            let mut h = node.clone();
+            h.switch_branch(&f, RaceCoord { road: &road, me }, backward, at, turn, speed)
+        };
+        assert!(!tries(50.0, false, 14.0), "on the key: not past it");
+        assert!(!tries(350.0, false, 14.0), "300 m past it");
+        assert!(!tries(78.0, true, 14.0), "a backward race negates the distance");
+        assert!(tries(22.0, true, 14.0));
+        assert!(!tries(78.0, false, 1.0), "forward speed not above 1 m/s");
+        // Past a branch point (x = 90 on record 2): no switch.
+        let mut h = node.clone();
+        assert!(!h.switch_branch(&f, RaceCoord { road: &road, me: 95.0 }, false, Vec3::new(95.0, 0.0, 0.0), turn, 14.0));
+        // Outside the chosen point's road across (record 3's point 0 at
+        // (80, 5), half widths 5; the car 5.6 m outside it): kept.
+        let mut h = node.clone();
+        assert!(!h.switch_branch(&f, RaceCoord { road: &road, me: 70.0 }, false, Vec3::new(70.0, -20.0, 0.0), turn, 14.0));
+        // More than 5 m below: kept.
+        let mut h = node.clone();
+        assert!(!h.switch_branch(&f, RaceCoord { road: &road, me: 78.0 }, false, at - Vec3::Z * 5.5, turn, 14.0));
+    }
+
+    // The whole update: the switch, then 0x42A190 keeps or re-picks the
+    // node in the new record and builds the walk from it.
+    #[test]
+    fn the_update_walks_on_from_the_switched_branch() {
+        let (f, road) = fork();
+        let routes = AiRoutes { file: f, track: 0, backward: false, race_coords: true, resets: Vec::new(), blocks: Vec::new() };
+        let mut h = HumanRoad::default();
+        let at = Vec3::new(60.0, 0.0, 0.0);
+        h.update(&routes, at, Vec3::new(14.0, 0.0, 0.0), Vec3::X, 14.0, 1.0, None);
+        assert_eq!(h.node.map(|n| n.0), Some(0));
+        let at = Vec3::new(78.0, 3.0, 0.0);
+        let race = RaceCoord { road: &road, me: 78.0 };
+        let v = Vec3::new(10.0, 10.0, 0.0);
+        let step = h.update(&routes, at, v, v.normalize(), v.length(), 1.0, Some((race, 14.0)));
+        assert_eq!(step.branch_switches, 1);
+        assert_eq!(h.node.map(|n| n.0), Some(2));
+        assert!(h.walk.as_ref().is_some_and(|w| w.points.first().is_some_and(|p| p.record == 2)));
+        // Without the race (free roam) the walk decides alone.
+        let mut g = HumanRoad::default();
+        g.update(&routes, Vec3::new(60.0, 0.0, 0.0), Vec3::new(14.0, 0.0, 0.0), Vec3::X, 14.0, 1.0, None);
+        let step = g.update(&routes, at, v, v.normalize(), v.length(), 1.0, None);
+        assert_eq!(step.branch_switches, 0);
     }
 }

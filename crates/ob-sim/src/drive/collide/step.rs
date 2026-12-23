@@ -70,9 +70,11 @@ pub fn step_world_with_post_motion(
 ) -> Vec<(usize, glam::Mat4)> {
     let n = cars.len();
     age_contacts(cars, field, dt);
+    // 0x59E360: the props' clean-up, before every body's frame.
+    props.clean_up(world, cars);
     let mut starts = motion_frames(cars, field, world, dt, &mut post_motion);
     let mut spans = vec![dt; n];
-    props.begin(world, dt);
+    props.begin(world, cars, dt);
 
     // Car pairs (0x592E70, 0x5B23C0): kept while their boxes meet or a
     // record lives and both cars collide with cars; made when the boxes

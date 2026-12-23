@@ -335,6 +335,74 @@ mod tests {
         assert!(e.is_native());
     }
 
+    /// Loading Screen fill: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn loading_fill_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.loading_fill);
+        assert!(e.parse("enh.loading_fill", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.loading_fill 1\n");
+        assert_eq!(e.deviations(), ["loading screen fill"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.loading_fill);
+        assert!(e.parse("enh.loading_fill", "0"));
+        assert!(e.is_native());
+    }
+
+    /// Outrun Autosave: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn outrun_autosave_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.outrun_autosave);
+        assert!(e.parse("enh.outrun_autosave", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.outrun_autosave 1\n");
+        assert_eq!(e.deviations(), ["outrun autosave"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.outrun_autosave);
+        assert!(e.parse("enh.outrun_autosave", "0"));
+        assert!(e.is_native());
+    }
+
+    /// Outrun Prize Symbol: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn outrun_prize_symbol_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.outrun_prize_symbol);
+        assert!(e.parse("enh.outrun_prize_symbol", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.outrun_prize_symbol 1\n");
+        assert_eq!(e.deviations(), ["outrun prize symbol"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.outrun_prize_symbol);
+        assert!(e.parse("enh.outrun_prize_symbol", "0"));
+        assert!(e.is_native());
+    }
+
+    /// URL Race Count: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn url_race_count_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.url_race_count);
+        assert!(e.parse("enh.url_race_count", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.url_race_count 1\n");
+        assert_eq!(e.deviations(), ["url race count"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.url_race_count);
+        assert!(e.parse("enh.url_race_count", "0"));
+        assert!(e.is_native());
+    }
+
     /// Fix Original Model Errors: off by default, one line when on.
     #[test]
     fn fix_models_round_trip_and_native_default() {
@@ -569,6 +637,8 @@ mod tests {
                 pause_controls: true,
                 stick_shift: true,
                 text_entry: true,
+                menu_right_stick: true,
+                menu_wasd: true,
             },
             smooth_cars: true,
             far_draw: true,
@@ -587,6 +657,11 @@ mod tests {
             hood_shift_volume: true,
             outrun_road_gap: true,
             keep_view_after_drift: true,
+            loading_fill: true,
+            drift_stability_off: true,
+            outrun_autosave: true,
+            outrun_prize_symbol: true,
+            url_race_count: true,
         };
         let mut out = String::new();
         e.write(&mut out);
@@ -596,7 +671,7 @@ mod tests {
             assert!(back.parse(k, v));
         }
         assert_eq!(back, e);
-        assert_eq!(e.deviations().len(), 92);
+        assert_eq!(e.deviations().len(), 99);
         assert!(!back.parse("detail", "3"));
         // Volumetric Fog's Next-Gen tier (3) and the Sky row round-trip, clamped.
         let mut n = Enhancements::default();

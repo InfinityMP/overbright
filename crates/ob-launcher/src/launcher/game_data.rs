@@ -142,11 +142,16 @@ fn thousands(n: usize) -> String {
 
 const WHY: &str = "Overbright can keep its own copy of your game files, made once from your installed game. Your \
 game folder is only read, never changed. Once the copy is made, the game reads its files from the copy. Keep the \
-game folder where it is: Overbright still checks it when the game starts.";
+game folder too: the game does not start without it, and Repair reads it.";
+
+/// Under a finished copy. The game checks its folder before it opens the copy (`game_folder` in ob-game's
+/// `shell::first_run`) and ends when the folder is not there, so the copy never stands in for it.
+const KEEP_FOLDER: &str = "The game reads its files from the copy now. Keep your game folder too: the game does not \
+start without it.";
 
 pub fn build(b: &mut Builder, m: &Model) {
     let g = &m.game_data;
-    b.page_title("Game data", Some(if g.from_settings { "Advanced" } else { "Settings" }));
+    b.page_title("Game data", Some(if g.from_settings { "Advanced" } else { "Game" }));
     b.body(WHY);
     b.gap(12.0);
     let later = Ctrl::button("later", "Not now");
@@ -203,14 +208,14 @@ pub fn build(b: &mut Builder, m: &Model) {
         State::Done { edition, known: true, .. } => b.message_with(
             Mark::Ok,
             "Your own copy is ready",
-            &format!("{edition}. Every file was checked. The game folder is no longer needed; nothing in it was changed or deleted."),
+            &format!("{edition}. Every file was checked. {KEEP_FOLDER}"),
             vec![Ctrl::primary("continue", "Continue"), Ctrl::button("verify", "Check copy")],
         ),
         State::Done { edition, differing, .. } => b.message_with(
             Mark::Warn,
             "Your own copy is ready",
             &format!(
-                "{edition}. Your game files differ from the versions Overbright was checked against{}; it will run, but may not match the original exactly.",
+                "{edition}. Your game files differ from the versions Overbright was checked against{}; it will run, but may not match the original exactly. {KEEP_FOLDER}",
                 differing.map_or(String::new(), |n| format!(" ({})", super::model::count(n, "file", "files")))
             ),
             vec![Ctrl::primary("continue", "Continue"), Ctrl::button("verify", "Check copy")],
@@ -637,5 +642,27 @@ mod tests {
         assert_eq!(GameData::state_for(&Status::Partial), State::Stopped { done: 0, of: 0 });
         assert_eq!(thousands(1250), "1,250");
         assert_eq!(thousands(999), "999");
+    }
+
+    /// The game does not start from the copy alone: no state of the page may tell a player the folder can go, and a
+    /// finished copy says to keep it.
+    #[test]
+    fn no_state_says_the_game_folder_can_go() {
+        use super::super::{headless, model::FakeEnv, screens::Screen};
+        let fonts = super::super::font::Fonts::new();
+        for (name, _) in headless::STATES.iter().filter(|(_, s)| *s == Screen::GameData) {
+            let a = headless::state_app(&FakeEnv, &fonts, name, 1280, 720, 1.0).unwrap();
+            // (The lines as drawn: joined, as a sentence may wrap.)
+            let t: Vec<&str> =
+                a.ui.widgets.iter().flat_map(|w| &w.texts).flat_map(|t| t.text.split_whitespace()).collect();
+            let t = t.join(" ");
+            for bad in ["no longer needed", "can be deleted", "can delete"] {
+                assert!(!t.contains(bad), "{name}: {t}");
+            }
+            assert!(t.contains("the game does not start without it"), "{name}: {t}");
+            if matches!(*name, "game-data-done" | "game-data-custom") {
+                assert!(t.contains("Keep your game folder too"), "{name}: {t}");
+            }
+        }
     }
 }

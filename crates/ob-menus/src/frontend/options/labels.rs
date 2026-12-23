@@ -47,6 +47,13 @@ pub(crate) const FREE_PURGE: u32 = 0xC1_04E0_FE;
 pub(crate) const HOOD_SHIFT_VOLUME: u32 = 0xC1_04E0_FF;
 pub(crate) const OUTRUN_ROAD_GAP: u32 = 0xC1_04E1_03;
 pub(crate) const KEEP_VIEW_AFTER_DRIFT: u32 = 0xC1_04E1_10;
+pub(crate) const LOADING_FILL: u32 = 0xC1_04E1_40;
+pub(crate) const LOADING_ORIGINAL: u32 = 0xC1_04E1_41;
+pub(crate) const LOADING_WIDE_FILL: u32 = 0xC1_04E1_42;
+pub(crate) const DRIFT_STABILITY_OFF: u32 = 0xC1_04E1_11;
+pub(crate) const OUTRUN_AUTOSAVE: u32 = 0xC1_04E1_12;
+pub(crate) const OUTRUN_PRIZE_SYMBOL: u32 = 0xC1_04E1_13;
+pub(crate) const URL_RACE_COUNT: u32 = 0xC1_04E1_14;
 pub(crate) const LOD_FADE: u32 = 0xC1_04E0_23;
 pub(crate) const KEEP_LOADED: u32 = 0xC1_04E0_24;
 pub(crate) const TEXTURE_FILTERING: u32 = 0xC1_04E0_25;
@@ -184,6 +191,8 @@ pub(crate) const PAD_KB_STEER: u32 = 0xC1_04E0_3D;
 pub(crate) const PAD_PAUSE_CONTROLS: u32 = 0xC1_04E0_3E;
 pub(crate) const PAD_STICK_SHIFT: u32 = 0xC1_04E0_3F;
 pub(crate) const PAD_TEXT_ENTRY: u32 = 0xC1_04E0_FC;
+pub(crate) const PAD_MENU_RIGHT_STICK: u32 = 0xC1_04E0_F6;
+pub(crate) const PAD_MENU_WASD: u32 = 0xC1_04E0_F7;
 pub(crate) const UX_RESET_GROUP: u32 = 0xC1_04E0_87;
 pub(crate) const UX_NO_MATCH: u32 = 0xC1_04E0_88;
 /// The streamlined graphics page (docs/developing/settings-page.md "Graphics mode and
@@ -221,6 +230,8 @@ pub const INFINITY: u32 = 0xC1_04E1_F0;
 pub const LOBBY_ACCESS: u32 = 0xC1_04E1_08;
 pub const LOBBY_OPEN: u32 = 0xC1_04E1_09;
 pub const LOBBY_BY_CODE: u32 = 0xC1_04E1_0A;
+/// Open, for a game hosted here: listed without a lock, and still joined with the room code.
+pub const LOBBY_OPEN_WITH_CODE: u32 = 0xC1_04E1_33;
 /// Create Game's "Play On" row (#764, only with a lobby server set up): this network (the default) or the server.
 pub const LOBBY_WHERE: u32 = 0xC1_04E1_0B;
 pub const LOBBY_THIS_NETWORK: u32 = 0xC1_04E1_0C;
@@ -272,6 +283,13 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         HOOD_SHIFT_VOLUME => "Hood View Shift Volume",
         OUTRUN_ROAD_GAP => "Outrun Road Gap",
         KEEP_VIEW_AFTER_DRIFT => "Keep View After Drift",
+        LOADING_FILL => "Loading Screen",
+        LOADING_ORIGINAL => "Original",
+        LOADING_WIDE_FILL => "Wide Fill",
+        DRIFT_STABILITY_OFF => "Drift Stability Off",
+        OUTRUN_AUTOSAVE => "Outrun Autosave",
+        OUTRUN_PRIZE_SYMBOL => "Outrun Prize Symbol",
+        URL_RACE_COUNT => "URL Race Count",
         HD_UI_PACK_STATUS => "Pack",
         HD_UI_ACTIVATION_STATUS => "Activation",
         LOD_FADE => "LOD Fade",
@@ -368,6 +386,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         PAD_PAUSE_CONTROLS => "Controls in Pause Menu",
         PAD_STICK_SHIFT => "Right Stick Shifting",
         PAD_TEXT_ENTRY => "On-Screen Keys and Paste",
+        PAD_MENU_RIGHT_STICK => "Right Stick in Menus",
+        PAD_MENU_WASD => "W A S D in Menus",
         UX_RESET_GROUP => "Reset Group to Native",
         UX_NO_MATCH => "Nothing Matches the Filter",
         GRAPHICS_MODE => "Graphics Mode",
@@ -388,6 +408,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         INFINITY => "Infinity",
         LOBBY_ACCESS => "Access",
         LOBBY_OPEN => "Open",
+        LOBBY_OPEN_WITH_CODE => "Open, with Code",
         LOBBY_BY_CODE => "Join Code",
         LOBBY_WHERE => "Play On",
         LOBBY_THIS_NETWORK => "This Network",

@@ -273,7 +273,8 @@ impl Game {
             ob_core::cache::release_mapped_pages();
             // Car +0x464 from the player's Stability Control option
             // (0x5F1802 → 0x5F3E20).
-            drive.state.stability_off = self.settings.players[0].stability_off;
+            // Opt-in Drift Stability Off: Off for a drift event only (`stability_off_in_force`).
+            drive.state.stability_off = self.stability_off_in_force(race.drift());
             // The old drive (a region left: `take_kept_world` put it
             // back) goes here, its world's renderer then its car's.
             let old_world = std::mem::replace(&mut self.render.world, world_renderer);

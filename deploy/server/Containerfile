@@ -3,7 +3,7 @@
 #   podman build -t ob-server -f deploy/server/Containerfile .
 #       builds ob-server and ob-verify-worker from this source tree inside the build (needs the network for the crates).
 #   podman build -t ob-server -f deploy/server/Containerfile --build-arg PROGRAMS=prebuilt DIR
-#       DIR holds ob-server and ob-verify-worker, built for glibc 2.36 or older (a release's Linux programs are).
+#       DIR holds ob-server and ob-verify-worker, built for glibc 2.36 or older.
 #
 # The image holds the two programs and nothing else of Overbright. It never holds game files: the operator's own copy
 # of the game is mounted at /game, read-only, when the container runs (with OVERBRIGHT_SERVER_GAME_DIR=/game), and the
